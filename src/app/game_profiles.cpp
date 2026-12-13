@@ -1,0 +1,1548 @@
+#include "game_profiles.h"
+#include "dialog_unit_layout.h"
+#include "editor_options.h"
+
+#include <QAction>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileDialog>
+#include <QFile>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QGridLayout>
+#include <QInputDialog>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMap>
+#include <QMessageBox>
+#include <QProcess>
+#include <QPushButton>
+#include <QSet>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QTabWidget>
+#include <QUuid>
+#include <QUrl>
+#include <QVariant>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <array>
+#include <utility>
+
+namespace pble
+{
+    namespace
+    {
+        using CompilerNames = std::array<const char *, 4>;
+
+        struct CompilerSuite_t
+        {
+            QString strLabel;
+            QStringList Paths;
+        };
+
+        QList<CompilerSuite_t> CompilerSuites( const QDir &Directory, QStringList &Missing )
+        {
+            const CompilerNames Suites[]{
+                { "sdHLCSG_x64", "sdHLBSP_x64", "sdHLVIS_x64", "sdHLRAD_x64" },
+                { "sdHLCSG", "sdHLBSP", "sdHLVIS", "sdHLRAD" },
+                { "hlcsg_x64", "hlbsp_x64", "hlvis_x64", "hlrad_x64" },
+                { "hlcsg", "hlbsp", "hlvis", "hlrad" },
+                { "qcsg", "qbsp2", "vis", "qrad" } };
+
+            QMap<QString, QString> Files;
+
+            for ( const auto &File : Directory.entryInfoList( QDir::Files | QDir::Executable ) )
+                Files.insert( File.fileName().toCaseFolded(), File.absoluteFilePath() );
+
+            QList<CompilerSuite_t> Complete;
+
+            for ( const auto &Names : Suites )
+            {
+                QStringList Paths;
+                QStringList Absent;
+
+                for ( const auto *pszName : Names )
+                {
+                    QString strFilename = QLatin1String( pszName );
+#ifdef Q_OS_WIN
+                    strFilename += ".exe";
+#endif
+                    const auto File = Files.constFind( strFilename.toCaseFolded() );
+
+                    if ( File == Files.cend() )
+                        Absent.append( strFilename );
+                    else
+                        Paths.append( File.value() );
+                }
+
+                if ( Absent.isEmpty() )
+                    Complete.append( { QFileInfo( Paths.first() ).fileName(), Paths } );
+                else if ( !Paths.isEmpty() && ( Missing.isEmpty() || Absent.size() < Missing.size() ) )
+                    Missing = Absent;
+            }
+
+            return Complete;
+        }
+
+        QStringList UniqueLightPaths( QStringList Paths )
+        {
+            for ( auto &strPath : Paths )
+                strPath = QDir::cleanPath( QFileInfo( strPath ).absoluteFilePath() );
+
+            std::ranges::reverse( Paths );
+            Paths.removeDuplicates();
+            std::ranges::reverse( Paths );
+
+            return Paths;
+        }
+    }
+
+    QStringList GameProfile_t::ResourceRoots() const
+    {
+        QStringList Roots;
+        const auto strBase = strGameDirectory.isEmpty() ? QString() : QDir( strGameDirectory ).absolutePath();
+
+        if ( !strModDirectory.isEmpty() )
+            Roots.push_back( QDir( QDir( strBase ).absoluteFilePath( strModDirectory ) ).absolutePath() );
+
+        if ( !strBaseGameDirectory.isEmpty() )
+        {
+            const auto strGame = QDir( QDir( strBase ).absoluteFilePath( strBaseGameDirectory ) ).absolutePath();
+
+            if ( !Roots.contains( strGame ) )
+                Roots.push_back( strGame );
+        }
+
+        if ( !strBase.isEmpty() && !Roots.contains( strBase ) )
+            Roots.push_back( strBase );
+
+        return Roots;
+    }
+
+    QString GameProfile_t::ResourcePath( const QString &strFile ) const
+    {
+        if ( QDir::isAbsolutePath( strFile ) )
+            return strFile;
+
+        const auto Roots = ResourceRoots();
+
+        for ( const auto &strRoot : Roots )
+        {
+            const auto strCandidate = QDir( strRoot ).absoluteFilePath( strFile );
+
+            if ( QFileInfo( strCandidate ).isFile() )
+                return strCandidate;
+        }
+
+        return QDir( Roots.value( 0 ) ).absoluteFilePath( strFile );
+    }
+
+    QString GameProfile_t::CompiledMapPath( const QString &strSourcePath, const QString &strFilename ) const
+    {
+        auto strDirectory = strMapDirectory;
+        const auto Roots = ResourceRoots();
+
+        if ( !strDirectory.isEmpty() && QDir::isRelativePath( strDirectory ) && !Roots.isEmpty() )
+            strDirectory = QDir( Roots.front() ).filePath( strDirectory );
+
+        if ( strDirectory.isEmpty() && !Roots.isEmpty() )
+            strDirectory = QDir( Roots.front() ).filePath( "maps" );
+
+        if ( strDirectory.isEmpty() && !strSourcePath.isEmpty() )
+            strDirectory = QFileInfo( strSourcePath ).absolutePath();
+
+        return strDirectory.isEmpty() ? QString{} : QDir( strDirectory ).absoluteFilePath( strFilename );
+    }
+
+    bool GameProfile_t::UsesValveRAD() const
+    {
+        return QFileInfo( strRAD ).completeBaseName().compare( "qrad", Qt::CaseInsensitive ) == 0;
+    }
+
+    LightDefinitionSources_t GameProfile_t::LightDefinitionSources( const QString &strSourcePath ) const
+    {
+        auto Roots = ResourceRoots();
+        std::ranges::reverse( Roots );
+        auto Globals = Roots;
+
+        if ( !strRAD.isEmpty() )
+            Globals.prepend( QFileInfo( ResourcePath( strRAD ) ).absolutePath() );
+
+        QStringList Files;
+        const auto strModName = QFileInfo( QDir::cleanPath( strModDirectory ) ).fileName();
+
+        for ( const auto &strDirectory : Globals )
+        {
+            Files << QDir( strDirectory ).filePath( "lights.rad" );
+
+            if ( !strModDirectory.isEmpty() && !strModName.isEmpty() )
+                Files << QDir( strDirectory ).filePath( strModName + ".rad" );
+        }
+
+        QStringList MapFiles;
+
+        if ( !strSourcePath.isEmpty() )
+        {
+            const QFileInfo SourceValue( strSourcePath );
+            const auto strLevelFile = SourceValue.completeBaseName() + ".rad";
+            const auto strOutput = CompiledMapPath( strSourcePath, strLevelFile );
+
+            if ( !strOutput.isEmpty() )
+                Files << QFileInfo( strOutput ).dir().filePath( "lights.rad" );
+
+            Files << SourceValue.dir().filePath( "lights.rad" );
+
+            for ( const auto &strRoot : Roots )
+                MapFiles << QDir( strRoot ).filePath( "maps/" + strLevelFile );
+
+            if ( !strOutput.isEmpty() )
+                MapFiles << strOutput;
+
+            MapFiles << SourceValue.dir().filePath( strLevelFile );
+        }
+
+        return { UniqueLightPaths( std::move( Files ) ), UniqueLightPaths( std::move( MapFiles ) ) };
+    }
+
+    QStringList GameProfile_t::LightDefinitionFiles( const QString &strSourcePath, const QStringList &ExplicitFiles ) const
+    {
+        auto Sources = LightDefinitionSources( strSourcePath );
+
+        return UniqueLightPaths( Sources.Global + ( UsesValveRAD() ? ExplicitFiles + Sources.Map : Sources.Map + ExplicitFiles ) );
+    }
+
+    FGDReadResult LoadProfileClasses( const GameProfile_t &Profile )
+    {
+        std::vector<std::filesystem::path> Roots;
+        QStringList Directories;
+
+        for ( const auto &strFile : Profile.FGDFiles )
+        {
+            const QFileInfo Info( Profile.ResourcePath( strFile ) );
+            const auto strCanonical = Info.canonicalFilePath();
+            const auto strPath = strCanonical.isEmpty() ? Info.absoluteFilePath() : strCanonical;
+            Roots.emplace_back( strPath.toStdU16String() );
+            Directories.append( QFileInfo( strPath ).absolutePath() );
+        }
+
+        return ReadFGDCatalog( Roots, [&]( const std::filesystem::path &Path ) -> std::optional<std::string>
+                               {
+                                   const QFileInfo Info( QString::fromStdU16String( Path.generic_u16string() ) );
+                                   const auto strCanonical = Info.canonicalFilePath();
+
+                                   if ( strCanonical.isEmpty() || !Info.isFile() )
+                                       return {};
+
+                                   const bool bAvailable = std::ranges::any_of( Directories, [&]( const QString &strDirectory )
+                                                                                {
+                                                                                    const auto strRelative = QDir( strDirectory ).relativeFilePath( strCanonical );
+
+                                                                                    return QDir::isRelativePath( strRelative ) && !strRelative.startsWith( "../" );
+                                                                                } );
+
+                                   if ( !bAvailable )
+                                       return {};
+
+                                   constexpr qint64 MAX_FGD_READ = 8 * 1024 * 1024;
+                                   QFile Input( strCanonical );
+
+                                   if ( !Input.open( QIODevice::ReadOnly ) )
+                                       return {};
+
+                                   const auto BytesValue = Input.read( MAX_FGD_READ + 1 );
+
+                                   if ( Input.error() != QFileDevice::NoError || BytesValue.size() > MAX_FGD_READ )
+                                       return {};
+
+                                   return BytesValue.toStdString();
+                               } );
+    }
+
+    namespace
+    {
+        constexpr auto SETTINGS_KEY = "GameProfiles/configuration";
+
+        void AddInstalledToolWAD( GameProfile_t &Profile, const QStringList &Shared )
+        {
+            const auto Configured = Profile.WADFiles + Shared;
+
+            if ( std::ranges::any_of( Configured, [&]( const QString &strPath )
+                                      {
+                                          return QFileInfo( strPath ).fileName().compare( "zhlt.wad", Qt::CaseInsensitive ) == 0 &&
+                                                 QFileInfo( Profile.ResourcePath( strPath ) ).isFile();
+                                      } ) )
+                return;
+
+            for ( const auto &strRoot : Profile.ResourceRoots() )
+            {
+                const auto Files = QDir( strRoot ).entryList( { QStringLiteral( "zhlt.wad" ) }, QDir::Files );
+
+                if ( !Files.isEmpty() )
+                {
+                    Profile.WADFiles.append( Files.first() );
+
+                    return;
+                }
+            }
+        }
+
+        struct TextField_t
+        {
+            const char *pszKey;
+            QString GameProfile_t::*pMember;
+        };
+
+        constexpr TextField_t TEXT_FIELDS[] = {
+            { "id", &GameProfile_t::strID },
+            { "name", &GameProfile_t::strName },
+            { "gameDirectory", &GameProfile_t::strGameDirectory },
+            { "modDirectory", &GameProfile_t::strModDirectory },
+            { "executable", &GameProfile_t::strExecutable },
+            { "mapDirectory", &GameProfile_t::strMapDirectory },
+            { "rmfDirectory", &GameProfile_t::strRMFDirectory },
+            { "baseGameDirectory", &GameProfile_t::strBaseGameDirectory },
+            { "defaultPointClass", &GameProfile_t::strDefaultPointClass },
+            { "defaultBrushClass", &GameProfile_t::strDefaultBrushClass },
+            { "csg", &GameProfile_t::strCSG },
+            { "bsp", &GameProfile_t::strBSP },
+            { "vis", &GameProfile_t::strVIS },
+            { "rad", &GameProfile_t::strRAD } };
+
+        GameProfile_t NewProfile( QString strID, QString strName, GameEngine Engine )
+        {
+            GameProfile_t Profile;
+            Profile.strID = std::move( strID );
+            Profile.strName = std::move( strName );
+            Profile.Engine = Engine;
+            Profile.strDefaultPointClass = "info_player_start";
+            Profile.strDefaultBrushClass = "func_wall";
+
+            return Profile;
+        }
+
+        GameProfiles_t Defaults()
+        {
+            return { { NewProfile( "goldsrc", "GoldSrc", GameEngine::GoldSrc ),
+                       NewProfile( "xash3d", "Xash3D", GameEngine::Xash3D ) },
+                     "goldsrc" };
+        }
+
+        bool ValidID( const QString &strID )
+        {
+            return !strID.isEmpty() && strID.trimmed() == strID;
+        }
+
+        QString EngineKey( GameEngine Engine )
+        {
+            switch ( Engine )
+            {
+            case GameEngine::GoldSrc:
+                return "goldsrc";
+            case GameEngine::Xash3D:
+                return "xash3d";
+            }
+
+            return {};
+        }
+
+        class COrderedFiles final : public QListWidget
+        {
+        public:
+            explicit COrderedFiles( const QString &strName )
+            {
+                setObjectName( strName );
+                setHorizontalScrollMode( QAbstractItemView::ScrollPerPixel );
+            }
+
+            QGroupBox *ArchiveGroup( const QString &strTitle, const QString &strFilter )
+            {
+                auto *pGroup = new QGroupBox( strTitle );
+                auto *pLayout = new QVBoxLayout( pGroup );
+                pLayout->addWidget( this, 1 );
+
+                auto *pButtons = new QHBoxLayout;
+                pButtons->addWidget( AddButton( strTitle, strFilter, tr( "Add WAD…" ) ) );
+                pButtons->addWidget( RemoveButton() );
+
+                for ( const int iStep : { -1, 1 } )
+                {
+                    auto *pAction = MoveAction( iStep );
+                    auto *pButton = CommandButton( pAction->text(), pAction->objectName() );
+                    connect( pButton, &QPushButton::clicked, pAction, &QAction::trigger );
+                    connect( pAction, &QAction::enabledChanged, pButton, &QWidget::setEnabled );
+                    pButton->setEnabled( pAction->isEnabled() );
+                    pButtons->addWidget( pButton );
+                }
+
+                pButtons->addStretch();
+                pLayout->addLayout( pButtons );
+
+                return pGroup;
+            }
+
+            void PlaceDefinitions( QGridLayout &Layout, const std::function<void( const QString & )> &fnEditFile )
+            {
+                auto *pLabel = new QLabel( tr( "Game Data files:" ) );
+                pLabel->setBuddy( this );
+                Layout.addWidget( pLabel, 2, 0, 1, 3 );
+                Layout.addWidget( this, 3, 0, 3, 2 );
+                Layout.addWidget( AddButton( tr( "Game Data files" ), tr( "FGD files (*.fgd *.FGD);;All files (*)" ), tr( "Add" ) ), 3, 2 );
+                auto *pEdit = CommandButton( tr( "Edit" ), objectName() + "Edit" );
+                connect( pEdit, &QPushButton::clicked, this, [this, fnEditFile]
+                         {
+                             if ( const auto *pItem = currentItem() )
+                                 fnEditFile( pItem->text() );
+                         } );
+                connect( this, &QListWidget::currentRowChanged, pEdit, [pEdit]( int iRow )
+                         {
+                             pEdit->setEnabled( iRow >= 0 );
+                         } );
+
+                pEdit->setEnabled( false );
+                Layout.addWidget( pEdit, 4, 2 );
+                Layout.addWidget( RemoveButton(), 5, 2, Qt::AlignTop );
+                Layout.setRowStretch( 5, 1 );
+                setContextMenuPolicy( Qt::ActionsContextMenu );
+
+                auto *pChange = addAction( tr( "Change file path..." ), this, [this]
+                                           {
+                                               auto *pItem = currentItem();
+
+                                               if ( !pItem )
+                                                   return;
+
+                                               bool bAccepted = false;
+                                               const auto strPath = QInputDialog::getText( this, tr( "Game Data file" ), tr( "File path:" ), QLineEdit::Normal,
+                                                                                           pItem->text(), &bAccepted )
+                                                                        .trimmed();
+
+                                               if ( bAccepted && !strPath.isEmpty() && ( strPath == pItem->text() || findItems( strPath, Qt::MatchExactly ).isEmpty() ) )
+                                               {
+                                                   pItem->setText( strPath );
+                                                   pItem->setToolTip( QStringLiteral( "<qt>%1</qt>" ).arg( strPath.toHtmlEscaped() ) );
+                                               }
+                                           } );
+
+                pChange->setObjectName( objectName() + "ChangePath" );
+                pChange->setEnabled( false );
+                connect( this, &QListWidget::currentRowChanged, pChange, [pChange]( int iRow )
+                         {
+                             pChange->setEnabled( iRow >= 0 );
+                         } );
+
+                for ( const int iStep : { -1, 1 } )
+                {
+                    auto *pAction = MoveAction( iStep );
+                    pAction->setShortcut( iStep < 0 ? QKeySequence( "Alt+Up" ) : QKeySequence( "Alt+Down" ) );
+                    pAction->setShortcutContext( Qt::WidgetShortcut );
+                    addAction( pAction );
+                }
+            }
+
+            void SetPaths( const QStringList &Paths )
+            {
+                clear();
+
+                for ( const auto &strPath : Paths )
+                    Append( strPath );
+
+                setCurrentRow( 0 );
+            }
+
+            QStringList Paths() const
+            {
+                QStringList ResultValue;
+
+                for ( int iRow = 0; iRow < count(); ++iRow )
+                    ResultValue.append( item( iRow )->text() );
+
+                return ResultValue;
+            }
+
+        private:
+            QPushButton *CommandButton( const QString &strLabel, const QString &strName )
+            {
+                auto *pButton = new QPushButton( strLabel );
+                pButton->setObjectName( strName );
+                pButton->setAutoDefault( false );
+
+                return pButton;
+            }
+
+            void Append( const QString &strPath )
+            {
+                auto *pItem = new QListWidgetItem( strPath, this );
+                pItem->setToolTip( QStringLiteral( "<qt>%1</qt>" ).arg( strPath.toHtmlEscaped() ) );
+            }
+
+            QPushButton *AddButton( const QString &strTitle, const QString &strFilter, const QString &strLabel )
+            {
+                auto *pButton = CommandButton( strLabel, objectName() + "Add" );
+                connect( pButton, &QPushButton::clicked, this, [this, strTitle, strFilter]
+                         {
+                             const auto Paths = QFileDialog::getOpenFileNames( this, strTitle, {}, strFilter );
+
+                             if ( Paths.isEmpty() )
+                                 return;
+
+                             for ( const auto &strPath : Paths )
+                                 if ( findItems( strPath, Qt::MatchExactly ).isEmpty() )
+                                     Append( strPath );
+
+                             setCurrentItem( findItems( Paths.front(), Qt::MatchExactly ).front() );
+                         } );
+
+                return pButton;
+            }
+
+            QPushButton *RemoveButton()
+            {
+                auto *pButton = CommandButton( tr( "Remove" ), objectName() + "Remove" );
+                pButton->setEnabled( false );
+                connect( this, &QListWidget::currentRowChanged, pButton, [pButton]( int iRow )
+                         {
+                             pButton->setEnabled( iRow >= 0 );
+                         } );
+                connect( pButton, &QPushButton::clicked, this, [this]
+                         {
+                             delete takeItem( currentRow() );
+                         } );
+
+                return pButton;
+            }
+
+            QAction *MoveAction( int iStep )
+            {
+                auto *pAction = new QAction( iStep < 0 ? tr( "Move up" ) : tr( "Move down" ), this );
+                pAction->setObjectName( objectName() + ( iStep < 0 ? "MoveUp" : "MoveDown" ) );
+                const auto fnUpdate = [this, pAction, iStep]
+                {
+                    const int iRow = currentRow();
+                    pAction->setEnabled( iRow >= 0 && iRow + iStep >= 0 && iRow + iStep < count() );
+                };
+
+                connect( this, &QListWidget::currentRowChanged, pAction, fnUpdate );
+                connect( model(), &QAbstractItemModel::rowsInserted, pAction, fnUpdate );
+                connect( model(), &QAbstractItemModel::rowsRemoved, pAction, fnUpdate );
+                connect( pAction, &QAction::triggered, this, [this, iStep]
+                         {
+                             const int iTarget = currentRow() + iStep;
+                             insertItem( iTarget, takeItem( currentRow() ) );
+                             setCurrentRow( iTarget );
+                         } );
+
+                fnUpdate();
+
+                return pAction;
+            }
+        };
+
+        class CEntityClassBox final : public QComboBox
+        {
+        public:
+            CEntityClassBox( const QString &strName, std::function<QStringList()> fnClasses )
+                : m_fnClasses( std::move( fnClasses ) )
+            {
+                setObjectName( strName + "Choices" );
+                setEditable( true );
+                setInsertPolicy( NoInsert );
+                lineEdit()->setObjectName( strName );
+            }
+
+            void showPopup() override
+            {
+                RefreshChoices();
+                QComboBox::showPopup();
+            }
+
+            void InvalidateChoices()
+            {
+                const auto strText = currentText();
+                clear();
+                setEditText( strText );
+            }
+
+        protected:
+            void focusInEvent( QFocusEvent *pEvent ) override
+            {
+                if ( !count() )
+                    RefreshChoices();
+
+                QComboBox::focusInEvent( pEvent );
+            }
+
+        private:
+            void RefreshChoices()
+            {
+                const auto strText = currentText();
+                const auto Names = m_fnClasses();
+                clear();
+                addItems( Names );
+                setCurrentIndex( findText( strText, Qt::MatchFixedString ) );
+                setEditText( strText );
+            }
+
+            std::function<QStringList()> m_fnClasses;
+        };
+
+        void UseConfigurationFont( QWidget &Widget )
+        {
+            auto Font = Widget.font();
+            Font.setPointSize( 8 );
+            Widget.setFont( Font );
+        }
+
+        class CConfigurationManager final : public QDialog
+        {
+        public:
+            CConfigurationManager( QWidget &Parent, GameProfiles_t &Profiles, int iSelected )
+                : QDialog( &Parent ), m_Profiles( Profiles )
+            {
+                setObjectName( "GameConfigurationManager" );
+                setWindowTitle( tr( "Edit Game Configurations" ) );
+                UseConfigurationFont( *this );
+                auto *pLayout = new CDialogUnitLayout( *this, { 186, 103 }, { 6, 13 } );
+
+                auto *pLabel = new QLabel( tr( "Configurations:" ) );
+                m_pList = new QListWidget;
+                m_pList->setObjectName( "ManagedGameConfigurations" );
+                pLabel->setBuddy( m_pList );
+                pLayout->Place( pLabel, { 7, 7, 119, 9 } );
+                pLayout->Place( m_pList, { 7, 17, 119, 58 }, { 0, 1, 0, 1 } );
+                auto fnButton = [&]( const QString &strText, const char *pszName, int iY, StretchEdges_t Stretch )
+                {
+                    auto *pControl = new QPushButton( strText );
+                    pControl->setObjectName( QLatin1String( pszName ) );
+                    pControl->setAutoDefault( false );
+                    pLayout->Place( pControl, { 129, iY, 50, 14 }, Stretch );
+
+                    return pControl;
+                };
+
+                auto *pAdd = fnButton( tr( "Add" ), "GameProfileNew", 17, { 1, 1 } );
+                m_pRemove = fnButton( tr( "Remove" ), "GameProfileDelete", 34, { 1, 1 } );
+                auto *pCopy = fnButton( tr( "Copy" ), "GameProfileCopy", 51, { 1, 1 } );
+                auto *pClose = fnButton( tr( "Close" ), "GameConfigurationClose", 82, { 1, 1, 1, 1 } );
+                pClose->setDefault( true );
+                connect( pClose, &QPushButton::clicked, this, &QDialog::accept );
+                connect( pAdd, &QPushButton::clicked, this, [this]
+                         {
+                             NameProfile( Operation::Add );
+                         } );
+                connect( pCopy, &QPushButton::clicked, this, [this]
+                         {
+                             NameProfile( Operation::Copy );
+                         } );
+                connect( m_pRemove, &QPushButton::clicked, this, [this]
+                         {
+                             const int iRow = m_pList->currentRow();
+
+                             if ( iRow < 0 || m_Profiles.Profiles.size() == 1 )
+                                 return;
+
+                             m_Profiles.Profiles.removeAt( iRow );
+                             delete m_pList->takeItem( iRow );
+                             m_pRemove->setEnabled( m_Profiles.Profiles.size() > 1 );
+
+                             if ( !m_Profiles.Find( m_Profiles.strDefaultID ) )
+                                 m_Profiles.strDefaultID = m_Profiles.Profiles.first().strID;
+                         } );
+
+                m_pList->setContextMenuPolicy( Qt::ActionsContextMenu );
+
+                auto *pRename = m_pList->addAction( tr( "Rename..." ), QKeySequence( Qt::Key_F2 ), this, [this]
+                                                    {
+                                                        NameProfile( Operation::Rename );
+                                                    } );
+
+                pRename->setShortcutContext( Qt::WidgetShortcut );
+                connect( m_pList, &QListWidget::itemDoubleClicked, this, [this]
+                         {
+                             NameProfile( Operation::Rename );
+                         } );
+
+                for ( const auto &Profile : m_Profiles.Profiles )
+                    m_pList->addItem( Profile.strName );
+
+                m_pList->setCurrentRow( iSelected );
+                m_pRemove->setEnabled( m_Profiles.Profiles.size() > 1 );
+                ApplyDialogStyle( *this );
+                resize( pLayout->sizeHint() );
+            }
+
+            int Selected() const
+            {
+                return m_pList->currentRow();
+            }
+
+        private:
+            enum class Operation
+            {
+                Add,
+                Copy,
+                Rename
+            };
+
+            void NameProfile( Operation OperationValue )
+            {
+                const int iRow = Selected();
+
+                if ( iRow < 0 )
+                    return;
+
+                const auto &SourceValue = m_Profiles.Profiles[iRow];
+                const QString strBase = OperationValue == Operation::Copy ? tr( "Copy of %1" ).arg( SourceValue.strName ) : tr( "New profile" );
+                QString strName = OperationValue == Operation::Rename ? SourceValue.strName : strBase;
+                auto fnUsed = [&]( const QString &strCandidate )
+                {
+                    for ( qsizetype iLoopIndex = 0; iLoopIndex < m_Profiles.Profiles.size(); ++iLoopIndex )
+                        if ( ( OperationValue != Operation::Rename || iLoopIndex != iRow ) &&
+                             m_Profiles.Profiles[iLoopIndex].strName.compare( strCandidate, Qt::CaseInsensitive ) == 0 )
+                            return true;
+
+                    return false;
+                };
+
+                for ( int iSuffix = 2; fnUsed( strName ); ++iSuffix )
+                    strName = tr( "%1 %2" ).arg( strBase ).arg( iSuffix );
+
+                QInputDialog Prompt( this );
+                Prompt.setWindowTitle( OperationValue == Operation::Rename ? tr( "Rename Configuration" ) : OperationValue == Operation::Copy ? tr( "Copy Configuration" )
+                                                                                                                                              : tr( "Add Configuration" ) );
+                Prompt.setLabelText( tr( "Configuration name:" ) );
+                Prompt.setTextValue( strName );
+                ApplyDialogStyle( Prompt );
+
+                if ( Prompt.exec() != QDialog::Accepted )
+                    return;
+
+                strName = Prompt.textValue().trimmed();
+
+                if ( strName.isEmpty() || fnUsed( strName ) )
+                {
+                    QMessageBox::information( this, tr( "Configuration name" ), tr( "Enter a unique name for the configuration." ) );
+
+                    return;
+                }
+
+                if ( OperationValue == Operation::Rename )
+                {
+                    m_Profiles.Profiles[iRow].strName = strName;
+                    m_pList->currentItem()->setText( strName );
+
+                    return;
+                }
+
+                auto Profile = OperationValue == Operation::Copy ? SourceValue : NewProfile( {}, {}, SourceValue.Engine );
+                Profile.strID = QUuid::createUuid().toString( QUuid::WithoutBraces );
+                Profile.strName = strName;
+                m_Profiles.Profiles.append( std::move( Profile ) );
+                m_pList->addItem( strName );
+                m_pList->setCurrentRow( m_pList->count() - 1 );
+                m_pRemove->setEnabled( true );
+            }
+
+            GameProfiles_t &m_Profiles;
+            QListWidget *m_pList{};
+            QPushButton *m_pRemove{};
+        };
+
+        class CGameProfileDialog final : public QDialog
+        {
+        public:
+            CGameProfileDialog( QWidget &Parent, const GameProfiles_t &Profiles, EditorOptions_t *pOptions = nullptr,
+                                const QString &strActiveProfile = {} )
+                : QDialog( &Parent ), m_Draft( Profiles.Profiles.isEmpty() ? Defaults() : Profiles )
+            {
+                setObjectName( pOptions ? "EditorOptions" : "GameProfiles" );
+                setWindowTitle( pOptions ? tr( "Options" ) : tr( "Game Profiles" ) );
+
+                auto *pLayout = new QVBoxLayout( this );
+                m_pTabs = new QTabWidget;
+                m_pTabs->setObjectName( "GameProfileTabs" );
+
+                if ( pOptions )
+                    pOptions->AddPages( *m_pTabs );
+
+                pLayout->addWidget( m_pTabs, 1 );
+
+                const auto strWADFilter = tr( "WAD files (*.wad *.WAD);;All files (*)" );
+                auto *pTextures = new QWidget;
+                pTextures->setWhatsThis( tr( "Add WAD3 archives to make their materials available in the texture browser. "
+                                             "Additional archives apply only to the selected configuration and take precedence over shared archives." ) );
+
+                auto *pTextureLayout = new QVBoxLayout( pTextures );
+                m_pGlobalWads = new COrderedFiles( "OptionsWadFiles" );
+                m_pGlobalWads->SetPaths( m_Draft.WADFiles );
+                pTextureLayout->addWidget( m_pGlobalWads->ArchiveGroup( tr( "Texture archives for all configurations" ), strWADFilter ), 1 );
+
+                auto *pTextureForm = new QFormLayout;
+                m_pTextureConfiguration = new QComboBox;
+                m_pTextureConfiguration->setObjectName( "TextureConfiguration" );
+                pTextureForm->addRow( tr( "Configuration" ), m_pTextureConfiguration );
+                pTextureLayout->addLayout( pTextureForm );
+                m_pWAD = new COrderedFiles( "GameProfileWadFiles" );
+                pTextureLayout->addWidget( m_pWAD->ArchiveGroup( tr( "Additional archives for this configuration" ), strWADFilter ), 1 );
+                m_pTabs->addTab( pTextures, tr( "Textures" ) );
+
+                m_pConfigurations = new QWidget;
+                m_pConfigurations->setObjectName( "GameConfigurationPage" );
+                UseConfigurationFont( *m_pConfigurations );
+                m_pConfigurations->setWhatsThis( tr( "Select a configuration or use Edit to add, copy or remove one. "
+                                                     "Select a game data file and use its context menu to change its path or order. "
+                                                     "The RMF directory is the starting folder when opening or saving a map. "
+                                                     "Game Profiles includes engine selection and the default for new maps." ) );
+
+                auto *pSheet = new QGridLayout( m_pConfigurations );
+                pSheet->setColumnStretch( 0, 1 );
+                pSheet->setColumnStretch( 1, 1 );
+                auto fnLabel = [pSheet]( const QString &strText, QWidget *pBuddy, int iRow, int iColumn, int iSpan )
+                {
+                    auto *pControl = new QLabel( strText );
+                    pControl->setBuddy( pBuddy );
+                    pSheet->addWidget( pControl, iRow, iColumn, 1, iSpan );
+                };
+
+                m_pConfiguration = new QComboBox;
+                m_pConfiguration->setObjectName( "GameConfiguration" );
+                fnLabel( tr( "Configuration:" ), m_pConfiguration, 0, 0, 3 );
+                pSheet->addWidget( m_pConfiguration, 1, 0, 1, 2 );
+
+                auto *pManage = new QPushButton( tr( "Edit" ) );
+                pManage->setObjectName( "EditGameConfigurations" );
+                pManage->setAutoDefault( false );
+                pSheet->addWidget( pManage, 1, 2 );
+                connect( pManage, &QPushButton::clicked, this, [this]
+                         {
+                             StoreActive();
+                             auto Managed = m_Draft;
+                             CConfigurationManager Dialog( *this, Managed, m_iActive );
+
+                             if ( Dialog.exec() == QDialog::Accepted )
+                             {
+                                 m_Draft = std::move( Managed );
+                                 RebuildProfiles( Dialog.Selected() );
+                             }
+                         } );
+
+                m_pFGD = new COrderedFiles( "GameProfileFgdFiles" );
+                m_pFGD->PlaceDefinitions( *pSheet, [this]( const QString &strFile )
+                                          {
+                                              EditDefinition( strFile );
+                                          } );
+
+                auto fnFormat = [&]( const char *pszName, const QString &strCaption, const QString &strValue, int iColumn )
+                {
+                    auto *pBox = new QComboBox;
+                    pBox->setObjectName( QLatin1String( pszName ) );
+                    pBox->addItem( strValue );
+                    pBox->setEnabled( false );
+                    fnLabel( strCaption, pBox, 6, iColumn, 1 );
+                    pSheet->addWidget( pBox, 7, iColumn );
+                };
+
+                fnFormat( "GameTextureFormat", tr( "Texture Format:" ), tr( "WAD3 (HalfLife / TFC)" ), 0 );
+                fnFormat( "GameMapType", tr( "Map Type:" ), tr( "HalfLife / TFC" ), 1 );
+                m_pPointClass = new CEntityClassBox( "GameProfilePointClass", [this]
+                                                     {
+                                                         return ClassNames( FGDClassKind::Point );
+                                                     } );
+
+                fnLabel( tr( "Default PointEntity class:" ), m_pPointClass, 8, 0, 1 );
+                pSheet->addWidget( m_pPointClass, 9, 0 );
+                m_pBrushClass = new CEntityClassBox( "GameProfileBrushClass", [this]
+                                                     {
+                                                         return ClassNames( FGDClassKind::Solid );
+                                                     } );
+
+                fnLabel( tr( "Default SolidEntity class:" ), m_pBrushClass, 8, 1, 2 );
+                pSheet->addWidget( m_pBrushClass, 9, 1, 1, 2 );
+                int iDirectoryRow = 10;
+                auto fnDirectory = [&]( const QString &strCaption, const char *pszName, QString GameProfile_t::*pMember )
+                {
+                    const auto [pField, pBrowse] = PathControls( strCaption, QLatin1String( pszName ), pMember, true );
+                    fnLabel( strCaption, pField, iDirectoryRow, 0, 3 );
+                    pSheet->addWidget( pField, iDirectoryRow + 1, 0, 1, 2 );
+                    pSheet->addWidget( pBrowse, iDirectoryRow + 1, 2 );
+                    iDirectoryRow += 2;
+                };
+
+                fnDirectory( tr( "Game Executable Directory (ex: c:\\Half-Life)" ), "GameProfileGameDirectory",
+                             &GameProfile_t::strGameDirectory );
+                fnDirectory( tr( "Mod Directory (ex: C:\\Half-Life\\tfc):" ), "GameProfileModDirectory",
+                             &GameProfile_t::strModDirectory );
+                fnDirectory( tr( "Game Directory (ex: C:\\Half-Life\\valve)" ), "GameProfileBaseGameDirectory",
+                             &GameProfile_t::strBaseGameDirectory );
+                fnDirectory( tr( "RMF Directory:" ), "GameProfileRmfDirectory", &GameProfile_t::strRMFDirectory );
+                auto *pFiles = m_pFGD->model();
+                connect( pFiles, &QAbstractItemModel::rowsInserted, this, &CGameProfileDialog::InvalidateClasses );
+                connect( pFiles, &QAbstractItemModel::rowsRemoved, this, &CGameProfileDialog::InvalidateClasses );
+                connect( pFiles, &QAbstractItemModel::modelReset, this, &CGameProfileDialog::InvalidateClasses );
+                connect( pFiles, &QAbstractItemModel::dataChanged, this, &CGameProfileDialog::InvalidateClasses );
+                m_pTabs->addTab( m_pConfigurations, tr( "Game Configurations" ) );
+
+                auto *pCompilers = new QWidget;
+                pCompilers->setWhatsThis( tr( "Choose the game and compile executables for the selected configuration. "
+                                              "Run Map uses these paths and publishes the compiled BSP to the compiled maps directory." ) );
+
+                auto *pCompilerForm = new QFormLayout( pCompilers );
+                m_pBuildConfiguration = new QComboBox;
+                m_pBuildConfiguration->setObjectName( "BuildConfiguration" );
+                pCompilerForm->addRow( tr( "Configuration" ), m_pBuildConfiguration );
+                AddPath( *pCompilerForm, tr( "Game executable" ), "GameProfileExecutable", &GameProfile_t::strExecutable, false );
+
+                auto *pChooseFolder = new QPushButton( tr( "Choose Folder..." ) );
+                pChooseFolder->setObjectName( "GameProfileCompilerFolder" );
+                pChooseFolder->setToolTip( tr( "Fill the four compiler paths from an installed SDHLT, ReSDHLT, VHLT or Valve SDK suite." ) );
+                pChooseFolder->setAutoDefault( false );
+                connect( pChooseFolder, &QPushButton::clicked, this, &CGameProfileDialog::ChooseCompilerFolder );
+                pCompilerForm->addRow( tr( "Compiler suite" ), pChooseFolder );
+                m_CompilerFields = {
+                    AddPath( *pCompilerForm, tr( "CSG executable" ), "GameProfileCsg", &GameProfile_t::strCSG, false ),
+                    AddPath( *pCompilerForm, tr( "BSP executable" ), "GameProfileBsp", &GameProfile_t::strBSP, false ),
+                    AddPath( *pCompilerForm, tr( "VIS executable" ), "GameProfileVis", &GameProfile_t::strVIS, false ),
+                    AddPath( *pCompilerForm, tr( "RAD executable" ), "GameProfileRad", &GameProfile_t::strRAD, false ) };
+                AddPath( *pCompilerForm, tr( "Compiled maps directory" ), "GameProfileMapDirectory", &GameProfile_t::strMapDirectory, true );
+                m_pTabs->addTab( pCompilers, tr( "Build Programs" ) );
+
+                if ( !pOptions )
+                {
+                    auto *pProfilePage = new QWidget;
+                    auto *pProfileLayout = new QHBoxLayout( pProfilePage );
+                    auto *pColumn = new QVBoxLayout;
+                    m_pProfiles = new QListWidget;
+                    m_pProfiles->setObjectName( "GameProfileList" );
+                    pColumn->addWidget( new QLabel( tr( "Configurations" ) ) );
+                    pColumn->addWidget( m_pProfiles );
+
+                    auto *pCommands = new QHBoxLayout;
+                    auto fnButton = [&]( const QString &strText, const char *pszName, auto fnCallback )
+                    {
+                        auto *pControl = new QPushButton( strText );
+                        pControl->setObjectName( QLatin1String( pszName ) );
+                        pControl->setAutoDefault( false );
+                        pCommands->addWidget( pControl );
+                        connect( pControl, &QPushButton::clicked, this, fnCallback );
+
+                        return pControl;
+                    };
+
+                    fnButton( tr( "Add" ), "GameProfileNew", [this]
+                              {
+                                  AddProfile( false );
+                              } );
+
+                    fnButton( tr( "Copy" ), "GameProfileCopy", [this]
+                              {
+                                  AddProfile( true );
+                              } );
+
+                    m_pRemove = fnButton( tr( "Remove" ), "GameProfileDelete", [this]
+                                          {
+                                              DeleteProfile();
+                                          } );
+
+                    pColumn->addLayout( pCommands );
+                    pProfileLayout->addLayout( pColumn );
+
+                    auto *pDetails = new QFormLayout;
+                    m_pName = new QLineEdit;
+                    m_pName->setObjectName( "GameProfileName" );
+                    pDetails->addRow( tr( "Configuration name" ), m_pName );
+
+                    m_pEngine = new QComboBox;
+                    m_pEngine->setObjectName( "GameProfileEngine" );
+                    m_pEngine->addItem( tr( "GoldSrc" ), int( GameEngine::GoldSrc ) );
+                    m_pEngine->addItem( tr( "Xash3D" ), int( GameEngine::Xash3D ) );
+                    pDetails->addRow( tr( "Engine" ), m_pEngine );
+
+                    m_pDefault = new QComboBox;
+                    m_pDefault->setObjectName( "GameProfileDefault" );
+                    pDetails->addRow( tr( "Default for new maps" ), m_pDefault );
+                    pProfileLayout->addLayout( pDetails );
+                    m_pTabs->addTab( pProfilePage, tr( "Profiles" ) );
+                    m_pTabs->setCurrentWidget( pProfilePage );
+                    connect( m_pProfiles, &QListWidget::currentRowChanged, m_pConfiguration, &QComboBox::setCurrentIndex );
+                    connect( m_pDefault, &QComboBox::currentIndexChanged, this, [this]
+                             {
+                                 m_Draft.strDefaultID = m_pDefault->currentData().toString();
+                             } );
+                    connect( m_pName, &QLineEdit::textChanged, this, [this]( const QString &strName )
+                             {
+                                 if ( m_iActive >= 0 )
+                                 {
+                                     const auto strLabel = DisplayName( strName );
+                                     m_pProfiles->item( m_iActive )->setText( strLabel );
+
+                                     for ( auto *pSelector : { m_pConfiguration, m_pDefault, m_pBuildConfiguration, m_pTextureConfiguration } )
+                                         pSelector->setItemText( m_iActive, strLabel );
+                                 }
+
+                                 m_pError->hide();
+                             } );
+                }
+
+                m_pError = new QLabel;
+                m_pError->setObjectName( "GameProfileError" );
+                m_pError->setTextFormat( Qt::PlainText );
+                m_pError->setWordWrap( true );
+                m_pError->hide();
+                pLayout->addWidget( m_pError );
+
+                m_pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
+
+                if ( pOptions )
+                {
+                    m_pButtons->addButton( QDialogButtonBox::Apply );
+                    m_pButtons->addButton( QDialogButtonBox::Help );
+                    connect( m_pButtons, &QDialogButtonBox::helpRequested, this, [this]
+                             {
+                                 QMessageBox::information( this, tr( "%1 Help" ).arg( m_pTabs->tabText( m_pTabs->currentIndex() ) ),
+                                                           m_pTabs->currentWidget()->whatsThis() );
+                             } );
+                }
+
+                pLayout->addWidget( m_pButtons );
+                connect( m_pButtons, &QDialogButtonBox::accepted, this, &CGameProfileDialog::accept );
+                connect( m_pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject );
+                connect( m_pConfiguration, &QComboBox::currentIndexChanged, this, [this]( int iRow )
+                         {
+                             StoreActive();
+                             ShowProfile( iRow );
+                         } );
+
+                for ( auto *pSelector : { m_pBuildConfiguration, m_pTextureConfiguration } )
+                    connect( pSelector, &QComboBox::currentIndexChanged, m_pConfiguration, &QComboBox::setCurrentIndex );
+
+                const auto strID = m_Draft.Find( strActiveProfile ) ? strActiveProfile : m_Draft.strDefaultID;
+                const auto Initial = std::ranges::find( m_Draft.Profiles, strID, &GameProfile_t::strID );
+                RebuildProfiles( Initial == m_Draft.Profiles.end() ? 0 : int( Initial - m_Draft.Profiles.begin() ) );
+                ApplyDialogStyle( *this );
+            }
+
+            ~CGameProfileDialog() override
+            {
+                disconnect( m_pFGD->model(), nullptr, this, nullptr );
+            }
+
+            QPushButton *ApplyButton() const
+            {
+                return m_pButtons->button( QDialogButtonBox::Apply );
+            }
+
+            const GameProfiles_t &Profiles() const
+            {
+                return m_Draft;
+            }
+
+            bool OpenedDefinition() const
+            {
+                return m_bOpenedDefinition;
+            }
+
+            GameProfiles_t TakeProfiles()
+            {
+                return std::move( m_Draft );
+            }
+
+            void done( int iResult ) override
+            {
+                if ( iResult != QDialog::Accepted || Validate() )
+                    QDialog::done( iResult );
+            }
+
+            bool Validate()
+            {
+                StoreActive();
+                m_Draft.WADFiles = m_pGlobalWads->Paths();
+                QSet<QString> IDs;
+                QSet<QString> Names;
+
+                for ( int iRow = 0; iRow < m_Draft.Profiles.size(); ++iRow )
+                {
+                    const auto &Profile = m_Draft.Profiles[iRow];
+                    const auto strName = Profile.strName.toCaseFolded();
+
+                    if ( strName.isEmpty() || Names.contains( strName ) )
+                    {
+                        const int iInvalid = m_Draft.Profiles[m_iActive].strName.toCaseFolded() == strName ? m_iActive : iRow;
+                        m_pConfiguration->setCurrentIndex( iInvalid );
+
+                        if ( m_pName )
+                        {
+                            m_pTabs->setCurrentWidget( m_pTabs->widget( m_pTabs->count() - 1 ) );
+                            m_pName->setFocus();
+                        }
+
+                        ShowError( strName.isEmpty() ? tr( "Enter a name for each profile." )
+                                                     : tr( "Each profile needs a unique name. “%1” is used twice." ).arg( Profile.strName ) );
+
+                        return false;
+                    }
+
+                    if ( !ValidID( Profile.strID ) || IDs.contains( Profile.strID ) || EngineKey( Profile.Engine ).isEmpty() )
+                    {
+                        m_pConfiguration->setCurrentIndex( iRow );
+                        ShowError( tr( "This profile has an invalid identifier or engine." ) );
+
+                        return false;
+                    }
+
+                    Names.insert( strName );
+                    IDs.insert( Profile.strID );
+                }
+
+                if ( !IDs.contains( m_Draft.strDefaultID ) )
+                {
+                    ShowError( tr( "Choose a default profile for new maps." ) );
+
+                    return false;
+                }
+
+                return true;
+            }
+
+        private:
+            void InvalidateClasses()
+            {
+                m_pPointClass->InvalidateChoices();
+                m_pBrushClass->InvalidateChoices();
+            }
+
+            QStringList ClassNames( FGDClassKind KindValue )
+            {
+                StoreActive();
+                const auto ResultValue = LoadProfileClasses( m_Draft.Profiles[m_iActive] );
+                QStringList Names;
+
+                if ( const auto *pCatalog = std::get_if<FGDCatalog_t>( &ResultValue ) )
+                {
+                    for ( const auto &Entry : pCatalog->Classes )
+                        if ( Entry.KindValue == KindValue && Entry.strName != "worldspawn" )
+                            Names.append( QString::fromStdString( Entry.strName ) );
+                }
+
+                return Names;
+            }
+
+            void EditDefinition( const QString &strFile )
+            {
+                StoreActive();
+                const QFileInfo Info( m_Draft.Profiles[m_iActive].ResourcePath( strFile ) );
+
+                if ( !Info.isFile() )
+                {
+                    ShowError( tr( "Game data file was not found: %1" ).arg( Info.absoluteFilePath() ) );
+
+                    return;
+                }
+
+                const auto strPath = Info.canonicalFilePath();
+                InvalidateClasses();
+
+                if ( QFileInfo( strPath ).suffix().compare( "fgd", Qt::CaseInsensitive ) == 0 &&
+                     !QFileInfo( strPath ).isExecutable() && QDesktopServices::openUrl( QUrl::fromLocalFile( strPath ) ) )
+                {
+                    m_bOpenedDefinition = true;
+
+                    return;
+                }
+
+                const auto strEditor = QFileDialog::getOpenFileName( this, tr( "Choose a text editor for the game data file" ) );
+
+                if ( strEditor.isEmpty() )
+                    return;
+
+                if ( QProcess::startDetached( strEditor, { strPath } ) )
+                    m_bOpenedDefinition = true;
+                else
+                    ShowError( tr( "Could not start the selected text editor." ) );
+            }
+
+            QString DisplayName( const QString &strName ) const
+            {
+                const auto strTrimmed = strName.trimmed();
+
+                return strTrimmed.isEmpty() ? tr( "Unnamed profile" ) : strTrimmed;
+            }
+
+            std::pair<QLineEdit *, QPushButton *> PathControls( const QString &strLabel, const QString &strName,
+                                                                QString GameProfile_t::*pMember, bool bDirectory )
+            {
+                auto *pField = new QLineEdit;
+                pField->setObjectName( strName );
+
+                if ( pMember == &GameProfile_t::strGameDirectory || pMember == &GameProfile_t::strModDirectory || pMember == &GameProfile_t::strBaseGameDirectory )
+                    connect( pField, &QLineEdit::textChanged, this, &CGameProfileDialog::InvalidateClasses );
+
+                m_PathFields.append( { pMember, pField } );
+
+                auto *pBrowse = new QPushButton( tr( "Browse..." ) );
+                pBrowse->setObjectName( strName + "Browse" );
+                pBrowse->setAutoDefault( false );
+                connect( pBrowse, &QPushButton::clicked, this, [this, strLabel, bDirectory, pField]
+                         {
+                             const QString strInitial = pField->text();
+                             const auto strChosen = bDirectory ? QFileDialog::getExistingDirectory( this, strLabel, strInitial )
+                                                               : QFileDialog::getOpenFileName( this, strLabel, strInitial );
+
+                             if ( !strChosen.isEmpty() )
+                                 pField->setText( strChosen );
+                         } );
+
+                return { pField, pBrowse };
+            }
+
+            QLineEdit *AddPath( QFormLayout &Form, const QString &strLabel, const QString &strName, QString GameProfile_t::*pMember, bool bDirectory )
+            {
+                const auto [pField, pBrowse] = PathControls( strLabel, strName, pMember, bDirectory );
+                auto *pRow = new QHBoxLayout;
+                pRow->addWidget( pField, 1 );
+                pRow->addWidget( pBrowse );
+                Form.addRow( strLabel, pRow );
+
+                return pField;
+            }
+
+            void ChooseCompilerFolder()
+            {
+                const auto &Profile = m_Draft.Profiles[m_iActive];
+                const auto strCSG = m_CompilerFields.front()->text();
+                const auto strInitial = strCSG.isEmpty() ? Profile.strGameDirectory : QFileInfo( Profile.ResourcePath( strCSG ) ).absolutePath();
+                const auto strSelected = QFileDialog::getExistingDirectory( this, tr( "Choose a compiler folder" ), strInitial );
+
+                if ( strSelected.isEmpty() )
+                    return;
+
+                const QDir Folder( strSelected );
+                QStringList Missing;
+                auto Suites = CompilerSuites( Folder, Missing );
+
+                if ( Suites.isEmpty() )
+                    Suites = CompilerSuites( QDir( Folder.filePath( "tools" ) ), Missing );
+
+                if ( Suites.isEmpty() )
+                {
+                    ShowError( Missing.isEmpty()
+                                   ? tr( "Could not find a compiler suite in %1. Choose a folder with the SDHLT, ReSDHLT, VHLT or Valve SDK programs." ).arg( strSelected )
+                                   : tr( "The compiler suite in %1 is incomplete. Missing %2." ).arg( strSelected, Missing.join( ", " ) ) );
+
+                    return;
+                }
+
+                qsizetype iChosen = 0;
+
+                if ( Suites.size() > 1 )
+                {
+                    QStringList Labels;
+
+                    for ( const auto &Suite : Suites )
+                        Labels.append( Suite.strLabel );
+
+                    bool bAccepted = false;
+                    const auto strChoice = QInputDialog::getItem( this, tr( "Choose compiler suite" ), tr( "CSG program for the suite" ),
+                                                                  Labels, 0, false, &bAccepted );
+
+                    if ( !bAccepted )
+                        return;
+
+                    iChosen = Labels.indexOf( strChoice );
+                }
+
+                const auto &Paths = Suites.at( iChosen ).Paths;
+
+                for ( std::size_t iLoopIndex = 0; iLoopIndex < m_CompilerFields.size(); ++iLoopIndex )
+                    m_CompilerFields[iLoopIndex]->setText( Paths.at( qsizetype( iLoopIndex ) ) );
+
+                m_pError->hide();
+            }
+
+            void StoreActive()
+            {
+                if ( m_iActive < 0 )
+                    return;
+
+                auto &Profile = m_Draft.Profiles[m_iActive];
+                const auto PreviousRoots = Profile.ResourceRoots();
+
+                if ( m_pName )
+                {
+                    Profile.strName = m_pName->text().trimmed();
+                    Profile.Engine = GameEngine( m_pEngine->currentData().toInt() );
+                }
+
+                Profile.strDefaultPointClass = m_pPointClass->currentText().trimmed();
+                Profile.strDefaultBrushClass = m_pBrushClass->currentText().trimmed();
+                Profile.FGDFiles = m_pFGD->Paths();
+                Profile.WADFiles = m_pWAD->Paths();
+
+                for ( const auto &[pMember, pField] : m_PathFields )
+                    Profile.*pMember = pField->text();
+
+                if ( Profile.ResourceRoots() != PreviousRoots )
+                {
+                    AddInstalledToolWAD( Profile, m_pGlobalWads->Paths() );
+                    m_pWAD->SetPaths( Profile.WADFiles );
+                }
+            }
+
+            void ShowProfile( int iRow )
+            {
+                m_iActive = iRow;
+
+                if ( m_iActive < 0 )
+                    return;
+
+                const QSignalBlocker QuietConfiguration( m_pConfiguration );
+                const QSignalBlocker QuietBuild( m_pBuildConfiguration );
+                const QSignalBlocker QuietTextures( m_pTextureConfiguration );
+                m_pConfiguration->setCurrentIndex( iRow );
+                m_pBuildConfiguration->setCurrentIndex( iRow );
+                m_pTextureConfiguration->setCurrentIndex( iRow );
+                const auto &Profile = m_Draft.Profiles[m_iActive];
+
+                if ( m_pName )
+                {
+                    const QSignalBlocker QuietName( m_pName );
+                    const QSignalBlocker QuietList( m_pProfiles );
+                    m_pName->setText( Profile.strName );
+                    m_pEngine->setCurrentIndex( std::max( 0, m_pEngine->findData( int( Profile.Engine ) ) ) );
+                    m_pProfiles->setCurrentRow( iRow );
+                }
+
+                m_pPointClass->setEditText( Profile.strDefaultPointClass );
+                m_pBrushClass->setEditText( Profile.strDefaultBrushClass );
+                m_pFGD->SetPaths( Profile.FGDFiles );
+                m_pWAD->SetPaths( Profile.WADFiles );
+
+                for ( const auto &[pMember, pField] : m_PathFields )
+                    pField->setText( Profile.*pMember );
+            }
+
+            void RebuildProfiles( int iRow )
+            {
+                const QSignalBlocker QuietList( m_pProfiles );
+                const QSignalBlocker QuietConfiguration( m_pConfiguration );
+                const QSignalBlocker QuietDefault( m_pDefault );
+                const QSignalBlocker QuietBuild( m_pBuildConfiguration );
+                const QSignalBlocker QuietTextures( m_pTextureConfiguration );
+
+                if ( m_pProfiles )
+                    m_pProfiles->clear();
+
+                for ( auto *pSelector : { m_pConfiguration, m_pDefault, m_pBuildConfiguration, m_pTextureConfiguration } )
+                    if ( pSelector )
+                        pSelector->clear();
+
+                for ( const auto &Profile : m_Draft.Profiles )
+                {
+                    const auto strName = DisplayName( Profile.strName );
+
+                    if ( m_pProfiles )
+                        m_pProfiles->addItem( strName );
+
+                    for ( auto *pSelector : { m_pConfiguration, m_pDefault, m_pBuildConfiguration, m_pTextureConfiguration } )
+                        if ( pSelector )
+                            pSelector->addItem( strName, Profile.strID );
+                }
+
+                if ( !m_Draft.Find( m_Draft.strDefaultID ) )
+                    m_Draft.strDefaultID = m_Draft.Profiles.first().strID;
+
+                if ( m_pDefault )
+                    m_pDefault->setCurrentIndex( m_pDefault->findData( m_Draft.strDefaultID ) );
+
+                ShowProfile( iRow );
+
+                if ( m_pRemove )
+                    m_pRemove->setEnabled( m_Draft.Profiles.size() > 1 );
+            }
+
+            void AddProfile( bool bCopy )
+            {
+                StoreActive();
+                const auto strBase = bCopy ? tr( "Copy of %1" ).arg( m_Draft.Profiles[m_iActive].strName ) : tr( "New profile" );
+                QString strName = strBase;
+                int iSuffix = 2;
+
+                while ( std::ranges::any_of( m_Draft.Profiles, [&]( const GameProfile_t &Profile )
+                                             {
+                                                 return Profile.strName.compare( strName, Qt::CaseInsensitive ) == 0;
+                                             } ) )
+                    strName = tr( "%1 %2" ).arg( strBase ).arg( iSuffix++ );
+
+                const auto Engine = m_iActive >= 0 ? m_Draft.Profiles[m_iActive].Engine : GameEngine::GoldSrc;
+                auto Profile = bCopy ? m_Draft.Profiles[m_iActive] : NewProfile( {}, {}, Engine );
+                Profile.strID = QUuid::createUuid().toString( QUuid::WithoutBraces );
+                Profile.strName = strName;
+                m_Draft.Profiles.append( std::move( Profile ) );
+                RebuildProfiles( int( m_Draft.Profiles.size() - 1 ) );
+                m_pTabs->setCurrentWidget( m_pTabs->widget( m_pTabs->count() - 1 ) );
+                m_pName->selectAll();
+                m_pName->setFocus();
+            }
+
+            void DeleteProfile()
+            {
+                if ( m_iActive < 0 || m_Draft.Profiles.size() < 2 )
+                    return;
+
+                const int iRemoved = m_iActive;
+                m_Draft.Profiles.removeAt( iRemoved );
+                RebuildProfiles( std::min( iRemoved, int( m_Draft.Profiles.size() - 1 ) ) );
+                m_pError->hide();
+            }
+
+            void ShowError( const QString &strMessage )
+            {
+                m_pError->setText( strMessage );
+                m_pError->show();
+            }
+
+            GameProfiles_t m_Draft;
+            int m_iActive = -1;
+            QComboBox *m_pConfiguration{};
+            QListWidget *m_pProfiles{};
+            QComboBox *m_pDefault{};
+            QComboBox *m_pBuildConfiguration{};
+            QComboBox *m_pTextureConfiguration{};
+            QComboBox *m_pEngine{};
+            QLineEdit *m_pName{};
+            CEntityClassBox *m_pPointClass{};
+            CEntityClassBox *m_pBrushClass{};
+            bool m_bOpenedDefinition{};
+            QTabWidget *m_pTabs{};
+            QWidget *m_pConfigurations{};
+            QDialogButtonBox *m_pButtons{};
+            COrderedFiles *m_pFGD{};
+            COrderedFiles *m_pWAD{};
+            COrderedFiles *m_pGlobalWads{};
+            QPushButton *m_pRemove{};
+            QLabel *m_pError{};
+            std::array<QLineEdit *, 4> m_CompilerFields{};
+            QList<std::pair<QString GameProfile_t::*, QLineEdit *>> m_PathFields;
+        };
+    }
+
+    const GameProfile_t *GameProfiles_t::Find( const QString &strID ) const
+    {
+        const auto Item = std::ranges::find( Profiles, strID, &GameProfile_t::strID );
+
+        return Item == Profiles.end() ? nullptr : &*Item;
+    }
+
+    GameProfiles_t LoadGameProfiles( const QSettings &Settings )
+    {
+        const auto Stored = Settings.value( SETTINGS_KEY ).toMap();
+        GameProfiles_t ResultValue;
+        QSet<QString> IDs;
+        QSet<QString> Names;
+
+        for ( const auto &Value : Stored.value( "profiles" ).toList() )
+        {
+            const auto Record = Value.toMap();
+            GameProfile_t Profile;
+
+            for ( const auto &Field : TEXT_FIELDS )
+                Profile.*Field.pMember = Record.value( QLatin1String( Field.pszKey ) ).toString();
+
+            if ( !Record.contains( "rmfDirectory" ) )
+                Profile.strRMFDirectory = Profile.strMapDirectory;
+
+            Profile.strName = Profile.strName.trimmed();
+            const auto strName = Profile.strName.toCaseFolded();
+            const auto strEngine = Record.value( "engine" ).toString();
+
+            if ( !ValidID( Profile.strID ) || IDs.contains( Profile.strID ) || strName.isEmpty() || Names.contains( strName ) || ( strEngine != "goldsrc" && strEngine != "xash3d" ) )
+                continue;
+
+            Profile.Engine = strEngine == "xash3d" ? GameEngine::Xash3D : GameEngine::GoldSrc;
+            Profile.FGDFiles = Record.value( "fgdFiles" ).toStringList();
+            Profile.WADFiles = Record.value( "wadFiles" ).toStringList();
+
+            if ( !Record.contains( "toolWadInitialized" ) )
+                AddInstalledToolWAD( Profile, Stored.value( "wadFiles" ).toStringList() );
+
+            IDs.insert( Profile.strID );
+            Names.insert( strName );
+            ResultValue.Profiles.append( std::move( Profile ) );
+        }
+
+        if ( ResultValue.Profiles.isEmpty() )
+            ResultValue = Defaults();
+        else
+            ResultValue.strDefaultID = Stored.value( "defaultId" ).toString();
+
+        ResultValue.WADFiles = Stored.value( "wadFiles" ).toStringList();
+
+        if ( !ResultValue.Find( ResultValue.strDefaultID ) )
+            ResultValue.strDefaultID = ResultValue.Profiles.first().strID;
+
+        return ResultValue;
+    }
+
+    void SaveGameProfiles( QSettings &Settings, const GameProfiles_t &Profiles )
+    {
+        QVariantList Entries;
+        Entries.reserve( Profiles.Profiles.size() );
+
+        for ( const auto &Profile : Profiles.Profiles )
+        {
+            QVariantMap Entry;
+
+            for ( const auto &Field : TEXT_FIELDS )
+                Entry.insert( QLatin1String( Field.pszKey ), Profile.*Field.pMember );
+
+            Entry.insert( "engine", EngineKey( Profile.Engine ) );
+            Entry.insert( "fgdFiles", Profile.FGDFiles );
+            Entry.insert( "wadFiles", Profile.WADFiles );
+            Entry.insert( "toolWadInitialized", true );
+            Entries.append( Entry );
+        }
+
+        Settings.setValue( SETTINGS_KEY, QVariantMap{ { "defaultId", Profiles.strDefaultID }, { "profiles", Entries }, { "wadFiles", Profiles.WADFiles } } );
+    }
+
+    bool EditGameProfiles( QWidget &Parent, GameProfiles_t &Profiles )
+    {
+        CGameProfileDialog Dialog( Parent, Profiles );
+
+        if ( Dialog.exec() != QDialog::Accepted )
+            return false;
+
+        Profiles = Dialog.TakeProfiles();
+
+        return true;
+    }
+
+    void EditOptions( QWidget &Parent, EditorOptions_t &Options, GameProfiles_t &Profiles, const QString &strActiveProfile,
+                      const std::function<void( bool )> &fnApplied )
+    {
+        auto Draft = Options;
+        CGameProfileDialog Dialog( Parent, Profiles, &Draft, strActiveProfile );
+        auto fnCommit = [&]
+        {
+            const bool bChangedProfiles = Profiles != Dialog.Profiles();
+            Options = Draft;
+            Profiles = Dialog.Profiles();
+            fnApplied( bChangedProfiles || Dialog.OpenedDefinition() );
+        };
+
+        QObject::connect( Dialog.ApplyButton(), &QPushButton::clicked, &Dialog, [&]
+                          {
+                              if ( Dialog.Validate() )
+                                  fnCommit();
+                          } );
+
+        if ( Dialog.exec() == QDialog::Accepted )
+            fnCommit();
+    }
+}

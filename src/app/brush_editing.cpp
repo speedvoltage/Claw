@@ -1,0 +1,1718 @@
+#include "brush_editing.h"
+
+#include "map_organization.h"
+#include "entity_editing.h"
+#include "io/prefab.h"
+
+#include <QPainter>
+#include <QPainterPath>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
+#include <numbers>
+
+namespace pble
+{
+    namespace
+    {
+        using Component = double Vec3::*;
+
+        struct Axes_t
+        {
+            Component pRight;
+            Component pUp;
+            Component pDepth;
+        };
+
+        Axes_t Axes( Projection ProjectionValue )
+        {
+            switch ( ProjectionValue )
+            {
+            case Projection::Front:
+                return { &Vec3::dblY, &Vec3::dblZ, &Vec3::dblX };
+            case Projection::Side:
+                return { &Vec3::dblX, &Vec3::dblZ, &Vec3::dblY };
+            default:
+                return { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ };
+            }
+        }
+
+        Vec3 PointAt( const ViewState_t &View, QSize Size, QPointF Pixel )
+        {
+            const auto vecWorld = View.WorldAt( Pixel, Size );
+
+            return { vecWorld.x(), vecWorld.y(), vecWorld.z() };
+        }
+
+        Bounds_t Between( Vec3 vecA, Vec3 vecB )
+        {
+            return { { std::min( vecA.dblX, vecB.dblX ), std::min( vecA.dblY, vecB.dblY ), std::min( vecA.dblZ, vecB.dblZ ) },
+                     { std::max( vecA.dblX, vecB.dblX ), std::max( vecA.dblY, vecB.dblY ), std::max( vecA.dblZ, vecB.dblZ ) } };
+        }
+
+        void Include( std::optional<Bounds_t> &Bounds, Vec3 vecPoint )
+        {
+            if ( !Bounds )
+            {
+                Bounds = Bounds_t{ vecPoint, vecPoint };
+            }
+            else
+            {
+                Bounds->vecMins = Between( Bounds->vecMins, vecPoint ).vecMins;
+                Bounds->vecMaxs = Between( Bounds->vecMaxs, vecPoint ).vecMaxs;
+            }
+        }
+
+        bool ProjectedInside( Vec3 vecP, const Bounds_t &Box, Axes_t Frame )
+        {
+            return vecP.*Frame.pRight >= Box.vecMins.*Frame.pRight && vecP.*Frame.pRight <= Box.vecMaxs.*Frame.pRight && vecP.*Frame.pUp >= Box.vecMins.*Frame.pUp && vecP.*Frame.pUp <= Box.vecMaxs.*Frame.pUp;
+        }
+
+        bool ProjectedOverlap( const Bounds_t &A, const Bounds_t &B, Axes_t Frame )
+        {
+            for ( auto pAxis : { Frame.pRight, Frame.pUp } )
+                if ( A.vecMaxs.*pAxis < B.vecMins.*pAxis || A.vecMins.*pAxis > B.vecMaxs.*pAxis )
+                    return false;
+
+            return true;
+        }
+
+        bool Intersects( const CBrush &Brush, const Bounds_t &Box, Axes_t Frame )
+        {
+            if ( !ProjectedOverlap( Brush.Bounds(), Box, Frame ) )
+                return false;
+
+            const auto &Vertices = Brush.Vertices();
+
+            if ( std::ranges::any_of( Vertices, [&]( Vec3 vecP )
+                                      {
+                                          return ProjectedInside( vecP, Box, Frame );
+                                      } ) )
+                return true;
+
+            const Vec3 vecCenter = ( Box.vecMins + Box.vecMaxs ) * 0.5;
+            const Vec3 vecHalf = ( Box.vecMaxs - Box.vecMins ) * 0.5;
+
+            for ( const auto &Face : Brush.Faces() )
+            {
+                for ( std::size_t iLoopIndex = 0; iLoopIndex < Face.Winding.size(); ++iLoopIndex )
+                {
+                    const auto vecEdge = Vertices[Face.Winding[( iLoopIndex + 1 ) % Face.Winding.size()]] - Vertices[Face.Winding[iLoopIndex]];
+                    const double dblX = -( vecEdge.*Frame.pUp );
+                    const double dblY = vecEdge.*Frame.pRight;
+                    const double dblRadius = std::abs( dblX ) * vecHalf.*Frame.pRight + std::abs( dblY ) * vecHalf.*Frame.pUp;
+                    const auto fnDistance = [&]( Vec3 vecP )
+                    {
+                        return dblX * ( vecP.*Frame.pRight - vecCenter.*Frame.pRight ) + dblY * ( vecP.*Frame.pUp - vecCenter.*Frame.pUp );
+                    };
+
+                    if ( std::ranges::all_of( Vertices, [&]( Vec3 vecP )
+                                              {
+                                                  return fnDistance( vecP ) > dblRadius;
+                                              } ) ||
+                         std::ranges::all_of( Vertices, [&]( Vec3 vecP )
+                                              {
+                                                  return fnDistance( vecP ) < -dblRadius;
+                                              } ) )
+                        return false;
+                }
+            }
+
+            return true;
+        }
+
+        double Aligned( double dblValue, const ViewState_t &View, Qt::KeyboardModifiers Modifiers )
+        {
+            return Modifiers.testFlag( Qt::AltModifier ) ? dblValue : View.SnapCoordinate( dblValue );
+        }
+
+        Qt::CursorShape ResizeDirection( double dblRight, double dblUp )
+        {
+            if ( dblRight == 0 )
+                return Qt::SizeVerCursor;
+
+            if ( dblUp == 0 )
+                return Qt::SizeHorCursor;
+
+            return ( dblRight > 0 ) == ( dblUp > 0 ) ? Qt::SizeBDiagCursor : Qt::SizeFDiagCursor;
+        }
+
+        QCursor MakeRotationCursor( int iRight, int iUp )
+        {
+            QPixmap Image( 64, 64 );
+            Image.setDevicePixelRatio( 2 );
+            Image.fill( Qt::transparent );
+
+            QPainter Painter( &Image );
+            Painter.setRenderHint( QPainter::Antialiasing );
+            Painter.translate( 16, 16 );
+            Painter.scale( iRight, iUp );
+
+            QPainterPath Arrow;
+            Arrow.moveTo( -11, -5 );
+            Arrow.cubicTo( -1, -5, 6, 2, 6, 12 );
+            Arrow.moveTo( -7, -9 );
+            Arrow.lineTo( -11, -5 );
+            Arrow.lineTo( -7, -1 );
+            Arrow.moveTo( 2, 8 );
+            Arrow.lineTo( 6, 12 );
+            Arrow.lineTo( 10, 8 );
+
+            for ( const auto &Pen : { QPen( Qt::white, 4.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin ),
+                                      QPen( Qt::black, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin ) } )
+            {
+                Painter.setPen( Pen );
+                Painter.drawPath( Arrow );
+            }
+
+            Painter.end();
+
+            return QCursor( Image, 16, 16 );
+        }
+
+        QCursor HandleCursor( HandleMode Mode, const EditHandle_t &Handle )
+        {
+            if ( Mode == HandleMode::Resize )
+                return QCursor( ResizeDirection( Handle.iHorizontal, Handle.iVertical ) );
+
+            if ( Mode == HandleMode::Shear )
+                return QCursor( Handle.iHorizontal ? Qt::SizeVerCursor : Qt::SizeHorCursor );
+
+            static const std::array Cursors{ MakeRotationCursor( -1, -1 ), MakeRotationCursor( 1, -1 ),
+                                             MakeRotationCursor( -1, 1 ), MakeRotationCursor( 1, 1 ) };
+
+            return Cursors[( Handle.iVertical > 0 ? 2 : 0 ) + ( Handle.iHorizontal > 0 ? 1 : 0 )];
+        }
+
+        Vec3 &Basis( BrushTransform_t &Transform, Component pComponent )
+        {
+            if ( pComponent == &Vec3::dblX )
+                return Transform.vecXAxis;
+
+            return pComponent == &Vec3::dblY ? Transform.vecYAxis : Transform.vecZAxis;
+        }
+    }
+
+    QCursor SelectionMoveCursor( qreal dblDevicePixelRatio )
+    {
+        const int iPixels = std::max( 1, qRound( 32 * dblDevicePixelRatio ) );
+        static std::map<int, QCursor> Cursors;
+
+        if ( const auto It = Cursors.find( iPixels ); It != Cursors.end() )
+            return It->second;
+
+        QPixmap Image( iPixels, iPixels );
+        Image.setDevicePixelRatio( iPixels / 32.0 );
+        Image.fill( Qt::transparent );
+        QPainter Painter( &Image );
+        const auto fnCross = [&]( int iArm, int nWidth, QColor Color )
+        {
+            Painter.fillRect( 16 - iArm, 16 - nWidth, 2 * iArm + 1, 2 * nWidth + 1, Color );
+            Painter.fillRect( 16 - nWidth, 16 - iArm, 2 * nWidth + 1, 2 * iArm + 1, Color );
+        };
+
+        fnCross( 6, 2, Qt::black );
+        fnCross( 5, 1, Qt::white );
+        Painter.end();
+
+        return Cursors.emplace( iPixels, QCursor( Image, 16, 16 ) ).first->second;
+    }
+
+    BrushEditing::BrushEditing( CDocument &Document, std::function<Bounds_t( const MapEntity_t & )> fnPointBounds, EntityLinkSchema fnLinkSchema,
+                                std::function<bool( const MapEntity_t & )> fnPointScalable )
+        : m_Document( Document ), m_fnPointBounds( std::move( fnPointBounds ) ), m_fnLinkSchema( std::move( fnLinkSchema ) ),
+          m_fnPointScalable( std::move( fnPointScalable ) ), m_SeenVersion( Document.Version() )
+    {
+        connect( this, &BrushEditing::changed, this, &BrushEditing::RebuildGeometryOverlay );
+    }
+
+    std::optional<Bounds_t> BrushEditing::SelectedBrushBounds( bool bVisibleOnly, const BrushTransform_t *pTransform ) const
+    {
+        std::optional<Bounds_t> ResultValue;
+
+        for ( auto ID : m_Selection )
+        {
+            if ( bVisibleOnly && m_HiddenBrushes.contains( ID ) )
+                continue;
+
+            if ( const auto *pBrush = m_Document.FindBrush( ID ) )
+            {
+                if ( pTransform )
+                {
+                    for ( auto vecPoint : pBrush->Vertices() )
+                        Include( ResultValue, pTransform->Apply( vecPoint ) );
+                }
+                else
+                {
+                    Include( ResultValue, pBrush->Bounds().vecMins );
+                    Include( ResultValue, pBrush->Bounds().vecMaxs );
+                }
+            }
+        }
+
+        return ResultValue;
+    }
+
+    std::optional<BrushTransform_t> BrushEditing::PointRotationPreview() const
+    {
+        if ( m_PointSelection.empty() || !m_Gesture || m_Gesture->ActionValue != Action::Rotate ||
+             m_Gesture->Target != OverlayKind::Selection || !m_Overlay.bDragging )
+            return {};
+
+        return m_Overlay.Transform;
+    }
+
+    std::optional<Bounds_t> BrushEditing::SelectionBounds() const
+    {
+        return ObjectBounds( false );
+    }
+
+    std::optional<Bounds_t> BrushEditing::SelectionGridBounds( const ViewState_t &View ) const
+    {
+        const auto ToGrid = View.WorldToGrid();
+        const auto Transform = m_Overlay.Transform && m_Overlay.bDragging ? m_Overlay.Transform->Then( ToGrid ) : ToGrid;
+        auto Box = SelectedBrushBounds( true, &Transform );
+
+        if ( View.pPointEntities )
+            for ( const auto &Point : View.pPointEntities->Points )
+                if ( Point.bSelected )
+                {
+                    const auto vecP = m_Overlay.Transform && m_Overlay.bDragging ? m_Overlay.Transform->Apply( Point.vecOrigin ) : Point.vecOrigin;
+                    const auto Bounds = View.GridBounds( Point.BoundsAt( vecP ) );
+                    Include( Box, Bounds.vecMins );
+                    Include( Box, Bounds.vecMaxs );
+                }
+
+        return Box;
+    }
+
+    Bounds_t BrushEditing::PointBounds( const MapEntity_t &Entity ) const
+    {
+        if ( m_fnPointBounds )
+            return m_fnPointBounds( Entity );
+
+        const auto vecOrigin = EntityOrigin( Entity ).value_or( Vec3{} );
+
+        return { vecOrigin + DEFAULT_POINT_ENTITY_BOUNDS.vecMins, vecOrigin + DEFAULT_POINT_ENTITY_BOUNDS.vecMaxs };
+    }
+
+    std::optional<Bounds_t> BrushEditing::ObjectBounds( bool bVisibleOnly, const BrushTransform_t *pTransform ) const
+    {
+        auto ResultValue = SelectedBrushBounds( bVisibleOnly, pTransform );
+
+        if ( m_Tool == ViewTool::Selection )
+            for ( const auto ID : m_PointSelection )
+                if ( const auto *pEntity = m_Document.FindEntity( ID ) )
+                {
+                    const auto Box = PointBounds( *pEntity );
+                    const auto vecOrigin = EntityOrigin( *pEntity ).value_or( Vec3{} );
+                    const auto vecDelta = pTransform ? pTransform->Apply( vecOrigin ) - vecOrigin : Vec3{};
+                    Include( ResultValue, Box.vecMins + vecDelta );
+                    Include( ResultValue, Box.vecMaxs + vecDelta );
+                }
+
+        return ResultValue;
+    }
+
+    void BrushEditing::RestoreSelectionOverlay( HandleMode Mode )
+    {
+        m_Overlay = {};
+        m_Overlay.Bounds = ObjectBounds( true );
+
+        if ( m_Overlay.Bounds )
+            m_Overlay.KindValue = OverlayKind::Selection;
+
+        m_Overlay.Handles = Mode;
+    }
+
+    void BrushEditing::RememberBlockReference( MapMemberID Member )
+    {
+        m_BlockReference.Member = Member;
+        RefreshBlockReference();
+    }
+
+    std::optional<Bounds_t> BrushEditing::BlockReferenceGridBounds( const ViewState_t &View ) const
+    {
+        if ( !View.OrthoWorkplane || !m_BlockReference.Bounds )
+            return m_BlockReference.Bounds;
+
+        if ( m_BlockReference.Member )
+        {
+            if ( const auto *pID = std::get_if<ObjectID_t>( &*m_BlockReference.Member ) )
+                if ( const auto *pBrush = m_Document.FindBrush( *pID ); pBrush && pBrush->Bounds() == *m_BlockReference.Bounds )
+                {
+                    std::optional<Bounds_t> Bounds;
+
+                    for ( const auto vecVertex : pBrush->Vertices() )
+                        Include( Bounds, View.GridCoordinates( vecVertex ) );
+
+                    return Bounds;
+                }
+        }
+        else if ( const auto Selected = SelectionGridBounds( View ) )
+        {
+            return Selected;
+        }
+
+        return View.GridBounds( *m_BlockReference.Bounds );
+    }
+
+    void BrushEditing::RefreshBlockReference()
+    {
+        if ( m_BlockReference.Member )
+        {
+            if ( const auto *pID = std::get_if<ObjectID_t>( &*m_BlockReference.Member ) )
+            {
+                if ( const auto *pBrush = m_Document.FindBrush( *pID ); pBrush && m_Selection.contains( *pID ) )
+                {
+                    m_BlockReference.Bounds = pBrush->Bounds();
+
+                    return;
+                }
+            }
+            else
+            {
+                const auto Point = std::get<EntityId>( *m_BlockReference.Member );
+
+                if ( const auto *pEntity = m_Document.FindEntity( Point ); pEntity && m_PointSelection.contains( Point ) )
+                {
+                    m_BlockReference.Bounds = PointBounds( *pEntity );
+
+                    return;
+                }
+            }
+
+            return;
+        }
+
+        auto Bounds = SelectedBrushBounds( false );
+
+        for ( const auto ID : m_PointSelection )
+            if ( const auto *pEntity = m_Document.FindEntity( ID ) )
+            {
+                const auto Box = PointBounds( *pEntity );
+                Include( Bounds, Box.vecMins );
+                Include( Bounds, Box.vecMaxs );
+            }
+
+        if ( Bounds )
+            m_BlockReference.Bounds = Bounds;
+    }
+
+    void BrushEditing::SetSelection( std::set<ObjectID_t> SelectionValue, bool bAdditive, std::optional<std::set<EntityId>> Points )
+    {
+        std::erase_if( SelectionValue, [this]( ObjectID_t ID )
+                       {
+                           return !m_Document.FindBrush( ID );
+                       } );
+
+        if ( SelectionValue == m_Selection && ( !Points || *Points == m_PointSelection ) && !PointerDown() && !HasDraft() && !HasGeometryDraft() )
+            return;
+
+        if ( !std::ranges::includes( m_Selection, SelectionValue ) ||
+             ( m_Overlay.KindValue == OverlayKind::Marquee && ( !SelectionValue.empty() || ( Points && !Points->empty() ) ) ) )
+            m_BlockReference.Member.reset();
+
+        if ( m_Selection != SelectionValue || ( Points && *Points != m_PointSelection ) )
+            m_CustomPivot.reset();
+
+        m_Selection = std::move( SelectionValue );
+
+        if ( Points )
+            m_PointSelection = std::move( *Points );
+
+        RefreshBlockReference();
+        m_bSelectionWasAdditive = bAdditive;
+        m_Gesture.reset();
+        ResetGeometryDraft( m_Tool == ViewTool::Vertex );
+        ClearHitCycle();
+        RestoreSelectionOverlay();
+
+        if ( Points )
+            emit objectSelectionChanged();
+
+        emit changed();
+    }
+
+    std::optional<Vec3> BrushEditing::Pivot() const
+    {
+        if ( !HasObjectSelection() )
+            return {};
+
+        if ( m_bPivotEditing && m_CustomPivot )
+            return m_CustomPivot;
+
+        if ( m_Selection.empty() && m_PointSelection.size() == 1 )
+            if ( const auto *pEntity = m_Document.FindEntity( *m_PointSelection.begin() ) )
+                return EntityOrigin( *pEntity );
+
+        auto Bounds = SelectedBrushBounds( false );
+
+        for ( const auto ID : m_PointSelection )
+            if ( const auto *pEntity = m_Document.FindEntity( ID ) )
+            {
+                if ( m_fnPointBounds )
+                {
+                    const auto Point = m_fnPointBounds( *pEntity );
+                    Include( Bounds, Point.vecMins );
+                    Include( Bounds, Point.vecMaxs );
+                }
+                else if ( const auto Origin = EntityOrigin( *pEntity ) )
+                {
+                    Include( Bounds, *Origin );
+                }
+            }
+
+        return Bounds ? std::optional{ ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5 } : std::nullopt;
+    }
+
+    void BrushEditing::SetPivotEditing( bool bEnabled )
+    {
+        m_bPivotEditing = bEnabled && HasObjectSelection();
+
+        emit changed();
+    }
+
+    void BrushEditing::SetPivot( std::optional<Vec3> Point )
+    {
+        if ( Point && ( !IsFinite( *Point ) || !HasObjectSelection() ) )
+            return;
+
+        m_CustomPivot = Point;
+
+        emit changed();
+    }
+
+    bool BrushEditing::PlacePivot( const ViewState_t &View, QSize Size, QPointF Pixel, bool bSnap )
+    {
+        const auto Current = Pivot();
+
+        if ( !m_bPivotEditing || !Current )
+            return false;
+
+        if ( View.ProjectionValue == Projection::Camera )
+            return false;
+
+        const auto Frame = Axes( View.ProjectionValue );
+        auto vecPosition = View.GridCoordinates( PointAt( View, Size, Pixel ) );
+
+        if ( bSnap )
+        {
+            vecPosition.*Frame.pRight = View.SnapCoordinate( vecPosition.*Frame.pRight );
+            vecPosition.*Frame.pUp = View.SnapCoordinate( vecPosition.*Frame.pUp );
+            double dblNearest = 6;
+            const auto fnCandidate = [&]( Vec3 vecVertex )
+            {
+                const auto Displacement = View.ScreenAt( { float( vecVertex.dblX ), float( vecVertex.dblY ), float( vecVertex.dblZ ) }, Size ) - Pixel;
+                const double dblDistance = std::hypot( Displacement.x(), Displacement.y() );
+
+                if ( dblDistance < dblNearest )
+                {
+                    dblNearest = dblDistance;
+                    vecPosition = View.GridCoordinates( vecVertex );
+                }
+            };
+
+            for ( const auto &[ID, Brush] : m_Document.Brushes() )
+                if ( !View.HiddenBrushes.contains( ID ) && View.InOrthoPickBounds( Brush.Bounds(), Pixel, Size ) )
+                    for ( const auto vecVertex : Brush.Vertices() )
+                        fnCandidate( vecVertex );
+
+            if ( View.pPointEntities )
+                for ( const auto &Entity : View.pPointEntities->Points )
+                    fnCandidate( Entity.vecOrigin );
+        }
+
+        vecPosition.*Frame.pDepth = View.GridCoordinates( *Current ).*Frame.pDepth;
+        SetPivot( View.GridPosition( vecPosition ) );
+
+        return true;
+    }
+
+    void BrushEditing::SetIgnoreGroups( bool bEnabled )
+    {
+        SetSelectionLevel( bEnabled ? SelectionLevel::Solids : SelectionLevel::Groups );
+    }
+
+    void BrushEditing::SetSelectionLevel( SelectionLevel Level )
+    {
+        if ( m_SelectionLevel != Level )
+        {
+            Cancel();
+            m_SelectionLevel = Level;
+
+            emit changed( false );
+        }
+    }
+
+    void BrushEditing::SetObjectSelection( std::set<ObjectID_t> Brushes, const std::set<EntityId> &Points )
+    {
+        if ( Brushes != m_Selection || Points != m_PointSelection )
+            m_CustomPivot.reset();
+
+        if ( !std::ranges::includes( m_PointSelection, Points ) )
+        {
+            const auto *pPicked = m_BlockReference.Member ? std::get_if<ObjectID_t>( &*m_BlockReference.Member ) : nullptr;
+            const auto Group = pPicked && Brushes.contains( *pPicked ) ? m_Document.GroupOf( *pPicked ) : std::nullopt;
+
+            if ( !Group || !std::ranges::all_of( Points, [&]( EntityId ID )
+                                                 {
+                                                     return m_PointSelection.contains( ID ) || m_Document.GroupOf( ID ) == Group;
+                                                 } ) )
+                m_BlockReference.Member.reset();
+        }
+
+        if ( m_Selection != Brushes )
+        {
+            m_PointSelection = Points;
+            SetSelection( std::move( Brushes ) );
+
+            return;
+        }
+
+        if ( m_PointSelection == Points )
+            return;
+
+        m_PointSelection = Points;
+        RefreshBlockReference();
+
+        if ( ( m_Overlay.KindValue == OverlayKind::Selection || m_Overlay.KindValue == OverlayKind::None ) && !m_Overlay.bDragging )
+            RestoreSelectionOverlay( m_Overlay.Handles );
+
+        emit changed();
+    }
+
+    void BrushEditing::PreviewGroupTranslation( std::optional<Vec3> Delta )
+    {
+        RestoreSelectionOverlay( m_Overlay.Handles );
+
+        if ( Delta && !m_Selection.empty() )
+        {
+            m_Overlay.Transform = BrushTransform_t::Translation( *Delta );
+            m_Overlay.Bounds = ObjectBounds( true, &*m_Overlay.Transform );
+            m_Overlay.bDragging = true;
+        }
+
+        emit changed();
+    }
+
+    void BrushEditing::FinishCommit( const EditResult &ResultValue, bool bSelectAdded )
+    {
+        if ( bSelectAdded )
+        {
+            m_CustomPivot.reset();
+            m_BlockReference.Member.reset();
+            m_bSelectionWasAdditive = false;
+            m_Selection.clear();
+
+            for ( const auto &Change : ResultValue.Changes )
+                if ( !Change.BeforeBounds && Change.AfterBounds )
+                    m_Selection.insert( Change.ID );
+        }
+
+        m_Gesture.reset();
+        ResetGeometryDraft();
+
+        if ( std::erase_if( m_Selection, [this]( ObjectID_t ID )
+                            {
+                                return !m_Document.FindBrush( ID );
+                            } ) )
+            m_CustomPivot.reset();
+
+        PublishGeometryCommit( ResultValue );
+    }
+
+    void BrushEditing::PublishGeometryCommit( const EditResult &ResultValue )
+    {
+        m_SeenVersion = ResultValue.Version;
+        RefreshBlockReference();
+        ClearHitCycle();
+
+        if ( !m_VertexScale || m_Overlay.KindValue != OverlayKind::Marquee )
+            RestoreSelectionOverlay( m_Overlay.Handles );
+
+        emit committed( ResultValue );
+        emit changed();
+    }
+
+    std::optional<EditResult> BrushEditing::TransformSelection( const BrushTransform_t &Transform, bool bCopy, bool bKeepGroup,
+                                                                std::optional<HandleMode> PointHandle )
+    {
+        if ( !bCopy && Transform == BrushTransform_t{} )
+            return {};
+
+        const bool bResizing = std::abs( Dot( Transform.vecXAxis, Transform.vecXAxis ) - 1 ) > 1e-10 ||
+                               std::abs( Dot( Transform.vecYAxis, Transform.vecYAxis ) - 1 ) > 1e-10 ||
+                               std::abs( Dot( Transform.vecZAxis, Transform.vecZAxis ) - 1 ) > 1e-10;
+        const bool bLockProjection = bResizing ? m_bScaleTextureLock : m_bTextureLock;
+
+        if ( bCopy )
+        {
+            auto ResultValue = DuplicateSelection( m_Document, m_Selection, m_PointSelection, Transform, bLockProjection, bKeepGroup, m_fnLinkSchema );
+
+            if ( ResultValue )
+            {
+                FinishCommit( *ResultValue, true );
+
+                emit selectedPointCopies( ResultValue->AddedEntities );
+            }
+
+            return ResultValue;
+        }
+
+        auto Edit = m_Document.BeginEdit();
+        std::map<ObjectID_t, BrushTransform_t> BrushTransforms;
+
+        for ( auto ID : m_Selection )
+        {
+            const auto *pBrush = m_Document.FindBrush( ID );
+
+            if ( !pBrush )
+                return {};
+
+            auto ResultValue = pBrush->Transformed( Transform, bLockProjection, bResizing && m_bScaleTextureLock );
+
+            if ( !ResultValue )
+                return {};
+
+            Edit.Replace( ID, std::move( *ResultValue ) );
+
+            if ( m_Document.OwnerOf( ID ) )
+                BrushTransforms.emplace( ID, Transform );
+        }
+
+        std::map<EntityId, MapEntity_t> Entities;
+
+        for ( const auto ID : m_PointSelection )
+        {
+            const auto *pEntity = m_Document.FindEntity( ID );
+            const auto Origin = pEntity ? EntityOrigin( *pEntity ) : std::nullopt;
+
+            if ( !Origin || !pEntity->IsPoint() )
+                return {};
+
+            auto &Changed = Entities.emplace( ID, *pEntity ).first->second;
+            const auto vecDestination = Transform.Apply( *Origin );
+
+            if ( vecDestination != *Origin && !SetEntityOrigin( Changed, vecDestination ) )
+                return {};
+
+            if ( PointHandle )
+                TransformPointHandle( Changed, Transform, *PointHandle );
+        }
+
+        if ( !StageEntityTransforms( m_Document, Edit, BrushTransforms, std::move( Entities ) ) )
+            return {};
+
+        auto ResultValue = m_Document.Commit( Edit );
+
+        if ( ResultValue )
+        {
+            if ( m_CustomPivot )
+                m_CustomPivot = Transform.Apply( *m_CustomPivot );
+
+            FinishCommit( *ResultValue, false );
+        }
+
+        return ResultValue;
+    }
+
+    void BrushEditing::Reconcile( const EditResult &ResultValue )
+    {
+        if ( m_SeenVersion == m_Document.Version() || ResultValue.Version.iDocumentID != m_SeenVersion.iDocumentID )
+            return;
+
+        ReconcileDocumentVersion();
+    }
+
+    void BrushEditing::ReconcileDocumentVersion()
+    {
+        m_SeenVersion = m_Document.Version();
+        m_Gesture.reset();
+        ResetGeometryDraft();
+        ClearHitCycle();
+        std::erase_if( m_Selection, [this]( ObjectID_t ID )
+                       {
+                           return !m_Document.FindBrush( ID );
+                       } );
+
+        RefreshBlockReference();
+        RestoreSelectionOverlay( m_Overlay.Handles );
+
+        emit changed();
+    }
+
+    void BrushEditing::ReconcileVisibility( const std::set<ObjectID_t> &Hidden )
+    {
+        if ( m_HiddenBrushes == Hidden )
+            return;
+
+        m_HiddenBrushes = Hidden;
+        ClearHitCycle();
+        const auto fnIsHidden = [&]( ObjectID_t ID )
+        {
+            return Hidden.contains( ID );
+        };
+
+        if ( m_Gesture )
+        {
+            if ( std::erase_if( m_Gesture->PreviousSelection, fnIsHidden ) )
+                ResetGeometryDraft();
+
+            Cancel();
+        }
+        else if ( std::erase_if( m_Selection, fnIsHidden ) )
+        {
+            RefreshBlockReference();
+            ResetGeometryDraft();
+            RestoreSelectionOverlay( m_Overlay.Handles );
+
+            emit changed();
+        }
+        else if ( !m_Selection.empty() && m_Tool == ViewTool::Selection && !HasDraft() )
+        {
+            RestoreSelectionOverlay( m_Overlay.Handles );
+
+            emit changed();
+        }
+        else if ( m_Tool == ViewTool::Vertex && !m_Selection.empty() )
+        {
+            emit changed();
+        }
+    }
+
+    bool BrushEditing::HasDraft() const
+    {
+        return m_Overlay.KindValue == OverlayKind::Block || m_Overlay.KindValue == OverlayKind::Marquee;
+    }
+
+    void BrushEditing::SetTool( ViewTool Tool )
+    {
+        if ( Tool == m_Tool )
+            return;
+
+        m_bPivotEditing = false;
+
+        if ( m_Tool == ViewTool::Block )
+        {
+            Deactivate();
+
+            if ( m_Overlay.KindValue == OverlayKind::Block )
+                m_SuspendedBlock = m_Overlay;
+        }
+
+        m_bPickingWorkplane = false;
+        m_Tool = Tool;
+        Cancel();
+
+        if ( Tool == ViewTool::Block && m_SuspendedBlock )
+            m_Overlay = *std::exchange( m_SuspendedBlock, std::nullopt );
+
+        emit changed();
+    }
+
+    void BrushEditing::Deactivate()
+    {
+        if ( m_VertexScale )
+            EndVertexScale();
+
+        if ( m_Tool != ViewTool::Block )
+            Cancel();
+        else if ( m_Gesture )
+            CancelPointerGesture();
+    }
+
+    void BrushEditing::Cancel()
+    {
+        ClearHitCycle();
+
+        if ( !PointerDown() && !HasDraft() && !HasGeometryDraft() )
+            return;
+
+        auto Mode = m_Overlay.Handles;
+        const bool bVertexMarquee = m_Tool == ViewTool::Vertex &&
+                                    ( m_Overlay.KindValue == OverlayKind::Marquee || ( m_Gesture && m_Gesture->Target == OverlayKind::Marquee ) );
+
+        if ( m_Gesture )
+        {
+            m_Selection = std::move( m_Gesture->PreviousSelection );
+            m_BlockReference = m_Gesture->PreviousBlockReference;
+            Mode = m_Gesture->PreviousOverlay.Handles;
+            m_Gesture.reset();
+        }
+
+        if ( !bVertexMarquee )
+            ResetGeometryDraft();
+
+        RestoreSelectionOverlay( Mode );
+
+        emit changed();
+    }
+
+    void BrushEditing::ClearHitCycle()
+    {
+        m_pHitView = nullptr;
+        m_Hits.clear();
+    }
+
+    void BrushEditing::InvalidateHitCycle( const ViewState_t &View )
+    {
+        if ( m_pHitView != &View )
+            return;
+
+        if ( m_Gesture && m_Gesture->ActionValue == Action::CameraPick )
+            Cancel();
+        else
+            ClearHitCycle();
+    }
+
+    void BrushEditing::HoverView( const ViewState_t &View )
+    {
+        if ( View.ProjectionValue != Projection::Camera )
+            m_pLastHoveredOrtho = &View;
+    }
+
+    void BrushEditing::ForgetView( const ViewState_t &View )
+    {
+        InvalidateHitCycle( View );
+
+        if ( m_pLastHoveredOrtho == &View )
+            m_pLastHoveredOrtho = nullptr;
+    }
+
+    std::set<ObjectID_t> BrushEditing::VisibleGroup( ObjectID_t ID, const std::set<ObjectID_t> &Hidden ) const
+    {
+        std::set<ObjectID_t> Group{ ID };
+
+        if ( m_SelectionLevel != SelectionLevel::Groups )
+            return Group;
+
+        if ( m_Document.GroupOf( ID ) )
+            for ( const auto Member : OrdinaryGroupMembers( m_Document, ID ) )
+                if ( const auto *pBrush = std::get_if<ObjectID_t>( &Member ); pBrush && !Hidden.contains( *pBrush ) )
+                    Group.insert( *pBrush );
+
+        if ( const auto Owner = m_Document.OwnerOf( ID ) )
+            if ( const auto *pEntity = m_Document.FindEntity( *Owner ) )
+                for ( const auto &Solid : pEntity->Solids )
+                    if ( const auto *pPeer = std::get_if<ObjectID_t>( &Solid.Geometry ); pPeer && !Hidden.contains( *pPeer ) )
+                        Group.insert( *pPeer );
+
+        return Group;
+    }
+
+    void BrushEditing::ChooseHit( ObjectID_t ID )
+    {
+        const auto Previous = m_Selection;
+        auto Group = VisibleGroup( ID, m_HiddenBrushes );
+        m_bSelectionWasAdditive = m_bToggleHit;
+
+        if ( m_bToggleHit )
+        {
+            m_Selection = m_HitBase;
+
+            for ( auto Member : Group )
+            {
+                if ( m_HitBase.contains( ID ) )
+                    m_Selection.erase( Member );
+                else
+                    m_Selection.insert( Member );
+            }
+        }
+        else
+        {
+            m_Selection = std::move( Group );
+        }
+
+        if ( Previous != m_Selection )
+            m_CustomPivot.reset();
+
+        if ( m_Selection.contains( ID ) )
+            RememberBlockReference( ID );
+
+        RestoreSelectionOverlay();
+    }
+
+    bool BrushEditing::CycleHit( const ViewState_t &View, int iStep )
+    {
+        if ( m_pHitView != &View || m_Hits.size() < 2 )
+            return false;
+
+        m_iHitIndex = iStep < 0 ? ( m_iHitIndex + m_Hits.size() - 1 ) % m_Hits.size() : ( m_iHitIndex + 1 ) % m_Hits.size();
+        ChooseHit( m_Hits[m_iHitIndex] );
+
+        emit changed();
+
+        return true;
+    }
+
+    bool BrushEditing::CyclingHits() const
+    {
+        return m_Gesture && m_Gesture->ActionValue == Action::CameraPick && m_Hits.size() > 1;
+    }
+
+    bool BrushEditing::ContextPick( const ViewState_t &View, QSize Size, QPointF Pixel )
+    {
+        return HasObjectSelection() || PickBrushForProperties( View, Size, Pixel );
+    }
+
+    bool BrushEditing::PickBrushForProperties( const ViewState_t &View, QSize Size, QPointF Pixel )
+    {
+        std::optional<ObjectID_t> HitValue;
+
+        if ( View.ProjectionValue == Projection::Camera )
+        {
+            if ( const auto Surface = View.PickFace( m_Document, Pixel, Size ) )
+                HitValue = Surface->ID.Brush;
+        }
+        else
+        {
+            const auto Hits = SelectionHits( View, Size, Pixel, true );
+
+            if ( !Hits.empty() )
+                HitValue = Hits.front();
+        }
+
+        if ( !HitValue )
+            return false;
+
+        if ( !m_Selection.contains( *HitValue ) )
+            SetSelection( VisibleGroup( *HitValue, View.HiddenBrushes ) );
+
+        RememberBlockReference( *HitValue );
+
+        return true;
+    }
+
+    void BrushEditing::PaintSelectionStroke( const ViewState_t &View, QSize Size, QPointF Start, QPointF End, double dblSpriteSeconds )
+    {
+        std::set<MapMemberID> Hits;
+        const auto Travel = End - Start;
+        const int nSteps = std::max( 1, int( std::ceil( std::hypot( Travel.x(), Travel.y() ) / 3 ) ) );
+
+        for ( int iStep = 0; iStep <= nSteps; ++iStep )
+        {
+            const auto Pixel = Start + Travel * ( double( iStep ) / nSteps );
+
+            if ( const auto Point = View.PickPointEntity( m_Document, Pixel, Size, dblSpriteSeconds ) )
+                Hits.emplace( *Point );
+            else if ( const auto Brushes = SelectionHits( View, Size, Pixel, true ); !Brushes.empty() )
+                Hits.emplace( Brushes.front() );
+        }
+
+        auto Selected = m_Selection;
+        auto Entities = m_PointSelection;
+
+        for ( const auto &HitValue : Hits )
+        {
+            if ( const auto *pID = std::get_if<ObjectID_t>( &HitValue ) )
+                Selected.merge( VisibleGroup( *pID, View.HiddenBrushes ) );
+            else
+                Entities.insert( std::get<EntityId>( HitValue ) );
+
+            if ( m_SelectionLevel != SelectionLevel::Groups || !View.pPointEntities ||
+                 !std::visit( [this]( auto ID )
+                              {
+                                  return m_Document.GroupOf( ID );
+                              },
+                              HitValue ) )
+                continue;
+
+            for ( const auto &Member : OrdinaryGroupMembers( m_Document, HitValue ) )
+            {
+                if ( const auto *pBrush = std::get_if<ObjectID_t>( &Member ) )
+                {
+                    if ( !View.HiddenBrushes.contains( *pBrush ) )
+                        Selected.insert( *pBrush );
+                }
+                else if ( const auto Point = std::get<EntityId>( Member ); std::ranges::any_of( View.pPointEntities->Points,
+                                                                                                [&]( const auto &Item )
+                                                                                                {
+                                                                                                    return Item.ID == Point;
+                                                                                                } ) )
+                {
+                    Entities.insert( Point );
+                }
+            }
+        }
+
+        SetSelection( std::move( Selected ), true, std::move( Entities ) );
+    }
+
+    std::vector<ObjectID_t> BrushEditing::SelectionHits( const ViewState_t &View, QSize Size, QPointF Pixel, bool bIncludeInteriors ) const
+    {
+        auto Hits = View.Hits( m_Document, Pixel, Size, bIncludeInteriors );
+
+        if ( View.Preferences.bReverseSelection )
+            std::reverse( Hits.begin(), Hits.end() );
+
+        return Hits;
+    }
+
+    bool BrushEditing::PickVertexBrush( const ViewState_t &View, QSize Size, QPointF Pixel, bool bAdditive )
+    {
+        const auto Hits = SelectionHits( View, Size, Pixel );
+
+        if ( Hits.empty() )
+            return false;
+
+        const auto ID = Hits.front();
+        const auto Group = VisibleGroup( ID, View.HiddenBrushes );
+        auto Brushes = bAdditive ? m_Selection : std::set<ObjectID_t>{};
+
+        if ( bAdditive && m_Selection.contains( ID ) )
+        {
+            for ( const auto Member : Group )
+                Brushes.erase( Member );
+        }
+        else
+        {
+            Brushes.insert( Group.begin(), Group.end() );
+        }
+
+        SetSelection( std::move( Brushes ), bAdditive );
+
+        if ( m_Selection.contains( ID ) )
+            RememberBlockReference( ID );
+
+        return true;
+    }
+
+    std::optional<QCursor> BrushEditing::EditCursor( const ViewState_t &View, QSize Size, std::optional<QPointF> Pixel,
+                                                     Qt::KeyboardModifiers Modifiers, qreal dblDevicePixelRatio ) const
+    {
+        if ( m_Gesture )
+        {
+            if ( m_Gesture->pView != &View )
+                return {};
+
+            if ( m_Gesture->ActionValue == Action::Rotate || m_Gesture->ActionValue == Action::Shear )
+                return HandleCursor( m_Gesture->PreviousOverlay.Handles, m_Gesture->Handle );
+
+            if ( m_Gesture->ResizeCursor )
+                return QCursor( *m_Gesture->ResizeCursor );
+
+            if ( m_Gesture->ActionValue == Action::Move && m_Gesture->Target == OverlayKind::Selection &&
+                 m_Gesture->Modifiers == Qt::NoModifier )
+                return SelectionMoveCursor( dblDevicePixelRatio );
+
+            return {};
+        }
+
+        if ( !Pixel || View.ProjectionValue == Projection::Camera )
+            return {};
+
+        const bool bSelection = m_Tool == ViewTool::Selection && View.Overlay.KindValue == OverlayKind::Selection;
+
+        if ( ( bSelection && !Modifiers.testFlag( Qt::ControlModifier ) ) ||
+             ( m_Tool == ViewTool::Block && View.Overlay.KindValue == OverlayKind::Block ) )
+        {
+            if ( const auto Handle = View.EditHandleAt( *Pixel, Size ) )
+                return HandleCursor( View.Overlay.Handles, *Handle );
+        }
+
+        if ( !bSelection || Modifiers != Qt::NoModifier || !View.Overlay.Bounds ||
+             !View.InOrthoPickBounds( *View.Overlay.Bounds, *Pixel, Size ) )
+            return {};
+
+        const bool bInside = InsideSelectionBounds( View, Size, *Pixel );
+
+        if ( bInside && GroupBoundsHavePriority() )
+            return SelectionMoveCursor( dblDevicePixelRatio );
+
+        if ( const auto Point = View.PickPointEntity( m_Document, *Pixel, Size, 0, true ) )
+        {
+            if ( m_PointSelection.contains( *Point ) )
+                return SelectionMoveCursor( dblDevicePixelRatio );
+
+            return {};
+        }
+
+        const auto Hits = SelectionHits( View, Size, *Pixel );
+
+        if ( Hits.empty() ? bInside : m_Selection.contains( Hits.front() ) )
+            return SelectionMoveCursor( dblDevicePixelRatio );
+
+        return {};
+    }
+
+    bool BrushEditing::InsideSelectionBounds( const ViewState_t &View, QSize Size, QPointF Pixel ) const
+    {
+        return View.ProjectionValue != Projection::Camera && HasObjectSelection() && View.Overlay.KindValue == OverlayKind::Selection &&
+               View.Overlay.Bounds && View.GridRect( View.Overlay.GridBounds.value_or( View.GridBounds( *View.Overlay.Bounds ) ), Size ).contains( Pixel );
+    }
+
+    bool BrushEditing::GroupBoundsHavePriority() const
+    {
+        return m_SelectionLevel == SelectionLevel::Groups && m_Selection.size() + m_PointSelection.size() > 1;
+    }
+
+    bool BrushEditing::SelectionHasPriorityAt( const ViewState_t &View, QSize Size, QPointF Pixel ) const
+    {
+        return View.EditHandleAt( Pixel, Size ) || ( GroupBoundsHavePriority() && InsideSelectionBounds( View, Size, Pixel ) );
+    }
+
+    bool BrushEditing::Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+    {
+        const bool bCamera = View.ProjectionValue == Projection::Camera;
+
+        if ( !CheckVertexScaleVersion() || ( m_VertexScale && PointerDown() ) )
+            return false;
+
+        if ( Tool == ViewTool::Clip )
+            return GeometryPress( View, Size, Pixel, Modifiers );
+
+        if ( Tool != ViewTool::Selection && Tool != ViewTool::Block && Tool != ViewTool::Vertex )
+            return false;
+
+        if ( Tool == ViewTool::Block && bCamera )
+            return false;
+
+        if ( PointerDown() )
+            Cancel();
+
+        Gesture_t Gesture;
+        Gesture.pView = &View;
+        Gesture.PressPixel = Pixel;
+        Gesture.vecPressWorld = PointAt( View, Size, Pixel );
+        Gesture.PreviousOverlay = m_Overlay;
+        Gesture.PreviousPrimitiveProjection = m_PrimitiveProjection;
+        Gesture.PreviousSelection = m_Selection;
+        Gesture.PreviousBlockReference = m_BlockReference;
+        Gesture.Modifiers = Modifiers;
+        const bool bControl = Modifiers.testFlag( Qt::ControlModifier );
+        const auto Frame = Axes( View.ProjectionValue );
+        const bool bEditDraft = ( Tool == ViewTool::Block && m_Overlay.KindValue == OverlayKind::Block ) || ( m_Overlay.KindValue == OverlayKind::Marquee && m_MarqueeProjection == View.ProjectionValue );
+        const bool bEditSelection = Tool == ViewTool::Selection && m_Overlay.KindValue == OverlayKind::Selection && !bControl;
+        ClearHitCycle();
+
+        if ( !bCamera && ( bEditDraft || bEditSelection ) && m_Overlay.Bounds )
+        {
+            Gesture.Target = m_Overlay.KindValue;
+            Gesture.Bounds = *m_Overlay.Bounds;
+
+            if ( const auto Handle = View.EditHandleAt( Pixel, Size ) )
+            {
+                if ( bEditSelection && !m_PointSelection.empty() )
+                {
+                    if ( auto Solids = SelectedBrushBounds( true ) )
+                    {
+                        for ( const auto ID : m_PointSelection )
+                            if ( const auto *pEntity = m_Document.FindEntity( ID ) )
+                                if ( const auto Origin = EntityOrigin( *pEntity ) )
+                                    Include( Solids, *Origin );
+
+                        Gesture.Bounds = *Solids;
+                    }
+                    else if ( View.Overlay.Bounds )
+                    {
+                        Gesture.Bounds = *View.Overlay.Bounds;
+                    }
+                }
+
+                if ( View.OrthoWorkplane )
+                    Gesture.Bounds = View.Overlay.GridBounds.value_or( View.GridBounds( Gesture.Bounds ) );
+
+                Gesture.Handle = *Handle;
+                Gesture.ActionValue = m_Overlay.Handles == HandleMode::Rotate  ? Action::Rotate
+                                      : m_Overlay.Handles == HandleMode::Shear ? Action::Shear
+                                                                               : Action::Resize;
+
+                if ( Gesture.ActionValue == Action::Resize && Gesture.Target != OverlayKind::Marquee )
+                    Gesture.ResizeCursor = ResizeDirection( Handle->iHorizontal, Handle->iVertical );
+
+                m_Gesture = std::move( Gesture );
+
+                return true;
+            }
+        }
+
+        if ( Tool == ViewTool::Vertex && GeometryPress( View, Size, Pixel, Modifiers ) )
+            return PointerDown();
+
+        if ( Tool == ViewTool::Vertex && bCamera )
+        {
+            Gesture.ActionValue = Action::CameraPick;
+            m_Gesture = std::move( Gesture );
+
+            return true;
+        }
+
+        if ( !bCamera && bEditDraft && m_Overlay.Bounds &&
+             View.GridRect( View.Overlay.GridBounds.value_or( View.GridBounds( *m_Overlay.Bounds ) ), Size ).contains( Pixel ) )
+        {
+            if ( View.OrthoWorkplane )
+                Gesture.Bounds = View.Overlay.GridBounds.value_or( View.GridBounds( Gesture.Bounds ) );
+
+            Gesture.ActionValue = Action::Move;
+            m_Gesture = std::move( Gesture );
+
+            return true;
+        }
+
+        Gesture.Target = Tool == ViewTool::Block ? OverlayKind::Block : OverlayKind::Marquee;
+
+        if ( Tool == ViewTool::Selection )
+        {
+            const bool bInsideSelection = bEditSelection && InsideSelectionBounds( View, Size, Pixel );
+            m_Hits = SelectionHits( View, Size, Pixel );
+            m_pHitView = &View;
+            m_iHitIndex = 0;
+            m_bToggleHit = bControl;
+            m_HitBase = m_Selection;
+            m_HiddenBrushes = View.HiddenBrushes;
+
+            if ( bCamera || !m_Hits.empty() || bInsideSelection )
+            {
+                Gesture.Target = OverlayKind::Selection;
+                Gesture.ActionValue = bCamera ? Action::CameraPick : bControl ? Action::Toggle
+                                                                              : Action::Move;
+                const bool bHitMember = !m_Hits.empty() && m_Selection.contains( m_Hits.front() );
+
+                if ( ( bInsideSelection && ( GroupBoundsHavePriority() || m_Hits.empty() ) ) ||
+                     ( !bControl && !bCamera && bHitMember && !HasDraft() && ( m_SelectionLevel == SelectionLevel::Groups || m_Selection.size() == 1 ) ) )
+                {
+                    Gesture.bCycleHandles = true;
+
+                    if ( bHitMember )
+                        RememberBlockReference( m_Hits.front() );
+                }
+                else if ( !m_Hits.empty() )
+                {
+                    ChooseHit( m_Hits.front() );
+                }
+                else if ( !bControl )
+                {
+                    m_Selection.clear();
+                    m_bSelectionWasAdditive = false;
+                    RestoreSelectionOverlay();
+                }
+            }
+
+            if ( Gesture.ActionValue == Action::Move )
+            {
+                Gesture.Bounds = SelectionBounds().value_or( Bounds_t{} );
+
+                if ( View.OrthoWorkplane )
+                    Gesture.Bounds = SelectionGridBounds( View ).value_or( View.GridBounds( Gesture.Bounds ) );
+            }
+        }
+
+        if ( Gesture.Target == OverlayKind::Block && Gesture.ActionValue == Action::Draw )
+        {
+            Gesture.ResizeCursor = Qt::SizeFDiagCursor;
+            RefreshBlockReference();
+            const auto Reference = BlockReferenceGridBounds( View );
+            const auto dblBase = Reference ? Reference->vecMins.*Frame.pDepth
+                                           : Aligned( View.GridCoordinates( Gesture.vecPressWorld ).*Frame.pDepth, View, Modifiers );
+            Gesture.Bounds.vecMins.*Frame.pDepth = dblBase;
+            Gesture.Bounds.vecMaxs.*Frame.pDepth = Reference && Reference->vecMaxs.*Frame.pDepth > dblBase
+                                                       ? Reference->vecMaxs.*Frame.pDepth
+                                                       : dblBase + 64;
+        }
+
+        if ( Gesture.Target == OverlayKind::Marquee )
+        {
+            m_MarqueeProjection = View.ProjectionValue;
+            m_bMarqueeAdd = bControl;
+        }
+
+        m_Gesture = std::move( Gesture );
+
+        emit changed( m_Tool != ViewTool::Vertex );
+
+        return true;
+    }
+
+    void BrushEditing::Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+    {
+        if ( !CheckVertexScaleVersion() )
+            return;
+
+        if ( m_ClipDrag || m_VertexDrag )
+        {
+            GeometryMove( View, Size, Pixel, Modifiers );
+
+            return;
+        }
+
+        if ( !m_Gesture || m_Gesture->ActionValue == Action::CameraPick || m_Gesture->ActionValue == Action::Toggle )
+            return;
+
+        auto &Gesture = *m_Gesture;
+
+        if ( !Gesture.bMoved && ( Pixel - Gesture.PressPixel ).manhattanLength() < 3 )
+            return;
+
+        Gesture.bMoved = true;
+        auto vecStart = View.GridCoordinates( Gesture.vecPressWorld );
+        auto vecEnd = View.GridCoordinates( PointAt( View, Size, Pixel ) );
+        const auto Frame = Axes( View.ProjectionValue );
+        const auto fnAlign = [&]( double dblValue )
+        {
+            return Aligned( dblValue, View, Modifiers );
+        };
+
+        const auto fnSetDraftBounds = [&]( Bounds_t Local )
+        {
+            m_Overlay.Bounds = View.WorldBounds( Local );
+            m_Overlay.DraftFrame = View.OrthoWorkplane;
+            m_Overlay.GridBounds = View.OrthoWorkplane ? std::optional( Local ) : std::nullopt;
+        };
+
+        m_Overlay.KindValue = Gesture.Target;
+        m_Overlay.bDragging = true;
+
+        if ( Gesture.ActionValue == Action::Draw )
+        {
+            if ( Gesture.Target == OverlayKind::Block )
+            {
+                m_PrimitiveProjection = View.ProjectionValue;
+                const auto vecDelta = vecEnd - vecStart;
+
+                if ( vecDelta.*Frame.pRight != 0 || vecDelta.*Frame.pUp != 0 )
+                    Gesture.ResizeCursor = ResizeDirection( vecDelta.*Frame.pRight, vecDelta.*Frame.pUp );
+            }
+
+            for ( auto pAxis : { Frame.pRight, Frame.pUp } )
+            {
+                vecStart.*pAxis = fnAlign( vecStart.*pAxis );
+                vecEnd.*pAxis = fnAlign( vecEnd.*pAxis );
+            }
+
+            if ( Gesture.Target == OverlayKind::Block )
+            {
+                vecStart.*Frame.pDepth = Gesture.Bounds.vecMins.*Frame.pDepth;
+                vecEnd.*Frame.pDepth = Gesture.Bounds.vecMaxs.*Frame.pDepth;
+            }
+            else
+            {
+                vecStart.*Frame.pDepth = vecEnd.*Frame.pDepth = fnAlign( vecStart.*Frame.pDepth );
+            }
+
+            fnSetDraftBounds( Between( vecStart, vecEnd ) );
+            m_Overlay.Handles = HandleMode::Resize;
+            m_Overlay.Transform.reset();
+
+            emit changed( m_Tool != ViewTool::Vertex );
+
+            return;
+        }
+
+        const auto &Box = Gesture.Bounds;
+        auto Custom = Gesture.Target == OverlayKind::Selection ? CustomPivot() : std::nullopt;
+
+        if ( Custom )
+            Custom = View.GridCoordinates( *Custom );
+
+        const Vec3 vecCenter = Gesture.ActionValue == Action::Rotate && Gesture.Target == OverlayKind::Selection
+                                   ? View.GridCoordinates( Pivot().value_or( View.GridPosition( ( Box.vecMins + Box.vecMaxs ) * 0.5 ) ) )
+                                   : Custom.value_or( ( Box.vecMins + Box.vecMaxs ) * 0.5 );
+        Vec3 vecDelta = vecEnd - vecStart;
+        vecDelta.*Frame.pDepth = 0;
+        BrushTransform_t Transform;
+
+        if ( Gesture.ActionValue == Action::Move )
+        {
+            for ( const auto pAxis : { Frame.pRight, Frame.pUp } )
+                if ( vecDelta.*pAxis != 0 && !Modifiers.testFlag( Qt::AltModifier ) )
+                    vecDelta.*pAxis = fnAlign( Box.vecMins.*pAxis + vecDelta.*pAxis ) - Box.vecMins.*pAxis;
+
+            Transform = BrushTransform_t::Translation( vecDelta );
+            Gesture.Modifiers |= Modifiers & Qt::ShiftModifier;
+        }
+        else if ( Gesture.ActionValue == Action::Rotate )
+        {
+            const auto vecA = vecStart - vecCenter;
+            const auto vecB = vecEnd - vecCenter;
+            double dblAngle = std::atan2( vecA.*Frame.pRight * vecB.*Frame.pUp - vecA.*Frame.pUp * vecB.*Frame.pRight,
+                                          vecA.*Frame.pRight * vecB.*Frame.pRight + vecA.*Frame.pUp * vecB.*Frame.pUp ) *
+                              180.0 / std::numbers::pi;
+
+            if ( View.Preferences.bSnapRotation != Modifiers.testFlag( Qt::ShiftModifier ) )
+                dblAngle = std::trunc( dblAngle / 15.0 ) * 15.0;
+
+            Vec3 angRotation{};
+            angRotation.*Frame.pDepth = View.ProjectionValue == Projection::Side ? -dblAngle : dblAngle;
+            Transform = View.SelectionRotation( angRotation, vecCenter, Box, !m_Selection.empty() && !Custom && !Modifiers.testFlag( Qt::AltModifier ) );
+        }
+        else
+        {
+            Vec3 vecPivot = vecCenter;
+
+            for ( const auto &[pAxis, iSign] : { std::pair{ Frame.pRight, Gesture.Handle.iHorizontal },
+                                                 std::pair{ Frame.pUp, Gesture.Handle.iVertical } } )
+            {
+                if ( !iSign )
+                    continue;
+
+                if ( !Custom )
+                    vecPivot.*pAxis = iSign > 0 ? Box.vecMins.*pAxis : Box.vecMaxs.*pAxis;
+
+                const double dblEdge = iSign > 0 ? Box.vecMaxs.*pAxis : Box.vecMins.*pAxis;
+                const double dblSpan = dblEdge - vecPivot.*pAxis;
+
+                if ( dblSpan == 0 )
+                    continue;
+
+                if ( Gesture.ActionValue == Action::Shear )
+                {
+                    const auto pTangent = pAxis == Frame.pRight ? Frame.pUp : Frame.pRight;
+                    Basis( Transform, pAxis ).*pTangent = fnAlign( vecDelta.*pTangent ) / dblSpan;
+                }
+                else
+                {
+                    const double dblTarget = fnAlign( dblEdge + vecDelta.*pAxis );
+                    Basis( Transform, pAxis ).*pAxis = ( dblTarget - vecPivot.*pAxis ) / dblSpan;
+                }
+            }
+
+            if ( Gesture.ResizeCursor )
+            {
+                const auto dblRight = Basis( Transform, Frame.pRight ).*Frame.pRight;
+                const auto dblUp = Basis( Transform, Frame.pUp ).*Frame.pUp;
+                Gesture.ResizeCursor = ResizeDirection( dblRight < 0 ? -Gesture.Handle.iHorizontal : Gesture.Handle.iHorizontal,
+                                                        dblUp < 0 ? -Gesture.Handle.iVertical : Gesture.Handle.iVertical );
+            }
+
+            Transform = Transform.Around( vecPivot );
+        }
+
+        if ( Gesture.Target == OverlayKind::Selection )
+        {
+            if ( View.OrthoWorkplane )
+                Transform = View.WorldToGrid().Then( Transform ).Then( *View.OrthoWorkplane );
+
+            m_Overlay.Transform = Transform;
+            m_Overlay.Bounds = ObjectBounds( true, &Transform );
+        }
+        else
+        {
+            fnSetDraftBounds( Between( Transform.Apply( Box.vecMins ), Transform.Apply( Box.vecMaxs ) ) );
+        }
+
+        emit changed( m_Tool != ViewTool::Vertex );
+    }
+
+    void BrushEditing::Release( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+    {
+        if ( !CheckVertexScaleVersion() )
+            return;
+
+        if ( m_ClipDrag || m_VertexDrag )
+        {
+            GeometryRelease( View, Size, Pixel, Modifiers );
+
+            return;
+        }
+
+        if ( !m_Gesture )
+            return;
+
+        Move( View, Size, Pixel, Modifiers );
+        auto Gesture = std::move( *m_Gesture );
+        m_Gesture.reset();
+        m_Overlay.bDragging = false;
+
+        if ( m_Tool == ViewTool::Vertex && Gesture.ActionValue == Action::CameraPick )
+        {
+            if ( ( Pixel - Gesture.PressPixel ).manhattanLength() < 3 )
+                PickVertexBrush( View, Size, Pixel, Modifiers.testFlag( Qt::ControlModifier ) );
+
+            return;
+        }
+
+        if ( Gesture.bMoved && Gesture.Target == OverlayKind::Selection && m_Overlay.Transform )
+        {
+            const auto Transform = *m_Overlay.Transform;
+            const bool bCopy = Gesture.ActionValue == Action::Move && Gesture.Modifiers.testFlag( Qt::ShiftModifier );
+            const auto Mode = Gesture.ActionValue == Action::Move ? std::nullopt : std::optional{ Gesture.PreviousOverlay.Handles };
+
+            if ( Transform != BrushTransform_t{} && TransformSelection( Transform, bCopy, View.Preferences.bKeepGroupWhenCloning, Mode ) )
+                return;
+
+            RestoreSelectionOverlay( m_Overlay.Handles );
+        }
+        else if ( !Gesture.bMoved && Gesture.ActionValue == Action::Draw )
+        {
+            if ( Gesture.Target == OverlayKind::Marquee )
+            {
+                if ( m_Tool == ViewTool::Vertex )
+                {
+                    if ( PickVertexBrush( View, Size, Pixel, m_bMarqueeAdd ) )
+                        return;
+
+                    if ( !m_bMarqueeAdd )
+                        SelectVertexHandles( {} );
+                }
+                else if ( !Modifiers.testFlag( Qt::ControlModifier ) )
+                {
+                    m_Selection.clear();
+                    m_bSelectionWasAdditive = false;
+                }
+
+                RestoreSelectionOverlay();
+            }
+        }
+        else if ( !Gesture.bMoved && Gesture.bCycleHandles )
+        {
+            CycleSelectionHandles();
+
+            return;
+        }
+        else if ( Gesture.bMoved && Gesture.Target == OverlayKind::Marquee && View.Preferences.bAutomaticSelection )
+        {
+            AcceptDraft( View, Modifiers.testFlag( Qt::ShiftModifier ) );
+
+            return;
+        }
+
+        emit changed();
+    }
+
+    void BrushEditing::CycleSelectionHandles()
+    {
+        if ( m_Tool != ViewTool::Selection || m_Overlay.KindValue != OverlayKind::Selection || m_Overlay.bDragging )
+            return;
+
+        m_Overlay.Handles = m_Overlay.Handles == HandleMode::Resize   ? HandleMode::Rotate
+                            : m_Overlay.Handles == HandleMode::Rotate ? HandleMode::Shear
+                                                                      : HandleMode::Resize;
+
+        emit changed();
+    }
+
+    bool BrushEditing::AcceptDraft( const ViewState_t &View, bool bContained )
+    {
+        if ( !CheckVertexScaleVersion() || !HasDraft() || !m_Overlay.Bounds || m_Gesture )
+            return false;
+
+        const auto Bounds = m_Overlay.GridBounds.value_or( *m_Overlay.Bounds );
+
+        if ( m_Overlay.KindValue == OverlayKind::Block )
+        {
+            if ( m_BlockShape == BlockShape::Prefab )
+            {
+                emit prefabDraftRequested();
+
+                return !HasDraft();
+            }
+
+            auto Brushes = PrimitiveBrushes();
+
+            if ( !Brushes )
+                return false;
+
+            auto Edit = m_Document.BeginEdit();
+            const auto Batch = Brushes->size() > 1 ? std::optional<std::size_t>{ 0 } : std::nullopt;
+
+            for ( auto &Brush : *Brushes )
+                Edit.Add( std::move( Brush ), Batch );
+
+            auto ResultValue = m_Document.Commit( Edit );
+
+            if ( !ResultValue )
+                return false;
+
+            const bool bReset = m_bReturnToBlock && m_BlockShape != BlockShape::Block;
+
+            if ( bReset )
+                m_BlockShape = BlockShape::Block;
+
+            FinishCommit( *ResultValue, true );
+
+            if ( bReset )
+                emit primitiveReset();
+        }
+        else if ( m_Tool == ViewTool::Vertex )
+        {
+            const auto Frame = Axes( m_MarqueeProjection );
+            auto Handles = m_bMarqueeAdd ? m_VerticesSelected : std::set<VertexHandle_t>{};
+
+            for ( const auto &[Handle, vecCenter] : VertexHandles() )
+                if ( ProjectedInside( View.GridCoordinates( vecCenter ), Bounds, Frame ) )
+                    Handles.insert( Handle );
+
+            SelectVertexHandles( std::move( Handles ) );
+            RestoreSelectionOverlay();
+
+            emit changed();
+        }
+        else
+        {
+            std::set<ObjectID_t> Selected = m_bMarqueeAdd ? m_Selection : std::set<ObjectID_t>{};
+            std::set<EntityId> Points = m_bMarqueeAdd ? m_PointSelection : std::set<EntityId>{};
+            std::map<ObjectID_t, MapMemberID> Groups;
+            const auto Frame = Axes( m_MarqueeProjection );
+
+            for ( const auto &[ID, Brush] : m_Document.Brushes() )
+            {
+                if ( View.HiddenBrushes.contains( ID ) )
+                    continue;
+
+                const auto Local = View.OrthoWorkplane ? Brush.Transformed( View.WorldToGrid(), true ) : std::nullopt;
+                const auto &Shape = Local ? *Local : Brush;
+                const auto &Box = Shape.Bounds();
+                const bool bInside = View.Preferences.bCenterHandlesOnly
+                                         ? ProjectedInside( ( Box.vecMins + Box.vecMaxs ) * 0.5, Bounds, Frame )
+                                     : bContained ? ProjectedInside( Box.vecMins, Bounds, Frame ) && ProjectedInside( Box.vecMaxs, Bounds, Frame )
+                                                  : Intersects( Shape, Bounds, Frame );
+
+                if ( bInside )
+                {
+                    Selected.merge( VisibleGroup( ID, View.HiddenBrushes ) );
+
+                    if ( m_SelectionLevel == SelectionLevel::Groups )
+                        if ( const auto Group = m_Document.GroupOf( ID ) )
+                            Groups.try_emplace( *Group, ID );
+                }
+            }
+
+            std::set<EntityId> VisiblePoints;
+
+            if ( View.pPointEntities )
+            {
+                for ( const auto &Point : View.pPointEntities->Points )
+                {
+                    VisiblePoints.insert( Point.ID );
+                    const auto Box = View.GridBounds( Point.Bounds );
+                    const bool bInside = View.Preferences.bCenterHandlesOnly
+                                             ? ProjectedInside( ( Box.vecMins + Box.vecMaxs ) * 0.5, Bounds, Frame )
+                                         : bContained ? ProjectedInside( Box.vecMins, Bounds, Frame ) && ProjectedInside( Box.vecMaxs, Bounds, Frame )
+                                                      : ProjectedOverlap( Box, Bounds, Frame );
+
+                    if ( bInside )
+                    {
+                        Points.insert( Point.ID );
+
+                        if ( m_SelectionLevel == SelectionLevel::Groups )
+                            if ( const auto Group = m_Document.GroupOf( Point.ID ) )
+                                Groups.try_emplace( *Group, Point.ID );
+                    }
+                }
+            }
+
+            for ( const auto &[Group, Member] : Groups )
+            {
+                for ( const auto &Peer : OrdinaryGroupMembers( m_Document, Member ) )
+                {
+                    if ( const auto *pBrush = std::get_if<ObjectID_t>( &Peer ) )
+                    {
+                        if ( !View.HiddenBrushes.contains( *pBrush ) )
+                            Selected.insert( *pBrush );
+                    }
+                    else if ( const auto Point = std::get<EntityId>( Peer ); VisiblePoints.contains( Point ) )
+                    {
+                        Points.insert( Point );
+                    }
+                }
+            }
+
+            SetSelection( std::move( Selected ), m_bMarqueeAdd, std::move( Points ) );
+        }
+
+        return true;
+    }
+}

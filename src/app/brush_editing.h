@@ -1,0 +1,524 @@
+#pragma once
+
+#include "view_state.h"
+#include "workplane.h"
+#include "brush_geometry_edit.h"
+#include "brush_vertices.h"
+#include "primitives.h"
+#include "map_organization.h"
+#include "core/entity_links.h"
+
+#include <QObject>
+#include <QCursor>
+#include <QString>
+
+#include <functional>
+#include <utility>
+
+namespace pble
+{
+    enum class BlockShape
+    {
+        Block,
+        Wedge,
+        Cylinder,
+        Spike,
+        Sphere,
+        Arch,
+        Torus,
+        Prefab
+    };
+    enum class SphereDetail
+    {
+        Sides,
+        Subdivisions,
+        FaceCount
+    };
+    enum class SelectionLevel
+    {
+        Groups,
+        Objects,
+        Solids
+    };
+
+    QCursor SelectionMoveCursor( qreal dblDevicePixelRatio );
+
+    class BrushEditing final : public QObject
+    {
+        Q_OBJECT
+
+    public:
+        explicit BrushEditing( CDocument &Document, std::function<Bounds_t( const MapEntity_t & )> fnPointBounds = {},
+                               EntityLinkSchema fnLinkSchema = {}, std::function<bool( const MapEntity_t & )> fnPointScalable = {} );
+
+        CDocument &Document() const
+        {
+            return m_Document;
+        }
+
+        const std::set<ObjectID_t> &GetSelection() const
+        {
+            return m_Selection;
+        }
+
+        const std::set<EntityId> &SelectedPoints() const
+        {
+            return m_PointSelection;
+        }
+
+        bool HasObjectSelection() const
+        {
+            return !m_Selection.empty() || !m_PointSelection.empty();
+        }
+
+        const EditOverlay_t &Overlay() const
+        {
+            return m_Overlay;
+        }
+
+        std::optional<BrushTransform_t> PointRotationPreview() const;
+        static void RotatePointHandle( MapEntity_t &Entity, const BrushTransform_t &Transform );
+
+        Projection MarqueeProjection() const
+        {
+            return m_MarqueeProjection;
+        }
+
+        const std::shared_ptr<const GeometryOverlay_t> &GeometryOverlay() const
+        {
+            return m_pGeometryOverlay;
+        }
+
+        ViewTool Tool() const
+        {
+            return m_Tool;
+        }
+
+        void SetTool( ViewTool Tool );
+        void Deactivate();
+        std::optional<Bounds_t> SelectionBounds() const;
+        std::optional<Bounds_t> SelectionGridBounds( const ViewState_t &View ) const;
+        void SetSelection( std::set<ObjectID_t> SelectionValue, bool bAdditive = false,
+                           std::optional<std::set<EntityId>> Points = std::nullopt );
+
+        bool SelectionWasAdditive() const
+        {
+            return m_bSelectionWasAdditive;
+        }
+
+        void SetObjectSelection( std::set<ObjectID_t> Brushes, const std::set<EntityId> &Points );
+
+        void SetPointSelection( const std::set<EntityId> &Points )
+        {
+            SetObjectSelection( m_Selection, Points );
+        }
+
+        void RememberBlockReference( MapMemberID Member );
+        void PreviewGroupTranslation( std::optional<Vec3> Delta );
+        void SetIgnoreGroups( bool bEnabled );
+        void SetSelectionLevel( SelectionLevel Level );
+
+        SelectionLevel GetSelectionLevel() const
+        {
+            return m_SelectionLevel;
+        }
+
+        bool PivotEditing() const
+        {
+            return m_bPivotEditing;
+        }
+
+        void CycleSelectionHandles();
+        void SetPivotEditing( bool bEnabled );
+        std::optional<Vec3> Pivot() const;
+
+        std::optional<Vec3> CustomPivot() const
+        {
+            return m_bPivotEditing ? m_CustomPivot : std::nullopt;
+        }
+
+        void SetPivot( std::optional<Vec3> Point );
+        bool PlacePivot( const ViewState_t &View, QSize Size, QPointF Pixel, bool bSnap );
+
+        void SetCurrentTexture( std::string strTexture )
+        {
+            m_strCurrentTexture = std::move( strTexture );
+        }
+
+        void SetTextureLock( bool bEnabled )
+        {
+            m_bTextureLock = bEnabled;
+        }
+
+        void SetScaleTextureLock( bool bEnabled )
+        {
+            m_bScaleTextureLock = bEnabled;
+        }
+
+        void SetFaceAlignmentForNewTextures( bool bEnabled )
+        {
+            m_bFaceAlignedNewTextures = bEnabled;
+        }
+
+        std::optional<EditResult> TransformSelection( const BrushTransform_t &Transform, bool bCopy = false, bool bKeepGroup = true,
+                                                      std::optional<HandleMode> PointHandle = {} );
+        void Reconcile( const EditResult &ResultValue );
+        void ReconcileVisibility( const std::set<ObjectID_t> &Hidden );
+        void Cancel();
+        void InvalidateHitCycle( const ViewState_t &View );
+        void HoverView( const ViewState_t &View );
+        void ForgetView( const ViewState_t &View );
+
+        const ViewState_t *LastHoveredOrtho() const
+        {
+            return m_pLastHoveredOrtho;
+        }
+
+        bool Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        bool SelectionHasPriorityAt( const ViewState_t &View, QSize Size, QPointF Pixel ) const;
+        void Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        void Release( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        void ReanchorVertexDrag( const ViewState_t &View, QSize Size, QPointF Pixel );
+        bool AcceptDraft( const ViewState_t &View, bool bContained );
+        bool CycleHit( const ViewState_t &View, int iStep );
+        bool PickBrushForProperties( const ViewState_t &View, QSize Size, QPointF Pixel );
+        bool ContextPick( const ViewState_t &View, QSize Size, QPointF Pixel );
+        void PaintSelectionStroke( const ViewState_t &View, QSize Size, QPointF Start, QPointF End, double dblSpriteSeconds );
+
+        bool PointerDown() const
+        {
+            return m_Gesture.has_value() || m_ClipDrag.has_value() || m_VertexDrag.has_value();
+        }
+
+        std::optional<QCursor> EditCursor( const ViewState_t &View, QSize Size, std::optional<QPointF> Pixel,
+                                           Qt::KeyboardModifiers Modifiers, qreal dblDevicePixelRatio ) const;
+        bool CyclingHits() const;
+        bool HasDraft() const;
+        bool HasGeometryDraft() const;
+
+        bool HasVertexSelection() const
+        {
+            return !m_VerticesSelected.empty();
+        }
+
+        BlockShape GetBlockShape() const
+        {
+            return m_BlockShape;
+        }
+
+        std::size_t PrimitiveSides() const
+        {
+            return m_nPrimitiveSides;
+        }
+
+        std::size_t SphereSubdivisions() const
+        {
+            return m_nSphereSubdivisions;
+        }
+
+        SphereDetail GetSphereDetail() const
+        {
+            return m_SphereDetail;
+        }
+
+        std::size_t SphereSides() const
+        {
+            return m_nSphereSides;
+        }
+
+        std::size_t SphereFaceCount() const
+        {
+            return m_SphereFaceCount.value_or( m_iSphereSuggestedFaces );
+        }
+
+        ArchParameters_t ArchParameters() const
+        {
+            return m_ArchParameters;
+        }
+
+        TorusParameters_t TorusParameters() const
+        {
+            return m_TorusParameters;
+        }
+
+        void SetBlockShape( BlockShape Shape );
+        void SetPrimitiveSides( std::size_t nSides );
+        void SetSphereSubdivisions( std::size_t nSubdivisions );
+        void SetSphereSides( std::size_t nSides );
+        void SetSphereDetail( SphereDetail Detail );
+        void SetSphereFaceCount( std::size_t iFaces );
+        void SetArchParameters( ArchParameters_t Parameters );
+        void SetTorusParameters( TorusParameters_t Parameters );
+
+        void SetReturnToBlock( bool bEnabled )
+        {
+            m_bReturnToBlock = bEnabled;
+        }
+
+        void SetPrimitiveReorientation( bool bEnabled );
+        void CycleGeometryMode();
+        bool ConfirmClip();
+        void ToggleClipDimensions();
+        bool CarveSelection( const std::set<ObjectID_t> &Hidden );
+        bool HollowSelection( double dblThickness );
+        bool MergeSelection();
+        bool DropSelection( const ViewState_t &View, bool bAlign );
+        bool SplitSelectedEdges();
+        void SetVertexContext( const ViewState_t &View, QSize Size, QPointF Pixel );
+
+        void ClearVertexContext()
+        {
+            m_VertexContextFace.reset();
+        }
+
+        bool SplitSelectedFace();
+        bool TriangulateFace();
+        bool WeldSelectedVertices();
+        bool SnapByVertex( int iGrid );
+        void SetPickingWorkplane( bool bPicking );
+
+        bool PickingWorkplane() const
+        {
+            return m_bPickingWorkplane;
+        }
+
+        bool PickWorkplane( const ViewState_t &View, QSize Size, QPointF Pixel );
+        void ClearWorkplane();
+
+        const std::optional<SurfaceWorkplane_t> &Workplane() const
+        {
+            return m_Workplane;
+        }
+
+        void ClearVertexSelection();
+
+        std::size_t SelectedVertexHandleCount() const
+        {
+            return m_VerticesSelected.size();
+        }
+
+        bool BeginVertexScale();
+
+        bool VertexScaleActive() const
+        {
+            return m_VertexScale.has_value();
+        }
+
+        void SetVertexScale( double dblFactor, std::array<bool, 3> Locked );
+        void EndVertexScale();
+        void CancelPointerGesture();
+        bool NudgeVertices( const ViewState_t &View, int iHorizontal, int iVertical );
+        QString GeometryStatus() const;
+
+    signals:
+        void changed( bool geometryOverlayChanged = true );
+        void objectSelectionChanged();
+        void committed( const EditResult &result );
+        void prefabDraftRequested();
+        void primitiveReset();
+        void selectedPointCopies( const std::vector<EntityId> &points );
+        void confirmVertexMerge( bool &accepted );
+        void vertexScaleTargetChanged();
+
+    private:
+        struct BlockReference_t
+        {
+            std::optional<MapMemberID> Member;
+            std::optional<Bounds_t> Bounds;
+        };
+
+        enum class Action
+        {
+            Draw,
+            Move,
+            Resize,
+            Rotate,
+            Shear,
+            CameraPick,
+            Toggle
+        };
+
+        struct Gesture_t
+        {
+            const ViewState_t *pView{};
+            Action ActionValue = Action::Draw;
+            OverlayKind Target = OverlayKind::None;
+            QPointF PressPixel;
+            Vec3 vecPressWorld;
+            Bounds_t Bounds{};
+            EditHandle_t Handle{};
+            std::optional<Qt::CursorShape> ResizeCursor;
+            EditOverlay_t PreviousOverlay;
+            Projection PreviousPrimitiveProjection{};
+            std::set<ObjectID_t> PreviousSelection;
+            BlockReference_t PreviousBlockReference;
+            bool bMoved{};
+            bool bCycleHandles{};
+            Qt::KeyboardModifiers Modifiers{};
+        };
+
+        enum class ClipKeep
+        {
+            Behind,
+            Beyond,
+            Both
+        };
+
+        struct ClipDraft_t
+        {
+            Vec3 vecDepth;
+            Vec3 vecFirst;
+            Vec3 vecSecond;
+            std::optional<Vec3> Third{};
+        };
+        enum class ClipHandle
+        {
+            First,
+            Second,
+            Third,
+            Both
+        };
+
+        struct ClipDrag_t
+        {
+            ClipHandle Handle;
+            Vec3 vecPressWorld;
+            ClipDraft_t Initial;
+        };
+        enum class VertexMode
+        {
+            Both,
+            Vertices,
+            Edges
+        };
+
+        struct VertexHandle_t
+        {
+            ObjectID_t Brush;
+            std::size_t iFirst;
+            std::size_t iSecond;
+
+            auto operator<=>( const VertexHandle_t & ) const = default;
+        };
+
+        struct VertexDrag_t
+        {
+            Vec3 vecStart;
+            Vec3 vecAnchor;
+            Vec3 vecRawDelta;
+            bool bScaleOrigin{};
+            std::optional<VertexHandle_t> IsolateOnClick{};
+            QPointF ClickPixel{};
+        };
+
+        struct VertexScale_t
+        {
+            Vec3 vecOrigin;
+            Vec3 vecFactors{ 1, 1, 1 };
+            GeometryEditBaseline_t Baseline;
+            std::set<VertexHandle_t> Handles;
+            std::map<ObjectID_t, std::vector<MappedVertex_t>> Inserted;
+            bool bOriginMoved{};
+        };
+
+        void ResetGeometryDraft( bool bKeepVertexScale = false );
+        std::vector<ObjectID_t> SelectionHits( const ViewState_t &View, QSize Size, QPointF Pixel, bool bIncludeInteriors = false ) const;
+        bool InsideSelectionBounds( const ViewState_t &View, QSize Size, QPointF Pixel ) const;
+        bool GroupBoundsHavePriority() const;
+        bool GeometryPress( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        std::optional<Bounds_t> BlockReferenceGridBounds( const ViewState_t &View ) const;
+        bool PickVertexBrush( const ViewState_t &View, QSize Size, QPointF Pixel, bool bAdditive );
+        bool PressVertexHandle( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        void GeometryMove( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        void GeometryRelease( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        bool PrepareGeometryTextures( std::vector<BrushGeometryReplacement_t> &Replacements ) const;
+        bool ApplyGeometry( std::vector<BrushGeometryReplacement_t> Replacements, bool bSelectAdded );
+        void RebuildGeometryOverlay( bool bGeometryOverlayChanged );
+        std::optional<std::vector<CBrush>> PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges = nullptr ) const;
+        std::optional<std::vector<BrushGeometryReplacement_t>> ClipReplacements() const;
+        std::vector<std::pair<VertexHandle_t, Vec3>> VertexHandles( const std::map<ObjectID_t, CBrush> *pPreviews = nullptr ) const;
+        std::set<VertexHandle_t> RemappedVertexSelection( const std::vector<BrushGeometryReplacement_t> &Replacements,
+                                                          const BrushTransform_t &Transform, const VertexScale_t *pScale = nullptr ) const;
+        std::vector<MappedVertex_t> MappedPoints( ObjectID_t Brush, const VertexScale_t *pScale = nullptr ) const;
+        std::map<ObjectID_t, std::set<std::size_t>> SelectedVertexIndices( const std::set<VertexHandle_t> &Handles ) const;
+        std::optional<std::vector<BrushGeometryReplacement_t>> VertexReplacements( const BrushTransform_t &Transform,
+                                                                                   bool *pMerges = nullptr, const VertexScale_t *pScale = nullptr ) const;
+        void SelectVertexHandles( std::set<VertexHandle_t> Handles );
+        void RetainVertexHandles( const std::set<VertexHandle_t> &Handles );
+        bool EditVertices( const BrushTransform_t &Transform );
+        void ResetVertexScaleTarget();
+        bool CheckVertexScaleVersion();
+        void ApplyVertexScale();
+
+        void RestoreSelectionOverlay( HandleMode Mode = HandleMode::Resize );
+        void RefreshBlockReference();
+        std::optional<Bounds_t> SelectedBrushBounds( bool bVisibleOnly, const BrushTransform_t *pTransform = nullptr ) const;
+        Bounds_t PointBounds( const MapEntity_t &Entity ) const;
+        void TransformPointHandle( MapEntity_t &Entity, const BrushTransform_t &Transform, HandleMode Handle ) const;
+        std::optional<Bounds_t> ObjectBounds( bool bVisibleOnly, const BrushTransform_t *pTransform = nullptr ) const;
+        void ClearHitCycle();
+        void ChooseHit( ObjectID_t ID );
+        std::set<ObjectID_t> VisibleGroup( ObjectID_t ID, const std::set<ObjectID_t> &Hidden ) const;
+        void FinishCommit( const EditResult &ResultValue, bool bSelectAdded );
+        void PublishGeometryCommit( const EditResult &ResultValue );
+        void ReconcileDocumentVersion();
+        CDocument &m_Document;
+        std::function<Bounds_t( const MapEntity_t & )> m_fnPointBounds;
+        EntityLinkSchema m_fnLinkSchema;
+        std::function<bool( const MapEntity_t & )> m_fnPointScalable;
+        BlockReference_t m_BlockReference;
+        DocumentVersion_t m_SeenVersion;
+        std::set<ObjectID_t> m_Selection;
+        std::set<EntityId> m_PointSelection;
+        EditOverlay_t m_Overlay;
+        std::optional<Gesture_t> m_Gesture;
+        ViewTool m_Tool = ViewTool::Selection;
+        Projection m_MarqueeProjection = Projection::Top;
+        bool m_bMarqueeAdd{};
+        const ViewState_t *m_pHitView{};
+        const ViewState_t *m_pLastHoveredOrtho{};
+        std::vector<ObjectID_t> m_Hits;
+        std::size_t m_iHitIndex{};
+        bool m_bToggleHit{};
+        std::set<ObjectID_t> m_HitBase;
+        std::set<ObjectID_t> m_HiddenBrushes;
+        std::string m_strCurrentTexture;
+        bool m_bTextureLock{};
+        bool m_bScaleTextureLock{};
+        bool m_bFaceAlignedNewTextures{};
+        SelectionLevel m_SelectionLevel = SelectionLevel::Groups;
+        bool m_bPivotEditing{};
+        std::optional<Vec3> m_CustomPivot;
+        bool m_bSelectionWasAdditive{};
+        BlockShape m_BlockShape = BlockShape::Block;
+        std::size_t m_nPrimitiveSides = 8;
+        std::size_t m_nSphereSubdivisions = 2;
+        std::optional<std::size_t> m_SphereFaceCount;
+        std::size_t m_nSphereSides = 8;
+        std::size_t m_iSphereSuggestedFaces = 64;
+        SphereDetail m_SphereDetail = SphereDetail::Sides;
+        ArchParameters_t m_ArchParameters;
+        TorusParameters_t m_TorusParameters;
+        bool m_bReturnToBlock{};
+        Projection m_PrimitiveProjection = Projection::Top;
+        bool m_bReorientPrimitives = true;
+        std::optional<SurfaceWorkplane_t> m_Workplane;
+        bool m_bPickingWorkplane{};
+        ClipKeep m_ClipKeep = ClipKeep::Behind;
+        bool m_bClipDimensions{};
+        std::optional<ClipDraft_t> m_ClipDraft;
+        std::optional<ClipDrag_t> m_ClipDrag;
+        VertexMode m_VertexMode = VertexMode::Both;
+        std::set<VertexHandle_t> m_VerticesSelected;
+        std::optional<VertexHandle_t> m_VertexAnchor;
+        std::optional<FaceID_t> m_VertexContextFace;
+        std::map<ObjectID_t, std::vector<MappedVertex_t>> m_VerticesInserted;
+        std::optional<VertexDrag_t> m_VertexDrag;
+        std::optional<VertexScale_t> m_VertexScale;
+        Vec3 m_vecVertexDelta;
+        std::shared_ptr<const GeometryOverlay_t> m_pGeometryOverlay;
+        QString m_strGeometryDetail;
+        QString m_strGeometryIssue;
+        std::optional<EditOverlay_t> m_SuspendedBlock;
+    };
+}

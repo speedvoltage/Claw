@@ -1,0 +1,1795 @@
+#include "brush_editing.h"
+#include "face_texture.h"
+
+#include <QLineF>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <tuple>
+
+namespace pble
+{
+    namespace
+    {
+        constexpr Vec3 OUTLINE{ 0.20, 0.83, 1.0 };
+        constexpr Vec3 RETAINED{ 0.35, 1.0, 0.55 };
+        constexpr Vec3 DISCARDED{ 1.0, 0.40, 0.27 };
+        constexpr Vec3 CLIP_ENDPOINT{ 1.0, 0.84, 0.15 };
+        constexpr Vec3 SELECTED_HANDLE{ 1, 0, 0 };
+        constexpr Vec3 EDGE_HANDLE{ 1, 1, 0 };
+        constexpr Vec3 VERTEX_HANDLE{ 1, 1, 1 };
+        constexpr std::size_t PREVIEW_BRUSH_LIMIT = 128;
+
+        Vec3 World( QVector3D vecPoint )
+        {
+            return { vecPoint.x(), vecPoint.y(), vecPoint.z() };
+        }
+
+        QPointF Projected( const ViewState_t &View, Vec3 vecPoint, QSize Size )
+        {
+            return View.ScreenAt( { float( vecPoint.dblX ), float( vecPoint.dblY ), float( vecPoint.dblZ ) }, Size );
+        }
+
+        std::optional<Plane_t> ClipPlane( Vec3 vecDepth, Vec3 vecFirst, Vec3 vecSecond, std::optional<Vec3> Third )
+        {
+            const auto vecNormal = Cross( vecSecond - vecFirst, Third ? *Third - vecFirst : vecDepth );
+
+            if ( !IsFinite( vecNormal ) || vecNormal == Vec3{} )
+                return {};
+
+            return Plane_t{ vecNormal, Dot( vecNormal, vecFirst ) };
+        }
+
+        bool Overlap( const Bounds_t &Left, const Bounds_t &Right )
+        {
+            for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+                if ( Left.vecMins.*pAxis >= Right.vecMaxs.*pAxis || Left.vecMaxs.*pAxis <= Right.vecMins.*pAxis )
+                    return false;
+
+            return true;
+        }
+
+        void AddOutline( GeometryOverlay_t &Overlay, const CBrush &Brush, Vec3 vecColor )
+        {
+            for ( const auto &Face : Brush.Faces() )
+            {
+                for ( std::size_t iLoopIndex = 0; iLoopIndex < Face.Winding.size(); ++iLoopIndex )
+                {
+                    const auto iFirst = Face.Winding[iLoopIndex];
+                    const auto iSecond = Face.Winding[( iLoopIndex + 1 ) % Face.Winding.size()];
+
+                    if ( iFirst < iSecond )
+                        Overlay.Lines.push_back( { Brush.Vertices()[iFirst], Brush.Vertices()[iSecond], vecColor } );
+                }
+            }
+        }
+
+        bool AlignNewFaceTextures( CBrush &Brush, std::span<const std::optional<std::size_t>> SourceFaces = {} )
+        {
+            if ( !SourceFaces.empty() && SourceFaces.size() != Brush.Faces().size() )
+                return false;
+
+            std::vector<FaceTextureChange_t> Changes;
+
+            for ( std::size_t iLoopIndex = 0; iLoopIndex < Brush.Faces().size(); ++iLoopIndex )
+            {
+                if ( !SourceFaces.empty() && SourceFaces[iLoopIndex] )
+                    continue;
+
+                const auto &Face = Brush.Faces()[iLoopIndex];
+                auto ProjectionValue = AlignFaceTexture( Face.Texture, Face.Plane.vecNormal, TextureAlignment::Face );
+
+                if ( !ProjectionValue )
+                    return false;
+
+                if ( *ProjectionValue != Face.Texture )
+                    Changes.push_back( { iLoopIndex, std::move( *ProjectionValue ) } );
+            }
+
+            if ( Changes.empty() )
+                return true;
+
+            auto Updated = Brush.WithFaceTextures( Changes );
+
+            if ( !Updated )
+                return false;
+
+            Brush = std::move( *Updated );
+
+            return true;
+        }
+    }
+
+    void BrushEditing::SetBlockShape( BlockShape Shape )
+    {
+        if ( m_BlockShape == Shape )
+            return;
+
+        m_BlockShape = Shape;
+
+        emit changed();
+    }
+
+    void BrushEditing::SetPrimitiveSides( std::size_t nSides )
+    {
+        nSides = std::clamp<std::size_t>( nSides, 3, 64 );
+
+        if ( m_nPrimitiveSides == nSides )
+            return;
+
+        m_nPrimitiveSides = nSides;
+
+        emit changed();
+    }
+
+    void BrushEditing::SetArchParameters( ArchParameters_t Parameters )
+    {
+        m_ArchParameters = Parameters;
+
+        emit changed();
+    }
+
+    void BrushEditing::SetSphereSubdivisions( std::size_t nSubdivisions )
+    {
+        nSubdivisions = std::clamp<std::size_t>( nSubdivisions, 1, 4 );
+
+        if ( nSubdivisions == m_nSphereSubdivisions )
+            return;
+
+        m_nSphereSubdivisions = nSubdivisions;
+
+        emit changed();
+    }
+
+    void BrushEditing::SetSphereSides( std::size_t nSides )
+    {
+        nSides = std::clamp<std::size_t>( nSides, 3, 16 );
+
+        if ( m_nSphereSides == nSides )
+            return;
+
+        m_nSphereSides = nSides;
+
+        emit changed();
+    }
+
+    void BrushEditing::SetSphereDetail( SphereDetail Detail )
+    {
+        if ( m_SphereDetail == Detail )
+            return;
+
+        if ( Detail == SphereDetail::FaceCount )
+        {
+            const auto nCount = m_SphereDetail == SphereDetail::Sides ? m_nSphereSides * m_nSphereSides
+                                                                      : 8 * m_nSphereSubdivisions * m_nSphereSubdivisions;
+            m_iSphereSuggestedFaces = std::min( nCount, MAX_EXACT_SPHERE_FACES );
+        }
+
+        m_SphereDetail = Detail;
+
+        emit changed();
+    }
+
+    void BrushEditing::SetSphereFaceCount( std::size_t iFaces )
+    {
+        iFaces = std::clamp<std::size_t>( iFaces, 4, MAX_EXACT_SPHERE_FACES );
+
+        if ( m_SphereFaceCount == iFaces )
+            return;
+
+        m_SphereFaceCount = iFaces;
+
+        emit changed();
+    }
+
+    void BrushEditing::SetTorusParameters( TorusParameters_t Parameters )
+    {
+        m_TorusParameters = Parameters;
+
+        emit changed();
+    }
+
+    void BrushEditing::SetPrimitiveReorientation( bool bEnabled )
+    {
+        if ( m_bReorientPrimitives == bEnabled )
+            return;
+
+        m_bReorientPrimitives = bEnabled;
+
+        emit changed();
+    }
+
+    std::optional<std::vector<CBrush>> BrushEditing::PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges ) const
+    {
+        const auto ProjectionValue = m_bReorientPrimitives ? m_PrimitiveProjection : Projection::Top;
+        const auto &Bounds = m_Overlay.GridBounds ? *m_Overlay.GridBounds : *m_Overlay.Bounds;
+        const auto AxisValue = ProjectionValue == Projection::Front ? BuildAxis::X : ProjectionValue == Projection::Side ? BuildAxis::Y
+                                                                                                                         : BuildAxis::Z;
+        std::vector<CBrush> ResultValue;
+
+        if ( m_BlockShape == BlockShape::Arch || m_BlockShape == BlockShape::Torus )
+        {
+            auto Parts = m_BlockShape == BlockShape::Arch ? MakeArch( Bounds, AxisValue, m_ArchParameters, m_strCurrentTexture )
+                                                          : MakeTorus( Bounds, AxisValue, m_TorusParameters, m_strCurrentTexture, pSurfaceEdges );
+
+            if ( !Parts )
+                return {};
+
+            ResultValue = std::move( *Parts );
+        }
+        else
+        {
+            constexpr std::array KINDS{ PrimitiveKind::Block, PrimitiveKind::Wedge, PrimitiveKind::Cylinder, PrimitiveKind::Spike, PrimitiveKind::Sphere };
+            const auto KindValue = KINDS.at( static_cast<std::size_t>( m_BlockShape ) );
+            const auto nSides = KindValue == PrimitiveKind::Sphere ? m_nSphereSubdivisions : m_nPrimitiveSides;
+            std::optional<CBrush> Brush;
+
+            if ( KindValue == PrimitiveKind::Sphere && m_SphereDetail == SphereDetail::Sides )
+                Brush = MakeSphereWithSides( Bounds, m_nSphereSides, m_strCurrentTexture );
+            else if ( KindValue == PrimitiveKind::Sphere && m_SphereDetail == SphereDetail::FaceCount )
+                Brush = MakeSphereWithFaceCount( Bounds, SphereFaceCount(), m_strCurrentTexture );
+            else
+                Brush = MakePrimitive( Bounds, KindValue, nSides, AxisValue, m_strCurrentTexture );
+
+            if ( !Brush )
+                return {};
+
+            ResultValue.push_back( std::move( *Brush ) );
+        }
+
+        if ( m_BlockShape != BlockShape::Block && m_BlockShape != BlockShape::Sphere && m_BlockShape != BlockShape::Torus )
+            for ( auto &Brush : ResultValue )
+            {
+                auto Snapped = SnapPrimitiveVertices( Brush );
+
+                if ( !Snapped )
+                    return {};
+
+                Brush = std::move( *Snapped );
+            }
+
+        if ( m_bFaceAlignedNewTextures )
+            for ( auto &Brush : ResultValue )
+                if ( !AlignNewFaceTextures( Brush ) )
+                    return {};
+
+        if ( m_Overlay.DraftFrame )
+        {
+            for ( auto &Brush : ResultValue )
+            {
+                auto Placed = Brush.Transformed( *m_Overlay.DraftFrame, true );
+
+                if ( !Placed )
+                    return {};
+
+                Brush = std::move( *Placed );
+            }
+
+            if ( pSurfaceEdges )
+                for ( auto &EdgeValue : *pSurfaceEdges )
+                    for ( auto &vecPoint : EdgeValue )
+                        vecPoint = m_Overlay.DraftFrame->Apply( vecPoint );
+        }
+
+        return ResultValue;
+    }
+
+    bool BrushEditing::HasGeometryDraft() const
+    {
+        return m_ClipDraft.has_value() || m_VertexScale.has_value() || !m_VerticesSelected.empty() || !m_VerticesInserted.empty();
+    }
+
+    void BrushEditing::ResetGeometryDraft( bool bKeepVertexScale )
+    {
+        m_VertexContextFace.reset();
+        m_VertexAnchor.reset();
+        m_ClipDraft.reset();
+        m_ClipDrag.reset();
+        m_VerticesSelected.clear();
+        m_VerticesInserted.clear();
+        m_VertexDrag.reset();
+
+        if ( bKeepVertexScale && m_VertexScale && m_VertexScale->Baseline.Version == m_Document.Version() )
+            ResetVertexScaleTarget();
+        else
+            m_VertexScale.reset();
+
+        m_vecVertexDelta = {};
+        m_strGeometryIssue.clear();
+    }
+
+    void BrushEditing::CycleGeometryMode()
+    {
+        if ( m_Tool == ViewTool::Clip )
+        {
+            m_ClipKeep = m_ClipKeep == ClipKeep::Behind ? ClipKeep::Beyond : m_ClipKeep == ClipKeep::Beyond ? ClipKeep::Both
+                                                                                                            : ClipKeep::Behind;
+            m_strGeometryIssue.clear();
+        }
+        else if ( m_Tool == ViewTool::Vertex )
+        {
+            if ( !CheckVertexScaleVersion() )
+                return;
+
+            if ( m_VertexScale && PointerDown() )
+                CancelPointerGesture();
+
+            m_VertexMode = m_VertexMode == VertexMode::Both       ? VertexMode::Vertices
+                           : m_VertexMode == VertexMode::Vertices ? VertexMode::Edges
+                                                                  : VertexMode::Both;
+            auto Handles = m_VerticesSelected;
+            std::erase_if( Handles, [this]( const VertexHandle_t &Handle )
+                           {
+                               return ( m_VertexMode == VertexMode::Vertices && Handle.iFirst != Handle.iSecond ) ||
+                                      ( m_VertexMode == VertexMode::Edges && Handle.iFirst == Handle.iSecond );
+                           } );
+
+            SelectVertexHandles( std::move( Handles ) );
+        }
+        else
+        {
+            return;
+        }
+
+        emit changed();
+    }
+
+    void BrushEditing::ToggleClipDimensions()
+    {
+        m_bClipDimensions = !m_bClipDimensions;
+
+        emit changed();
+    }
+
+    QString BrushEditing::GeometryStatus() const
+    {
+        if ( m_bPickingWorkplane )
+            return tr( "Click a face in the 3D camera to align the 2D views. Escape cancels." );
+
+        if ( m_Tool == ViewTool::Clip )
+        {
+            const char *pszMode = m_ClipKeep == ClipKeep::Behind ? "Keep first side" : m_ClipKeep == ClipKeep::Beyond ? "Keep second side"
+                                                                                                                      : "Keep both sides";
+            auto strStatus = QStringLiteral( "Clip   %1%2" ).arg( QString::fromLatin1( pszMode ), m_strGeometryDetail );
+
+            if ( m_ClipDraft && !m_ClipDraft->Third )
+                strStatus += m_ClipDraft->vecFirst == m_ClipDraft->vecSecond ? tr( "   Place the second point" ) : tr( "   Click another view for a third point or press Enter to clip" );
+
+            if ( !m_strGeometryIssue.isEmpty() )
+                strStatus += QStringLiteral( "   %1" ).arg( m_strGeometryIssue );
+
+            return strStatus;
+        }
+
+        if ( m_Tool == ViewTool::Vertex )
+        {
+            const char *pszMode = m_VertexMode == VertexMode::Both ? "Vertices and edges" : m_VertexMode == VertexMode::Vertices ? "Vertices"
+                                                                                                                                 : "Edges";
+            const auto strDetail = m_strGeometryIssue.isEmpty() ? m_strGeometryDetail : QStringLiteral( "   %1" ).arg( m_strGeometryIssue );
+            auto strStatus = QStringLiteral( "%1   %2 selected%3" ).arg( QString::fromLatin1( pszMode ) ).arg( m_VerticesSelected.size() ).arg( strDetail );
+
+            if ( HasDraft() && !PointerDown() )
+                strStatus += tr( "   Press Enter to select the enclosed handles" );
+
+            return strStatus;
+        }
+
+        return m_strGeometryDetail;
+    }
+
+    std::vector<MappedVertex_t> BrushEditing::MappedPoints( ObjectID_t ID, const VertexScale_t *pScale ) const
+    {
+        const auto *pBrush = pScale ? &pScale->Baseline.Sources.at( ID ).Brush : m_Document.FindBrush( ID );
+
+        if ( !pBrush )
+            return {};
+
+        const auto &Vertices = pBrush->Vertices();
+        const auto &Inserted = pScale ? pScale->Inserted : m_VerticesInserted;
+        const auto Extra = Inserted.find( ID );
+        std::vector<MappedVertex_t> Points;
+        Points.reserve( Vertices.size() + ( Extra == Inserted.end() ? 0 : Extra->second.size() ) );
+
+        for ( std::size_t iLoopIndex = 0; iLoopIndex < Vertices.size(); ++iLoopIndex )
+            Points.push_back( { Vertices[iLoopIndex], iLoopIndex } );
+
+        if ( Extra != Inserted.end() )
+            Points.insert( Points.end(), Extra->second.begin(), Extra->second.end() );
+
+        return Points;
+    }
+
+    std::vector<std::pair<BrushEditing::VertexHandle_t, Vec3>> BrushEditing::VertexHandles( const std::map<ObjectID_t, CBrush> *pPreviews ) const
+    {
+        std::vector<std::pair<VertexHandle_t, Vec3>> Handles;
+
+        for ( const auto ID : m_Selection )
+        {
+            if ( m_HiddenBrushes.contains( ID ) )
+                continue;
+
+            const auto *pCurrent = m_Document.FindBrush( ID );
+            const auto *pBrush = pCurrent;
+
+            if ( pPreviews )
+            {
+                if ( const auto Found = pPreviews->find( ID ); Found != pPreviews->end() )
+                    pBrush = &Found->second;
+            }
+
+            if ( !pBrush )
+                continue;
+
+            if ( m_VertexMode != VertexMode::Edges )
+            {
+                std::size_t iLoopIndex{};
+
+                for ( const auto &vecPoint : pBrush->Vertices() )
+                {
+                    Handles.push_back( { { ID, iLoopIndex, iLoopIndex }, vecPoint } );
+                    ++iLoopIndex;
+                }
+
+                if ( const auto Extra = m_VerticesInserted.find( ID ); pBrush == pCurrent && Extra != m_VerticesInserted.end() )
+                    for ( const auto &Point : Extra->second )
+                    {
+                        Handles.push_back( { { ID, iLoopIndex, iLoopIndex }, Point.vecPosition } );
+                        ++iLoopIndex;
+                    }
+            }
+
+            if ( m_VertexMode != VertexMode::Vertices )
+            {
+                for ( const auto &Face : pBrush->Faces() )
+                {
+                    for ( std::size_t iLoopIndex = 0; iLoopIndex < Face.Winding.size(); ++iLoopIndex )
+                    {
+                        const auto iA = Face.Winding[iLoopIndex];
+                        const auto iB = Face.Winding[( iLoopIndex + 1 ) % Face.Winding.size()];
+
+                        if ( iA < iB )
+                            Handles.push_back( { { ID, iA, iB }, ( pBrush->Vertices()[iA] + pBrush->Vertices()[iB] ) * 0.5 } );
+                    }
+                }
+            }
+        }
+
+        return Handles;
+    }
+
+    void BrushEditing::SelectVertexHandles( std::set<VertexHandle_t> Handles )
+    {
+        if ( Handles == m_VerticesSelected && ( !m_VertexScale || Handles.size() == m_VertexScale->Handles.size() ) )
+            return;
+
+        m_VerticesSelected = std::move( Handles );
+
+        if ( m_VertexScale )
+            ResetVertexScaleTarget();
+    }
+
+    void BrushEditing::RetainVertexHandles( const std::set<VertexHandle_t> &Handles )
+    {
+        std::set<VertexHandle_t> ValidHandles;
+
+        for ( const auto &[Handle, vecCenter] : VertexHandles() )
+            if ( Handles.contains( Handle ) )
+                ValidHandles.insert( Handle );
+
+        m_VerticesSelected = std::move( ValidHandles );
+    }
+
+    bool BrushEditing::GeometryPress( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+    {
+        if ( m_Tool == ViewTool::Vertex )
+            return PressVertexHandle( View, Size, Pixel, Modifiers );
+
+        if ( View.ProjectionValue == Projection::Camera || m_Selection.empty() )
+            return false;
+
+        if ( m_Tool == ViewTool::Clip )
+        {
+            m_strGeometryIssue.clear();
+
+            if ( m_ClipDraft && !Modifiers.testFlag( Qt::ShiftModifier ) )
+            {
+                const double dblA = ( Projected( View, m_ClipDraft->vecFirst, Size ) - Pixel ).manhattanLength();
+                const double dblB = ( Projected( View, m_ClipDraft->vecSecond, Size ) - Pixel ).manhattanLength();
+                const double dblC = m_ClipDraft->Third ? ( Projected( View, *m_ClipDraft->Third, Size ) - Pixel ).manhattanLength() : 1e30;
+
+                if ( std::min( { dblA, dblB, dblC } ) <= 10 )
+                {
+                    const auto Handle = Modifiers.testFlag( Qt::ControlModifier ) ? ClipHandle::Both : dblC < dblA && dblC < dblB ? ClipHandle::Third
+                                                                                                   : dblA <= dblB                 ? ClipHandle::First
+                                                                                                                                  : ClipHandle::Second;
+                    m_ClipDrag = ClipDrag_t{ Handle, World( View.WorldAt( Pixel, Size ) ), *m_ClipDraft };
+
+                    emit changed();
+
+                    return true;
+                }
+            }
+
+            auto vecPoint = View.WorldAt( Pixel, Size );
+
+            if ( !Modifiers.testFlag( Qt::AltModifier ) )
+                vecPoint = View.Snap( vecPoint );
+
+            const auto vecDepth = World( QVector3D::crossProduct( View.RightAxis(), View.UpAxis() ) );
+            const auto Bounds = SelectionBounds();
+            const auto vecAt = World( vecPoint ) + vecDepth * Dot( vecDepth, ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5 - World( vecPoint ) );
+
+            if ( m_ClipDraft && !Modifiers.testFlag( Qt::ShiftModifier ) )
+            {
+                const bool bSecond = m_ClipDraft->vecFirst == m_ClipDraft->vecSecond;
+
+                if ( bSecond )
+                    m_ClipDraft->vecSecond = vecAt;
+                else
+                    m_ClipDraft->Third = vecAt;
+
+                m_ClipDrag = ClipDrag_t{ bSecond ? ClipHandle::Second : ClipHandle::Third, vecAt, *m_ClipDraft };
+
+                emit changed();
+
+                return true;
+            }
+
+            m_ClipDraft = ClipDraft_t{ vecDepth, vecAt, vecAt };
+            m_ClipDrag = ClipDrag_t{ ClipHandle::Second, vecAt, *m_ClipDraft };
+        }
+
+        emit changed();
+
+        return true;
+    }
+
+    bool BrushEditing::PressVertexHandle( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+    {
+        const bool bCamera = View.ProjectionValue == Projection::Camera;
+        const bool bSingle = bCamera || Modifiers.testFlag( Qt::ShiftModifier );
+        const auto vecNormal = World( bCamera ? View.CameraForward() : QVector3D::crossProduct( View.UpAxis(), View.RightAxis() ) );
+        const auto Handles = VertexHandles();
+        const auto Obstruction = View.FilledCamera() && !Handles.empty() ? View.PickFace( m_Document, Pixel, Size, true ) : std::nullopt;
+        const std::pair<VertexHandle_t, Vec3> *pHit = nullptr;
+        QPointF HitPixel;
+        const auto fnPriority = [&]( const auto &Entry )
+        {
+            const auto &[Handle, Center] = Entry;
+            const auto Depth = Dot( Center, vecNormal );
+
+            return std::tuple{ bCamera ? Depth : 0.0, !m_VerticesSelected.contains( Handle ), Handle.iFirst != Handle.iSecond, Depth, Handle };
+        };
+
+        double dblBest = 49;
+
+        for ( const auto &Entry : Handles )
+        {
+            if ( Obstruction && Dot( Entry.second - Obstruction->vecPoint, vecNormal ) > 1e-5 )
+                continue;
+
+            const auto Screen = View.HandleScreenPosition( Entry.second, Size );
+
+            if ( !Screen )
+                continue;
+
+            const auto Offset = *Screen - Pixel;
+            const auto dblDistance = QPointF::dotProduct( Offset, Offset );
+
+            if ( dblDistance < dblBest || ( pHit && dblDistance == dblBest && fnPriority( Entry ) < fnPriority( *pHit ) ) )
+            {
+                dblBest = dblDistance;
+                pHit = &Entry;
+                HitPixel = *Screen;
+            }
+        }
+
+        std::set<VertexHandle_t> Stack;
+
+        if ( pHit )
+        {
+            Stack.insert( pHit->first );
+
+            if ( !bSingle )
+            {
+                for ( const auto &[Handle, vecCenter] : Handles )
+                {
+                    if ( ( Handle.iFirst == Handle.iSecond ) != ( pHit->first.iFirst == pHit->first.iSecond ) )
+                        continue;
+
+                    if ( ( Projected( View, vecCenter, Size ) - HitPixel ).manhattanLength() <= 0.001 )
+                        Stack.insert( Handle );
+                }
+            }
+        }
+
+        const bool bControl = Modifiers.testFlag( Qt::ControlModifier );
+        const bool bDragSelection = !bControl && !Modifiers.testFlag( Qt::ShiftModifier ) && pHit &&
+                                    m_VerticesSelected.contains( pHit->first ) && !std::ranges::includes( Stack, m_VerticesSelected );
+
+        if ( !bCamera && m_VertexScale && !m_VertexScale->Handles.empty() )
+        {
+            const auto vecOrigin = m_VertexScale->vecOrigin;
+
+            if ( const auto Center = View.HandleScreenPosition( vecOrigin, Size ) )
+            {
+                const auto dblDistance = QLineF( *Center, Pixel ).length();
+                const auto dblHandleDistance = std::sqrt( dblBest );
+                const bool bProjectedGroup = bDragSelection && dblDistance <= dblHandleDistance + 0.001 &&
+                                             std::ranges::none_of( Handles, [&]( const auto &Entry )
+                                                                   {
+                                                                       const auto Separation = Entry.second - vecOrigin;
+
+                                                                       return Dot( Separation, Separation ) <= 1e-10 && Stack.contains( Entry.first );
+                                                                   } );
+
+                if ( dblDistance <= VERTEX_SCALE_ORIGIN_RADIUS + 2 &&
+                     ( !pHit || bProjectedGroup || std::abs( dblDistance - VERTEX_SCALE_ORIGIN_RADIUS ) < dblHandleDistance ) )
+                {
+                    if ( HasDraft() )
+                        RestoreSelectionOverlay();
+
+                    m_VertexDrag = VertexDrag_t{ View.PointOnHandlePlane( Pixel, Size, vecOrigin ), vecOrigin, {}, true };
+
+                    emit changed( false );
+
+                    return true;
+                }
+            }
+        }
+
+        if ( !pHit )
+            return false;
+
+        m_VertexAnchor = pHit->first;
+        m_VertexContextFace.reset();
+
+        if ( HasDraft() )
+            RestoreSelectionOverlay();
+
+        const bool bAlreadySelected = std::ranges::includes( m_VerticesSelected, Stack );
+        auto SelectionValue = m_VerticesSelected;
+
+        if ( bControl && bAlreadySelected )
+        {
+            for ( const auto &Handle : Stack )
+                SelectionValue.erase( Handle );
+        }
+        else
+        {
+            if ( !bControl && !bDragSelection && ( !bAlreadySelected || Modifiers.testFlag( Qt::ShiftModifier ) ) )
+                SelectionValue.clear();
+
+            if ( !bDragSelection )
+                SelectionValue.insert( Stack.begin(), Stack.end() );
+
+            m_VertexDrag = VertexDrag_t{ View.PointOnHandlePlane( Pixel, Size, pHit->second ), pHit->second, {} };
+
+            if ( Modifiers == Qt::NoModifier && m_VerticesSelected.size() > 1 && m_VerticesSelected.contains( pHit->first ) )
+            {
+                m_VertexDrag->IsolateOnClick = pHit->first;
+                m_VertexDrag->ClickPixel = Pixel;
+            }
+        }
+
+        SelectVertexHandles( std::move( SelectionValue ) );
+
+        emit changed();
+
+        return true;
+    }
+
+    void BrushEditing::GeometryMove( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+    {
+        if ( m_ClipDrag )
+        {
+            const auto &[Handle, vecPressWorld, Initial] = *m_ClipDrag;
+            const auto vecAnchor = Handle == ClipHandle::Third ? *Initial.Third : Handle == ClipHandle::Second ? Initial.vecSecond
+                                                                                                               : Initial.vecFirst;
+            const auto vecDelta = View.PlanarTranslation( World( View.WorldAt( Pixel, Size ) ) - vecPressWorld, vecAnchor,
+                                                          !Modifiers.testFlag( Qt::AltModifier ) );
+            m_ClipDraft = Initial;
+
+            if ( Handle == ClipHandle::First || Handle == ClipHandle::Both )
+                m_ClipDraft->vecFirst = Initial.vecFirst + vecDelta;
+
+            if ( Handle == ClipHandle::Second || Handle == ClipHandle::Both )
+                m_ClipDraft->vecSecond = Initial.vecSecond + vecDelta;
+
+            if ( Initial.Third && ( Handle == ClipHandle::Third || Handle == ClipHandle::Both ) )
+                m_ClipDraft->Third = *Initial.Third + vecDelta;
+        }
+        else if ( m_VertexDrag )
+        {
+            if ( ( Pixel - m_VertexDrag->ClickPixel ).manhattanLength() >= 3 )
+                m_VertexDrag->IsolateOnClick.reset();
+
+            const auto vecAnchor = m_VertexDrag->vecAnchor;
+            auto vecDelta = View.PointOnHandlePlane( Pixel, Size, vecAnchor ) - m_VertexDrag->vecStart;
+            m_VertexDrag->vecRawDelta = vecDelta;
+
+            if ( View.OrthoWorkplane )
+                vecDelta = View.PlanarTranslation( vecDelta, vecAnchor, !Modifiers.testFlag( Qt::AltModifier ) );
+            else if ( !Modifiers.testFlag( Qt::AltModifier ) )
+            {
+                for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+                {
+                    if ( std::abs( vecDelta.*pAxis ) < 1e-5 )
+                        vecDelta.*pAxis = 0;
+                    else
+                        vecDelta.*pAxis = View.SnapCoordinate( vecAnchor.*pAxis + vecDelta.*pAxis ) - vecAnchor.*pAxis;
+                }
+            }
+
+            if ( m_VertexDrag->bScaleOrigin )
+            {
+                if ( m_VertexScale->vecOrigin == vecAnchor + vecDelta )
+                    return;
+
+                m_VertexScale->vecOrigin = vecAnchor + vecDelta;
+                m_VertexScale->bOriginMoved = true;
+                ApplyVertexScale();
+
+                return;
+            }
+            else
+            {
+                if ( m_vecVertexDelta == vecDelta )
+                    return;
+
+                m_vecVertexDelta = vecDelta;
+            }
+        }
+
+        emit changed();
+    }
+
+    void BrushEditing::ReanchorVertexDrag( const ViewState_t &View, QSize Size, QPointF Pixel )
+    {
+        if ( m_VertexDrag )
+            m_VertexDrag->vecStart = View.PointOnHandlePlane( Pixel, Size, m_VertexDrag->vecAnchor ) - m_VertexDrag->vecRawDelta;
+    }
+
+    void BrushEditing::GeometryRelease( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+    {
+        GeometryMove( View, Size, Pixel, Modifiers );
+
+        if ( m_ClipDrag )
+        {
+            m_ClipDrag.reset();
+        }
+        else
+        {
+            const auto Isolate = m_VertexDrag->IsolateOnClick;
+            m_VertexDrag.reset();
+            const auto vecDelta = std::exchange( m_vecVertexDelta, Vec3{} );
+
+            if ( Isolate )
+            {
+                SelectVertexHandles( { *Isolate } );
+
+                emit changed();
+
+                return;
+            }
+
+            if ( vecDelta != Vec3{} && EditVertices( BrushTransform_t::Translation( vecDelta ) ) )
+                return;
+        }
+
+        emit changed();
+    }
+
+    bool BrushEditing::PrepareGeometryTextures( std::vector<BrushGeometryReplacement_t> &Replacements ) const
+    {
+        if ( m_bFaceAlignedNewTextures )
+            for ( auto &Replacement : Replacements )
+                for ( auto &Part : Replacement.Parts )
+                    if ( !AlignNewFaceTextures( Part.Brush, Part.SourceFaces ) )
+                        return false;
+
+        return true;
+    }
+
+    bool BrushEditing::ApplyGeometry( std::vector<BrushGeometryReplacement_t> Replacements, bool bSelectAdded )
+    {
+        if ( !PrepareGeometryTextures( Replacements ) )
+            return false;
+
+        const auto ResultValue = ReplaceBrushGeometry( m_Document, std::move( Replacements ) );
+
+        if ( !ResultValue )
+            return false;
+
+        if ( bSelectAdded )
+            for ( const auto &Change : ResultValue->Changes )
+                if ( !Change.BeforeBounds && Change.AfterBounds )
+                    m_Selection.insert( Change.ID );
+
+        FinishCommit( *ResultValue, false );
+
+        return true;
+    }
+
+    std::optional<std::vector<BrushGeometryReplacement_t>> BrushEditing::ClipReplacements() const
+    {
+        if ( !m_ClipDraft )
+            return {};
+
+        const auto Plane = ClipPlane( m_ClipDraft->vecDepth, m_ClipDraft->vecFirst, m_ClipDraft->vecSecond, m_ClipDraft->Third );
+
+        if ( !Plane )
+            return {};
+
+        std::vector<BrushGeometryReplacement_t> Replacements;
+
+        for ( const auto ID : m_Selection )
+        {
+            auto Parts = ClipBrush( *m_Document.FindBrush( ID ), *Plane );
+
+            if ( !Parts )
+                return {};
+
+            auto &Changed = Replacements.emplace_back( BrushGeometryReplacement_t{ ID, {} } );
+
+            if ( m_ClipKeep != ClipKeep::Beyond && Parts->Behind )
+                Changed.Parts.push_back( std::move( *Parts->Behind ) );
+
+            if ( m_ClipKeep != ClipKeep::Behind && Parts->Beyond )
+                Changed.Parts.push_back( std::move( *Parts->Beyond ) );
+        }
+
+        return Replacements;
+    }
+
+    bool BrushEditing::ConfirmClip()
+    {
+        if ( m_Tool != ViewTool::Clip || m_ClipDrag )
+            return false;
+
+        auto Replacements = ClipReplacements();
+
+        if ( !Replacements )
+        {
+            m_strGeometryIssue = tr( "A selected solid cannot be clipped into supported convex parts" );
+        }
+        else if ( std::ranges::all_of( *Replacements, [this]( const BrushGeometryReplacement_t &Replacement )
+                                       {
+                                           return Replacement.Parts.size() == 1 &&
+                                                  Replacement.Parts.front().Brush == *m_Document.FindBrush( Replacement.SourceValue );
+                                       } ) )
+        {
+            m_strGeometryIssue = tr( "The selected side leaves these solids unchanged" );
+        }
+        else if ( ApplyGeometry( std::move( *Replacements ), true ) )
+        {
+            return true;
+        }
+        else
+        {
+            m_strGeometryIssue = tr( "The clipping result could not be applied to this map" );
+        }
+
+        emit changed();
+
+        return false;
+    }
+
+    bool BrushEditing::CarveSelection( const std::set<ObjectID_t> &Hidden )
+    {
+        if ( m_Selection.empty() )
+            return false;
+
+        std::vector<const CBrush *> CuttersValue;
+
+        for ( const auto ID : m_Selection )
+            if ( !Hidden.contains( ID ) )
+                CuttersValue.push_back( m_Document.FindBrush( ID ) );
+
+        std::vector<BrushGeometryReplacement_t> Replacements;
+        std::size_t iFragments{};
+
+        for ( const auto &[ID, Brush] : m_Document.Brushes() )
+        {
+            if ( m_Selection.contains( ID ) || Hidden.contains( ID ) || std::ranges::none_of( CuttersValue, [&]( const CBrush *pCutter )
+                                                                                              {
+                                                                                                  return Overlap( Brush.Bounds(), pCutter->Bounds() );
+                                                                                              } ) )
+                continue;
+
+            auto Parts = CarveBrush( Brush, CuttersValue, m_strCurrentTexture, MAX_MAP_OBJECTS - iFragments );
+
+            if ( !Parts || Parts->size() > MAX_MAP_OBJECTS - iFragments )
+                return false;
+
+            if ( Parts->size() != 1 || Parts->front().Brush != Brush )
+            {
+                iFragments += Parts->size();
+                Replacements.push_back( { ID, std::move( *Parts ) } );
+            }
+        }
+
+        return ApplyGeometry( std::move( Replacements ), false );
+    }
+
+    bool BrushEditing::HollowSelection( double dblThickness )
+    {
+        std::vector<BrushGeometryReplacement_t> Replacements;
+        std::size_t iFragments{};
+
+        for ( const auto ID : m_Selection )
+        {
+            auto Parts = HollowBrush( *m_Document.FindBrush( ID ), dblThickness, m_strCurrentTexture );
+
+            if ( !Parts || Parts->size() > MAX_MAP_OBJECTS - iFragments )
+                return false;
+
+            iFragments += Parts->size();
+            Replacements.push_back( { ID, std::move( *Parts ) } );
+        }
+
+        return ApplyGeometry( std::move( Replacements ), true );
+    }
+
+    bool BrushEditing::MergeSelection()
+    {
+        std::vector<const CBrush *> Brushes;
+        std::vector<BrushGeometryReplacement_t> Replacements;
+
+        for ( const auto ID : m_Selection )
+        {
+            Brushes.push_back( m_Document.FindBrush( ID ) );
+            Replacements.push_back( { ID, {} } );
+        }
+
+        auto Merged = MergeBrushes( Brushes );
+
+        if ( !Merged )
+            return false;
+
+        Replacements.front().Parts.push_back( std::move( *Merged ) );
+        const auto ResultValue = ReplaceBrushGeometry( m_Document, std::move( Replacements ) );
+
+        if ( !ResultValue )
+            return false;
+
+        FinishCommit( *ResultValue, false );
+
+        return true;
+    }
+
+    bool BrushEditing::SplitSelectedEdges()
+    {
+        if ( !CheckVertexScaleVersion() || m_Tool != ViewTool::Vertex || PointerDown() || HasDraft() || m_VerticesSelected.size() != 2 )
+            return false;
+
+        const auto First = *m_VerticesSelected.begin();
+        const auto Second = *m_VerticesSelected.rbegin();
+
+        if ( First.Brush != Second.Brush || First.iFirst == First.iSecond || Second.iFirst == Second.iSecond ||
+             First.iFirst == Second.iFirst || First.iFirst == Second.iSecond || First.iSecond == Second.iFirst || First.iSecond == Second.iSecond )
+            return false;
+
+        const auto &Brush = *m_Document.FindBrush( First.Brush );
+        const auto bSharesFace = std::ranges::any_of( Brush.Faces(), [&]( const BrushFace_t &Face )
+                                                      {
+                                                          return std::ranges::all_of( std::array{ First.iFirst, First.iSecond, Second.iFirst, Second.iSecond }, [&]( std::size_t iVertex )
+                                                                                      {
+                                                                                          return std::ranges::find( Face.Winding, iVertex ) != Face.Winding.end();
+                                                                                      } );
+                                                      } );
+
+        if ( !bSharesFace )
+            return false;
+
+        auto &Inserted = m_VerticesInserted[First.Brush];
+
+        if ( Brush.Vertices().size() + Inserted.size() + 2 > 512 )
+            return false;
+
+        std::set<VertexHandle_t> Handles;
+
+        for ( const auto &EdgeValue : { First, Second } )
+        {
+            const auto vecCenter = ( Brush.Vertices()[EdgeValue.iFirst] + Brush.Vertices()[EdgeValue.iSecond] ) * 0.5;
+            const auto Existing = std::ranges::find( Inserted, vecCenter, &MappedVertex_t::vecPosition );
+            const auto iIndex = Brush.Vertices().size() + std::size_t( Existing - Inserted.begin() );
+
+            if ( Existing == Inserted.end() )
+                Inserted.push_back( { vecCenter, {} } );
+
+            Handles.insert( { EdgeValue.Brush, iIndex, iIndex } );
+        }
+
+        m_VertexMode = VertexMode::Vertices;
+        SelectVertexHandles( std::move( Handles ) );
+
+        emit changed();
+
+        return true;
+    }
+
+    void BrushEditing::ClearVertexSelection()
+    {
+        if ( m_Tool != ViewTool::Vertex )
+            return;
+
+        SelectVertexHandles( {} );
+        m_VertexAnchor.reset();
+        m_VertexContextFace.reset();
+
+        emit changed();
+    }
+
+    void BrushEditing::SetVertexContext( const ViewState_t &View, QSize Size, QPointF Pixel )
+    {
+        m_VertexContextFace.reset();
+
+        if ( View.ProjectionValue == Projection::Camera )
+        {
+            if ( const auto HitValue = View.PickFace( m_Document, Pixel, Size ); HitValue && m_Selection.contains( HitValue->ID.Brush ) )
+                m_VertexContextFace = HitValue->ID;
+        }
+    }
+
+    bool BrushEditing::WeldSelectedVertices()
+    {
+        if ( !CheckVertexScaleVersion() || m_VerticesSelected.size() < 2 )
+            return false;
+
+        Vec3 vecCenter;
+        std::size_t nCount{};
+
+        for ( const auto &[ID, IndicesValue] : SelectedVertexIndices( m_VerticesSelected ) )
+        {
+            const auto Points = MappedPoints( ID );
+
+            for ( const auto iIndex : IndicesValue )
+            {
+                if ( iIndex >= Points.size() )
+                    return false;
+
+                vecCenter = vecCenter + Points[iIndex].vecPosition;
+                ++nCount;
+            }
+        }
+
+        return nCount > 1 && EditVertices( BrushTransform_t{ {}, {}, {}, vecCenter * ( 1.0 / nCount ) } );
+    }
+
+    bool BrushEditing::SnapByVertex( int iGrid )
+    {
+        if ( !CheckVertexScaleVersion() || m_VerticesSelected.empty() || iGrid < 1 )
+            return false;
+
+        const auto Anchor = m_VertexAnchor && m_VerticesSelected.contains( *m_VertexAnchor ) ? *m_VertexAnchor : *m_VerticesSelected.begin();
+        const auto Points = MappedPoints( Anchor.Brush );
+
+        if ( Anchor.iSecond >= Points.size() )
+            return false;
+
+        const auto vecFrom = ( Points[Anchor.iFirst].vecPosition + Points[Anchor.iSecond].vecPosition ) * 0.5;
+        const auto fnSnap = [iGrid]( double dblV )
+        {
+            return std::round( dblV / iGrid ) * iGrid;
+        };
+
+        const auto vecDelta = Vec3{ fnSnap( vecFrom.dblX ), fnSnap( vecFrom.dblY ), fnSnap( vecFrom.dblZ ) } - vecFrom;
+
+        return vecDelta == Vec3{} || EditVertices( BrushTransform_t::Translation( vecDelta ) );
+    }
+
+    bool BrushEditing::SplitSelectedFace()
+    {
+        if ( SplitSelectedEdges() )
+            return true;
+
+        if ( m_Tool != ViewTool::Vertex || m_VerticesSelected.size() != 2 || PointerDown() || HasDraft() || m_VertexScale )
+            return false;
+
+        const auto A = *m_VerticesSelected.begin();
+        const auto B = *m_VerticesSelected.rbegin();
+        const auto *pBrush = m_Document.FindBrush( A.Brush );
+
+        if ( A.Brush != B.Brush || A.iFirst != A.iSecond || B.iFirst != B.iSecond || !pBrush )
+            return false;
+
+        for ( const auto &Face : pBrush->Faces() )
+        {
+            const auto First = std::ranges::find( Face.Winding, A.iFirst );
+            const auto Last = std::ranges::find( Face.Winding, B.iFirst );
+
+            if ( First == Face.Winding.end() || Last == Face.Winding.end() )
+                continue;
+
+            const auto iApart = std::size_t( std::abs( First - Last ) );
+
+            if ( iApart < 2 || iApart + 1 == Face.Winding.size() )
+                continue;
+
+            const auto [Low, High] = std::minmax( First, Last );
+            auto Faces = pBrush->Faces();
+            const auto iIndex = std::size_t( &Face - pBrush->Faces().data() );
+            Faces[iIndex].Winding.assign( Low, std::next( High ) );
+            auto &Other = Faces.emplace_back( Face ).Winding;
+            Other.assign( High, Face.Winding.end() );
+            Other.insert( Other.end(), Face.Winding.begin(), std::next( Low ) );
+
+            if ( auto Mesh = CBrush::FromStoredHull( pBrush->Vertices(), Faces ) )
+            {
+                std::vector<std::optional<std::size_t>> Sources;
+
+                for ( std::size_t iLoopIndex = 0; iLoopIndex < pBrush->Faces().size(); ++iLoopIndex )
+                    Sources.push_back( iLoopIndex );
+
+                Sources.push_back( iIndex );
+
+                return ApplyGeometry( { { A.Brush, { { std::move( *Mesh ), std::move( Sources ) } } } }, false );
+            }
+        }
+
+        return false;
+    }
+
+    bool BrushEditing::TriangulateFace()
+    {
+        if ( m_Tool != ViewTool::Vertex || m_Selection.empty() || PointerDown() || HasDraft() || m_VertexScale )
+            return false;
+
+        const auto Marked = SelectedVertexIndices( m_VerticesSelected );
+        std::vector<BrushGeometryReplacement_t> Replacements;
+
+        for ( const auto ID : m_Selection )
+        {
+            if ( m_VertexContextFace && m_VertexContextFace->Brush != ID )
+                continue;
+
+            const auto Marks = Marked.find( ID );
+
+            if ( !m_VertexContextFace && !Marked.empty() && Marks == Marked.end() )
+                continue;
+
+            const auto &Brush = *m_Document.FindBrush( ID );
+            std::vector<BrushFace_t> Faces;
+            std::vector<std::optional<std::size_t>> Sources;
+
+            for ( std::size_t iLoopIndex = 0; iLoopIndex < Brush.Faces().size(); ++iLoopIndex )
+            {
+                const auto &Face = Brush.Faces()[iLoopIndex];
+                auto Winding = Face.Winding;
+                bool bSelected = !m_VertexContextFace || m_VertexContextFace->iFace == iLoopIndex;
+
+                if ( bSelected && !m_VertexContextFace && Marks != Marked.end() )
+                {
+                    const auto &Chosen = Marks->second;
+                    const auto iIncluded = std::ranges::count_if( Winding, [&]( auto Corner )
+                                                                  {
+                                                                      return Chosen.contains( Corner );
+                                                                  } );
+
+                    bSelected = iIncluded >= int( std::min<std::size_t>( 3, Chosen.size() ) );
+
+                    if ( bSelected )
+                        std::rotate( Winding.begin(), std::ranges::find_if( Winding, [&]( auto Corner )
+                                                                            {
+                                                                                return Chosen.contains( Corner );
+                                                                            } ),
+                                     Winding.end() );
+                }
+
+                if ( !bSelected || Winding.size() <= 3 )
+                {
+                    Faces.push_back( Face );
+                    Sources.push_back( iLoopIndex );
+
+                    continue;
+                }
+
+                for ( std::size_t iInnerIndex = 2; iInnerIndex < Winding.size(); ++iInnerIndex )
+                {
+                    Faces.push_back( { Face.Plane, Face.Texture, { Winding[0], Winding[iInnerIndex - 1], Winding[iInnerIndex] } } );
+                    Sources.push_back( iLoopIndex );
+                }
+            }
+
+            if ( Faces.size() == Brush.Faces().size() )
+                continue;
+
+            auto Mesh = CBrush::FromStoredHull( Brush.Vertices(), Faces );
+
+            if ( !Mesh )
+                return false;
+
+            Replacements.push_back( { ID, { { std::move( *Mesh ), std::move( Sources ) } } } );
+        }
+
+        return !Replacements.empty() && ApplyGeometry( std::move( Replacements ), false );
+    }
+
+    std::map<ObjectID_t, std::set<std::size_t>> BrushEditing::SelectedVertexIndices( const std::set<VertexHandle_t> &Handles ) const
+    {
+        std::map<ObjectID_t, std::set<std::size_t>> Selected;
+
+        for ( const auto &Handle : Handles )
+        {
+            Selected[Handle.Brush].insert( Handle.iFirst );
+            Selected[Handle.Brush].insert( Handle.iSecond );
+        }
+
+        return Selected;
+    }
+
+    std::optional<std::vector<BrushGeometryReplacement_t>> BrushEditing::VertexReplacements( const BrushTransform_t &Transform,
+                                                                                             bool *pMerges, const VertexScale_t *pScale ) const
+    {
+        std::vector<BrushGeometryReplacement_t> ResultValue;
+
+        for ( const auto &[ID, IndicesValue] : SelectedVertexIndices( pScale ? pScale->Handles : m_VerticesSelected ) )
+        {
+            auto Points = MappedPoints( ID, pScale );
+
+            if ( *IndicesValue.rbegin() >= Points.size() )
+                return {};
+
+            for ( const auto iIndex : IndicesValue )
+            {
+                const auto vecMoved = Transform.Apply( Points[iIndex].vecPosition );
+                Points[iIndex].vecPosition = vecMoved;
+
+                for ( std::size_t iLoopIndex = 0; iLoopIndex < Points.size(); ++iLoopIndex )
+                {
+                    if ( IndicesValue.contains( iLoopIndex ) )
+                        continue;
+
+                    const auto vecSeparation = Points[iLoopIndex].vecPosition - vecMoved;
+
+                    if ( Dot( vecSeparation, vecSeparation ) <= 1e-12 )
+                    {
+                        Points[iIndex].vecPosition = Points[iLoopIndex].vecPosition;
+
+                        if ( pMerges )
+                            *pMerges = true;
+
+                        break;
+                    }
+                }
+            }
+
+            const auto &Brush = pScale ? pScale->Baseline.Sources.at( ID ).Brush : *m_Document.FindBrush( ID );
+            auto Edited = ReshapeBrush( Brush, Points );
+
+            if ( !Edited )
+                return {};
+
+            ResultValue.push_back( { ID, { std::move( *Edited ) } } );
+        }
+
+        return ResultValue;
+    }
+
+    std::set<BrushEditing::VertexHandle_t> BrushEditing::RemappedVertexSelection(
+        const std::vector<BrushGeometryReplacement_t> &Replacements, const BrushTransform_t &Transform, const VertexScale_t *pScale ) const
+    {
+        std::set<VertexHandle_t> RetainedSelection;
+
+        for ( const auto &Replacement : Replacements )
+        {
+            const auto ID = Replacement.SourceValue;
+            const auto Points = MappedPoints( ID, pScale );
+            const auto &Brush = Replacement.Parts.front().Brush;
+            const auto fnRemap = [&]( std::size_t iIndex )
+            {
+                const auto vecPosition = Transform.Apply( Points[iIndex].vecPosition );
+
+                return std::ranges::find_if( Brush.Vertices(), [&]( Vec3 vecVertex )
+                                             {
+                                                 const auto vecDistance = vecVertex - vecPosition;
+
+                                                 return Dot( vecDistance, vecDistance ) <= 1e-10;
+                                             } );
+            };
+
+            const auto &Handles = pScale ? pScale->Handles : m_VerticesSelected;
+
+            for ( auto It = Handles.lower_bound( { ID, 0, 0 } ); It != Handles.end() && It->Brush == ID; ++It )
+            {
+                const auto &Old = *It;
+                const auto First = fnRemap( Old.iFirst );
+                const auto Second = fnRemap( Old.iSecond );
+
+                if ( First != Brush.Vertices().end() && Second != Brush.Vertices().end() )
+                {
+                    const auto iA = std::size_t( First - Brush.Vertices().begin() );
+                    const auto iB = std::size_t( Second - Brush.Vertices().begin() );
+                    RetainedSelection.insert( { ID, std::min( iA, iB ), std::max( iA, iB ) } );
+                }
+            }
+        }
+
+        return RetainedSelection;
+    }
+
+    bool BrushEditing::EditVertices( const BrushTransform_t &Transform )
+    {
+        if ( m_Tool != ViewTool::Vertex || PointerDown() || HasDraft() || m_VerticesSelected.empty() || Transform == BrushTransform_t{} )
+            return false;
+
+        bool bMerges = false;
+        auto Replacements = VertexReplacements( Transform, &bMerges );
+
+        if ( !Replacements || !PrepareGeometryTextures( *Replacements ) )
+            return false;
+
+        if ( bMerges )
+        {
+            bool bAccepted = false;
+            const auto Version = m_Document.Version();
+            const auto Handles = m_VerticesSelected;
+
+            emit confirmVertexMerge( bAccepted );
+
+            if ( !bAccepted || m_Document.Version() != Version || m_Tool != ViewTool::Vertex || m_VerticesSelected != Handles )
+                return false;
+        }
+
+        const auto RetainedSelection = RemappedVertexSelection( *Replacements, Transform );
+        const auto ResultValue = ReplaceBrushGeometry( m_Document, std::move( *Replacements ) );
+
+        if ( !ResultValue )
+            return false;
+
+        if ( m_VertexScale )
+        {
+            for ( const auto &Change : ResultValue->Changes )
+                m_VerticesInserted.erase( Change.ID );
+        }
+        else
+        {
+            m_VerticesInserted.clear();
+        }
+
+        m_strGeometryIssue.clear();
+        RetainVertexHandles( RetainedSelection );
+
+        if ( m_VertexScale )
+            ResetVertexScaleTarget();
+
+        PublishGeometryCommit( *ResultValue );
+
+        return true;
+    }
+
+    bool BrushEditing::BeginVertexScale()
+    {
+        if ( !CheckVertexScaleVersion() )
+            return false;
+
+        if ( m_VertexScale )
+            return true;
+
+        if ( m_Tool != ViewTool::Vertex || PointerDown() || HasDraft() || m_VerticesSelected.empty() )
+            return false;
+
+        RetainVertexHandles( m_VerticesSelected );
+
+        if ( m_VerticesSelected.empty() )
+            return false;
+
+        m_VertexScale.emplace( VertexScale_t{} );
+        ResetVertexScaleTarget();
+
+        emit changed();
+
+        return true;
+    }
+
+    void BrushEditing::ResetVertexScaleTarget()
+    {
+        auto &Scale = *m_VertexScale;
+        Scale.Handles = m_VerticesSelected;
+        Scale.Inserted = m_VerticesInserted;
+        Scale.vecFactors = { 1, 1, 1 };
+        Scale.Baseline = { {}, {}, m_Document.Version() };
+        Vec3 vecCenter{};
+        std::size_t nCount{};
+
+        for ( const auto &[ID, IndicesValue] : SelectedVertexIndices( Scale.Handles ) )
+        {
+            const auto Points = MappedPoints( ID );
+            Scale.Baseline.Sources.emplace( ID, GeometryEditBaseline_t::Source_t{ *m_Document.FindBrush( ID ), {} } );
+
+            for ( const auto iIndex : IndicesValue )
+                vecCenter = vecCenter + Points[iIndex].vecPosition;
+
+            nCount += IndicesValue.size();
+        }
+
+        if ( nCount && !Scale.bOriginMoved )
+            Scale.vecOrigin = vecCenter * ( 1.0 / nCount );
+
+        m_strGeometryIssue.clear();
+
+        emit vertexScaleTargetChanged();
+    }
+
+    bool BrushEditing::CheckVertexScaleVersion()
+    {
+        if ( m_VertexScale && m_VertexScale->Baseline.Version != m_Document.Version() )
+        {
+            ReconcileDocumentVersion();
+
+            return false;
+        }
+
+        return true;
+    }
+
+    void BrushEditing::SetVertexScale( double dblFactor, std::array<bool, 3> Locked )
+    {
+        if ( !CheckVertexScaleVersion() || !m_VertexScale || m_VertexScale->Handles.empty() || !std::isfinite( dblFactor ) )
+            return;
+
+        const Vec3 vecFactors{ Locked[0] ? 1 : dblFactor, Locked[1] ? 1 : dblFactor, Locked[2] ? 1 : dblFactor };
+
+        if ( m_VertexScale->vecFactors != vecFactors )
+        {
+            if ( m_VertexDrag && !m_VertexDrag->bScaleOrigin )
+            {
+                m_VertexDrag.reset();
+                m_vecVertexDelta = {};
+            }
+
+            m_VertexScale->vecFactors = vecFactors;
+            ApplyVertexScale();
+        }
+    }
+
+    void BrushEditing::ApplyVertexScale()
+    {
+        m_strGeometryIssue.clear();
+        const auto vecFactors = m_VertexScale->vecFactors;
+        const auto Transform = BrushTransform_t::Scaling( vecFactors, m_VertexScale->vecOrigin );
+        bool bMerges = false;
+        const bool bNonsingular = vecFactors.dblX != 0 && vecFactors.dblY != 0 && vecFactors.dblZ != 0;
+        auto Replacements = bNonsingular ? VertexReplacements( Transform, &bMerges, &*m_VertexScale ) : std::nullopt;
+
+        if ( !Replacements || !PrepareGeometryTextures( *Replacements ) )
+        {
+            m_strGeometryIssue = tr( "The scale cannot form a valid solid. Adjust the factor, locks or origin." );
+
+            emit changed();
+
+            return;
+        }
+
+        if ( std::ranges::all_of( *Replacements, [&]( const BrushGeometryReplacement_t &Part )
+                                  {
+                                      return Part.Parts.front().Brush == *m_Document.FindBrush( Part.SourceValue );
+                                  } ) )
+        {
+            emit changed();
+
+            return;
+        }
+
+        if ( bMerges )
+        {
+            bool bAccepted = false;
+            const auto Version = m_Document.Version();
+            const auto Handles = m_VertexScale->Handles;
+            const auto vecOrigin = m_VertexScale->vecOrigin;
+
+            emit confirmVertexMerge( bAccepted );
+
+            if ( !CheckVertexScaleVersion() || !m_VertexScale || m_Document.Version() != Version ||
+                 m_VertexScale->Handles != Handles || m_VertexScale->vecOrigin != vecOrigin || m_VertexScale->vecFactors != vecFactors )
+                return;
+
+            if ( !bAccepted )
+            {
+                m_strGeometryIssue = tr( "The vertex merge was declined." );
+
+                emit changed();
+
+                return;
+            }
+        }
+
+        auto Handles = RemappedVertexSelection( *Replacements, Transform, &*m_VertexScale );
+        auto &Baseline = m_VertexScale->Baseline;
+
+        if ( !Baseline.bStarted )
+            Baseline.Metadata = m_Document.Metadata();
+
+        const auto ResultValue = ReplaceBrushGeometry( m_Document, std::move( *Replacements ), &Baseline );
+
+        if ( !ResultValue )
+        {
+            m_strGeometryIssue = tr( "The scale could not be applied." );
+
+            emit changed();
+
+            return;
+        }
+
+        m_VerticesInserted = m_VertexScale->Inserted;
+
+        for ( const auto &[ID, SourceValue] : m_VertexScale->Baseline.Sources )
+        {
+            if ( *m_Document.FindBrush( ID ) != SourceValue.Brush )
+            {
+                m_VerticesInserted.erase( ID );
+            }
+            else
+            {
+                const auto &OriginalHandles = m_VertexScale->Handles;
+
+                for ( auto It = OriginalHandles.lower_bound( { ID, 0, 0 } ); It != OriginalHandles.end() && It->Brush == ID; ++It )
+                    Handles.insert( *It );
+            }
+        }
+
+        RetainVertexHandles( Handles );
+        PublishGeometryCommit( *ResultValue );
+    }
+
+    void BrushEditing::EndVertexScale()
+    {
+        if ( !CheckVertexScaleVersion() )
+            return;
+
+        if ( m_VertexScale )
+        {
+            m_VertexScale.reset();
+            m_VertexDrag.reset();
+            m_vecVertexDelta = {};
+
+            if ( m_Gesture || HasDraft() )
+            {
+                m_Gesture.reset();
+                RestoreSelectionOverlay( m_Overlay.Handles );
+            }
+
+            m_strGeometryIssue.clear();
+
+            emit changed();
+        }
+    }
+
+    void BrushEditing::CancelPointerGesture()
+    {
+        if ( m_Gesture && m_Gesture->Target == OverlayKind::Block )
+        {
+            m_Overlay = std::move( m_Gesture->PreviousOverlay );
+            m_PrimitiveProjection = m_Gesture->PreviousPrimitiveProjection;
+            m_BlockReference = m_Gesture->PreviousBlockReference;
+            m_Gesture.reset();
+
+            emit changed();
+        }
+        else if ( m_VertexScale && m_VertexDrag )
+        {
+            m_VertexDrag.reset();
+            const auto vecDelta = std::exchange( m_vecVertexDelta, Vec3{} );
+
+            emit changed( vecDelta != Vec3{} );
+        }
+        else if ( m_VertexScale && m_Gesture && m_Gesture->ActionValue == Action::CameraPick )
+        {
+            m_Gesture.reset();
+
+            emit changed( false );
+        }
+        else
+        {
+            Cancel();
+        }
+    }
+
+    bool BrushEditing::NudgeVertices( const ViewState_t &View, int iHorizontal, int iVertical )
+    {
+        if ( m_VertexScale )
+            return false;
+
+        const auto vecDelta = ( World( View.RightAxis() ) * iHorizontal + World( View.UpAxis() ) * iVertical ) *
+                              View.SnapStep();
+
+        return EditVertices( BrushTransform_t::Translation( vecDelta ) );
+    }
+
+    void BrushEditing::RebuildGeometryOverlay( bool bGeometryOverlayChanged )
+    {
+        if ( !bGeometryOverlayChanged )
+            return;
+
+        m_strGeometryDetail.clear();
+        m_pGeometryOverlay.reset();
+        const bool bPrimitive = m_Tool == ViewTool::Block && m_BlockShape != BlockShape::Block && m_BlockShape != BlockShape::Prefab &&
+                                m_Overlay.KindValue == OverlayKind::Block && m_Overlay.Bounds;
+        const bool bClipping = m_Tool == ViewTool::Clip && m_ClipDraft;
+        const bool bEditingVertices = m_Tool == ViewTool::Vertex && !m_Selection.empty();
+        const auto PivotPoint = m_Tool == ViewTool::Selection && m_bPivotEditing ? Pivot() : std::nullopt;
+
+        if ( !bPrimitive && !bClipping && !bEditingVertices && !PivotPoint )
+            return;
+
+        auto pOverlay = std::make_shared<GeometryOverlay_t>();
+
+        if ( PivotPoint )
+        {
+            pOverlay->Handles.push_back( { *PivotPoint, CLIP_ENDPOINT } );
+
+            for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+            {
+                Vec3 vecArm{};
+                vecArm.*pAxis = 8;
+                pOverlay->Lines.push_back( { *PivotPoint - vecArm, *PivotPoint + vecArm, CLIP_ENDPOINT } );
+            }
+        }
+
+        if ( bPrimitive )
+        {
+            PrimitiveEdges Surface;
+
+            if ( const auto Brushes = PrimitiveBrushes( &Surface ) )
+            {
+                if ( Surface.empty() )
+                {
+                    for ( const auto &Brush : *Brushes )
+                        AddOutline( *pOverlay, Brush, OUTLINE );
+                }
+                else
+                {
+                    for ( const auto &EdgeValue : Surface )
+                        pOverlay->Lines.push_back( { EdgeValue[0], EdgeValue[1], OUTLINE } );
+                }
+            }
+            else
+            {
+                m_strGeometryDetail = m_BlockShape == BlockShape::Sphere && m_SphereDetail == SphereDetail::FaceCount
+                                          ? tr( "Increase the sphere dimensions or reduce the face count to fit whole Hammer units." )
+                                          : tr( "The draft cannot form a solid with these dimensions and settings" );
+            }
+        }
+
+        if ( bClipping )
+        {
+            const auto &[vecDepth, vecFirst, vecSecond, Third] = *m_ClipDraft;
+            pOverlay->Handles.push_back( { vecFirst, CLIP_ENDPOINT } );
+            pOverlay->Handles.push_back( { vecSecond, CLIP_ENDPOINT } );
+            pOverlay->Lines.push_back( { vecFirst, vecSecond, OUTLINE } );
+
+            if ( Third )
+            {
+                pOverlay->Handles.push_back( { *Third, CLIP_ENDPOINT } );
+                pOverlay->Lines.push_back( { vecFirst, *Third, OUTLINE } );
+                pOverlay->Lines.push_back( { vecSecond, *Third, OUTLINE } );
+            }
+
+            if ( const auto Plane = ClipPlane( vecDepth, vecFirst, vecSecond, Third ) )
+            {
+                auto ID = m_Selection.begin();
+                int iCoincident{};
+                int iTouching{};
+                int iCrossings{};
+                int iFirstWhole{};
+                int iSecondWhole{};
+
+                for ( std::size_t iLoopIndex = 0; ID != m_Selection.end() && iLoopIndex < PREVIEW_BRUSH_LIMIT; ++iLoopIndex, ++ID )
+                {
+                    const auto Parts = ClipBrush( *m_Document.FindBrush( *ID ), *Plane );
+
+                    if ( !Parts )
+                        continue;
+
+                    if ( Parts->Contact == PlaneContact::Crossing )
+                    {
+                        ++iCrossings;
+                    }
+                    else
+                    {
+                        ++( Parts->Behind ? iFirstWhole : iSecondWhole );
+                        iCoincident += Parts->Contact == PlaneContact::CoincidentFace;
+                        iTouching += Parts->Contact == PlaneContact::Touching;
+                    }
+
+                    const auto fnShow = [&]( const std::optional<BrushFragment_t> &Part, bool bKept )
+                    {
+                        if ( !Part )
+                            return;
+
+                        AddOutline( *pOverlay, Part->Brush, bKept ? RETAINED : DISCARDED );
+
+                        if ( m_bClipDimensions && bKept && iLoopIndex < 4 )
+                        {
+                            const auto vecExtents = Part->Brush.Bounds().vecMaxs - Part->Brush.Bounds().vecMins;
+                            m_strGeometryDetail += QStringLiteral( "   %1 × %2 × %3" ).arg( vecExtents.dblX, 0, 'g', 6 ).arg( vecExtents.dblY, 0, 'g', 6 ).arg( vecExtents.dblZ, 0, 'g', 6 );
+                        }
+                    };
+
+                    fnShow( Parts->Behind, m_ClipKeep != ClipKeep::Beyond );
+                    fnShow( Parts->Beyond, m_ClipKeep != ClipKeep::Behind );
+                }
+
+                if ( iCoincident )
+                    m_strGeometryDetail += iCoincident == 1 ? tr( "   Line coincides with a face" ) : tr( "   Coincident faces %1" ).arg( iCoincident );
+
+                if ( iTouching )
+                    m_strGeometryDetail += iTouching == 1 ? tr( "   Line touches an edge or corner" ) : tr( "   Edge or corner contacts %1" ).arg( iTouching );
+
+                if ( iCrossings && ( iFirstWhole || iSecondWhole ) )
+                    m_strGeometryDetail += tr( "   Solids split %1" ).arg( iCrossings );
+
+                if ( iFirstWhole )
+                    m_strGeometryDetail += ( m_ClipKeep == ClipKeep::Beyond ? tr( "   %1 on first side discarded" ) : tr( "   %1 on first side kept whole" ) ).arg( iFirstWhole );
+
+                if ( iSecondWhole )
+                    m_strGeometryDetail += ( m_ClipKeep == ClipKeep::Behind ? tr( "   %1 on second side discarded" ) : tr( "   %1 on second side kept whole" ) ).arg( iSecondWhole );
+
+                if ( m_Selection.size() > PREVIEW_BRUSH_LIMIT )
+                    m_strGeometryDetail += tr( "   Preview shows the first %1 solids" ).arg( PREVIEW_BRUSH_LIMIT );
+            }
+        }
+
+        if ( bEditingVertices )
+        {
+            if ( m_VertexScale && !m_VertexScale->Handles.empty() )
+            {
+                pOverlay->VertexScaleOrigin = m_VertexScale->vecOrigin;
+
+                for ( const auto &[ID, SourceValue] : m_VertexScale->Baseline.Sources )
+                    if ( const auto *pBrush = m_Document.FindBrush( ID ); pBrush && SourceValue.Brush != *pBrush )
+                        AddOutline( *pOverlay, SourceValue.Brush, OUTLINE );
+            }
+
+            const auto Transform = BrushTransform_t::Translation( m_vecVertexDelta );
+            const bool bChanged = Transform != BrushTransform_t{};
+            auto Replacements = bChanged ? VertexReplacements( Transform ) : std::nullopt;
+
+            if ( Replacements && !PrepareGeometryTextures( *Replacements ) )
+                Replacements.reset();
+
+            if ( bChanged && !Replacements )
+                m_strGeometryDetail = tr( "   The drag cannot form a valid solid" );
+
+            std::set<VertexHandle_t> Remapped;
+
+            if ( Replacements )
+            {
+                Remapped = RemappedVertexSelection( *Replacements, Transform );
+
+                for ( auto &Replacement : *Replacements )
+                {
+                    auto &Brush = Replacement.Parts.front().Brush;
+                    AddOutline( *pOverlay, Brush, RETAINED );
+                    pOverlay->VertexPreviews.emplace( Replacement.SourceValue, std::move( Brush ) );
+                }
+            }
+
+            std::vector<GeometryHandle_t> SelectedHandles;
+            SelectedHandles.reserve( m_VerticesSelected.size() );
+            const auto Handles = VertexHandles( Replacements ? &pOverlay->VertexPreviews : nullptr );
+            const auto &SelectionValue = Replacements ? Remapped : m_VerticesSelected;
+            pOverlay->Handles.reserve( Handles.size() );
+
+            for ( const auto &[Handle, vecCenter] : Handles )
+            {
+                const bool bEdge = Handle.iFirst != Handle.iSecond;
+
+                if ( SelectionValue.contains( Handle ) )
+                    SelectedHandles.push_back( { Replacements ? vecCenter : Transform.Apply( vecCenter ), SELECTED_HANDLE, bEdge } );
+                else
+                    pOverlay->Handles.push_back( { vecCenter, bEdge ? EDGE_HANDLE : VERTEX_HANDLE, bEdge } );
+            }
+
+            if ( m_VertexMode == VertexMode::Both )
+                std::ranges::partition( pOverlay->Handles, &GeometryHandle_t::bEdge );
+
+            pOverlay->Handles.insert( pOverlay->Handles.end(), SelectedHandles.begin(), SelectedHandles.end() );
+        }
+
+        if ( !pOverlay->Lines.empty() || !pOverlay->Handles.empty() )
+            m_pGeometryOverlay = std::move( pOverlay );
+    }
+}

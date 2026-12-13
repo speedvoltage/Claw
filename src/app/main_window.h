@@ -1,0 +1,383 @@
+#pragma once
+
+#include "editor_options.h"
+#include "game_profiles.h"
+#include "io/prefab.h"
+#include "terrain_brush.h"
+
+#include <QMainWindow>
+#include <QImage>
+#include <QPointer>
+#include <QSettings>
+#include <QTimer>
+
+#include <array>
+#include <functional>
+#include <memory>
+#include <set>
+
+class QCloseEvent;
+class QCheckBox;
+class QComboBox;
+class QDialog;
+class QDockWidget;
+class QFormLayout;
+class QLabel;
+class QListWidget;
+class QMenu;
+class QMdiArea;
+class QPlainTextEdit;
+class QPushButton;
+class QSpinBox;
+class QTabBar;
+class QTreeWidget;
+class QToolBar;
+class QVBoxLayout;
+
+namespace pble
+{
+    class FaceInspector;
+    class CBuildOutputDialog;
+    class MapViews;
+    class CMapWindow;
+    struct DecalView_t;
+    class CSidebarLayout;
+    struct OpenMap_t;
+    struct BrushEntityOptions_t;
+    struct FaceHit;
+    struct FaceID_t;
+    enum class FaceAdjustment;
+
+    class CMainWindow final : public QMainWindow
+    {
+    public:
+        CMainWindow();
+        ~CMainWindow() override;
+
+        CDocument *ActiveDocument() const;
+        MapViews *ActiveViews() const;
+        void RefreshDocument( CDocument &Document, const EditResult &Edit );
+
+    protected:
+        void showEvent( QShowEvent *pEvent ) override;
+        void closeEvent( QCloseEvent *pEvent ) override;
+        bool eventFilter( QObject *pObject, QEvent *pEvent ) override;
+
+    private:
+        friend class CMapWindow;
+        CMapWindow *CurrentMapWindow() const;
+        QList<CMapWindow *> Windows( const OpenMap_t *pMap = nullptr ) const;
+        CMapWindow *AddMapWindow( const std::shared_ptr<OpenMap_t> &pMap,
+                                  std::optional<Projection> Independent );
+        bool ShowMap( const std::shared_ptr<OpenMap_t> &pMap );
+        void NewMap();
+        void NewView();
+        Projection NextIndependentProjection();
+        bool CanClose( CMapWindow &Window );
+        bool ConfirmMapClose( std::shared_ptr<OpenMap_t> pMap );
+        void InitializeMenus();
+        void InitializeFileCommands( QMenu *pMenu );
+        void InitializeCompileCommands( QMenu *pMenu );
+        CBuildOutputDialog *m_pCompileOutput{};
+        QAction *m_pRunMapAction{};
+        QAction *m_pCancelBuild{};
+        QAction *m_pCopyBuildLog{};
+        QAction *m_pLoadBuildPointfile{};
+        void InitializeRecoveryCommands( QMenu *pMenu );
+        void ConfigureAutosave();
+        void AutosaveDocuments( bool bManual = false );
+        void OpenRecoveryDrafts( bool bStartup );
+        void FinishRecovery( OpenMap_t &Map, bool bRetainHistory = false );
+        void RunMap( CMapWindow &Window );
+        void OpenMapFile( const QString &strPath );
+        void CenterOpenedMap( OpenMap_t &Map );
+        void RememberCamera( const OpenMap_t &Map );
+        void RestoreCamera( OpenMap_t &Map );
+        static QString WithExtension( QWidget &Parent, QString strPath, const char *pszExtension );
+        bool SaveMapFile( std::shared_ptr<OpenMap_t> pMap, bool bChoosePath );
+        void ExportMapFile( std::shared_ptr<OpenMap_t> pMap, bool bRepeat );
+        MapWriteResult WriteCompileMap( const OpenMap_t &Map, bool bVisibleOnly ) const;
+        MapReadResult CompileMapSnapshot( const OpenMap_t &Map, bool bVisibleOnly, bool bIncludeBrushSources = false ) const;
+        void ExportDxfFile( std::shared_ptr<OpenMap_t> pMap );
+        Bounds_t MapRenderBounds( const OpenMap_t &Map ) const;
+        bool CanWriteMapPath( const QString &strPath, const OpenMap_t *pReplacing );
+        void RememberOpenedMap( const QString &strPath );
+        void AddRecentMap( const QString &strPath );
+        void UpdateRecentMaps();
+        void InitializeBars();
+        void SeparateDockTools();
+        void InitializeEditCommands( QMenu *pMenu );
+        void InitializeTransformCommands( QMenu *pMenu );
+        void InitializeGeometryCommands( QMenu *pMenu, QMenu *pAdditional );
+        void InitializePrimitiveControls( QFormLayout *pForm );
+        void UpdatePrimitiveControls( const OpenMap_t *pMap );
+        void HollowSelectedBrushes( CMapWindow &Window );
+        void ScaleSelectedVertices( CMapWindow &Window );
+        void InitializeTextureCommands( QMenu *pMenu, QMenu *pAdditional );
+        void InitializeGameCommands( QMenu *pMenu );
+        void InitializeEntityCommands( QMenu *pEditMenu, QMenu *pToolsMenu );
+        void InitializeOrganizationCommands( QMenu *pEditMenu, QMenu *pViewMenu, QMenu *pAdditional );
+        void InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMenu, QMenu *pAdditional );
+        void InitializePrefabCommands( QMenu *pMenu, QMenu *pAdditional );
+        void ShowSelectionContext( CMapWindow &Window, QPoint Position );
+        void InitializeDiagnosticCommands( QMenu *pMapMenu );
+        void RunEntityReport( CMapWindow &Window );
+        void RunMapDiagnostics( CMapWindow &Window );
+        void FindCompilerBrush( CMapWindow &Window );
+        void EditPrefabLibrary();
+        bool SavePrefabLibrary( QWidget &Parent, bool bSaveAs = false );
+        bool ConfirmPrefabClose( QWidget &Parent );
+        bool StorePrefabEntry( QWidget &Parent, PrefabEntry_t Draft, PrefabEntry_t *pPrior );
+        void CreatePrefab( CMapWindow &Window );
+        void PlacePrefab( CMapWindow &Window, bool bFitDraft, const QString &strSelectedName = {} );
+        void SetMapSelection( OpenMap_t &Map, std::set<ObjectID_t> Brushes, std::set<EntityId> Points, bool bIncludeHidden = false );
+        void CenterMapSelection( CMapWindow &Window );
+        void SyncOrdinarySelection( OpenMap_t &Map, bool bForce = false );
+        void SelectPointInMap( OpenMap_t &Map, EntityId ID, bool bAdditive );
+        void ApplyOrdinaryGrouping( CMapWindow &Window, bool bUngroup );
+        void HideMapMembers( CMapWindow &Window, bool bUnselected );
+        void MoveToVISGroup( CMapWindow &Window );
+        void QuickHide( CMapWindow &Window, bool bUnselected );
+        void SetSelectionLevel( OpenMap_t &Map, int iLevel );
+        void InitializeAutoFilters();
+        void RememberAutoExpansion( const OpenMap_t &Map );
+        void RestoreAutoExpansion( OpenMap_t &Map );
+        void UpdateAutoFilterChecks( OpenMap_t *pMap );
+        void AddSessionHidden( const OpenMap_t &Map, std::set<ObjectID_t> &Brushes, std::set<EntityId> &Points ) const;
+        void MarkVisibilityGroup( CMapWindow &Window );
+        void UpdateOrganizationActions( const OpenMap_t &Map );
+        void UpdateAnnotationActions( const OpenMap_t &Map );
+        void UpdateAnnotationViews( OpenMap_t &Map );
+        void OpenPointfile( CMapWindow &Window );
+        QString LoadPointfile( OpenMap_t &Map, const QString &strFilename, bool bFromCompile = false );
+        void CenterLeakPoint( OpenMap_t &Map );
+        void BeginAnnotationDrag( CMapWindow &Window, Projection ProjectionValue, Vec3 vecPoint, Vec3 vecSnapped, double dblRadius,
+                                  Qt::KeyboardModifiers Modifiers );
+        void MoveAnnotationDrag( CMapWindow &Window, Vec3 vecPoint, bool bSnap );
+        void EndAnnotationDrag( CMapWindow &Window, Vec3 vecPoint, bool bMoved, bool bSnap );
+        void CancelAnnotationDrag( OpenMap_t &Map );
+        void EditMapPath( CMapWindow &Window );
+        void EditMapPathNode( CMapWindow &Window );
+        void ShowPathContext( CMapWindow &Window, Projection ProjectionValue, Vec3 vecPoint, double dblRadius, QPoint Position );
+        void ShowActiveMapCamera( OpenMap_t &Map, bool bForce = true );
+        void AnnotationKey( CMapWindow &Window, int iKey );
+        void PlaceDecal( CMapWindow &Window, FaceHit HitValue );
+        const DecalView_t *SelectedDecal( const OpenMap_t &Map ) const;
+        void FlipSelectedDecal( OpenMap_t &Map );
+        void PreviewDecal( CMapWindow &Window, std::optional<FaceHit> HitValue );
+        void UpdateMapTabs();
+        void UpdateSkybox( OpenMap_t &Map );
+        void UpdateMapLighting( OpenMap_t &Map, const GameProfile_t &Profile );
+        void InitializeMapProfile( OpenMap_t &Map );
+        void ActivateMapProfile( OpenMap_t &Map, const GameProfile_t &Profile );
+        void RememberMapProfile( const OpenMap_t &Map, const QString &strDestination = {} );
+        void ChooseMapProfile( CMapWindow &Window );
+        void EditProfiles();
+        void ApplyProfiles();
+        void UpdateObjectTypes( OpenMap_t *pMap );
+        void UpdatePointEntities( OpenMap_t &Map );
+        void UpdateBrushEntityColors( OpenMap_t &Map );
+        void MoveEntityDraft( OpenMap_t &Map, Vec3 vecPoint, Projection ProjectionValue );
+        void PlacePointOnFace( CMapWindow &Window, FaceHit HitValue );
+        void ConfirmEntityDraft( OpenMap_t &Map );
+        void CancelEntityDraft( OpenMap_t &Map );
+        void BeginPointMove( OpenMap_t &Map, EntityId ID, Projection ProjectionValue, Vec3 vecPoint );
+        QWidget &InspectorOwner( bool bActivate );
+        void FollowObjectSelection();
+        void EditObjectProperties( CMapWindow &Window, bool bActivate = true );
+        void EditObjectVISGroup( CMapWindow &Window, bool bActivate = true );
+        void EditEntityByID( CMapWindow &Window, EntityId ID );
+        void EditMapProperties( CMapWindow &Window );
+        void ShowEntityProperties( std::shared_ptr<OpenMap_t> pMap, const std::set<EntityId> &Entities,
+                                   const BrushEntityOptions_t *pBrush = nullptr,
+                                   std::optional<std::size_t> PropertyRow = {}, bool bActivate = true );
+        void TieSelectedBrushes( CMapWindow &Window );
+        void ReturnSelectedBrushesToWorld( CMapWindow &Window );
+        void InitializeFaceInspector();
+        void UpdateFaceSheetVisibility( const OpenMap_t *pMap );
+        void PlaceFaceSheet();
+        void UpdateMessages();
+        void SetMapTool( CMapWindow &Window, ViewTool Tool, bool bSeedFaceSelection = true );
+        enum class TextureBrowseTarget
+        {
+            Solids,
+            Faces
+        };
+        void BrowseMapTextures( CMapWindow &Window, TextureBrowseTarget Target );
+        void ReplaceTextures( CMapWindow &Window, const QString &strInitialMatch );
+        void SetCurrentTexture( OpenMap_t &Map, const QString &strName, bool bExplicitChoice = false );
+        void UpdateTexturePreview( const OpenMap_t *pMap );
+        void UpdateMaterialImages( OpenMap_t &Map, bool bCurrentWasLoaded );
+        QStringList LoadReferencedWads( OpenMap_t &Map, const std::optional<QString> &SourceOverride = {} );
+        void RememberTextureMounts( const QString &strPath, const OpenMap_t &Map );
+        void UpdateFaceViews( OpenMap_t &Map );
+        void UpdateFaceInspector( const OpenMap_t *pMap, bool bResetValues = true );
+        void UpdateFaceTexturePreview( const OpenMap_t *pMap );
+        void ClearFaceSelection( OpenMap_t &Map );
+        void HandleFaceClick( CMapWindow &Window, FaceHit HitValue, QVector3D vecRight, QVector3D vecUp,
+                              Qt::MouseButton Button, Qt::KeyboardModifiers Modifiers );
+        void AdjustFaces( OpenMap_t &Map, FaceAdjustment Adjustment );
+        std::optional<DocumentVersion_t> CommitFaceTextures( OpenMap_t &Map,
+                                                             const std::vector<std::pair<FaceID_t, TextureProjection_t>> &Updates, std::optional<DocumentVersion_t> Previous = {} );
+        bool CopySelection( CMapWindow &Window );
+        void DeleteSelection( CMapWindow &Window );
+        void PasteSelection( CMapWindow &Window, bool bSpecial );
+        std::optional<Bounds_t> TransformSelectionBounds( const OpenMap_t &Map ) const;
+        Vec3 TransformSelectionPivot( const OpenMap_t &Map, Bounds_t Bounds ) const;
+        void NumericTransform( CMapWindow &Window );
+        void AlignSelection( CMapWindow &Window, bool bHorizontal, bool bMaximum );
+        void ApplyCurrentTexture( CMapWindow &Window );
+        void SetPreferences();
+        QAction *MapAction( QMenu *pMenu, const QString &strText, const QKeySequence &Shortcut,
+                            std::function<void( CMapWindow & )> fnCommand );
+        void UpdateWindowList();
+        void UpdateActions();
+        void UpdateStatus();
+        void UpdatePanels();
+        void UpdateNullIcon( const OpenMap_t *pMap );
+        void SetVisibility( OpenMap_t &Map );
+        void SaveMapLayout();
+        bool LoadMapLayout( const std::shared_ptr<OpenMap_t> &pMap );
+        void ArrangeIcons();
+        void ShowHelp();
+        void ShowOptions();
+
+        QSettings m_Settings;
+        QTimer m_AutosaveTimer;
+        QString m_strActiveAutosaveDirectory;
+        int m_nActiveAutosaveIterations{};
+        int m_nActiveAutosaveMegabytes{};
+        EditorOptions_t m_Options;
+        GameProfiles_t m_GameProfiles;
+        PrefabLibrary_t m_Prefabs;
+        QString m_strPrefabPath;
+        bool m_bPrefabDirty{};
+        QMdiArea *m_pArea{};
+        QTabBar *m_pMapTabs{};
+        OpenMap_t *m_pClosingTab{};
+        QMenu *m_pElements{};
+        QMenu *m_pWindowMenu{};
+        QMenu *m_pRecentMaps{};
+        QList<QAction *> m_WindowList;
+        QList<QAction *> m_MapActions;
+        QList<QAction *> m_SelectionActions;
+        QList<QAction *> m_PlanarActions;
+        QList<QAction *> m_AlignmentActions;
+        QPointer<CMapWindow> m_pLastMapWindow;
+        std::weak_ptr<OpenMap_t> m_pPreviousMap;
+        std::array<QAction *, 4> m_DocumentMenus{};
+        QToolBar *m_pMapViewBar{};
+        QToolBar *m_pOperations{};
+        QToolBar *m_pToolPalette{};
+        QAction *m_pUndo{};
+        QAction *m_pRedo{};
+        QAction *m_pRepeatMapExport{};
+        QAction *m_pCut{};
+        QAction *m_pCopy{};
+        QAction *m_pPaste{};
+        QAction *m_pPasteSpecial{};
+        QAction *m_pRemove{};
+        QAction *m_pCarve{};
+        QAction *m_pHollow{};
+        QAction *m_pCreatePrefabAction{};
+        QAction *m_pSnapToGrid{};
+        QAction *m_pTransform{};
+        QAction *m_pDisableHistory{};
+        QAction *m_pTextureLock{};
+        QAction *m_pPreviewMotion{};
+        QAction *m_pPreviewScript{};
+        QPointer<QDialog> m_pScriptDialog;
+        std::weak_ptr<OpenMap_t> m_pScriptMap;
+        QAction *m_pNullFaces{};
+        qint64 m_iNullTextureKey{};
+        QStringList m_NullToolDirectories;
+        QImage m_ToolNullImage;
+        QAction *m_pDefaultTextureAlignment{};
+        QAction *m_pSelectByHandles{};
+        QAction *m_pAutomaticSelection{};
+        QAction *m_pApplyTexture{};
+        QAction *m_pReplaceTexturesAction{};
+        QAction *m_pManageVISGroups{};
+        QAction *m_pObjectProperties{};
+        bool m_bFollowPropertiesOnRelease{};
+        QAction *m_pTieEntity{};
+        QAction *m_pReturnToWorld{};
+        QAction *m_pClearSelection{};
+        QAction *m_pCenter{};
+        QAction *m_pHideSelected{};
+        QAction *m_pIgnoreGroups{};
+        QAction *m_pGroupObjects{};
+        QAction *m_pUngroupObjects{};
+        QAction *m_pHideUnselected{};
+        QAction *m_pAssignVISGroup{};
+        QAction *m_pShowAllGroups{};
+        QAction *m_pMoveToGroup{};
+        QAction *m_pQuickHide{};
+        QAction *m_pFlipDecal{};
+        QAction *m_pQuickHideUnselected{};
+        QAction *m_pRestoreHidden{};
+        QAction *m_pCordonEnabled{};
+        QAction *m_pHideItems{};
+        QAction *m_pHidePaths{};
+        QAction *m_pShowConnections{};
+        QAction *m_pGrid{};
+        QAction *m_pSnap{};
+        QAction *m_pCameraGrid{};
+        QAction *m_pAutosize{};
+        QAction *m_pMaximize{};
+        QAction *m_pLoadLayout{};
+        QAction *m_pStatusVisible{};
+        QAction *m_pCycleClip{};
+        QAction *m_pCycleVertex{};
+        QAction *m_pSplitEdges{};
+        QAction *m_pScaleVertices{};
+        QAction *m_pWeldVertices{};
+        QAction *m_pTriangulateFace{};
+        QAction *m_pSnapVertex{};
+        QPointer<QDialog> m_pVertexScaleDialog;
+        std::array<QAction *, static_cast<std::size_t>( ViewTool::Terrain ) + 1> m_Tools{};
+        std::array<QAction *, 3> m_TerrainAxes{};
+        QAction *m_pTerrainFaceAxis{};
+        QDialog *m_pTerrainPanel{};
+        QPushButton *m_pHideTerrainMask{};
+        TerrainBrushSettings_t m_TerrainBrush;
+        void InitializeTerrainBrushControls( QVBoxLayout *pPanel );
+        void FocusTerrainViewport( QWidget *pEntered = nullptr );
+        QComboBox *m_pObjectCategories{};
+        QComboBox *m_pObjectTypes{};
+        QCheckBox *m_pRandomYaw{};
+        QFormLayout *m_pObjectForm{};
+        QStyle *m_pMapControlStyle{};
+        bool m_bCheckLegacySidebarWidth{};
+        CSidebarLayout *m_pSidebar{};
+        QSpinBox *m_pPrimitiveSides{};
+        QComboBox *m_pSphereCountMode{};
+        QCheckBox *m_pReturnToBlock{};
+        QPointer<QDialog> m_pPrimitiveToolbox;
+        QPushButton *m_pCreatePrefab{};
+        QListWidget *m_pFilters{};
+        QTreeWidget *m_pAutoFilters{};
+        std::array<QPushButton *, 3> m_SelectionLevels{};
+        QPushButton *m_pApplyFilter{};
+        QPushButton *m_pMarkFilter{};
+        QPushButton *m_pPurgeFilter{};
+        QComboBox *m_pTextureGroups{};
+        QLabel *m_pTextureDimensions{};
+        QComboBox *m_pTextures{};
+        QLabel *m_pTexturePreview{};
+        QDockWidget *m_pTextureDock{};
+        std::optional<bool> m_TextureBarWasVisible;
+        QDialog *m_pFaceSheet{};
+        QAction *m_pShowFaceSheet{};
+        FaceInspector *m_pFaceInspector{};
+        QDockWidget *m_pMessagesDock{};
+        QPlainTextEdit *m_pMessages{};
+        QLabel *m_pCoordinates{};
+        QLabel *m_pZoom{};
+        QLabel *m_pGridStatus{};
+        int m_iNextMap = 1;
+        std::size_t m_iNextIndependentIndex = 0;
+        bool m_bUsedIndependentWindows = false;
+        bool m_bQuitting = false;
+    };
+}

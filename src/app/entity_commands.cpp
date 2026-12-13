@@ -1,0 +1,1167 @@
+#include "main_window.h"
+
+#include "assets/fgd.h"
+#include "core/entity_editing.h"
+#include "entity_properties.h"
+#include "object_properties.h"
+#include "io/cordon.h"
+#include "entity_colors.h"
+#include "io/map_document.h"
+#include "map_views.h"
+#include "map_window.h"
+#include "stock_entity_visuals.h"
+
+#include <QComboBox>
+#include <QCheckBox>
+#include <QRandomGenerator>
+#include <QInputDialog>
+#include <QMenu>
+#include <QMdiArea>
+#include <QStatusBar>
+
+#include <algorithm>
+#include <cmath>
+
+namespace pble
+{
+    namespace
+    {
+        std::string PropertyValue( const MapEntity_t &Entity, const char *pszKey )
+        {
+            const auto Property = std::find_if( Entity.Properties.rbegin(), Entity.Properties.rend(), [&]( const auto &Pair )
+                                                {
+                                                    return QString::fromStdString( Pair.first ).compare( pszKey, Qt::CaseInsensitive ) == 0;
+                                                } );
+
+            return Property == Entity.Properties.rend() ? std::string{} : Property->second;
+        }
+
+        const FGDClass_t *EntityClass( const OpenMap_t &Map, std::string_view strName )
+        {
+            return Map.EntityClasses.Definition( Map.pClassCatalog, strName );
+        }
+
+        MapEntity_t NewEntity( const OpenMap_t &Map, const QString &strName )
+        {
+            MapEntity_t Entity;
+            Entity.strClassName = strName.trimmed().toStdString();
+            const auto *pDefinition = EntityClass( Map, Entity.strClassName );
+
+            if ( !pDefinition )
+                return Entity;
+
+            for ( const auto &Property : pDefinition->Properties )
+            {
+                const auto strKey = QString::fromStdString( Property.strKey ).toCaseFolded();
+
+                if ( strKey == "classname" || strKey == "origin" )
+                    continue;
+
+                if ( strKey == "spawnflags" && !Property.Flags.empty() )
+                {
+                    std::uint32_t iFlags{};
+
+                    for ( const auto &Choice : Property.Flags )
+                        if ( Choice.bEnabledByDefault )
+                            iFlags |= Choice.iBit;
+
+                    SetEntitySpawnFlags( Entity, iFlags );
+                }
+                else if ( Property.DefaultValue )
+                {
+                    Entity.Properties.emplace_back( Property.strKey, *Property.DefaultValue );
+                }
+            }
+
+            return Entity;
+        }
+
+        Bounds_t LocalPointBounds( const FGDClass_t *pDefinition, const PointEntityAsset_t &Asset )
+        {
+            if ( Asset.bExpectsSprite && !Asset.strPath.endsWith( ".mdl", Qt::CaseInsensitive ) )
+                return SPRITE_ENTITY_BOUNDS;
+
+            return pDefinition && pDefinition->Bounds ? *pDefinition->Bounds : DEFAULT_POINT_ENTITY_BOUNDS;
+        }
+
+        Bounds_t LocalPointBounds( const OpenMap_t &Map, const MapEntity_t &Entity )
+        {
+            const auto *pDefinition = EntityClass( Map, Entity.strClassName );
+
+            return LocalPointBounds( pDefinition, ResolvePointEntityAsset( Entity, pDefinition ) );
+        }
+
+        void IncludeBounds( std::optional<Bounds_t> &Bounds, const Bounds_t &Member )
+        {
+            if ( !Bounds )
+            {
+                Bounds = Member;
+
+                return;
+            }
+
+            for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+            {
+                Bounds->vecMins.*pAxis = std::min( Bounds->vecMins.*pAxis, Member.vecMins.*pAxis );
+                Bounds->vecMaxs.*pAxis = std::max( Bounds->vecMaxs.*pAxis, Member.vecMaxs.*pAxis );
+            }
+        }
+
+        PointEntityView_t PointView( const MapEntity_t &Entity, const FGDClass_t *pDefinition, const PointEntityAsset_t &Asset,
+                                     Vec3 vecOrigin, bool bSelected )
+        {
+            const auto Local = LocalPointBounds( pDefinition, Asset );
+            PointEntityView_t View{ Entity.ID, vecOrigin, { vecOrigin + Local.vecMins, vecOrigin + Local.vecMaxs }, { 0.25, 0.75, 1.0 }, bSelected, {} };
+            View.Direction = ScriptedSequenceDirection( Entity );
+
+            if ( Asset.LightIconColor )
+            {
+                View.vecColor = *Asset.LightIconColor;
+            }
+            else if ( pDefinition && pDefinition->Color )
+            {
+                const auto Color = *pDefinition->Color;
+                View.vecColor = { Color[0] / 255.0, Color[1] / 255.0, Color[2] / 255.0 };
+            }
+
+            return View;
+        }
+
+        std::optional<PointSpriteView_t> PointSprite( OpenMap_t &Map, const MapEntity_t &Entity,
+                                                      const GameProfile_t &Profile, const PointEntityAsset_t &Asset )
+        {
+            auto strKey = ( Asset.strPath + QChar( 0 ) + Asset.strHelperSource + QChar( 0 ) + Asset.strStockIcon ).toCaseFolded();
+
+            if ( Asset.LightIconColor )
+                strKey += QStringLiteral( "\0light" );
+
+            auto Cached = Map.SpritePreviews.constFind( strKey );
+
+            if ( Cached == Map.SpritePreviews.cend() )
+            {
+                if ( Map.SpritePreviews.size() >= 512 )
+                    return {};
+
+                QString strError;
+                auto pPreview = ReadSpritePreviewFile( ResolveEntityAssetFile( Profile, Asset ), &strError, Asset.LightIconColor.has_value() );
+
+                if ( pPreview )
+                {
+                    std::size_t nDecodedBytes = 0;
+
+                    for ( const auto &Frame : pPreview->FramesValue )
+                        nDecodedBytes += std::size_t( Frame.Image.sizeInBytes() );
+
+                    if ( nDecodedBytes <= 256u * 1024 * 1024 - Map.nSpriteBytes )
+                    {
+                        Map.nSpriteBytes += nDecodedBytes;
+                    }
+                    else
+                    {
+                        pPreview.reset();
+                        strError = QStringLiteral( "the map's sprite image budget was reached" );
+                    }
+                }
+
+                if ( !pPreview )
+                    Map.ProfileDiagnostics.push_back( QString( "%1 - %2" ).arg( Asset.strPath, strError ) );
+
+                Cached = Map.SpritePreviews.insert( strKey, std::move( pPreview ) );
+            }
+
+            if ( !Cached.value() )
+                return {};
+
+            return MakePointSpriteView( Cached.value(), Entity, Asset );
+        }
+
+        std::optional<PointStudioView_t> PointStudio( OpenMap_t &Map, const MapEntity_t &Entity,
+                                                      const GameProfile_t &Profile, const PointEntityAsset_t &Asset )
+        {
+            const auto strKey = ( Asset.strPath + QChar( 0 ) + Asset.strHelperSource ).toCaseFolded();
+            auto Cached = Map.StudioPreviews.constFind( strKey );
+
+            if ( Cached == Map.StudioPreviews.cend() )
+            {
+                if ( Map.StudioPreviews.size() >= 512 )
+                    return {};
+
+                auto pPreview = ReadEntityStudioPreview( Profile, Asset );
+
+                if ( !pPreview )
+                {
+                    Map.ProfileDiagnostics.push_back( QString( "%1 - studio model unavailable or unreadable" ).arg( Asset.strPath ) );
+                }
+                else if ( pPreview->nBytes > 256u * 1024 * 1024 - Map.nStudioBytes )
+                {
+                    Map.ProfileDiagnostics.push_back( QString( "%1 - the map's studio preview budget was reached" ).arg( Asset.strPath ) );
+                    pPreview.reset();
+                }
+                else
+                {
+                    Map.nStudioBytes += pPreview->nBytes;
+                }
+
+                Cached = Map.StudioPreviews.insert( strKey, std::move( pPreview ) );
+            }
+
+            if ( !Cached.value() )
+                return {};
+
+            auto Studio = MakePointStudioView( Cached.value(), Entity, Asset );
+            bool bHasTriangles{};
+            Studio.VisitMeshes( [&]( const StudioMesh_t &Mesh, const StudioTexture_t * )
+                                {
+                                    bHasTriangles |= !Mesh.Triangles.empty();
+                                } );
+
+            return bHasTriangles ? std::optional( std::move( Studio ) ) : std::nullopt;
+        }
+
+        std::set<EntityId> PropertiesSelection( const OpenMap_t &Map )
+        {
+            if ( !Map.PointSelection.empty() )
+                return Map.Editing.GetSelection().empty() ? Map.PointSelection : std::set<EntityId>{};
+
+            if ( Map.Editing.GetSelectionLevel() == SelectionLevel::Solids )
+                return {};
+
+            std::set<EntityId> Owners;
+
+            for ( auto Brush : Map.Editing.GetSelection() )
+            {
+                const auto Owner = Map.Document.OwnerOf( Brush );
+
+                if ( !Owner )
+                    return {};
+
+                Owners.insert( *Owner );
+            }
+
+            return Owners;
+        }
+    }
+
+    void CMainWindow::InitializeEntityCommands( QMenu *pEditMenu, QMenu *pToolsMenu )
+    {
+        auto *pColors = MapAction( pEditMenu, tr( "Choose Entity Color" ), QKeySequence( "C" ), [this]( CMapWindow &Window )
+                                   {
+                                       const auto pMap = Window.Map();
+                                       auto IDs = pMap->PointSelection;
+
+                                       for ( const auto Brush : pMap->Editing.GetSelection() )
+                                           if ( auto Owner = pMap->Document.OwnerOf( Brush ) )
+                                               IDs.insert( *Owner );
+
+                                       std::map<EntityId, FGDProperty_t> Fields;
+
+                                       for ( auto ID : IDs )
+                                       {
+                                           const auto *pEntity = pMap->Document.FindEntity( ID );
+
+                                           if ( !pEntity )
+                                               continue;
+
+                                           if ( const auto *pField = PreferredEntityColor( EntityClass( *pMap, pEntity->strClassName ) ) )
+                                               Fields.emplace( ID, *pField );
+                                           else if ( pEntity->strClassName == "light" || pEntity->strClassName.starts_with( "light_" ) )
+                                               Fields.emplace( ID, FGDProperty_t{ "_light", "color255", "Light", "255 255 255 200" } );
+                                           else if ( pEntity->strClassName.starts_with( "prop_" ) || !PropertyValue( *pEntity, "model" ).empty() ||
+                                                     !PropertyValue( *pEntity, "rendercolor" ).empty() )
+                                               Fields.emplace( ID, FGDProperty_t{ "rendercolor", "color255", "FX Color", "255 255 255" } );
+                                       }
+
+                                       if ( const auto Edit = EditEntityColors( *this, pMap->Document, Fields ) )
+                                           RefreshDocument( pMap->Document, *Edit );
+                                   } );
+
+        pColors->setObjectName( "ChooseEntityColor" );
+        m_pObjectProperties = MapAction( pEditMenu, "Object Properties...", {},
+                                         [this]( CMapWindow &Window )
+                                         {
+                                             EditObjectProperties( Window );
+                                         } );
+        m_pObjectProperties->setShortcuts( { QKeySequence( "Alt+Return" ), QKeySequence( "Alt+Enter" ) } );
+        m_pTieEntity = MapAction( pToolsMenu, "Tie to Entity...", QKeySequence( "Ctrl+T" ),
+                                  [this]( CMapWindow &Window )
+                                  {
+                                      TieSelectedBrushes( Window );
+                                  } );
+        m_pReturnToWorld = MapAction( pToolsMenu, "Move to World", QKeySequence( "Ctrl+Shift+W" ),
+                                      [this]( CMapWindow &Window )
+                                      {
+                                          ReturnSelectedBrushesToWorld( Window );
+                                      } );
+    }
+
+    Bounds_t OpenMap_t::PointEntityBounds( const MapEntity_t &Entity ) const
+    {
+        const auto Local = LocalPointBounds( *this, Entity );
+        const auto vecOrigin = EntityOrigin( Entity ).value_or( Vec3{} );
+
+        return { vecOrigin + Local.vecMins, vecOrigin + Local.vecMaxs };
+    }
+
+    EntityLinkRole OpenMap_t::FGDLinkRole( const MapEntity_t &Entity, std::string_view strKey ) const
+    {
+        return EntityClasses.Role( pClassCatalog, Entity.strClassName, strKey );
+    }
+
+    const EntityTargets_t &OpenMap_t::CurrentEntityTargets()
+    {
+        if ( !pEntityTargets || pEntityTargets->Version != Document.Version() || pEntityTargets->pCatalog != pClassCatalog )
+        {
+            pEntityTargets = std::make_unique<EntityTargets_t>( Document, [this]( const MapEntity_t &Entity, std::string_view strKey )
+                                                                {
+                                                                    return FGDLinkRole( Entity, strKey );
+                                                                },
+                                                                pClassCatalog );
+            pEntityMotion.reset();
+        }
+
+        return *pEntityTargets;
+    }
+
+    bool OpenMap_t::PointEntityScalable( const MapEntity_t &Entity ) const
+    {
+        const auto *pDefinition = EntityClass( *this, Entity.strClassName );
+
+        return pDefinition && std::ranges::any_of( pDefinition->Properties, []( const FGDProperty_t &P )
+                                                   {
+                                                       return FoldedEntityName( P.strKey ) == "scale";
+                                                   } );
+    }
+
+    std::optional<Bounds_t> CMainWindow::TransformSelectionBounds( const OpenMap_t &Map ) const
+    {
+        std::optional<Bounds_t> Bounds;
+
+        for ( const auto ID : Map.Editing.GetSelection() )
+            if ( const auto *pBrush = Map.Document.FindBrush( ID ) )
+                IncludeBounds( Bounds, pBrush->Bounds() );
+
+        for ( const auto ID : Map.PointSelection )
+            if ( const auto *pEntity = Map.Document.FindEntity( ID ) )
+                IncludeBounds( Bounds, Map.PointEntityBounds( *pEntity ) );
+
+        return Bounds;
+    }
+
+    Bounds_t CMainWindow::MapRenderBounds( const OpenMap_t &Map ) const
+    {
+        std::optional<Bounds_t> Bounds;
+
+        for ( const auto &[ID, Brush] : Map.Document.Brushes() )
+            IncludeBounds( Bounds, Brush.Bounds() );
+
+        for ( const auto &[ID, pEntity] : Map.Document.Entities() )
+        {
+            if ( pEntity->IsPoint() )
+                IncludeBounds( Bounds, Map.PointEntityBounds( *pEntity ) );
+        }
+
+        return Bounds.value_or( Bounds_t{} );
+    }
+
+    Vec3 CMainWindow::TransformSelectionPivot( const OpenMap_t &Map, Bounds_t Bounds ) const
+    {
+        if ( Map.Editing.GetSelection().empty() && Map.PointSelection.size() == 1 )
+        {
+            if ( const auto *pEntity = Map.Document.FindEntity( *Map.PointSelection.begin() ) )
+            {
+                const auto Local = LocalPointBounds( Map, *pEntity );
+
+                return EntityOrigin( *pEntity ).value_or( Vec3{} ) + ( Local.vecMins + Local.vecMaxs ) * 0.5;
+            }
+        }
+
+        return ( Bounds.vecMins + Bounds.vecMaxs ) * 0.5;
+    }
+
+    void CMainWindow::UpdateBrushEntityColors( OpenMap_t &Map )
+    {
+        BrushEntityColors Colors;
+
+        if ( Map.pClassCatalog )
+        {
+            for ( const auto &[ID, pEntity] : Map.Document.Entities() )
+            {
+                if ( pEntity->IsPoint() )
+                    continue;
+
+                const auto *pDefinition = EntityClass( Map, pEntity->strClassName );
+
+                if ( pDefinition && pDefinition->Color )
+                    Colors.emplace( ID, *pDefinition->Color );
+            }
+        }
+
+        if ( Map.pBrushEntityColors ? *Map.pBrushEntityColors == Colors : Colors.empty() )
+            return;
+
+        Map.pBrushEntityColors = std::make_shared<const BrushEntityColors>( std::move( Colors ) );
+
+        for ( auto *pWindow : Windows( &Map ) )
+            pWindow->Views()->SetBrushEntityColors( Map.pBrushEntityColors );
+    }
+
+    void CMainWindow::UpdatePointEntities( OpenMap_t &Map )
+    {
+        const auto nDiagnosticCount = Map.ProfileDiagnostics.size();
+        auto pDisplay = std::make_shared<PointEntityDisplay_t>();
+        pDisplay->RotationPreview = Map.Editing.PointRotationPreview();
+        pDisplay->dblMotionStartSeconds = Map.Annotations.dblMotionStartSeconds;
+        const auto &Targets = Map.CurrentEntityTargets();
+        const auto &DragValue = Map.Annotations.DragValue;
+
+        if ( DragValue && DragValue->KindValue == MapAnnotationDrag_t::Kind::PointMove && !DragValue->bClone && DragValue->vecStart != DragValue->vecCurrent )
+        {
+            const auto fnMoveLightInput = [&]( EntityId ID )
+            {
+                if ( !Targets.LightingPositionInputs.contains( ID ) )
+                    return;
+
+                const auto *pEntity = Map.Document.FindEntity( ID );
+                const auto Origin = pEntity ? EntityOrigin( *pEntity ) : std::nullopt;
+
+                if ( Origin )
+                    pDisplay->LightingDrag.emplace( ID, *Origin + ( DragValue->vecCurrent - DragValue->vecStart ) );
+            };
+
+            if ( DragValue->bGroupMove )
+            {
+                for ( const auto ID : Map.PointSelection )
+                    fnMoveLightInput( ID );
+            }
+            else
+            {
+                fnMoveLightInput( DragValue->Entity );
+            }
+        }
+
+        if ( Map.Annotations.bPreviewMotion )
+        {
+            if ( !Map.pEntityMotion )
+            {
+                auto pMotion = std::make_shared<CEntityMotionSet>();
+
+                for ( const auto &[ID, Frame] : Targets.BrushFrames )
+                    pMotion->Add( *Map.Document.FindEntity( ID ), Frame, Targets );
+
+                Map.pEntityMotion = std::move( pMotion );
+            }
+
+            pDisplay->pMotion = Map.pEntityMotion;
+        }
+
+        if ( pDisplay->RotationPreview )
+        {
+            for ( const auto ID : Map.PointSelection )
+            {
+                if ( !Targets.LightingPositionInputs.contains( ID ) )
+                    continue;
+
+                const auto *pEntity = Map.Document.FindEntity( ID );
+
+                if ( const auto Origin = pEntity ? EntityOrigin( *pEntity ) : std::nullopt )
+                {
+                    const auto vecMoved = pDisplay->RotationPreview->Apply( *Origin );
+
+                    if ( vecMoved != *Origin )
+                        pDisplay->LightingDrag.emplace( ID, vecMoved );
+                }
+            }
+        }
+
+        std::map<const MapEntity_t *, Vec3> Positions;
+        const auto &SelectedBrushes = Map.Editing.GetSelection();
+        auto OriginOwner = SelectedBrushes.empty() ? std::optional<EntityId>{} : Map.Document.OwnerOf( *SelectedBrushes.begin() );
+
+        if ( !Map.PointSelection.empty() || ( OriginOwner && !std::ranges::all_of( SelectedBrushes, [&]( ObjectID_t Brush )
+                                                                                   {
+                                                                                       return Map.Document.OwnerOf( Brush ) == OriginOwner;
+                                                                                   } ) ) )
+            OriginOwner.reset();
+
+        const auto fnAddLabel = [&]( const MapEntity_t &Entity, Bounds_t Bounds, bool bSelected )
+        {
+            auto strName = QString::fromStdString( Entity.strClassName );
+            const auto strTarget = QString::fromUtf8( EntityProperty( Entity, "targetname" ) ).trimmed();
+
+            if ( !strTarget.isEmpty() )
+                strName += QStringLiteral( " (" ) + strTarget + QLatin1Char( ')' );
+
+            pDisplay->Labels.push_back( { Bounds, strName, bSelected, Entity.IsPoint() ? std::nullopt : std::optional( Entity.ID ) } );
+        };
+
+        const MapEntity_t *pExtendedPath = nullptr;
+        Vec3 vecExtension{};
+        Map.DecalOrigins.clear();
+        const auto *pProfile = m_GameProfiles.Find( Map.strProfileID );
+
+        for ( const auto &[ID, pEntity] : Map.Document.Entities() )
+        {
+            if ( !pEntity->IsPoint() )
+            {
+                if ( std::ranges::all_of( pEntity->Solids, [&]( const MapSolid_t &Solid )
+                                          {
+                                              const auto *pBrush = std::get_if<ObjectID_t>( &Solid.Geometry );
+
+                                              return !pBrush || Map.Hidden.contains( *pBrush );
+                                          } ) )
+                    continue;
+
+                if ( const auto Frame = Targets.BrushFrames.find( ID ); Frame != Targets.BrushFrames.end() )
+                {
+                    Positions.emplace( pEntity, Frame->second.vecOrigin );
+                    const bool bSelected = std::ranges::any_of( pEntity->Solids, [&]( const MapSolid_t &Solid )
+                                                                {
+                                                                    const auto *pBrush = std::get_if<ObjectID_t>( &Solid.Geometry );
+
+                                                                    return pBrush && SelectedBrushes.contains( *pBrush );
+                                                                } );
+
+                    fnAddLabel( *pEntity, Frame->second.Bounds, bSelected );
+
+                    if ( ID == OriginOwner && Frame->second.OriginSource == BrushOriginSource::Property )
+                    {
+                        const auto &Bounds = Frame->second.Bounds;
+                        pDisplay->BrushOrigin = BrushOriginHandle_t{ ID, ( Bounds.vecMins + Bounds.vecMaxs ) * 0.5, Frame->second.vecOrigin };
+                    }
+
+                    if ( auto Rotation = EntityRotationGuide( *pEntity, Frame->second ) )
+                        AppendRotationGuide( pDisplay->Guides, *Rotation );
+
+                    if ( pDisplay->pMotion && pDisplay->pMotion->Contains( std::get<ObjectID_t>( pEntity->Solids.front().Geometry ) ) )
+                        pDisplay->bVisibleMotion = true;
+                }
+
+                continue;
+            }
+
+            if ( !Map.Annotations.bPointsVisible || Map.HiddenPoints.contains( ID ) ||
+                 ( !Map.Annotations.bPathsVisible && !PathLinkKey( *pEntity ).empty() ) )
+                continue;
+
+            const bool bMoving = DragValue && DragValue->KindValue == MapAnnotationDrag_t::Kind::PointMove &&
+                                 ( !DragValue->bGroupMove ? DragValue->Entity == ID : Map.Editing.GetSelection().empty() && Map.PointSelection.contains( ID ) );
+            const auto vecBase = EntityOrigin( *pEntity ).value_or( Vec3{} );
+            const auto vecOrigin = bMoving ? vecBase + ( DragValue->vecCurrent - DragValue->vecStart ) : vecBase;
+            const bool bExtending = bMoving && DragValue->bClone && !DragValue->bGroupMove && vecBase != vecOrigin && !PathLinkKey( *pEntity ).empty();
+            const bool bSelected = Map.PointSelection.contains( ID );
+            std::optional<MapEntity_t> Rotated;
+            auto vecDisplayOrigin = vecOrigin;
+
+            if ( bSelected && pDisplay->RotationPreview )
+            {
+                Rotated = *pEntity;
+                BrushEditing::RotatePointHandle( *Rotated, *pDisplay->RotationPreview );
+                vecDisplayOrigin = pDisplay->RotationPreview->Apply( vecOrigin );
+            }
+
+            const auto &Posed = Rotated ? *Rotated : *pEntity;
+            Positions.emplace( pEntity, bExtending ? vecBase : vecDisplayOrigin );
+            const auto *pDefinition = EntityClass( Map, pEntity->strClassName );
+            const auto Asset = ResolvePointEntityAsset( *pEntity, pDefinition );
+            auto Point = PointView( Posed, pDefinition, Asset, vecOrigin, bSelected );
+
+            if ( bSelected && !Point.Direction )
+                Point.Direction = EntityDirection( Posed );
+
+            const bool bDecal = pDefinition ? pDefinition->bDecal : QString::fromStdString( pEntity->strClassName ).compare( "infodecal", Qt::CaseInsensitive ) == 0;
+
+            if ( FoldedEntityName( pEntity->strClassName ) == "light_spot" )
+            {
+                const auto Light = SpotLightGuide( Targets, Posed, vecDisplayOrigin, pDisplay->LightingDrag );
+                Point.SpotLight = Light;
+
+                if ( bSelected )
+                    Point.Direction = Light.vecDirection;
+
+                Point.vecColor = Light.vecColor;
+                Point.Studio = SpotLightStudio( Light );
+                AppendSpotLightGuide( pDisplay->Guides, vecDisplayOrigin, Light, Point.bSelected );
+            }
+            else if ( bDecal )
+            {
+                Map.DecalOrigins.push_back( vecOrigin );
+                auto Presentation = Posed;
+
+                if ( bMoving || Rotated )
+                    SetEntityOrigin( Presentation, vecDisplayOrigin );
+
+                if ( auto Projected = ProjectDecal( Presentation, pDefinition, Map.TextureCatalog, Map.Document, Map.Hidden ) )
+                    Point.pDecal = std::make_shared<const DecalView_t>( std::move( *Projected ) );
+            }
+            else if ( pProfile && Asset.strPath.endsWith( ".mdl", Qt::CaseInsensitive ) )
+            {
+                Point.Studio = PointStudio( Map, Posed, *pProfile, Asset );
+            }
+            else if ( pProfile && Asset.strPath.endsWith( ".spr", Qt::CaseInsensitive ) )
+            {
+                Point.Sprite = PointSprite( Map, Posed, *pProfile, Asset );
+            }
+
+            if ( bExtending )
+            {
+                pExtendedPath = pEntity;
+                vecExtension = vecOrigin;
+
+                auto SourceValue = Point;
+                SourceValue.Bounds = Point.BoundsAt( vecBase );
+                SourceValue.vecOrigin = vecBase;
+                SourceValue.bSelected = false;
+                fnAddLabel( *pEntity, SourceValue.Bounds, false );
+                pDisplay->Points.push_back( std::move( SourceValue ) );
+            }
+
+            fnAddLabel( *pEntity, Point.Bounds, Point.bSelected );
+            pDisplay->Points.push_back( std::move( Point ) );
+        }
+
+        if ( Map.Annotations.bPathsVisible )
+            for ( const auto &Node : Targets.LegacyNodes )
+                if ( const auto Origin = EntityOrigin( Node ) )
+                    Positions.emplace( &Node, *Origin );
+
+        if ( m_Options.Views.bShowBeams )
+        {
+            pDisplay->Beams = EntityBeams( Targets, Positions, pDisplay->pMotion.get() );
+
+            if ( std::ranges::any_of( pDisplay->Beams, []( const EntityBeam_t &Beam )
+                                      {
+                                          return Beam.StartMover || Beam.EndMover;
+                                      } ) )
+                pDisplay->bVisibleMotion = true;
+        }
+
+        if ( pProfile )
+        {
+            for ( auto &Beam : pDisplay->Beams )
+            {
+                const auto *pSource = Map.Document.FindEntity( Beam.SourceValue );
+
+                if ( !pSource )
+                    continue;
+
+                PointEntityAsset_t Texture;
+                Texture.strPath = QString::fromUtf8( EntityProperty( *pSource, "texture" ) ).trimmed();
+
+                if ( Texture.strPath.isEmpty() )
+                    Texture.strPath = QStringLiteral( "sprites/laserbeam.spr" );
+
+                if ( const auto Sprite = PointSprite( Map, *pSource, *pProfile, Texture ) )
+                    Beam.pSprite = Sprite->pPreview;
+            }
+        }
+
+        AppendEntityLinks( pDisplay->Guides, Targets, Positions, Map.Annotations.bPathsVisible, Map.Annotations.bConnectionsVisible,
+                           pExtendedPath, vecExtension );
+
+        if ( const auto Cordon = Map.Annotations.ActiveCordon() )
+            std::erase_if( pDisplay->Guides, [&]( const EntityGuideLine_t &Line )
+                           {
+                               return !TouchesCordon( Line.vecStart, Line.vecEnd, *Cordon );
+                           } );
+
+        Map.pPointDisplay = std::move( pDisplay );
+
+        for ( auto *pWindow : Windows( &Map ) )
+        {
+            pWindow->Views()->SetPointEntities( Map.pPointDisplay );
+            pWindow->Views()->SetEntityPlacement( Map.EntityDraft );
+        }
+
+        if ( Map.ProfileDiagnostics.size() != nDiagnosticCount && ActiveDocument() == &Map.Document )
+            UpdateMessages();
+    }
+
+    void CMainWindow::MoveEntityDraft( OpenMap_t &Map, Vec3 vecPoint, Projection ProjectionValue )
+    {
+        if ( ProjectionValue != Projection::Camera )
+        {
+            const auto &Plane = Map.Editing.Workplane();
+            const auto Frame = Plane ? Plane->Basis : BrushTransform_t{};
+            const auto vecNormal = ProjectionValue == Projection::Top ? Frame.vecZAxis : ProjectionValue == Projection::Front ? Frame.vecXAxis
+                                                                                                                              : Frame.vecYAxis;
+            const auto vecPrevious = Map.EntityDraft.value_or( Frame.vecOffset );
+            vecPoint = vecPoint + vecNormal * Dot( vecPrevious - vecPoint, vecNormal );
+        }
+
+        Map.EntityDraft = vecPoint;
+
+        for ( auto *pWindow : Windows( &Map ) )
+            pWindow->Views()->SetEntityPlacement( vecPoint );
+    }
+
+    void CMainWindow::PlacePointOnFace( CMapWindow &Window, FaceHit HitValue )
+    {
+        auto &Map = *Window.Map();
+        const auto *pBrush = Map.Document.FindBrush( HitValue.ID.Brush );
+
+        if ( !pBrush || HitValue.ID.iFace >= pBrush->Faces().size() )
+            return;
+
+        const auto &View = Window.Views()->ActiveState();
+        const auto Bounds = LocalPointBounds( Map, NewEntity( Map, Map.strPointClass ) );
+        const auto vecHalf = ( Bounds.vecMaxs - Bounds.vecMins ) * 0.5;
+        const auto fnWorldNormal = [&]( Vec3 vecN )
+        {
+            return HitValue.BrushPose ? HitValue.BrushPose->vecXAxis * vecN.dblX + HitValue.BrushPose->vecYAxis * vecN.dblY + HitValue.BrushPose->vecZAxis * vecN.dblZ : vecN;
+        };
+
+        const auto vecN = fnWorldNormal( pBrush->Faces()[HitValue.ID.iFace].Plane.vecNormal );
+        const double dblClearance = Dot( vecHalf, { std::abs( vecN.dblX ), std::abs( vecN.dblY ), std::abs( vecN.dblZ ) } );
+        const auto vecTowardEye = View.TowardEye( HitValue.vecPoint );
+        const auto dblAvailable = Dot( vecTowardEye, vecN );
+        const auto vecLift = dblAvailable > dblClearance ? vecTowardEye * ( dblClearance / dblAvailable ) : vecN * dblClearance;
+        const auto fnSupport = []( double dblNormal, double dblExtent, double dblShift )
+        {
+            if ( std::abs( dblNormal ) < 1e-10 )
+                return std::clamp( -dblShift, -dblExtent, dblExtent );
+
+            return -std::copysign( dblExtent, dblNormal );
+        };
+
+        const Vec3 vecContactOffset{ fnSupport( vecN.dblX, vecHalf.dblX, vecLift.dblX ), fnSupport( vecN.dblY, vecHalf.dblY, vecLift.dblY ), fnSupport( vecN.dblZ, vecHalf.dblZ, vecLift.dblZ ) };
+        const auto vecSlide = vecLift + vecContactOffset;
+        double dblFraction = 1;
+
+        for ( const auto &Face : pBrush->Faces() )
+        {
+            const auto vecNormal = fnWorldNormal( Face.Plane.vecNormal );
+            const auto dblAdvance = Dot( vecNormal, vecSlide );
+
+            if ( dblAdvance > 1e-8 )
+            {
+                const auto vecOffset = HitValue.BrushPose ? HitValue.BrushPose->vecOffset : Vec3{};
+                const auto dblDistance = Face.Plane.dblDistance - Dot( vecNormal, HitValue.vecPoint - vecOffset );
+                dblFraction = std::min( dblFraction, std::max( 0.0, dblDistance / dblAdvance ) );
+            }
+        }
+
+        Map.EntityDraft = HitValue.vecPoint + vecSlide * dblFraction - vecContactOffset - ( Bounds.vecMins + vecHalf );
+        ConfirmEntityDraft( Map );
+    }
+
+    void CMainWindow::ConfirmEntityDraft( OpenMap_t &Map )
+    {
+        if ( !Map.EntityDraft )
+            return;
+
+        auto Entity = NewEntity( Map, Map.strPointClass );
+        const auto *pDefinition = EntityClass( Map, Entity.strClassName );
+
+        if ( Entity.strClassName.empty() || Entity.strClassName == "worldspawn" || ( pDefinition && pDefinition->KindValue != FGDClassKind::Point ) )
+        {
+            statusBar()->showMessage( "Choose a point entity class before placing an entity.", 5000 );
+
+            return;
+        }
+
+        if ( m_pRandomYaw->isChecked() )
+        {
+            const auto strYaw = QString::number( QRandomGenerator::global()->bounded( 360 ) );
+            const bool bVectorAngles = pDefinition && std::ranges::any_of( pDefinition->Properties, []( const FGDProperty_t &Field )
+                                                                           {
+                                                                               return FoldedEntityName( Field.strKey ) == "angles";
+                                                                           } );
+
+            if ( bVectorAngles || !EntityProperty( Entity, "angles" ).empty() )
+            {
+                auto Parts = QString::fromStdString( PropertyValue( Entity, "angles" ) ).simplified().split( ' ' );
+
+                if ( Parts.size() != 3 )
+                    Parts = { "0", "0", "0" };
+
+                Parts[1] = strYaw;
+                AssignEntityProperty( Entity, "angles", Parts.join( ' ' ).toStdString() );
+            }
+            else
+            {
+                AssignEntityProperty( Entity, "angle", strYaw.toStdString() );
+            }
+        }
+
+        if ( !PathLinkKey( Entity ).empty() && EntityProperty( Entity, "targetname" ).empty() )
+        {
+            CEntityNameAllocator Names( ReservedEntityNames( Map.Document, [&Map]( const MapEntity_t &Value, std::string_view strKey )
+                                                             {
+                                                                 return Map.FGDLinkRole( Value, strKey );
+                                                             } ) );
+            AssignEntityProperty( Entity, "targetname", Names.Next( Entity.strClassName + "00" ) );
+        }
+
+        if ( auto ResultValue = CreatePointEntity( Map.Document, std::move( Entity ), *Map.EntityDraft ) )
+        {
+            Map.EntityDraft.reset();
+            SetMapSelection( Map, {}, { ResultValue->AddedEntities.front() } );
+            RefreshDocument( Map.Document, *ResultValue );
+        }
+    }
+
+    void CMainWindow::CancelEntityDraft( OpenMap_t &Map )
+    {
+        if ( !Map.EntityDraft )
+            return;
+
+        Map.EntityDraft.reset();
+
+        for ( auto *pWindow : Windows( &Map ) )
+            pWindow->Views()->SetEntityPlacement( {} );
+    }
+
+    void CMainWindow::PlaceDecal( CMapWindow &Window, FaceHit HitValue )
+    {
+        auto &Map = *Window.Map();
+
+        if ( Map.strCurrentTexture.isEmpty() || !Map.TextureCatalog.Find( Map.strCurrentTexture ) )
+        {
+            statusBar()->showMessage( "Choose a loaded WAD texture for the decal.", 5000 );
+
+            return;
+        }
+
+        auto Entity = NewEntity( Map, "infodecal" );
+        std::erase_if( Entity.Properties, []( const auto &Property )
+                       {
+                           return Property.first == "texture";
+                       } );
+
+        Entity.Properties.emplace_back( "texture", Map.strCurrentTexture.toStdString() );
+
+        if ( auto ResultValue = CreatePointEntity( Map.Document, std::move( Entity ), HitValue.vecPoint ) )
+        {
+            SetMapSelection( Map, {}, { ResultValue->AddedEntities.front() } );
+            RefreshDocument( Map.Document, *ResultValue );
+        }
+    }
+
+    void CMainWindow::BeginPointMove( OpenMap_t &Map, EntityId ID, Projection ProjectionValue, Vec3 vecPoint )
+    {
+        const auto *pEntity = Map.Document.FindEntity( ID );
+        const auto Origin = pEntity ? EntityOrigin( *pEntity ) : std::nullopt;
+
+        if ( Origin && Map.PointSelection.contains( ID ) )
+        {
+            const bool bGroupMove = !Map.Editing.GetSelection().empty() || Map.PointSelection.size() > 1;
+            Map.Annotations.DragValue = MapAnnotationDrag_t{ MapAnnotationDrag_t::Kind::PointMove, ProjectionValue, *Origin, *Origin,
+                                                             0, 0, Map.Document.Version(), ID, vecPoint, bGroupMove };
+        }
+    }
+
+    QWidget &CMainWindow::InspectorOwner( bool bActivate )
+    {
+        if ( m_Options.bMultipleObjectProperties )
+            return *this;
+
+        auto *pHost = SelectionInspector( *this );
+
+        if ( !pHost )
+            pHost = new CObjectInspectorHost( *this );
+
+        pHost->m_bActivatePage = bActivate;
+
+        return *pHost;
+    }
+
+    void CMainWindow::FollowObjectSelection()
+    {
+        m_bFollowPropertiesOnRelease = false;
+
+        if ( m_Options.bMultipleObjectProperties )
+            return;
+
+        auto *pHost = SelectionInspector( *this );
+
+        if ( !pHost )
+            return;
+
+        auto *pWindow = CurrentMapWindow();
+
+        if ( pWindow && pWindow->Map()->Editing.PointerDown() )
+        {
+            m_bFollowPropertiesOnRelease = true;
+
+            return;
+        }
+
+        if ( !pWindow || ( pWindow->Map()->PointSelection.empty() && pWindow->Map()->Editing.GetSelection().empty() ) )
+        {
+            pHost->m_bActivatePage = false;
+            pHost->ShowPage( nullptr );
+
+            return;
+        }
+
+        EditObjectProperties( *pWindow, false );
+    }
+
+    void CMainWindow::EditObjectProperties( CMapWindow &Window, bool bActivate )
+    {
+        const auto pMap = Window.Map();
+        const auto Selected = PropertiesSelection( *pMap );
+
+        if ( Selected.empty() )
+        {
+            EditObjectVISGroup( Window, bActivate );
+
+            return;
+        }
+
+        const auto *pFirst = pMap->Document.FindEntity( *Selected.begin() );
+
+        if ( !pFirst || !std::ranges::all_of( Selected, [&]( EntityId ID )
+                                              {
+                                                  const auto *pEntity = pMap->Document.FindEntity( ID );
+
+                                                  return pEntity && pEntity->strClassName == pFirst->strClassName;
+                                              } ) )
+        {
+            EditObjectVISGroup( Window, bActivate );
+
+            return;
+        }
+
+        ShowEntityProperties( pMap, Selected, nullptr, {}, bActivate );
+    }
+
+    void CMainWindow::EditEntityByID( CMapWindow &Window, EntityId ID )
+    {
+        ShowEntityProperties( Window.Map(), { ID } );
+    }
+
+    void CMainWindow::EditMapProperties( CMapWindow &Window )
+    {
+        ShowEntityProperties( Window.Map(), {} );
+    }
+
+    void CMainWindow::ShowEntityProperties( std::shared_ptr<OpenMap_t> pMap, const std::set<EntityId> &Entities,
+                                            const BrushEntityOptions_t *pBrush,
+                                            std::optional<std::size_t> PropertyRow, bool bActivate )
+    {
+        const EntityPropertyTarget_t Target{ pMap->Document, Entities, [this, pMap]
+                                             {
+                                                 return !Windows( pMap.get() ).isEmpty();
+                                             },
+                                             [this, pMap]( const EditResult &ResultValue )
+                                             {
+                                                 RefreshDocument( pMap->Document, ResultValue );
+                                             },
+                                             PropertyRow, pMap->strFilePath, [this, pMap]( const std::set<EntityId> &IDs, bool bCenter )
+                                             {
+                                                 const auto Open = Windows( pMap.get() );
+
+                                                 if ( IDs.empty() || Open.isEmpty() )
+                                                     return;
+
+                                                 auto *pCurrent = CurrentMapWindow();
+                                                 auto *pWindow = pCurrent && pCurrent->Map() == pMap ? pCurrent : Open.front();
+                                                 m_pArea->setActiveSubWindow( pWindow );
+                                                 std::set<ObjectID_t> Solids;
+                                                 std::set<EntityId> Points;
+
+                                                 for ( auto ID : IDs )
+                                                 {
+                                                     if ( const auto *pEntity = pMap->Document.FindEntity( ID ) )
+                                                     {
+                                                         if ( pEntity->IsPoint() )
+                                                             Points.insert( ID );
+                                                         else
+                                                             for ( const auto &Member : pEntity->Solids )
+                                                                 Solids.insert( std::get<ObjectID_t>( Member.Geometry ) );
+                                                     }
+                                                 }
+
+                                                 SetMapSelection( *pMap, std::move( Solids ), std::move( Points ), true );
+
+                                                 if ( bCenter )
+                                                 {
+                                                     CenterMapSelection( *pWindow );
+
+                                                     if ( const auto Bounds = TransformSelectionBounds( *pMap ) )
+                                                     {
+                                                         const auto vecMidpoint = ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5;
+                                                         const auto vecDelta = Bounds->vecMaxs - Bounds->vecMins;
+
+                                                         for ( auto *pView : Open )
+                                                         {
+                                                             const auto vecDirection = pView->Views()->ActiveState().CameraForward();
+                                                             const auto vecBack = Vec3{ vecDirection.x(), vecDirection.y(), vecDirection.z() } * std::max( 64.0, std::hypot( vecDelta.dblX, vecDelta.dblY, vecDelta.dblZ ) );
+                                                             pView->Views()->ShowSavedCamera( { vecMidpoint - vecBack, vecMidpoint } );
+                                                         }
+                                                     }
+                                                 }
+                                             },
+                                             [this, pMap]( QWidget &SourceValue, std::function<void( EntityId )> fnPicked )
+                                             {
+                                                 for ( auto *pWindow : Windows() )
+                                                     pWindow->Views()->SetEntityPicker( nullptr );
+
+                                                 const QPointer<QWidget> pGuard( &SourceValue );
+
+                                                 for ( auto *pWindow : Windows( pMap.get() ) )
+                                                     pWindow->Views()->SetEntityPicker( &SourceValue, [this, pGuard, fnPicked, pMap]( std::optional<EntityId> ID )
+                                                                                        {
+                                                                                            for ( auto *pSibling : Windows( pMap.get() ) )
+                                                                                                pSibling->Views()->SetEntityPicker( nullptr );
+
+                                                                                            statusBar()->clearMessage();
+
+                                                                                            if ( ID && pGuard && pGuard->isVisible() )
+                                                                                                fnPicked( *ID );
+                                                                                        } );
+
+                                                 statusBar()->showMessage( tr( "Pick an entity in a map view to copy its name. Press Escape to cancel." ) );
+                                             },
+                                             [pMap]( const std::string &strName ) -> std::size_t
+                                             {
+                                                 const auto &Targets = pMap->CurrentEntityTargets().Named;
+                                                 const auto Group = Targets.find( strName );
+
+                                                 return Group == Targets.end() ? 0 : Group->second.size();
+                                             } };
+
+        EditMapEntityProperties( InspectorOwner( bActivate ), Target, pMap->pClassCatalog, m_GameProfiles.Find( pMap->strProfileID ), pBrush );
+    }
+
+    void CMainWindow::TieSelectedBrushes( CMapWindow &Window )
+    {
+        const auto pMap = Window.Map();
+        const auto SelectionValue = pMap->Editing.GetSelection();
+        const std::vector<ObjectID_t> Brushes( SelectionValue.begin(), SelectionValue.end() );
+
+        if ( Brushes.empty() )
+            return;
+
+        const auto Revision = pMap->Document.Version();
+        const auto pCatalog = pMap->pClassCatalog;
+        BrushEntityOptions_t Options;
+        Options.fnDefaults = [pMap]( const QString &strName )
+        {
+            return NewEntity( *pMap, strName );
+        };
+
+        Options.Brushes = Brushes;
+
+        for ( const auto &[ID, pEntity] : pMap->Document.Entities() )
+        {
+            if ( pEntity->IsPoint() )
+                continue;
+
+            const auto strTarget = QString::fromStdString( PropertyValue( *pEntity, "targetname" ) );
+            Options.Owners.emplace_back( ID, QString( "%1 %2 (%3)" ).arg( QString::fromStdString( pEntity->strClassName ), strTarget ).arg( ID.nNumber ) );
+        }
+
+        if ( std::ranges::any_of( Brushes, [&]( ObjectID_t ID )
+                                  {
+                                      return pMap->Document.OwnerOf( ID ).has_value();
+                                  } ) )
+        {
+            QStringList OwnerNames{ tr( "New Brush Entity" ) };
+
+            for ( const auto &Owner : Options.Owners )
+                OwnerNames.push_back( Owner.second );
+
+            QInputDialog Picker( this );
+            Picker.setObjectName( "BrushEntityOwnerDialog" );
+            Picker.setWindowTitle( tr( "Tie to Entity" ) );
+            Picker.setLabelText( tr( "Attach the selected brushes to" ) );
+            Picker.setComboBoxItems( OwnerNames );
+            Picker.setComboBoxEditable( false );
+
+            auto *pChoices = Picker.findChild<QComboBox *>();
+            pChoices->setObjectName( "BrushEntityOwner" );
+            ApplyDialogStyle( Picker );
+
+            if ( Picker.exec() != QDialog::Accepted || pMap->Document.Version() != Revision ||
+                 Windows( pMap.get() ).isEmpty() || pMap->Editing.GetSelection() != SelectionValue )
+                return;
+
+            if ( pChoices->currentIndex() > 0 )
+            {
+                const auto ID = Options.Owners.at( std::size_t( pChoices->currentIndex() - 1 ) ).first;
+
+                if ( const auto ResultValue = TieBrushes( pMap->Document, Brushes, ID ) )
+                {
+                    RefreshDocument( pMap->Document, *ResultValue );
+                }
+                else if ( !std::ranges::all_of( Brushes, [&]( ObjectID_t Brush )
+                                                {
+                                                    return pMap->Document.OwnerOf( Brush ) == ID;
+                                                } ) )
+                {
+                    return;
+                }
+
+                ShowEntityProperties( pMap, { ID } );
+
+                return;
+            }
+
+            Options.Owners.clear();
+        }
+
+        if ( pCatalog )
+        {
+            for ( const auto &Definition : pCatalog->Classes )
+            {
+                const auto strName = QString::fromStdString( Definition.strName );
+
+                if ( Definition.KindValue == FGDClassKind::Solid && strName.compare( "worldspawn", Qt::CaseInsensitive ) != 0 )
+                    Options.Classes.push_back( strName );
+            }
+        }
+
+        const auto *pProfile = m_GameProfiles.Find( pMap->strProfileID );
+        auto strSuggested = pProfile ? pProfile->strDefaultBrushClass.trimmed() : QString{};
+
+        if ( strSuggested.isEmpty() || strSuggested.compare( "worldspawn", Qt::CaseInsensitive ) == 0 )
+            strSuggested = "func_wall";
+
+        const auto *pConfigured = EntityClass( *pMap, strSuggested.toStdString() );
+
+        if ( pConfigured && pConfigured->KindValue != FGDClassKind::Solid )
+        {
+            strSuggested = Options.Classes.isEmpty() ? QStringLiteral( "func_wall" ) : Options.Classes.front();
+            const auto *pFallback = EntityClass( *pMap, strSuggested.toStdString() );
+
+            if ( pFallback && pFallback->KindValue != FGDClassKind::Solid )
+            {
+                statusBar()->showMessage( tr( "Choose a brush entity class in the active game profile." ), 5000 );
+
+                return;
+            }
+        }
+
+        const auto Match = std::ranges::find_if( Options.Classes, [&]( const QString &strName )
+                                                 {
+                                                     return strName.compare( strSuggested, Qt::CaseInsensitive ) == 0;
+                                                 } );
+
+        if ( Match == Options.Classes.end() )
+            Options.Classes.prepend( strSuggested );
+        else
+            strSuggested = *Match;
+
+        const auto *pDefinition = EntityClass( *pMap, strSuggested.toStdString() );
+
+        if ( const auto ResultValue = TieBrushes( pMap->Document, Brushes, NewEntity( *pMap, strSuggested ), {}, pDefinition && pDefinition->bOriginHelper ) )
+        {
+            RefreshDocument( pMap->Document, *ResultValue );
+            ShowEntityProperties( pMap, { ResultValue->AddedEntities.front() }, &Options );
+        }
+    }
+
+    void CMainWindow::ReturnSelectedBrushesToWorld( CMapWindow &Window )
+    {
+        auto &Map = *Window.Map();
+        const auto &SelectionValue = Map.Editing.GetSelection();
+        const std::vector<ObjectID_t> Brushes( SelectionValue.begin(), SelectionValue.end() );
+
+        if ( auto ResultValue = ReturnBrushesToWorld( Map.Document, Brushes ) )
+        {
+            RefreshDocument( Map.Document, *ResultValue );
+        }
+    }
+}

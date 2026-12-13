@@ -1,0 +1,21 @@
+#include <winver.h>
+
+1 VERSIONINFO
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "ProductName", "P.B.L.E."
+            VALUE "FileDescription", "Peter Brev's Level Editor"
+            VALUE "InternalName", "PBLE"
+            VALUE "OriginalFilename", "pble.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

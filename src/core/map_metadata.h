@@ -1,0 +1,208 @@
+#pragma once
+
+#include "geometry.h"
+
+#include <array>
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace pble
+{
+    inline constexpr std::size_t MAX_MAP_OBJECTS = 65536;
+    inline constexpr std::size_t MAX_MAP_GROUP_DEPTH = 32;
+    inline constexpr std::size_t MAX_MAP_PROPERTIES = 16384;
+
+    struct ObjectID_t
+    {
+        std::uint64_t iDocumentID{};
+        std::uint64_t nNumber{};
+
+        auto operator<=>( const ObjectID_t & ) const = default;
+    };
+
+    struct EntityId
+    {
+        std::uint64_t iDocumentID{};
+        std::uint64_t nNumber{};
+
+        auto operator<=>( const EntityId & ) const = default;
+    };
+
+    using MapProperties = std::vector<std::pair<std::string, std::string>>;
+    using MapColor = std::array<std::uint8_t, 3>;
+
+    struct MapObjectHeader_t
+    {
+        std::int32_t iVISGroupID{};
+        MapColor Color{ 255, 255, 255 };
+        std::vector<std::int32_t> AdditionalVISGroups{};
+
+        static MapObjectHeader_t ForNewBrush( std::uint64_t nNumber );
+        static MapObjectHeader_t ForNewGroup( std::uint64_t nNumber );
+
+        bool operator==( const MapObjectHeader_t & ) const = default;
+    };
+
+    struct MapFaceFields_t
+    {
+        std::array<std::uint8_t, 4> RMFTextureFields{};
+        std::array<std::uint8_t, 16> RMFSurfaceFields{};
+
+        bool operator==( const MapFaceFields_t & ) const = default;
+    };
+
+    struct MapSourceFace_t
+    {
+        std::array<Vec3, 3> Points;
+        TextureProjection_t Texture;
+
+        bool operator==( const MapSourceFace_t & ) const = default;
+    };
+
+    struct MapRetainedBrush_t
+    {
+        std::size_t iLine{};
+        std::vector<MapSourceFace_t> Faces;
+
+        bool operator==( const MapRetainedBrush_t & ) const = default;
+    };
+
+    struct MapSolid_t
+    {
+        std::variant<CBrush, ObjectID_t> Geometry;
+        MapObjectHeader_t Header;
+        std::vector<MapFaceFields_t> FaceFields;
+        std::optional<ObjectID_t> SourceBrushID{};
+        std::vector<MapSourceFace_t> RedundantPlanes{};
+        std::vector<std::array<Vec3, 3>> SourcePlanePoints{};
+
+        bool operator==( const MapSolid_t &Other ) const
+        {
+            return Geometry == Other.Geometry && Header == Other.Header && FaceFields == Other.FaceFields && RedundantPlanes == Other.RedundantPlanes && SourcePlanePoints == Other.SourcePlanePoints;
+        }
+    };
+
+    MapSolid_t RemapSolidFaces( const MapSolid_t &SourceValue, std::size_t nOldFaceCount, const CBrush &Brush,
+                                std::span<const std::optional<std::size_t>> SourceFaces, ObjectID_t ID );
+
+    struct MapEntity_t
+    {
+        std::string strClassName;
+        MapProperties Properties;
+        std::vector<MapSolid_t> Solids;
+        MapObjectHeader_t Header;
+        std::optional<Vec3> RMFOrigin;
+        std::optional<std::int32_t> RMFSpawnFlags;
+        std::array<std::uint8_t, 4> RMFClassFields{};
+        std::array<std::uint8_t, 14> RMFPointFields{};
+        std::array<std::uint8_t, 4> RMFTrailingFields{};
+        EntityId ID{};
+        std::vector<MapRetainedBrush_t> RetainedBrushes{};
+
+        bool IsPoint() const
+        {
+            return Solids.empty() && RetainedBrushes.empty();
+        }
+
+        bool operator==( const MapEntity_t & ) const = default;
+    };
+
+    struct MapObject_t;
+
+    struct MapGroup_t
+    {
+        MapObjectHeader_t Header;
+        std::vector<MapObject_t> Objects;
+        ObjectID_t ID{};
+        int iTerrainCells{};
+        std::vector<Vec2_t> TerrainLayout{};
+        std::vector<Vec3> TerrainSurface{};
+
+        bool operator==( const MapGroup_t & ) const = default;
+    };
+
+    struct MapObject_t
+    {
+        std::variant<MapSolid_t, MapEntity_t, MapGroup_t> Data;
+
+        bool operator==( const MapObject_t & ) const = default;
+    };
+
+    struct MapVISGroup_t
+    {
+        std::string strName;
+        std::array<std::uint8_t, 4> Color{};
+        std::int32_t iID{};
+        bool bVisible = true;
+        std::array<std::uint8_t, 3> Reserved{};
+
+        bool operator==( const MapVISGroup_t & ) const = default;
+    };
+
+    struct MapPathNode_t
+    {
+        Vec3 vecPosition;
+        std::int32_t iIndex{};
+        std::string strNameOverride;
+        MapProperties Properties;
+
+        bool operator==( const MapPathNode_t & ) const = default;
+    };
+
+    struct MapPath_t
+    {
+        std::string strName;
+        std::string strClassName;
+        std::int32_t iType{};
+        std::vector<MapPathNode_t> Nodes;
+
+        bool operator==( const MapPath_t & ) const = default;
+    };
+
+    struct MapCamera_t
+    {
+        Vec3 vecEye;
+        Vec3 vecTarget;
+
+        bool operator==( const MapCamera_t & ) const = default;
+    };
+
+    struct MapCameras_t
+    {
+        float flVersion{};
+        std::int32_t iActive = -1;
+        std::vector<MapCamera_t> Cameras;
+
+        bool operator==( const MapCameras_t & ) const = default;
+    };
+
+    struct MapRMFData_t
+    {
+        std::array<std::uint8_t, 4> WorldClassFields{};
+        std::int32_t iWorldSpawnFlags{};
+        std::array<std::uint8_t, 12> WorldTrailingFields{};
+        std::vector<MapVISGroup_t> VISGroupsValue;
+        std::vector<MapPath_t> Paths;
+        std::optional<MapCameras_t> Cameras;
+        std::vector<MapColor> ColorPalette{};
+
+        bool operator==( const MapRMFData_t & ) const = default;
+    };
+
+    struct MapFile_t
+    {
+        MapProperties WorldProperties;
+        std::vector<MapObject_t> Objects;
+        MapObjectHeader_t WorldHeader;
+        std::optional<MapRMFData_t> RMF;
+        std::vector<MapRetainedBrush_t> RetainedBrushes{};
+
+        bool operator==( const MapFile_t & ) const = default;
+    };
+}
