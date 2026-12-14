@@ -179,7 +179,7 @@ namespace pble
             return Surface;
         }
 
-        std::optional<double> BoundsDepth( const Bounds_t &Bounds, const PickRay_t &Ray )
+        std::optional<double> BoundsDepth( const Bounds_t &Bounds, const PickRay_t &Ray, bool bExteriorOnly = false )
         {
             double dblEnter = -std::numeric_limits<double>::infinity();
             double dblLeave = std::numeric_limits<double>::infinity();
@@ -207,7 +207,7 @@ namespace pble
                     return {};
             }
 
-            const double dblDepth = dblEnter >= Ray.dblNearClip ? dblEnter : dblLeave;
+            const double dblDepth = bExteriorOnly || dblEnter >= Ray.dblNearClip ? dblEnter : dblLeave;
 
             return dblDepth >= Ray.dblNearClip && dblDepth <= Ray.dblFarClip ? std::optional{ dblDepth } : std::nullopt;
         }
@@ -320,7 +320,7 @@ namespace pble
                               std::lerp( fnAlpha( iLeft, iTop + 1 ), fnAlpha( iLeft + 1, iTop + 1 ), dblX - iLeft ), dblY - iTop );
         }
 
-        std::optional<double> StudioDepth( const PointEntityView_t &Point, const PickRay_t &Ray, bool bTextured, bool bFilter, double dblSeconds )
+        std::optional<double> StudioDepth( const PointEntityView_t &Point, const PickRay_t &Ray, bool bTextured, bool bFilter, double dblSeconds, bool bExteriorOnly )
         {
             const auto &Studio = *Point.Studio;
             const auto Pose = Studio.Pose( dblSeconds );
@@ -345,7 +345,7 @@ namespace pble
                                         const auto vecP = Cross( Ray.vecDirection, vecAc );
                                         const auto dblDeterminant = Dot( vecAb, vecP );
 
-                                        if ( std::abs( dblDeterminant ) < 1e-10 )
+                                        if ( ( bExteriorOnly ? dblDeterminant : std::abs( dblDeterminant ) ) < 1e-10 )
                                             continue;
 
                                         const auto vecFromA = Ray.vecOrigin - vecA;
@@ -1131,9 +1131,9 @@ namespace pble
                         Candidate = SpriteDepth( *Frame, *Point.Sprite, Ray, Preferences.bFilterTextures );
                 }
                 else if ( Point.Studio && FilledCamera() )
-                    Candidate = StudioDepth( Point, Ray, TexturedCamera(), Preferences.bFilterTextures, dblSpriteSeconds );
+                    Candidate = StudioDepth( Point, Ray, TexturedCamera(), Preferences.bFilterTextures, dblSpriteSeconds, true );
                 else
-                    Candidate = BoundsDepth( Point.Bounds, Ray );
+                    Candidate = BoundsDepth( Point.Bounds, Ray, FilledCamera() );
             }
             else
             {
@@ -1150,7 +1150,7 @@ namespace pble
                         const auto Bounds = Point.Studio->AnimationBounds( Point.vecOrigin );
 
                         if ( ( !Bounds || InOrthoPickBounds( *Bounds, Pixel, Size ) ) &&
-                             StudioDepth( Point, Ray, false, false, dblSpriteSeconds ) )
+                             StudioDepth( Point, Ray, false, false, dblSpriteSeconds, false ) )
                             Candidate = dblDistance;
                     }
                 }

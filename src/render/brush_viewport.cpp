@@ -792,7 +792,7 @@ namespace pble
             }
         }
 
-        void PointBounds( const PointEntityView_t &Point, Vec3 vecSelectionColor, std::vector<Vertex_t> &Lines )
+        void PointBounds( const PointEntityView_t &Point, Vec3 vecSelectionColor, std::vector<Vertex_t> &Lines, const ViewState_t *pExteriorView )
         {
             const auto &[vecLow, vecHigh] = Point.Bounds;
 
@@ -807,11 +807,23 @@ namespace pble
 
             for ( int iLoopIndex = 0; iLoopIndex < 8; ++iLoopIndex )
             {
+                const auto vecCorner = fnCorner( iLoopIndex );
+                int nFacingAxes = 7;
+
+                if ( pExteriorView )
+                {
+                    // Peter: An edge belongs to the two faces perpendicular to the other axes. Either face can expose it.
+                    const auto vecEye = pExteriorView->TowardEye( vecCorner );
+                    nFacingAxes = ( ( iLoopIndex & 1 ? vecEye.dblX : -vecEye.dblX ) > 0 ? 1 : 0 ) |
+                                  ( ( iLoopIndex & 2 ? vecEye.dblY : -vecEye.dblY ) > 0 ? 2 : 0 ) |
+                                  ( ( iLoopIndex & 4 ? vecEye.dblZ : -vecEye.dblZ ) > 0 ? 4 : 0 );
+                }
+
                 for ( const int iAxis : { 1, 2, 4 } )
                 {
-                    if ( !( iLoopIndex & iAxis ) )
+                    if ( !( iLoopIndex & iAxis ) && ( nFacingAxes & ~iAxis ) )
                     {
-                        Lines.push_back( Vertex( fnCorner( iLoopIndex ), {}, vecColor ) );
+                        Lines.push_back( Vertex( vecCorner, {}, vecColor ) );
                         Lines.push_back( Vertex( fnCorner( iLoopIndex | iAxis ), {}, vecColor ) );
                     }
                 }
@@ -884,6 +896,7 @@ namespace pble
             std::optional<QRhiScissor> Scissor{};
             bool bOutline{};
             std::optional<Vec3> Origin{};
+            bool bCullBackFaces{};
         };
 
         Vec3 BeamNoise( EntityId SourceValue, int iKnot, qint64 iTick )
@@ -1112,7 +1125,7 @@ namespace pble
                 const auto nCount = quint32( Vertices.size() - iFirst );
 
                 if ( nCount )
-                    Draws.push_back( { &Image, quint32( iFirst ), nCount, bAdditive ? SpriteBlend::Additive : Appearance.Blend(), dblDepth, std::numeric_limits<double>::infinity(), {}, Point.bSelected, Point.vecOrigin } );
+                    Draws.push_back( { &Image, quint32( iFirst ), nCount, bAdditive ? SpriteBlend::Additive : Appearance.Blend(), dblDepth, std::numeric_limits<double>::infinity(), {}, Point.bSelected, Point.vecOrigin, true } );
             };
 
             const auto fnEmitVertex = [&]( Vec3 vecP, Vec2_t vecUV, Vec3 vecTint, bool bMasked )
@@ -1733,6 +1746,7 @@ namespace pble
         std::unique_ptr<CSelectionOutline> pOutline;
         std::unique_ptr<QRhiGraphicsPipeline> pBrushMask;
         std::unique_ptr<QRhiGraphicsPipeline> pPointMask;
+        std::unique_ptr<QRhiGraphicsPipeline> pSolidPointMask;
         std::unique_ptr<QRhiGraphicsPipeline> pVertexSurfaces;
         std::unique_ptr<QRhiGraphicsPipeline> pWireframeContours;
         std::unique_ptr<QRhiGraphicsPipeline> pEdges;
@@ -1741,6 +1755,7 @@ namespace pble
         std::unique_ptr<QRhiGraphicsPipeline> pDepthHandles;
         std::unique_ptr<QRhiGraphicsPipeline> pGridPipeline;
         std::array<std::unique_ptr<QRhiGraphicsPipeline>, 3> SpritePipelines;
+        std::array<std::unique_ptr<QRhiGraphicsPipeline>, 3> SolidPointPipelines;
         Stream_t GridMesh;
         std::vector<Vertex_t> LastGrid;
         Stream_t EditLines;
@@ -2153,6 +2168,7 @@ namespace pble
                 Res.pSurfaces = Res.CreatePipeline( Pipeline::Surface, pPass, QRhiGraphicsPipeline::Back );
                 Res.pBrushMask.reset();
                 Res.pPointMask.reset();
+                Res.pSolidPointMask.reset();
                 Res.pOutline.reset();
 
                 for ( auto &pPipeline : Res.TranslucentSurfaces )
@@ -2166,8 +2182,8 @@ namespace pble
                 Res.pDepthHandles.reset();
                 Res.pGridPipeline = Res.CreatePipeline( Pipeline::Grid, pPass );
 
-                for ( auto &pPipeline : Res.SpritePipelines )
-                    pPipeline.reset();
+                Res.SpritePipelines = {};
+                Res.SolidPointPipelines = {};
 
                 Res.iRenderPassID = pPass->globalResourceId();
             }
@@ -3127,7 +3143,7 @@ namespace pble
                     DrawEntityDirection( Point, PointLines );
 
                     if ( Point.bSelected || ( !bCamera ? !( bOrthoModels && Point.Studio ) : !Point.pDecal && ( !Point.Sprite || !Prefs.bShowEntitySprites ) && !( bFilled && Point.Studio ) ) )
-                        PointBounds( Point, vecSelectionEdges, PointLines );
+                        PointBounds( Point, vecSelectionEdges, PointLines, bCamera && bFilled && !Point.bSelected ? &m_State : nullptr );
                 }
             }
 
@@ -3186,10 +3202,13 @@ namespace pble
 
                 const auto iIndex = static_cast<std::size_t>( Sprite.Blend );
 
-                if ( !Res.SpritePipelines[iIndex] )
+                auto &pPipeline = ( bCamera && Sprite.bCullBackFaces ? Res.SolidPointPipelines : Res.SpritePipelines )[iIndex];
+
+                if ( !pPipeline )
                 {
                     constexpr std::array KINDS{ Pipeline::SpriteOpaque, Pipeline::SpriteAlpha, Pipeline::SpriteAdditive };
-                    Res.SpritePipelines[iIndex] = Res.CreatePipeline( KINDS[iIndex], renderTarget()->renderPassDescriptor() );
+                    pPipeline = Res.CreatePipeline( KINDS[iIndex], renderTarget()->renderPassDescriptor(),
+                                                    bCamera && Sprite.bCullBackFaces ? QRhiGraphicsPipeline::Back : QRhiGraphicsPipeline::None );
                 }
 
                 dblNextSpriteFrame = std::min( dblNextSpriteFrame, Sprite.dblDelay );
@@ -3208,15 +3227,17 @@ namespace pble
 
             std::vector<Draw_t> OpaquePoints;
             std::vector<Draw_t> SelectedPoints;
+            std::vector<Draw_t> SelectedSolidPoints;
             const auto fnQueuePoint = [&]( const SpriteBatchEntry_t &Item, const Stream_t &Stream )
             {
                 const auto &Material = Res.SpriteMaterials.at( Item.pImage->cacheKey() );
+                const bool bCull = bCamera && Item.bCullBackFaces;
                 Draw_t Draw{ &Stream, Material.Bindings[iFilter].get(), Item.iFirst, Item.nCount,
-                             Res.SpritePipelines[static_cast<std::size_t>( Item.Blend )].get(),
+                             ( bCull ? Res.SolidPointPipelines : Res.SpritePipelines )[static_cast<std::size_t>( Item.Blend )].get(),
                              Item.Origin ? fnDepthAt( *Item.Origin ) : Item.dblDepth, Item.Scissor };
 
                 if ( Item.bOutline && Prefs.bSelectionOutline && bObjectSelection )
-                    SelectedPoints.push_back( Draw );
+                    ( bCull ? SelectedSolidPoints : SelectedPoints ).push_back( Draw );
 
                 if ( Item.Blend == SpriteBlend::Alpha && !Draw.Scissor )
                     Draw.Scissor = QRhiScissor( 0, 0, Pixels.width(), Pixels.height() );
@@ -3252,7 +3273,7 @@ namespace pble
                 }
             };
 
-            const bool bOutlineSelection = bFilled && ( !SelectedSurfaces.empty() || !SelectedPoints.empty() );
+            const bool bOutlineSelection = bFilled && ( !SelectedSurfaces.empty() || !SelectedPoints.empty() || !SelectedSolidPoints.empty() );
 
             if ( bOutlineSelection )
             {
@@ -3260,10 +3281,12 @@ namespace pble
                 {
                     Res.pBrushMask.reset();
                     Res.pPointMask.reset();
+                    Res.pSolidPointMask.reset();
                     Res.pOutline = CSelectionOutline::Create( *Res.pDevice, Pixels, renderTarget()->renderPassDescriptor(),
                                                               Res.SpriteSamplers[0].get(), Shader( "outline.vert" ), Shader( "outline.frag" ) );
                     Res.pBrushMask = Res.CreatePipeline( Pipeline::MaskSurface, Res.pOutline->Pass() );
                     Res.pPointMask = Res.CreatePipeline( Pipeline::MaskPoint, Res.pOutline->Pass() );
+                    Res.pSolidPointMask = Res.CreatePipeline( Pipeline::MaskPoint, Res.pOutline->Pass(), QRhiGraphicsPipeline::Back );
                 }
 
                 pCommands->beginPass( Res.pOutline->Target(), Qt::black, { 1, 0 }, pUpdates );
@@ -3271,6 +3294,7 @@ namespace pble
                 pUpdates = nullptr;
                 fnDrawList( Res.pBrushMask.get(), SelectedSurfaces );
                 fnDrawList( Res.pPointMask.get(), SelectedPoints );
+                fnDrawList( Res.pSolidPointMask.get(), SelectedSolidPoints );
                 pCommands->endPass();
             }
 

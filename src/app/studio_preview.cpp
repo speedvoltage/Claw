@@ -286,8 +286,10 @@ namespace pble
                     if ( iLoopIndex >= 2 )
                     {
                         const bool bReverse = iCommand > 0 && iLoopIndex % 2;
-                        const auto &A = bReverse ? Previous : First;
-                        const auto &B = bReverse ? First : Previous;
+
+                        // Peter: Studio triangle commands wind clockwise on the exterior. Store the same outward winding as editor geometry.
+                        const auto &A = bReverse ? First : Previous;
+                        const auto &B = bReverse ? Previous : First;
                         ResultValue.Triangles.insert( ResultValue.Triangles.end(), { A.second, B.second, Current } );
                         const std::array Corners{ A.first, B.first, iVertex };
                         std::uint8_t iMask{};
