@@ -127,7 +127,7 @@ namespace pble
 
     bool CBrushEdit::AddWorldSolid( MapSolid_t Solid, std::optional<std::size_t> BatchGroup )
     {
-        auto *pBrush = std::get_if<CBrush>( &Solid.Geometry );
+        auto pBrush = std::get_if<CBrush>( &Solid.Geometry );
 
         if ( !pBrush || Solid.Header.iVISGroupID != 0 ||
              ( !Solid.FaceFields.empty() && Solid.FaceFields.size() != pBrush->Faces().size() ) )
@@ -614,7 +614,7 @@ namespace pble
                     continue;
                 }
 
-                auto *pPrior = Found->second;
+                auto pPrior = Found->second;
                 pPrior->AfterBounds = Change.AfterBounds;
 
                 if ( pPrior->FaceRemap.From == ObjectID_t{} )
@@ -738,7 +738,7 @@ namespace pble
 
             ObjectID_t ID{};
 
-            if ( auto *pBrush = std::get_if<CBrush>( &Solid.Geometry ) )
+            if ( auto pBrush = std::get_if<CBrush>( &Solid.Geometry ) )
             {
                 if ( pBrush->Vertices().empty() || pBrush->Faces().empty() || ( !Solid.FaceFields.empty() && Solid.FaceFields.size() != pBrush->Faces().size() ) )
                 {
@@ -793,7 +793,7 @@ namespace pble
         {
             for ( auto &Object : Objects )
             {
-                if ( auto *pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
+                if ( auto pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
                 {
                     if ( !fnAttachSolid( *pSolid, Group, std::nullopt ) )
                     {
@@ -808,7 +808,7 @@ namespace pble
                     return false;
                 }
 
-                if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
                 {
                     if ( pEntity->strClassName.empty() || pEntity->strClassName == "worldspawn" || ( pEntity->RMFOrigin && !IsFinite( *pEntity->RMFOrigin ) ) || pEntity->RetainedBrushes.size() > MAX_MAP_OBJECTS - nObjectCount || pEntity->Properties.size() > MAX_MAP_PROPERTIES - nPropertyCount )
                     {

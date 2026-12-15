@@ -25,7 +25,7 @@ namespace pble
 
         QLabel *TextLabel( QWidget &Parent, const QString &strText )
         {
-            auto *pLabel = new QLabel( strText, &Parent );
+            auto pLabel = new QLabel( strText, &Parent );
             pLabel->setTextFormat( Qt::PlainText );
             pLabel->setWordWrap( true );
 
@@ -87,13 +87,13 @@ namespace pble
 
     QDialog *ShowSentencePreview( QWidget &Parent, OpenMap_t &Map, const MapEntity_t &Script, const GameProfile_t *pProfile )
     {
-        auto *pDialog = new QDialog( &Parent, Qt::Tool );
+        auto pDialog = new QDialog( &Parent, Qt::Tool );
         pDialog->setAttribute( Qt::WA_DeleteOnClose );
         pDialog->setObjectName( "ScriptPreview" );
         pDialog->setWindowTitle( QObject::tr( "Preview Scripted Sentence" ) );
 
-        auto *pLayout = new QVBoxLayout( pDialog );
-        auto *pFields = new QFormLayout;
+        auto pLayout = new QVBoxLayout( pDialog );
+        auto pFields = new QFormLayout;
         pLayout->addLayout( pFields );
         const auto *pActor = ResolveSentenceSpeaker( Map, Script );
         const auto strKey = Field( Script, "entity" );
@@ -105,14 +105,14 @@ namespace pble
             strDescription = QString::fromStdString( pActor->strClassName ) + ( strName.isEmpty() ? QString{} : QStringLiteral( " (%1)" ).arg( strName ) );
         }
 
-        auto *pActorLabel = TextLabel( *pDialog, strDescription );
+        auto pActorLabel = TextLabel( *pDialog, strDescription );
         pActorLabel->setObjectName( "ScriptActor" );
         pFields->addRow( QObject::tr( "Speaker" ), pActorLabel );
 
         if ( !Field( Script, "listener" ).isEmpty() )
             pFields->addRow( QObject::tr( "Listener" ), TextLabel( *pDialog, Field( Script, "listener" ) ) );
 
-        auto *pPreview = new CAssetPreview( pDialog );
+        auto pPreview = new CAssetPreview( pDialog );
         pLayout->addWidget( pPreview, 1 );
 
         if ( pActor && pProfile )
@@ -127,17 +127,17 @@ namespace pble
             pPreview->Clear( pProfile ? QObject::tr( "No matching actor model to preview." ) : QObject::tr( "No game profile is configured." ) );
         }
 
-        auto *pStatus = TextLabel( *pDialog, {} );
+        auto pStatus = TextLabel( *pDialog, {} );
         pStatus->setObjectName( "ScriptPreviewStatus" );
         pLayout->addWidget( pStatus );
 
-        auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Close, pDialog );
+        auto pButtons = new QDialogButtonBox( QDialogButtonBox::Close, pDialog );
         pLayout->addWidget( pButtons );
 
-        auto *pStop = pButtons->addButton( QObject::tr( "Stop" ), QDialogButtonBox::ActionRole );
+        auto pStop = pButtons->addButton( QObject::tr( "Stop" ), QDialogButtonBox::ActionRole );
         pStop->setObjectName( "ScriptStop" );
 
-        auto *pAudition = new CSoundAudition( pDialog );
+        auto pAudition = new CSoundAudition( pDialog );
         pAudition->m_fnStatusChanged = [pStatus]( const QString &strText )
         {
             pStatus->setText( strText );
@@ -159,7 +159,7 @@ namespace pble
         const auto strSentence = Field( Script, "sentence" );
         pFields->addRow( QObject::tr( "Sentence" ), TextLabel( *pDialog, strSentence ) );
 
-        auto *pPlay = pButtons->addButton( QObject::tr( "Play Sentence" ), QDialogButtonBox::ActionRole );
+        auto pPlay = pButtons->addButton( QObject::tr( "Play Sentence" ), QDialogButtonBox::ActionRole );
         pPlay->setObjectName( "ScriptPlaySentence" );
         const SoundBinding_t BindingValue{ SoundKind::Sentences, "scripted_sentence", "sentence", {}, Map.strFilePath, nullptr };
         const auto Files = pProfile && !strSentence.isEmpty() ? SoundFilesForKey( *pProfile, strSentence, BindingValue ) : QStringList{};

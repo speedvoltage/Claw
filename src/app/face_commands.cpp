@@ -200,7 +200,7 @@ namespace pble
         m_pFaceSheet->addAction( m_Tools.at( static_cast<std::size_t>( ViewTool::Face ) ) );
         m_pFaceInspector = new FaceInspector( m_pFaceSheet );
 
-        auto *pLayout = new QVBoxLayout( m_pFaceSheet );
+        auto pLayout = new QVBoxLayout( m_pFaceSheet );
         pLayout->setContentsMargins( 0, 0, 0, 0 );
         pLayout->addWidget( m_pFaceInspector );
         pLayout->setSizeConstraint( QLayout::SetFixedSize );
@@ -209,21 +209,21 @@ namespace pble
         connect( m_pFaceInspector, &FaceInspector::textureGroupChosen, m_pTextureGroups, &QComboBox::setCurrentIndex );
         connect( m_pFaceInspector, &FaceInspector::textureChosen, this, [this]( const QString &strName )
                  {
-                     if ( auto *pActive = CurrentMapWindow() )
+                     if ( auto pActive = CurrentMapWindow() )
                          SetCurrentTexture( *pActive->Map(), strName, true );
                  } );
         connect( m_pFaceInspector, &FaceInspector::replaceTexturesRequested, this, [this]
                  {
-                     if ( auto *pWindow = CurrentMapWindow() )
+                     if ( auto pWindow = CurrentMapWindow() )
                          ReplaceTextures( *pWindow, pWindow->Map()->FaceMaterial() );
                  } );
 
-        for ( auto *pButton : m_pFaceInspector->findChildren<QPushButton *>() )
+        for ( auto pButton : m_pFaceInspector->findChildren<QPushButton *>() )
             pButton->setAutoDefault( false );
 
         connect( m_pFaceInspector, &FaceInspector::browseTexturesRequested, this, [this]
                  {
-                     if ( auto *pWindow = CurrentMapWindow() )
+                     if ( auto pWindow = CurrentMapWindow() )
                          BrowseMapTextures( *pWindow, TextureBrowseTarget::Faces );
                  } );
 
@@ -232,19 +232,19 @@ namespace pble
         m_pShowFaceSheet->setCheckable( true );
         connect( m_pShowFaceSheet, &QAction::triggered, this, [this]( bool bShown )
                  {
-                     if ( auto *pActive = CurrentMapWindow() )
+                     if ( auto pActive = CurrentMapWindow() )
                          SetMapTool( *pActive, bShown ? ViewTool::Face : ViewTool::Selection );
                  } );
         connect( m_pFaceSheet, &QDialog::rejected, this, [this]
                  {
                      m_Settings.setValue( "Layout/faceProperties", m_pFaceSheet->saveGeometry() );
 
-                     if ( auto *pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Face )
+                     if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Face )
                          SetMapTool( *pActive, ViewTool::Selection );
                  } );
         connect( m_pFaceInspector, &FaceInspector::clickModeChanged, this, [this]( FaceClickMode Mode )
                  {
-                     if ( auto *pActive = CurrentMapWindow() )
+                     if ( auto pActive = CurrentMapWindow() )
                      {
                          auto &Map = *pActive->Map();
                          Map.FaceClickModeValue = Mode;
@@ -259,7 +259,7 @@ namespace pble
                  } );
         connect( m_pFaceInspector, &FaceInspector::highlightChanged, this, [this]( bool bVisible )
                  {
-                     if ( auto *pActive = CurrentMapWindow() )
+                     if ( auto pActive = CurrentMapWindow() )
                      {
                          pActive->Map()->bFaceHighlight = bVisible;
                          UpdateFaceViews( *pActive->Map() );
@@ -268,7 +268,7 @@ namespace pble
         connect( m_pFaceInspector, &FaceInspector::projectionEdited, this,
                  [this, Previous = std::optional<DocumentVersion_t>{}, RotationSources = std::map<FaceID_t, TextureProjection_t>{}]( const FaceValues &Values, bool bContinuing ) mutable
                  {
-                     auto *pActive = CurrentMapWindow();
+                     auto pActive = CurrentMapWindow();
 
                      if ( !pActive || pActive->Map()->Tool != ViewTool::Face )
                          return;
@@ -305,7 +305,7 @@ namespace pble
                  } );
         connect( m_pFaceInspector, &FaceInspector::adjustRequested, this, [this]( FaceAdjustment Adjustment )
                  {
-                     if ( auto *pActive = CurrentMapWindow() )
+                     if ( auto pActive = CurrentMapWindow() )
                      {
                          AdjustFaces( *pActive->Map(), Adjustment );
                          UpdateFaceInspector( pActive->Map().get(), false );
@@ -369,7 +369,7 @@ namespace pble
 
         pMap->Tool = Tool;
 
-        for ( auto *pSibling : Windows( pMap.get() ) )
+        for ( auto pSibling : Windows( pMap.get() ) )
             pSibling->Views()->SetTool( Tool, pSibling == &Window );
 
         const auto *pActive = CurrentMapWindow();
@@ -387,7 +387,7 @@ namespace pble
 
     void CMainWindow::UpdateFaceViews( OpenMap_t &Map )
     {
-        for ( auto *pWindow : Windows( &Map ) )
+        for ( auto pWindow : Windows( &Map ) )
             pWindow->Views()->SetFaceMask( Map.SelectedFaces, Map.bFaceHighlight && Map.Tool == ViewTool::Face );
 
         if ( ActiveDocument() == &Map.Document )

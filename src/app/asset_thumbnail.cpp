@@ -98,8 +98,8 @@ namespace pble
             {
                 double dblWa = dblDax * ( iLeft + 0.5 - vecR.dblX ) + dblDay * ( iY + 0.5 - vecR.dblY );
                 double dblWb = dblDbx * ( iLeft + 0.5 - vecR.dblX ) + dblDby * ( iY + 0.5 - vecR.dblY );
-                auto *pOut = reinterpret_cast<QRgb *>( Image.scanLine( iY ) );
-                auto *pRowDepth = Depth.data() + iY * Image.width();
+                auto pOut = reinterpret_cast<QRgb *>( Image.scanLine( iY ) );
+                auto pRowDepth = Depth.data() + iY * Image.width();
 
                 for ( int iX = iLeft; iX <= iRight; ++iX, dblWa += dblDax, dblWb += dblDbx )
                 {

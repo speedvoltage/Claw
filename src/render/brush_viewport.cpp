@@ -1145,6 +1145,16 @@ namespace pble
                                         const auto iFirst = Vertices.size();
                                         const bool bUseTexture = bTextured && pTexture && Appearance.iMode != 1;
                                         const auto &Image = bUseTexture || ( pTexture && pTexture->bMasked ) ? pTexture->Image : White;
+                                        Vec3 vecBase = vecUntexturedColor;
+
+                                        if ( Point.SpotLight )
+                                            vecBase = Point.SpotLight->vecColor;
+                                        else if ( Appearance.iMode == 1 )
+                                            vecBase = Appearance.vecColor;
+                                        else if ( bUseTexture )
+                                            vecBase = { 1, 1, 1 };
+
+                                        const Vec3 vecLitColor{ vecBase.dblX * vecIrradiance.dblX, vecBase.dblY * vecIrradiance.dblY, vecBase.dblZ * vecIrradiance.dblZ };
 
                                         for ( std::size_t iLoopIndex = 0; iLoopIndex < Mesh.Triangles.size(); iLoopIndex += 3 )
                                         {
@@ -1152,10 +1162,7 @@ namespace pble
 
                                             for ( const auto &V : PoseStudioTriangle( TriangleValue, Pose, pTexture ) )
                                             {
-                                                const auto vecBase = Point.SpotLight ? Point.SpotLight->vecColor : Appearance.iMode == 1 ? Appearance.vecColor
-                                                                                                               : bUseTexture             ? Vec3{ 1, 1, 1 }
-                                                                                                                                         : vecUntexturedColor;
-                                                const auto vecColor = Vec3{ vecBase.dblX * vecIrradiance.dblX, vecBase.dblY * vecIrradiance.dblY, vecBase.dblZ * vecIrradiance.dblZ } * V.dblLight;
+                                                const auto vecColor = vecLitColor * V.dblLight;
                                                 auto vecPosition = V.vecPosition;
                                                 const auto vecSide = Studio.Rotation.vecYAxis;
                                                 vecPosition = vecPosition + vecSide * ( Dot( vecPosition, vecSide ) * ( Appearance.dblStretch - 1 ) );
@@ -1581,8 +1588,11 @@ namespace pble
                                                     Appearance.iMode || Appearance.iEffect ? Appearance.dblAmount : Sprite.dblOpacity ) );
             const auto vecColor = Appearance.iMode == 1 || ( Appearance.iMode && Appearance.vecColor != Vec3{} ) ? Appearance.vecColor : Sprite.vecColor;
             const bool bKeyed = Format == SpriteTextureFormat::AlphaTest;
-            const float flCutout = Blend == SpriteBlend::Additive ? ( bKeyed ? 4.0f : 3.0f ) : bKeyed ? 1.0f
-                                                                                                      : 0.0f;
+            float flCutout = bKeyed ? 1.0f : 0.0f;
+
+            if ( Blend == SpriteBlend::Additive )
+                flCutout = bKeyed ? 4.0f : 3.0f;
+
             constexpr std::array<Vec2_t, 4> UV{ { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } } };
             const auto iFirst = quint32( Vertices.size() );
 
@@ -1862,7 +1872,7 @@ namespace pble
             pGridBindings->setBindings( { Binding::uniformBuffer( 0, Binding::VertexStage | Binding::FragmentStage, pCamera.get() ) } );
             Require( pGridBindings->create(), "Could not bind grid uniforms." );
 
-            auto *pUpdates = pDevice->nextResourceUpdateBatch();
+            auto pUpdates = pDevice->nextResourceUpdateBatch();
             auto Release = qScopeGuard( [pUpdates]
                                         {
                                             pUpdates->release();
@@ -2161,7 +2171,7 @@ namespace pble
             }
 
             auto &Res = *m_pResources;
-            auto *pPass = renderTarget()->renderPassDescriptor();
+            auto pPass = renderTarget()->renderPassDescriptor();
 
             if ( !Res.pSurfaces || Res.iRenderPassID != pPass->globalResourceId() )
             {
@@ -2347,7 +2357,7 @@ namespace pble
 
             if ( bVertexCamera && !Res.pVertexSurfaces )
             {
-                auto *pPass = renderTarget()->renderPassDescriptor();
+                auto pPass = renderTarget()->renderPassDescriptor();
                 Res.pVertexSurfaces = Res.CreatePipeline( Pipeline::VertexSurface, pPass, QRhiGraphicsPipeline::Back );
             }
 
@@ -2358,7 +2368,7 @@ namespace pble
 
             const bool bFilled = m_State.FilledCamera();
             const bool bTextured = bFilled && m_State.TexturedCamera();
-            auto *pUpdates = Res.pDevice->nextResourceUpdateBatch();
+            auto pUpdates = Res.pDevice->nextResourceUpdateBatch();
             auto Release = qScopeGuard( [pUpdates]
                                         {
                                             pUpdates->release();
@@ -2622,7 +2632,7 @@ namespace pble
                         if ( !VisibleMaterialFace( Face.Tool, Prefs ) )
                             continue;
 
-                        auto *pMaterial = bTextured ? &Res.Missing : &Res.Flat;
+                        auto pMaterial = bTextured ? &Res.Missing : &Res.Flat;
 
                         if ( bTextured && Prefs.bPreviewSky && Res.Sky.pTexture && Face.strMaterial == "sky" )
                         {
@@ -2755,9 +2765,17 @@ namespace pble
 
                 if ( !bFilled || bSelected )
                 {
-                    const Vec3 vecColor = bVertexBrush ? Vec3{ 0.90, 0.90, 0.90 } : bSelected ? vecSelectionEdges
-                                                                                : bCamera     ? Vec3{ 1, 1, 1 }
-                                                                                              : OrthographicBrushColor( m_Document, m_State, ID );
+                    Vec3 vecColor;
+
+                    if ( bVertexBrush )
+                        vecColor = { 0.90, 0.90, 0.90 };
+                    else if ( bSelected )
+                        vecColor = vecSelectionEdges;
+                    else if ( bCamera )
+                        vecColor = { 1, 1, 1 };
+                    else
+                        vecColor = OrthographicBrushColor( m_Document, m_State, ID );
+
                     PrepareEdges( *Res.pDevice, *pUpdates, Mesh, Brush, vecColor, VertexColor,
                                   !bCamera || ( !bFilled && Prefs.bSelectByHandles && !bVertexBrush ), Prefs );
                     Draw_t Draw{ &Mesh.Edges, Res.pOverlayBindings.get(), 0, Mesh.Edges.nCount };
@@ -3310,7 +3328,7 @@ namespace pble
                 pCommands->draw( Res.GridMesh.nCount );
             }
 
-            auto *pSurfacePipeline = bFilled ? Res.pSurfaces.get() : Res.pWireframeContours.get();
+            auto pSurfacePipeline = bFilled ? Res.pSurfaces.get() : Res.pWireframeContours.get();
             const bool bScaleReference = bVertexCamera && m_State.pGeometryOverlay && m_State.pGeometryOverlay->VertexScaleOrigin;
 
             if ( bVertexCamera )

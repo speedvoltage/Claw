@@ -134,7 +134,7 @@ namespace pble
         Map.nStudioBytes = 0;
         auto ClassResult = LoadProfileClasses( Profile );
 
-        if ( auto *pClasses = std::get_if<FGDCatalog_t>( &ClassResult ) )
+        if ( auto pClasses = std::get_if<FGDCatalog_t>( &ClassResult ) )
         {
             for ( const auto &Warning : pClasses->Diagnostics )
                 Map.ProfileDiagnostics.push_back( Diagnostic( Warning ) );
@@ -185,6 +185,68 @@ namespace pble
         }
     }
 
+    void CMainWindow::ReloadChangedWads( OpenMap_t &Map, QTimer *pReload )
+    {
+        if ( Map.bReloadingWads )
+            return;
+
+        if ( Map.ChangedWads.isEmpty() )
+        {
+            if ( const auto *pProfile = m_GameProfiles.Find( Map.strProfileID ) )
+                UpdateMapLighting( Map, *pProfile );
+
+            return;
+        }
+
+        const auto Views = Windows( &Map );
+
+        if ( Views.isEmpty() )
+            return;
+
+        Map.bReloadingWads = true;
+        const auto pBase = Map.TextureCatalog.GetImages();
+        const auto Paths = Map.ChangedWads;
+        const auto iRevision = Map.iArchiveRevision;
+        const std::weak_ptr<OpenMap_t> pOwner = Views.front()->Map();
+
+        auto fnReload = [Catalog = Map.TextureCatalog, pBase, Paths, iRevision, pOwner,
+                         pEditor = QPointer<CMainWindow>( this ), pTimer = QPointer<QTimer>( pReload )]() mutable
+        {
+            auto Errors = Catalog.ReloadWads( Paths );
+            auto fnPublish = [Catalog = std::move( Catalog ), pBase, iRevision, pOwner, Errors = std::move( Errors ), pEditor, pTimer]() mutable
+            {
+                const auto pMap = pOwner.lock();
+
+                if ( !pMap || !pEditor || !pTimer )
+                    return;
+
+                pMap->bReloadingWads = false;
+
+                if ( iRevision != pMap->iArchiveRevision || pMap->TextureCatalog.GetImages() != pBase )
+                {
+                    pTimer->start();
+
+                    return;
+                }
+
+                pMap->ChangedWads.clear();
+                const bool bCurrentWasLoaded = pMap->TextureCatalog.Find( pMap->strCurrentTexture ) != nullptr;
+                pMap->TextureCatalog = std::move( Catalog );
+                pEditor->UpdateMaterialImages( *pMap, bCurrentWasLoaded );
+
+                if ( const auto *pProfile = pEditor->m_GameProfiles.Find( pMap->strProfileID ) )
+                    pEditor->UpdateMapLighting( *pMap, *pProfile );
+
+                if ( !Errors.isEmpty() )
+                    pEditor->statusBar()->showMessage( Errors.join( '\n' ), 8000 );
+            };
+
+            QMetaObject::invokeMethod( QCoreApplication::instance(), std::move( fnPublish ), Qt::QueuedConnection );
+        };
+
+        QThreadPool::globalInstance()->start( std::move( fnReload ) );
+    }
+
     void CMainWindow::UpdateMapLighting( OpenMap_t &Map, const GameProfile_t &Profile )
     {
         auto Roots = Profile.ResourceRoots();
@@ -202,8 +264,8 @@ namespace pble
         if ( !Map.pRADWatcher )
         {
             Map.pRADWatcher = std::make_unique<QFileSystemWatcher>();
-            auto *pWatcher = Map.pRADWatcher.get();
-            auto *pReload = new QTimer( pWatcher );
+            auto pWatcher = Map.pRADWatcher.get();
+            auto pReload = new QTimer( pWatcher );
             pReload->setSingleShot( true );
             pReload->setInterval( 100 );
             const auto fnMarkArchive = [&Map]( const QString &strPath )
@@ -237,60 +299,7 @@ namespace pble
                      } );
             connect( pReload, &QTimer::timeout, this, [this, &Map, pReload]
                      {
-                         if ( Map.bReloadingWads )
-                             return;
-
-                         if ( Map.ChangedWads.isEmpty() )
-                         {
-                             if ( const auto *pProfile = m_GameProfiles.Find( Map.strProfileID ) )
-                                 UpdateMapLighting( Map, *pProfile );
-
-                             return;
-                         }
-
-                         const auto Views = Windows( &Map );
-
-                         if ( Views.isEmpty() )
-                             return;
-
-                         Map.bReloadingWads = true;
-                         const auto pBase = Map.TextureCatalog.GetImages();
-                         const auto Paths = Map.ChangedWads;
-                         const auto iRevision = Map.iArchiveRevision;
-                         const std::weak_ptr<OpenMap_t> pOwner = Views.front()->Map();
-                         QThreadPool::globalInstance()->start( [Catalog = Map.TextureCatalog, pBase, Paths, iRevision, pOwner,
-                                                                pEditor = QPointer<CMainWindow>( this ), pTimer = QPointer<QTimer>( pReload )]() mutable
-                                                               {
-                                                                   auto Errors = Catalog.ReloadWads( Paths );
-                                                                   QMetaObject::invokeMethod( QCoreApplication::instance(), [Catalog = std::move( Catalog ), pBase, iRevision, pOwner, Errors = std::move( Errors ), pEditor, pTimer]() mutable
-                                                                                              {
-                                                                                                  const auto pMap = pOwner.lock();
-
-                                                                                                  if ( !pMap || !pEditor || !pTimer )
-                                                                                                      return;
-
-                                                                                                  pMap->bReloadingWads = false;
-
-                                                                                                  if ( iRevision != pMap->iArchiveRevision || pMap->TextureCatalog.GetImages() != pBase )
-                                                                                                  {
-                                                                                                      pTimer->start();
-
-                                                                                                      return;
-                                                                                                  }
-
-                                                                                                  pMap->ChangedWads.clear();
-                                                                                                  const bool bCurrentWasLoaded = pMap->TextureCatalog.Find( pMap->strCurrentTexture ) != nullptr;
-                                                                                                  pMap->TextureCatalog = std::move( Catalog );
-                                                                                                  pEditor->UpdateMaterialImages( *pMap, bCurrentWasLoaded );
-
-                                                                                                  if ( const auto *pProfile = pEditor->m_GameProfiles.Find( pMap->strProfileID ) )
-                                                                                                      pEditor->UpdateMapLighting( *pMap, *pProfile );
-
-                                                                                                  if ( !Errors.isEmpty() )
-                                                                                                      pEditor->statusBar()->showMessage( Errors.join( '\n' ), 8000 );
-                                                                                              },
-                                                                                              Qt::QueuedConnection );
-                                                               } );
+                         ReloadChangedWads( Map, pReload );
                      } );
         }
 
@@ -325,7 +334,7 @@ namespace pble
         Map.pTextureLights = ReadTextureLights( LightFiles, Compiled, &Map.Document, Configs, Map.TextureCatalog.GetImages(),
                                                 Mounted, pCompiler, Profile.strID, Profile.Engine );
 
-        for ( auto *pWindow : Windows( &Map ) )
+        for ( auto pWindow : Windows( &Map ) )
             pWindow->Views()->SetTextureLights( Map.pTextureLights );
     }
 
@@ -377,7 +386,7 @@ namespace pble
         SaveGameProfiles( m_Settings, m_GameProfiles );
         std::set<OpenMap_t *> Reloaded;
 
-        for ( auto *pWindow : Windows() )
+        for ( auto pWindow : Windows() )
         {
             auto &Map = *pWindow->Map();
 
@@ -406,7 +415,7 @@ namespace pble
         m_pObjectForm->setRowVisible( m_pRandomYaw, bEntities );
         const bool bBuilding = pMap && pMap->Tool == ViewTool::Block;
 
-        for ( auto *pField : { m_pObjectCategories, m_pObjectTypes } )
+        for ( auto pField : { m_pObjectCategories, m_pObjectTypes } )
         {
             pField->setEnabled( bBuilding || bEntities );
             m_pObjectForm->labelForField( pField )->setEnabled( bBuilding || bEntities );
@@ -461,7 +470,7 @@ namespace pble
         }
 
         m_pObjectCategories->addItem( "Point Entities" );
-        auto *pProfile = m_GameProfiles.Find( pMap->strProfileID );
+        auto pProfile = m_GameProfiles.Find( pMap->strProfileID );
 
         if ( pMap->pClassCatalog )
         {

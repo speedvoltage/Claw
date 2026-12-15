@@ -200,17 +200,17 @@ namespace pble
             QDialog Dialog( &Parent );
             Dialog.setWindowTitle( "Path Settings" );
 
-            auto *pLayout = new QFormLayout( &Dialog );
-            auto *pName = new QLineEdit( QString::fromStdString( Initial.strName ), &Dialog );
-            auto *pClassName = new QLineEdit( QString::fromStdString( Initial.strClassName ), &Dialog );
-            auto *pDirection = new QComboBox( &Dialog );
+            auto pLayout = new QFormLayout( &Dialog );
+            auto pName = new QLineEdit( QString::fromStdString( Initial.strName ), &Dialog );
+            auto pClassName = new QLineEdit( QString::fromStdString( Initial.strClassName ), &Dialog );
+            auto pDirection = new QComboBox( &Dialog );
             pDirection->addItems( { "One way", "Circular", "Ping-pong" } );
             pDirection->setCurrentIndex( static_cast<int>( Initial.Topology ) );
             pLayout->addRow( "Name", pName );
             pLayout->addRow( "Class", pClassName );
             pLayout->addRow( "Direction", pDirection );
 
-            auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
+            auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
             pLayout->addRow( pButtons );
             QObject::connect( pButtons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );
             QObject::connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
@@ -227,14 +227,14 @@ namespace pble
             QDialog Dialog( &Parent );
             Dialog.setWindowTitle( "Edit Path Node" );
 
-            auto *pLayout = new QFormLayout( &Dialog );
+            auto pLayout = new QFormLayout( &Dialog );
             const auto strOriginalName = QString::fromStdString( Initial.strName );
-            auto *pName = new QLineEdit( strOriginalName, &Dialog );
+            auto pName = new QLineEdit( strOriginalName, &Dialog );
             pName->setPlaceholderText( "Uses the generated name" );
             pLayout->addRow( "Name", pName );
             const auto fnAddInteger = [&]( const QString &strLabel, std::int32_t iValue )
             {
-                auto *pField = new IntegerField( &Dialog );
+                auto pField = new IntegerField( &Dialog );
                 pField->setRange( std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::max() );
                 pField->setValue( iValue );
                 pLayout->addRow( strLabel, pField );
@@ -245,11 +245,11 @@ namespace pble
             const auto *pSpeed = fnAddInteger( "Speed", Initial.iSpeed );
             const auto *pYawSpeed = fnAddInteger( "Yaw speed", Initial.iYawSpeed );
             const auto *pWait = fnAddInteger( "Wait", Initial.iWait );
-            auto *pRetrigger = new QCheckBox( "Wait for retrigger", &Dialog );
+            auto pRetrigger = new QCheckBox( "Wait for retrigger", &Dialog );
             pRetrigger->setChecked( Initial.bWaitForRetrigger );
             pLayout->addRow( pRetrigger );
 
-            auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
+            auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
             pLayout->addRow( pButtons );
             QObject::connect( pButtons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );
             QObject::connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
@@ -291,52 +291,52 @@ namespace pble
 
     void CMainWindow::InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMenu, QMenu *pAdditional )
     {
-        auto *pPaths = pAdditional->addMenu( "Paths" );
-        auto *pEditLegacy = MapAction( pPaths, "Edit Legacy Path Nodes", {}, [this]( CMapWindow &Window )
-                                       {
-                                           SetMapTool( Window, ViewTool::Path );
-                                       } );
+        auto pPaths = pAdditional->addMenu( "Paths" );
+        auto pEditLegacy = MapAction( pPaths, "Edit Legacy Path Nodes", {}, [this]( CMapWindow &Window )
+                                      {
+                                          SetMapTool( Window, ViewTool::Path );
+                                      } );
 
-        auto *pConvertLegacy = MapAction( pPaths, "Convert Legacy Paths to Entities", {}, [this]( CMapWindow &Window )
-                                          {
-                                              const auto pMap = Window.Map();
-                                              const auto &SourceValue = pMap->Document.Metadata();
+        auto pConvertLegacy = MapAction( pPaths, "Convert Legacy Paths to Entities", {}, [this]( CMapWindow &Window )
+                                         {
+                                             const auto pMap = Window.Map();
+                                             const auto &SourceValue = pMap->Document.Metadata();
 
-                                              if ( !SourceValue.RMF || SourceValue.RMF->Paths.empty() )
-                                                  return;
+                                             if ( !SourceValue.RMF || SourceValue.RMF->Paths.empty() )
+                                                 return;
 
-                                              std::vector<const MapEntity_t *> Ordinary;
+                                             std::vector<const MapEntity_t *> Ordinary;
 
-                                              for ( const auto &[ID, pEntity] : pMap->Document.Entities() )
-                                                  Ordinary.push_back( pEntity );
+                                             for ( const auto &[ID, pEntity] : pMap->Document.Entities() )
+                                                 Ordinary.push_back( pEntity );
 
-                                              auto Expanded = ExpandMapPaths( SourceValue.RMF->Paths, Ordinary, SourceValue.WorldProperties );
+                                             auto Expanded = ExpandMapPaths( SourceValue.RMF->Paths, Ordinary, SourceValue.WorldProperties );
 
-                                              if ( const auto *pError = std::get_if<MapPathExportError_t>( &Expanded ) )
-                                              {
-                                                  statusBar()->showMessage( QString::fromStdString( pError->strMessage ), 6000 );
+                                             if ( const auto *pError = std::get_if<MapPathExportError_t>( &Expanded ) )
+                                             {
+                                                 statusBar()->showMessage( QString::fromStdString( pError->strMessage ), 6000 );
 
-                                                  return;
-                                              }
+                                                 return;
+                                             }
 
-                                              auto Metadata = MetadataWithLooseBrushes( pMap->Document );
+                                             auto Metadata = MetadataWithLooseBrushes( pMap->Document );
 
-                                              for ( auto &Node : std::get<std::vector<MapEntity_t>>( Expanded ) )
-                                                  Metadata.Objects.push_back( { std::move( Node ) } );
+                                             for ( auto &Node : std::get<std::vector<MapEntity_t>>( Expanded ) )
+                                                 Metadata.Objects.push_back( { std::move( Node ) } );
 
-                                              Metadata.RMF->Paths.clear();
+                                             Metadata.RMF->Paths.clear();
 
-                                              auto Edit = pMap->Document.BeginEdit();
-                                              Edit.SetMetadata( std::move( Metadata ) );
+                                             auto Edit = pMap->Document.BeginEdit();
+                                             Edit.SetMetadata( std::move( Metadata ) );
 
-                                              if ( const auto ResultValue = pMap->Document.Commit( Edit ) )
-                                              {
-                                                  pMap->Annotations.SelectedPath.reset();
-                                                  pMap->Annotations.SelectedNode.reset();
-                                                  SetMapTool( Window, ViewTool::Selection );
-                                                  RefreshDocument( pMap->Document, *ResultValue );
-                                              }
-                                          } );
+                                             if ( const auto ResultValue = pMap->Document.Commit( Edit ) )
+                                             {
+                                                 pMap->Annotations.SelectedPath.reset();
+                                                 pMap->Annotations.SelectedNode.reset();
+                                                 SetMapTool( Window, ViewTool::Selection );
+                                                 RefreshDocument( pMap->Document, *ResultValue );
+                                             }
+                                         } );
 
         connect( pPaths, &QMenu::aboutToShow, this, [this, pEditLegacy, pConvertLegacy]
                  {
@@ -444,13 +444,13 @@ namespace pble
 
         auto fnToggle = [this, pViewMenu]( const char *pszLabel, bool MapAnnotations_t::*pValue )
         {
-            auto *pAction = MapAction( pViewMenu, pszLabel, {}, [this, pValue]( CMapWindow &Window )
-                                       {
-                                           auto &M = *Window.Map();
-                                           M.Annotations.*pValue = !( M.Annotations.*pValue );
-                                           UpdatePointEntities( M );
-                                           UpdateAnnotationViews( M );
-                                       } );
+            auto pAction = MapAction( pViewMenu, pszLabel, {}, [this, pValue]( CMapWindow &Window )
+                                      {
+                                          auto &M = *Window.Map();
+                                          M.Annotations.*pValue = !( M.Annotations.*pValue );
+                                          UpdatePointEntities( M );
+                                          UpdateAnnotationViews( M );
+                                      } );
 
             pAction->setCheckable( true );
 
@@ -570,7 +570,7 @@ namespace pble
         const auto vecPoint = Annotations.LeakPoints[Annotations.iLeakPointIndex];
         const QVector3D vecCenter( float( vecPoint.dblX ), float( vecPoint.dblY ), float( vecPoint.dblZ ) );
 
-        for ( auto *pPeer : Windows( &Map ) )
+        for ( auto pPeer : Windows( &Map ) )
             pPeer->Views()->CenterOrthographic( vecCenter );
     }
 
@@ -911,7 +911,7 @@ namespace pble
         Map.Annotations.SelectedNode = HitValue->pNode->iIndex;
         UpdateAnnotationViews( Map );
 
-        auto *pMenu = new QMenu( &Window );
+        auto pMenu = new QMenu( &Window );
         pMenu->setAttribute( Qt::WA_DeleteOnClose );
         pMenu->addAction( "Properties...", &Window, [this, &Window]
                           {
@@ -941,7 +941,7 @@ namespace pble
         Map.Annotations.LastCamera = Camera;
 
         if ( Camera )
-            for ( auto *pPeer : Windows( &Map ) )
+            for ( auto pPeer : Windows( &Map ) )
                 pPeer->Views()->ShowSavedCamera( *Camera );
     }
 
@@ -1121,7 +1121,7 @@ namespace pble
         Annotations.pOrthographic = pGraph->Lines.empty() && pGraph->Handles.empty() ? nullptr : std::move( pGraph );
         Annotations.pCordonOverlay = pCordon->Lines.empty() ? nullptr : std::move( pCordon );
 
-        for ( auto *pPeer : Windows( &Map ) )
+        for ( auto pPeer : Windows( &Map ) )
             pPeer->Views()->SetAnnotations( Annotations.pOrthographic, Annotations.pCordonOverlay, !Annotations.LeakPoints.empty() );
     }
 }

@@ -238,10 +238,10 @@ namespace pble
     {
         for ( auto &Object : Objects )
         {
-            if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+            if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
                 PrepareCompilerOrigins( pGroup->Objects );
 
-            auto *pEntity = std::get_if<MapEntity_t>( &Object.Data );
+            auto pEntity = std::get_if<MapEntity_t>( &Object.Data );
 
             if ( !pEntity || pEntity->IsPoint() || !pEntity->RMFOrigin || !EntityProperty( *pEntity, "origin" ).empty() )
                 continue;

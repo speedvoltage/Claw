@@ -98,12 +98,12 @@ namespace pble
                 if ( pEvent->type() != QEvent::ShortcutOverride && pEvent->type() != QEvent::KeyPress && pEvent->type() != QEvent::KeyRelease )
                     return false;
 
-                auto *pKey = static_cast<QKeyEvent *>( pEvent );
+                auto pKey = static_cast<QKeyEvent *>( pEvent );
 
                 if ( pKey->key() != Qt::Key_Left && pKey->key() != Qt::Key_Right && pKey->key() != Qt::Key_Up && pKey->key() != Qt::Key_Down )
                     return false;
 
-                auto *pFocus = QApplication::focusWidget();
+                auto pFocus = QApplication::focusWidget();
 
                 if ( !pFocus || pFocus != pReceiver || QApplication::activeModalWidget() ||
                      QApplication::activePopupWidget() || QApplication::applicationState() != Qt::ApplicationActive )
@@ -120,7 +120,7 @@ namespace pble
                 if ( pFocus->testAttribute( Qt::WA_InputMethodEnabled ) || qobject_cast<QComboBox *>( pFocus ) )
                     return false;
 
-                auto *pViews = m_Editor.ActiveViews();
+                auto pViews = m_Editor.ActiveViews();
 
                 return pViews && pViews->HandleCameraMovement( pKey );
             }
@@ -247,7 +247,7 @@ namespace pble
 
         if ( QApplication::platformName() == QLatin1String( "windows" ) && PrepareViewportVulkan( strGraphicsError ) )
         {
-            auto *pCompositor = new QRhiWidget( m_pArea );
+            auto pCompositor = new QRhiWidget( m_pArea );
             pCompositor->setApi( QRhiWidget::Api::Vulkan );
             pCompositor->hide();
         }
@@ -255,8 +255,8 @@ namespace pble
         m_pArea->setObjectName( "MapWorkspace" );
         m_pArea->setOption( QMdiArea::DontMaximizeSubWindowOnActivation );
 
-        auto *pWorkspace = new QWidget;
-        auto *pWorkspaceLayout = new QVBoxLayout( pWorkspace );
+        auto pWorkspace = new QWidget;
+        auto pWorkspaceLayout = new QVBoxLayout( pWorkspace );
         pWorkspaceLayout->setContentsMargins( 0, 0, 0, 0 );
         pWorkspaceLayout->setSpacing( 0 );
 
@@ -285,7 +285,7 @@ namespace pble
 
                      for ( auto It = History.crbegin(); It != History.crend(); ++It )
                      {
-                         auto *pTarget = static_cast<CMapWindow *>( *It );
+                         auto pTarget = static_cast<CMapWindow *>( *It );
 
                          if ( Group.contains( pTarget ) )
                          {
@@ -308,13 +308,13 @@ namespace pble
 
                      const QScopedValueRollback Closing( m_pClosingTab, Group.front()->Map().get() );
 
-                     for ( auto *pWindow : Group )
+                     for ( auto pWindow : Group )
                          pWindow->close();
                  } );
 
         for ( const int iStep : { -1, 1 } )
         {
-            auto *pCycle = addAction( iStep < 0 ? tr( "Previous Map" ) : tr( "Next Map" ) );
+            auto pCycle = addAction( iStep < 0 ? tr( "Previous Map" ) : tr( "Next Map" ) );
             pCycle->setShortcut( iStep < 0 ? QKeySequence( "Ctrl+PgUp" ) : QKeySequence( "Ctrl+PgDown" ) );
             connect( pCycle, &QAction::triggered, this, [this, iStep]
                      {
@@ -344,7 +344,7 @@ namespace pble
         new CHoverCameraArrowKeys( *this );
         connect( m_pArea, &QMdiArea::subWindowActivated, this, [this]( QMdiSubWindow *pActivated )
                  {
-                     if ( auto *pNextWindow = static_cast<CMapWindow *>( pActivated ); pNextWindow && !pNextWindow->Closing() )
+                     if ( auto pNextWindow = static_cast<CMapWindow *>( pActivated ); pNextWindow && !pNextWindow->Closing() )
                          m_pLastMapWindow = pNextWindow;
 
                      const auto *pCurrent = CurrentMapWindow();
@@ -415,7 +415,7 @@ namespace pble
 
         disconnect( m_pArea, nullptr, this, nullptr );
 
-        for ( auto *pWindow : Windows() )
+        for ( auto pWindow : Windows() )
         {
             disconnect( pWindow->Views(), nullptr, this, nullptr );
             disconnect( &pWindow->Map()->Editing, nullptr, this, nullptr );
@@ -426,26 +426,26 @@ namespace pble
 
     CMapWindow *CMainWindow::CurrentMapWindow() const
     {
-        auto *pWindow = static_cast<CMapWindow *>( m_pArea->currentSubWindow() );
+        auto pWindow = static_cast<CMapWindow *>( m_pArea->currentSubWindow() );
 
         if ( pWindow && !pWindow->Closing() )
             return pWindow;
 
-        auto *pPrevious = m_pLastMapWindow.data();
+        auto pPrevious = m_pLastMapWindow.data();
 
         return pPrevious && !pPrevious->Closing() && pPrevious->mdiArea() == m_pArea ? pPrevious : nullptr;
     }
 
     CDocument *CMainWindow::ActiveDocument() const
     {
-        auto *pWindow = CurrentMapWindow();
+        auto pWindow = CurrentMapWindow();
 
         return pWindow ? &pWindow->Map()->Document : nullptr;
     }
 
     MapViews *CMainWindow::ActiveViews() const
     {
-        auto *pWindow = CurrentMapWindow();
+        auto pWindow = CurrentMapWindow();
 
         return pWindow ? pWindow->Views() : nullptr;
     }
@@ -454,9 +454,9 @@ namespace pble
     {
         QList<CMapWindow *> ResultValue;
 
-        for ( auto *pSub : m_pArea->subWindowList() )
+        for ( auto pSub : m_pArea->subWindowList() )
         {
-            auto *pWindow = static_cast<CMapWindow *>( pSub );
+            auto pWindow = static_cast<CMapWindow *>( pSub );
 
             if ( !pWindow->Closing() && ( !pMap || pWindow->Map().get() == pMap ) )
                 ResultValue.push_back( pWindow );
@@ -467,7 +467,7 @@ namespace pble
 
     void CMainWindow::UpdateWindowCaption()
     {
-        auto *pHandle = windowHandle();
+        auto pHandle = windowHandle();
 
         if ( !pHandle )
             return;
@@ -537,12 +537,12 @@ namespace pble
     CMapWindow *CMainWindow::AddMapWindow( const std::shared_ptr<OpenMap_t> &pMap,
                                            std::optional<Projection> Independent )
     {
-        auto *pWindow = new CMapWindow( *this, pMap, Independent );
+        auto pWindow = new CMapWindow( *this, pMap, Independent );
 
         if ( Independent )
             m_bUsedIndependentWindows = true;
 
-        auto *pViews = pWindow->Views();
+        auto pViews = pWindow->Views();
         pViews->SetTerrainBrush( m_TerrainBrush );
         pViews->SetTerrainMaskHidden( m_pHideTerrainMask->isChecked() );
 
@@ -615,7 +615,7 @@ namespace pble
                      } );
             connect( &pMap->Editing, &BrushEditing::prefabDraftRequested, this, [this, pOwner = pMap.get()]
                      {
-                         if ( auto *pActive = CurrentMapWindow(); pActive && pActive->Map().get() == pOwner && !pOwner->strSelectedPrefab.isEmpty() )
+                         if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map().get() == pOwner && !pOwner->strSelectedPrefab.isEmpty() )
                              PlacePrefab( *pActive, true, pOwner->strSelectedPrefab );
                      } );
             connect( &pMap->Editing, &BrushEditing::confirmVertexMerge, this, [this]( bool &bAccepted )
@@ -787,7 +787,7 @@ namespace pble
                  } );
         connect( pViews, &MapViews::synchronizedZoomRequested, this, [this, pWindow]( double dblZoom )
                  {
-                     for ( auto *pSibling : Windows( pWindow->Map().get() ) )
+                     for ( auto pSibling : Windows( pWindow->Map().get() ) )
                      {
                          if ( pSibling != pWindow )
                              pSibling->Views()->SetOrthographicZoom( dblZoom );
@@ -795,7 +795,7 @@ namespace pble
                  } );
         connect( pViews, &MapViews::cameraCenterRequested, this, [this, pWindow]( QVector3D vecPoint )
                  {
-                     for ( auto *pSibling : Windows( pWindow->Map().get() ) )
+                     for ( auto pSibling : Windows( pWindow->Map().get() ) )
                      {
                          if ( pSibling != pWindow )
                              pSibling->Views()->CenterOrthographic( vecPoint );
@@ -825,14 +825,14 @@ namespace pble
 
         if ( m_Options.bIndependentWindows || m_bUsedIndependentWindows )
         {
-            auto *pWindow = AddMapWindow( pMap, NextIndependentProjection() );
+            auto pWindow = AddMapWindow( pMap, NextIndependentProjection() );
             pWindow->resize( m_pArea->viewport()->size() * 0.62 );
             pWindow->showNormal();
             m_pArea->setActiveSubWindow( pWindow );
         }
         else
         {
-            auto *pWindow = AddMapWindow( pMap, std::nullopt );
+            auto pWindow = AddMapWindow( pMap, std::nullopt );
             pWindow->resize( m_pArea->viewport()->size() );
             pWindow->showMaximized();
             pWindow->Views()->RestoreSplitterState( m_Settings.value( "Layout/splitters" ).toByteArray() );
@@ -853,9 +853,9 @@ namespace pble
 
         ++m_iNextMap;
 
-        for ( auto *pWindow : Windows( pMap.get() ) )
+        for ( auto pWindow : Windows( pMap.get() ) )
         {
-            auto *pViews = pWindow->Views();
+            auto pViews = pWindow->Views();
 
             for ( int iLoopIndex = 0; iLoopIndex < pViews->PaneCount(); ++iLoopIndex )
             {
@@ -878,7 +878,7 @@ namespace pble
 
     void CMainWindow::NewView()
     {
-        auto *pSource = CurrentMapWindow();
+        auto pSource = CurrentMapWindow();
 
         if ( !pSource )
             return;
@@ -886,7 +886,7 @@ namespace pble
         const auto ProjectionValue = m_Options.bIndependentWindows || m_bUsedIndependentWindows
                                          ? std::optional( NextIndependentProjection() )
                                          : std::nullopt;
-        auto *pWindow = AddMapWindow( pSource->Map(), ProjectionValue );
+        auto pWindow = AddMapWindow( pSource->Map(), ProjectionValue );
         pWindow->resize( m_pArea->viewport()->size() * 0.62 );
         pWindow->showNormal();
         m_pArea->setActiveSubWindow( pWindow );
@@ -895,7 +895,7 @@ namespace pble
     QAction *CMainWindow::MapAction( QMenu *pMenu, const QString &strText, const QKeySequence &Shortcut,
                                      std::function<void( CMapWindow & )> fnCommand )
     {
-        auto *pAction = pMenu ? pMenu->addAction( strText ) : new QAction( strText, this );
+        auto pAction = pMenu ? pMenu->addAction( strText ) : new QAction( strText, this );
 
         if ( !pMenu )
             addAction( pAction );
@@ -904,7 +904,7 @@ namespace pble
         m_MapActions.push_back( pAction );
         connect( pAction, &QAction::triggered, this, [this, fnCommand = std::move( fnCommand )]
                  {
-                     if ( auto *pWindow = CurrentMapWindow() )
+                     if ( auto pWindow = CurrentMapWindow() )
                      {
                          fnCommand( *pWindow );
                          UpdateActions();
@@ -919,7 +919,7 @@ namespace pble
         m_pArea->setActiveSubWindow( &Window );
         UpdateActions();
 
-        auto *pMenu = new QMenu( &Window );
+        auto pMenu = new QMenu( &Window );
         pMenu->setObjectName( "SelectionContextMenu" );
         connect( pMenu, &QMenu::aboutToHide, pMenu, &QObject::deleteLater );
 
@@ -943,7 +943,7 @@ namespace pble
 
         const auto fnItem = [pMenu]( const QString &strLabel, QAction *pCommand )
         {
-            auto *pAction = pMenu->addAction( strLabel, pCommand, &QAction::trigger );
+            auto pAction = pMenu->addAction( strLabel, pCommand, &QAction::trigger );
             pAction->setEnabled( pCommand->isEnabled() );
         };
 
@@ -965,7 +965,7 @@ namespace pble
         fnItem( tr( "Move to World" ), m_pReturnToWorld );
         pMenu->addSeparator();
 
-        auto *pAlign = pMenu->addMenu( tr( "Align" ) );
+        auto pAlign = pMenu->addMenu( tr( "Align" ) );
         pAlign->addActions( m_AlignmentActions );
         pAlign->setEnabled( std::ranges::any_of( m_AlignmentActions, &QAction::isEnabled ) );
         fnItem( tr( "Properties" ), m_pObjectProperties );
@@ -985,8 +985,8 @@ namespace pble
     void CMainWindow::InitializeMenus()
     {
         RegisterToolbarIcons();
-        auto *pFile = menuBar()->addMenu( "&File" );
-        auto *pNewAction = pFile->addAction( "&New" );
+        auto pFile = menuBar()->addMenu( "&File" );
+        auto pNewAction = pFile->addAction( "&New" );
         pNewAction->setShortcut( QKeySequence( "Ctrl+N" ) );
         connect( pNewAction, &QAction::triggered, this, &CMainWindow::NewMap );
         InitializeFileCommands( pFile );
@@ -1000,7 +1000,7 @@ namespace pble
         pFile->addSeparator();
         connect( pFile->addAction( "E&xit" ), &QAction::triggered, this, &QWidget::close );
 
-        auto *pEdit = menuBar()->addMenu( "&Edit" );
+        auto pEdit = menuBar()->addMenu( "&Edit" );
         const auto fnHistory = [this]( CMapWindow &Window, auto Move )
         {
             auto &Map = *Window.Map();
@@ -1064,8 +1064,8 @@ namespace pble
 
         m_pClearSelection->setShortcuts( { QKeySequence( Qt::Key_Escape ), QKeySequence( "Shift+Q" ) } );
 
-        auto *pMap = menuBar()->addMenu( "&Map" );
-        auto *pMapOptions = new QMenu( tr( "More Map Options" ), pMap );
+        auto pMap = menuBar()->addMenu( "&Map" );
+        auto pMapOptions = new QMenu( tr( "More Map Options" ), pMap );
         auto fnGridCommand = [this]( auto fnChange )
         {
             return [this, fnChange]( CMapWindow &Window )
@@ -1073,7 +1073,7 @@ namespace pble
                 fnChange( *Window.Views() );
                 const auto &State = Window.Views()->ActiveState();
 
-                for ( auto *pSibling : Windows( Window.Map().get() ) )
+                for ( auto pSibling : Windows( Window.Map().get() ) )
                     if ( pSibling != &Window )
                         pSibling->Views()->SetGridSettings( State.nGridSize, State.bGridVisible, State.bSnapEnabled );
             };
@@ -1091,25 +1091,25 @@ namespace pble
                                             } ) );
         m_pGrid->setCheckable( true );
         m_pSnap->setCheckable( true );
-        auto *pGridMenu = pMap->addMenu( "Grid Settings" );
-        auto *pSmaller = MapAction( pGridMenu, "Smaller Grid", QKeySequence( "[" ),
-                                    fnGridCommand( []( MapViews &Views )
-                                                   {
-                                                       Views.AdjustGrid( -1 );
-                                                   } ) );
-        auto *pLarger = MapAction( pGridMenu, "Larger Grid", QKeySequence( "]" ),
+        auto pGridMenu = pMap->addMenu( "Grid Settings" );
+        auto pSmaller = MapAction( pGridMenu, "Smaller Grid", QKeySequence( "[" ),
                                    fnGridCommand( []( MapViews &Views )
                                                   {
-                                                      Views.AdjustGrid( 1 );
+                                                      Views.AdjustGrid( -1 );
                                                   } ) );
+        auto pLarger = MapAction( pGridMenu, "Larger Grid", QKeySequence( "]" ),
+                                  fnGridCommand( []( MapViews &Views )
+                                                 {
+                                                     Views.AdjustGrid( 1 );
+                                                 } ) );
         auto fnSelectionSwitch = [this, pMapOptions]( const char *pszLabel, bool ViewPreferences_t::*pMember )
         {
-            auto *pAction = MapAction( pMapOptions, pszLabel, {}, [this, pMember]( CMapWindow & )
-                                       {
-                                           m_Options.Views.*pMember = !( m_Options.Views.*pMember );
-                                           m_Options.Save( m_Settings );
-                                           SetPreferences();
-                                       } );
+            auto pAction = MapAction( pMapOptions, pszLabel, {}, [this, pMember]( CMapWindow & )
+                                      {
+                                          m_Options.Views.*pMember = !( m_Options.Views.*pMember );
+                                          m_Options.Save( m_Settings );
+                                          SetPreferences();
+                                      } );
 
             pAction->setCheckable( true );
 
@@ -1128,8 +1128,8 @@ namespace pble
 
         pMap->addSeparator();
 
-        auto *pView = menuBar()->addMenu( "&View" );
-        auto *pPlaneMenu = pView->addMenu( tr( "Workplane" ) );
+        auto pView = menuBar()->addMenu( "&View" );
+        auto pPlaneMenu = pView->addMenu( tr( "Workplane" ) );
         pPlaneMenu->setObjectName( "ViewWorkplaneMenu" );
         MapAction( pPlaneMenu, tr( "Pick Workplane for 2D Views" ), QKeySequence( "Ctrl+P" ), []( CMapWindow &Window )
                    {
@@ -1141,7 +1141,7 @@ namespace pble
                        Window.Map()->Editing.ClearWorkplane();
                    } );
 
-        auto *pViewOptions = new QMenu( tr( "More View Options" ), pView );
+        auto pViewOptions = new QMenu( tr( "More View Options" ), pView );
         m_pElements = pView->addMenu( "Screen Elements" );
         pView->addSeparator();
         MapAction( pView, "2D X/Y", {}, []( CMapWindow &W )
@@ -1193,7 +1193,7 @@ namespace pble
         pView->addSeparator();
         auto fnPreviewToggle = [this, pView]( const QString &strLabel, const char *pszName, bool ViewPreferences_t::*pMember )
         {
-            auto *pAction = pView->addAction( strLabel );
+            auto pAction = pView->addAction( strLabel );
             pAction->setObjectName( pszName );
             pAction->setCheckable( true );
             pAction->setChecked( m_Options.Views.*pMember );
@@ -1207,15 +1207,15 @@ namespace pble
             return pAction;
         };
 
-        auto *pEntityPreview = fnPreviewToggle( tr( "Entity Preview" ), "LiveEntityPreview", &ViewPreferences_t::bLiveEntityPreview );
+        auto pEntityPreview = fnPreviewToggle( tr( "Entity Preview" ), "LiveEntityPreview", &ViewPreferences_t::bLiveEntityPreview );
         SetToolbarIcon( pEntityPreview, "entity-preview" );
         pEntityPreview->setToolTip( tr( "Entity Preview" ) );
-        auto *pShowSprites = fnPreviewToggle( tr( "Show Sprites" ), "ShowEntitySprites", &ViewPreferences_t::bShowEntitySprites );
+        auto pShowSprites = fnPreviewToggle( tr( "Show Sprites" ), "ShowEntitySprites", &ViewPreferences_t::bShowEntitySprites );
         SetToolbarIcon( pShowSprites, "show-sprites" );
         pShowSprites->setToolTip( tr( "Render Sprites in 3D View." ) );
-        auto *pShowBeams = fnPreviewToggle( tr( "Show Beams and Lasers" ), "ShowBeams", &ViewPreferences_t::bShowBeams );
+        auto pShowBeams = fnPreviewToggle( tr( "Show Beams and Lasers" ), "ShowBeams", &ViewPreferences_t::bShowBeams );
         SetToolbarIcon( pShowBeams, "show-beams" );
-        auto *pModels2D = fnPreviewToggle( tr( "2D Models" ), "ShowModels2D", &ViewPreferences_t::bShowModels2D );
+        auto pModels2D = fnPreviewToggle( tr( "2D Models" ), "ShowModels2D", &ViewPreferences_t::bShowModels2D );
         SetToolbarIcon( pModels2D, "models-2d" );
         pModels2D->setToolTip( tr( "Display models in 2D views." ) );
         m_pPreviewMotion = MapAction( pView, tr( "Preview Entity Motion" ), {}, [this]( CMapWindow &Window )
@@ -1248,11 +1248,11 @@ namespace pble
 
         m_pPreviewScript->setObjectName( "PreviewScriptedSentence" );
 
-        auto *pMaterialBar = addToolBar( tr( "Camera Materials" ) );
+        auto pMaterialBar = addToolBar( tr( "Camera Materials" ) );
         pMaterialBar->setObjectName( "Camera Materials" );
         const auto fnCameraSwitch = [&]( const char *pszTitle, const char *pszName, const char *pszIcon, bool ViewPreferences_t::*pMember )
         {
-            auto *pAction = fnPreviewToggle( tr( pszTitle ), pszName, pMember );
+            auto pAction = fnPreviewToggle( tr( pszTitle ), pszName, pMember );
             SetToolbarIcon( pAction, pszIcon );
             pMaterialBar->addAction( pAction );
 
@@ -1266,13 +1266,13 @@ namespace pble
         fnCameraSwitch( "Show Clip Brushes", "ShowClip", "clip-brushes", &ViewPreferences_t::bShowClip );
         m_pNullFaces = fnCameraSwitch( "Show NULL Faces", "ShowNullFaces", "null-faces", &ViewPreferences_t::bShowNullFaces );
 
-        auto *pSkyPreview = fnCameraSwitch( "Sky Preview", "SkyPreview", "sky-preview", &ViewPreferences_t::bPreviewSky );
+        auto pSkyPreview = fnCameraSwitch( "Sky Preview", "SkyPreview", "sky-preview", &ViewPreferences_t::bPreviewSky );
         pSkyPreview->setToolTip( tr( "Render Skybox" ) );
         fnCameraSwitch( "Animate Materials", "AnimateMaterials", "animate-textures", &ViewPreferences_t::bAnimateMaterials );
         fnCameraSwitch( "Show Selection Outline Through Walls", "SelectionOutline", "selection-outline", &ViewPreferences_t::bSelectionOutline );
         m_pElements->addAction( pMaterialBar->toggleViewAction() );
 
-        auto *pScaleLock = fnPreviewToggle( tr( "Scaling Texture Lock" ), "ScaleTextureLock", &ViewPreferences_t::bScaleTextureLock );
+        auto pScaleLock = fnPreviewToggle( tr( "Scaling Texture Lock" ), "ScaleTextureLock", &ViewPreferences_t::bScaleTextureLock );
         pScaleLock->setIconText( "<tl>" );
         pScaleLock->setToolTip( tr( "Scaling Texture Lock" ) );
         pView->addSeparator();
@@ -1306,8 +1306,8 @@ namespace pble
         pView->addSeparator();
         pView->addMenu( pViewOptions );
 
-        auto *pToolsMenu = menuBar()->addMenu( "&Tools" );
-        auto *pMoreTools = new QMenu( tr( "More Tools" ), pToolsMenu );
+        auto pToolsMenu = menuBar()->addMenu( "&Tools" );
+        auto pMoreTools = new QMenu( tr( "More Tools" ), pToolsMenu );
         InitializeGeometryCommands( pToolsMenu, pMoreTools );
         pToolsMenu->addSeparator();
         pToolsMenu->addActions( { m_pGroupObjects, m_pUngroupObjects } );
@@ -1315,19 +1315,19 @@ namespace pble
         InitializeEntityCommands( pEdit, pToolsMenu );
         pToolsMenu->addSeparator();
 
-        auto *pGroup = new QActionGroup( this );
+        auto pGroup = new QActionGroup( this );
         auto fnTool = [&]( const char *pszText, const char *pszShortcut, ViewTool Type )
         {
             const bool bGeometry = Type == ViewTool::Clip || Type == ViewTool::Vertex;
-            auto *pAction = MapAction( Type == ViewTool::Face ? pToolsMenu : nullptr, pszText, QKeySequence( pszShortcut ), [this, Type, bGeometry]( CMapWindow &W )
-                                       {
-                                           if ( bGeometry && W.Map()->Tool == Type )
-                                               W.Map()->Editing.CycleGeometryMode();
-                                           else if ( Type == ViewTool::Face && W.Map()->Tool == ViewTool::Face )
-                                               SetMapTool( W, ViewTool::Selection );
-                                           else
-                                               SetMapTool( W, Type );
-                                       } );
+            auto pAction = MapAction( Type == ViewTool::Face ? pToolsMenu : nullptr, pszText, QKeySequence( pszShortcut ), [this, Type, bGeometry]( CMapWindow &W )
+                                      {
+                                          if ( bGeometry && W.Map()->Tool == Type )
+                                              W.Map()->Editing.CycleGeometryMode();
+                                          else if ( Type == ViewTool::Face && W.Map()->Tool == ViewTool::Face )
+                                              SetMapTool( W, ViewTool::Selection );
+                                          else
+                                              SetMapTool( W, Type );
+                                      } );
 
             pAction->setCheckable( true );
 
@@ -1376,7 +1376,7 @@ namespace pble
                      fnDescribeAlignment( bFaceAligned );
                      m_Options.Save( m_Settings );
 
-                     for ( auto *pWindow : Windows() )
+                     for ( auto pWindow : Windows() )
                          pWindow->Map()->Editing.SetFaceAlignmentForNewTextures( bFaceAligned );
                  } );
 
@@ -1410,10 +1410,10 @@ namespace pble
                    } );
 
         m_pWindowMenu->addSeparator();
-        auto *pSave = MapAction( m_pWindowMenu, "Save Window State", {}, [this]( CMapWindow & )
-                                 {
-                                     SaveMapLayout();
-                                 } );
+        auto pSave = MapAction( m_pWindowMenu, "Save Window State", {}, [this]( CMapWindow & )
+                                {
+                                    SaveMapLayout();
+                                } );
 
         m_pLoadLayout = MapAction( m_pWindowMenu, "Load Window State", {}, [this]( CMapWindow &W )
                                    {
@@ -1426,10 +1426,10 @@ namespace pble
         m_pWindowMenu->addSeparator();
         connect( m_pWindowMenu, &QMenu::aboutToShow, this, &CMainWindow::UpdateWindowList );
 
-        auto *pHelp = menuBar()->addMenu( "&Help" );
+        auto pHelp = menuBar()->addMenu( "&Help" );
         m_DocumentMenus = { pEdit->menuAction(), pMap->menuAction(), pView->menuAction(), m_pWindowMenu->menuAction() };
 
-        auto *pTopics = pHelp->addAction( "Help Topics" );
+        auto pTopics = pHelp->addAction( "Help Topics" );
         pTopics->setShortcut( QKeySequence( "F1" ) );
         connect( pTopics, &QAction::triggered, this, &CMainWindow::ShowHelp );
         connect( pHelp->addAction( "About P.B.L.E." ), &QAction::triggered, this, [this]
@@ -1457,7 +1457,7 @@ namespace pble
         fnAddIcon( m_pMapViewBar, pSmaller, "grid-smaller" );
         fnAddIcon( m_pMapViewBar, pLarger, "grid-larger" );
         m_pMapViewBar->addSeparator();
-        auto *pCordonBounds = m_Tools.at( static_cast<std::size_t>( ViewTool::Cordon ) );
+        auto pCordonBounds = m_Tools.at( static_cast<std::size_t>( ViewTool::Cordon ) );
         fnAddIcon( m_pMapViewBar, m_pCordonEnabled, "cordon-toggle" );
         fnAddIcon( m_pMapViewBar, pCordonBounds, "cordon-bounds" );
         m_pCordonEnabled->setToolTip( tr( "Toggle Cordon State" ) );
@@ -1466,7 +1466,7 @@ namespace pble
         fnAddIcon( m_pMapViewBar, pSave, "save-views" );
         fnAddIcon( m_pMapViewBar, m_pLoadLayout, "load-views" );
 
-        auto *pPreviewBar = addToolBar( tr( "Entity Preview" ) );
+        auto pPreviewBar = addToolBar( tr( "Entity Preview" ) );
         pPreviewBar->setObjectName( "Entity Preview" );
         pPreviewBar->addAction( pEntityPreview );
         pPreviewBar->addAction( pShowSprites );
@@ -1476,12 +1476,12 @@ namespace pble
         SetToolbarIcon( m_pShowConnections, "connections" );
         pPreviewBar->addAction( m_pShowConnections );
 
-        for ( auto *pBar : { pPreviewBar, pMaterialBar } )
+        for ( auto pBar : { pPreviewBar, pMaterialBar } )
         {
             pBar->setIconSize( QSize( 16, 16 ) );
             pBar->setToolButtonStyle( Qt::ToolButtonIconOnly );
 
-            for ( auto *pAction : pBar->actions() )
+            for ( auto pAction : pBar->actions() )
                 pBar->widgetForAction( pAction )->setAccessibleName( pAction->text().remove( '&' ) );
         }
 
@@ -1508,15 +1508,15 @@ namespace pble
         m_pOperations->addAction( pScaleLock );
         m_pOperations->addAction( m_pDefaultTextureAlignment );
 
-        if ( auto *pPivot = findChild<QAction *>( "EditPivot" ) )
+        if ( auto pPivot = findChild<QAction *>( "EditPivot" ) )
         {
             fnAddIcon( m_pOperations, pPivot, "edit-pivot" );
 
-            auto *pButton = m_pOperations->widgetForAction( pPivot );
+            auto pButton = m_pOperations->widgetForAction( pPivot );
             pButton->setContextMenuPolicy( Qt::CustomContextMenu );
             connect( pButton, &QWidget::customContextMenuRequested, this, [this]
                      {
-                         if ( auto *pWindow = CurrentMapWindow() )
+                         if ( auto pWindow = CurrentMapWindow() )
                              pWindow->Map()->Editing.SetPivot( {} );
                      } );
 
@@ -1525,12 +1525,12 @@ namespace pble
 
         fnAddIcon( m_pOperations, m_pRunMapAction, "run-map" );
 
-        auto *pVisibility = addToolBar( tr( "Object Visibility" ) );
+        auto pVisibility = addToolBar( tr( "Object Visibility" ) );
         pVisibility->setObjectName( "Object Visibility" );
         pVisibility->setIconSize( QSize( 16, 16 ) );
         int iVisibilityIndex = 0;
 
-        for ( auto *pAction : { m_pMoveToGroup, m_pHideUnselected, m_pQuickHide, m_pQuickHideUnselected, m_pRestoreHidden } )
+        for ( auto pAction : { m_pMoveToGroup, m_pHideUnselected, m_pQuickHide, m_pQuickHideUnselected, m_pRestoreHidden } )
         {
             pAction->setIcon( VisibilityIcon( iVisibilityIndex++, m_Options.Theme == EditorTheme::Dark ) );
             pAction->setToolTip( pAction->text() + ( pAction->shortcut().isEmpty() ? QString{} : QStringLiteral( " (%1)" ).arg( pAction->shortcut().toString() ) ) );
@@ -1565,26 +1565,26 @@ namespace pble
         fnAddTool( ViewTool::Clip, "clip" );
         fnAddTool( ViewTool::Vertex, "vertex" );
         m_pToolPalette->addSeparator();
-        auto *pTerrainTool = m_Tools.at( static_cast<std::size_t>( ViewTool::Terrain ) );
+        auto pTerrainTool = m_Tools.at( static_cast<std::size_t>( ViewTool::Terrain ) );
         m_pToolPalette->addAction( pTerrainTool );
-        auto *pTerrainButton = qobject_cast<QToolButton *>( m_pToolPalette->widgetForAction( pTerrainTool ) );
-        auto *pAxes = new QMenu( tr( "Terrain axis" ), pTerrainButton );
-        auto *pAxisGroup = new QActionGroup( pAxes );
+        auto pTerrainButton = qobject_cast<QToolButton *>( m_pToolPalette->widgetForAction( pTerrainTool ) );
+        auto pAxes = new QMenu( tr( "Terrain axis" ), pTerrainButton );
+        auto pAxisGroup = new QActionGroup( pAxes );
 
         m_pTerrainPanel = new QDialog( this, Qt::Tool );
         m_pTerrainPanel->setObjectName( "TerrainPanel" );
         m_pTerrainPanel->setWindowTitle( tr( "Terrain" ) );
         m_pTerrainPanel->setAttribute( Qt::WA_ShowWithoutActivating );
 
-        auto *pPanelLayout = new QVBoxLayout( m_pTerrainPanel );
+        auto pPanelLayout = new QVBoxLayout( m_pTerrainPanel );
         pPanelLayout->setSizeConstraint( QLayout::SetFixedSize );
 
-        auto *pAxisRow = new QHBoxLayout;
+        auto pAxisRow = new QHBoxLayout;
         pPanelLayout->addLayout( pAxisRow );
         pAxisRow->addWidget( new QLabel( tr( "Drag axis" ), m_pTerrainPanel ) );
         const auto fnPanelButton = [&]( QAction *pAction, const QString &strName, const QString &strCaption )
         {
-            auto *pButton = new QToolButton( m_pTerrainPanel );
+            auto pButton = new QToolButton( m_pTerrainPanel );
             pButton->setObjectName( "TerrainAxis" + strName );
             pButton->setDefaultAction( pAction );
             pButton->setText( strCaption );
@@ -1601,7 +1601,7 @@ namespace pble
         fnPanelButton( m_pTerrainFaceAxis, "Face", tr( "Face" ) );
         connect( m_pTerrainFaceAxis, &QAction::triggered, this, [this]
                  {
-                     if ( auto *pWindow = CurrentMapWindow() )
+                     if ( auto pWindow = CurrentMapWindow() )
                      {
                          if ( pWindow->Map()->Tool != ViewTool::Terrain )
                              SetMapTool( *pWindow, ViewTool::Terrain );
@@ -1613,7 +1613,7 @@ namespace pble
         for ( const auto &[AxisValue, strLabel] : { std::pair{ BuildAxis::X, tr( "X axis" ) }, std::pair{ BuildAxis::Y, tr( "Y axis" ) },
                                                     std::pair{ BuildAxis::Z, tr( "Z axis" ) } } )
         {
-            auto *pAction = pAxes->addAction( strLabel );
+            auto pAction = pAxes->addAction( strLabel );
             pAction->setCheckable( true );
             pAxisGroup->addAction( pAction );
             const QString strLetter = QStringLiteral( "XYZ" ).at( static_cast<int>( AxisValue ) );
@@ -1622,7 +1622,7 @@ namespace pble
             m_TerrainAxes.at( static_cast<std::size_t>( AxisValue ) ) = pAction;
             connect( pAction, &QAction::triggered, this, [this, AxisValue]
                      {
-                         if ( auto *pWindow = CurrentMapWindow() )
+                         if ( auto pWindow = CurrentMapWindow() )
                          {
                              if ( pWindow->Map()->Tool != ViewTool::Terrain )
                                  SetMapTool( *pWindow, ViewTool::Terrain );
@@ -1640,11 +1640,11 @@ namespace pble
                  {
                      m_Settings.setValue( "Layout/terrainPanel", m_pTerrainPanel->saveGeometry() );
 
-                     if ( auto *pWindow = CurrentMapWindow(); pWindow && pWindow->Map()->Tool == ViewTool::Terrain )
+                     if ( auto pWindow = CurrentMapWindow(); pWindow && pWindow->Map()->Tool == ViewTool::Terrain )
                          SetMapTool( *pWindow, ViewTool::Selection );
                  } );
 
-        for ( auto *pBar : { m_pOperations, m_pMapViewBar, m_pToolPalette } )
+        for ( auto pBar : { m_pOperations, m_pMapViewBar, m_pToolPalette } )
         {
             const bool bLeftPalette = pBar == m_pToolPalette;
             const int iEdge = bLeftPalette ? 32 : 16;
@@ -1652,9 +1652,9 @@ namespace pble
             pBar->setIconSize( QSize( iEdge, iEdge ) );
             pBar->setToolButtonStyle( Qt::ToolButtonIconOnly );
 
-            for ( auto *pAction : pBar->actions() )
+            for ( auto pAction : pBar->actions() )
             {
-                if ( auto *pButton = qobject_cast<QToolButton *>( pBar->widgetForAction( pAction ) ) )
+                if ( auto pButton = qobject_cast<QToolButton *>( pBar->widgetForAction( pAction ) ) )
                 {
                     if ( pAction->icon().isNull() )
                         pButton->setToolButtonStyle( Qt::ToolButtonTextOnly );
@@ -1695,12 +1695,12 @@ namespace pble
 
     void CMainWindow::SeparateDockTools()
     {
-        for ( auto *pDock : findChildren<QDockWidget *>( Qt::FindDirectChildrenOnly ) )
+        for ( auto pDock : findChildren<QDockWidget *>( Qt::FindDirectChildrenOnly ) )
         {
             const auto Area = dockWidgetArea( pDock );
             const auto Tabs = tabifiedDockWidgets( pDock );
 
-            for ( auto *pTab : Tabs )
+            for ( auto pTab : Tabs )
             {
                 const auto bVisible = !pTab->isHidden();
                 removeDockWidget( pTab );
@@ -1714,7 +1714,7 @@ namespace pble
     {
         QMainWindow::showEvent( pEvent );
 
-        if ( auto *pHandle = windowHandle() )
+        if ( auto pHandle = windowHandle() )
             connect( pHandle, &QWindow::windowTitleChanged, this, &CMainWindow::UpdateWindowCaption, Qt::UniqueConnection );
 
         UpdateWindowCaption();
@@ -1727,7 +1727,7 @@ namespace pble
 
         for ( const char *pszName : { "Textures", "Filter Control", "New Objects" } )
         {
-            auto *pDock = findChild<QDockWidget *>( pszName, Qt::FindDirectChildrenOnly );
+            auto pDock = findChild<QDockWidget *>( pszName, Qt::FindDirectChildrenOnly );
 
             if ( !pDock || pDock->isHidden() || pDock->isFloating() || dockWidgetArea( pDock ) != Qt::RightDockWidgetArea ||
                  pDock->x() != m_pTextureDock->x() || pDock->width() != nOldWidth )
@@ -1741,11 +1741,11 @@ namespace pble
     {
         auto fnDock = [this]( const char *pszTitle )
         {
-            auto *pBar = new QDockWidget( pszTitle, this );
+            auto pBar = new QDockWidget( pszTitle, this );
             pBar->setObjectName( pszTitle );
             pBar->installEventFilter( this );
 
-            auto *pContent = new QWidget( pBar );
+            auto pContent = new QWidget( pBar );
             pBar->setWidget( pContent );
             addDockWidget( Qt::RightDockWidgetArea, pBar );
             m_pElements->addAction( pBar->toggleViewAction() );
@@ -1761,7 +1761,7 @@ namespace pble
 
         const auto fnDivider = []
         {
-            auto *pLine = new QFrame;
+            auto pLine = new QFrame;
             pLine->setFrameStyle( QFrame::HLine | QFrame::Sunken );
             pLine->setFixedHeight( 2 );
 
@@ -1772,7 +1772,7 @@ namespace pble
         {
             pAction->setIconText( strCaption );
 
-            auto *pButton = new QToolButton;
+            auto pButton = new QToolButton;
             pButton->setDefaultAction( pAction );
             pButton->setToolButtonStyle( Qt::ToolButtonTextOnly );
             pButton->setSizePolicy( QSizePolicy::Expanding, QSizePolicy::Fixed );
@@ -1780,8 +1780,8 @@ namespace pble
             return pButton;
         };
 
-        auto *pSelectDock = fnDock( "Selection" );
-        auto *pSelectButtons = new QVBoxLayout( pSelectDock->widget() );
+        auto pSelectDock = fnDock( "Selection" );
+        auto pSelectButtons = new QVBoxLayout( pSelectDock->widget() );
         fnCompact( pSelectButtons );
         pSelectButtons->setSpacing( 1 );
         pSelectButtons->setAlignment( Qt::AlignTop );
@@ -1789,7 +1789,7 @@ namespace pble
 
         for ( int iLoopIndex = 0; iLoopIndex < int( ModeLabels.size() ); ++iLoopIndex )
         {
-            auto *pButton = new QPushButton( ModeLabels[iLoopIndex] );
+            auto pButton = new QPushButton( ModeLabels[iLoopIndex] );
             pButton->setObjectName( QStringLiteral( "Select" ) + ModeLabels[iLoopIndex] );
             m_SelectionLevels[iLoopIndex] = pButton;
             pButton->setCheckable( true );
@@ -1797,14 +1797,14 @@ namespace pble
             pSelectButtons->addWidget( pButton );
             connect( pButton, &QPushButton::clicked, this, [this, iLoopIndex]
                      {
-                         if ( auto *pWindow = CurrentMapWindow() )
+                         if ( auto pWindow = CurrentMapWindow() )
                              SetSelectionLevel( *pWindow->Map(), iLoopIndex );
                      } );
         }
 
         m_pTextureDock = fnDock( "Textures" );
 
-        auto *pTextureForm = new QVBoxLayout( m_pTextureDock->widget() );
+        auto pTextureForm = new QVBoxLayout( m_pTextureDock->widget() );
         fnCompact( pTextureForm );
         pTextureForm->addWidget( fnDivider() );
 
@@ -1812,13 +1812,13 @@ namespace pble
         m_pTextureGroups->setObjectName( "TextureBarGroup" );
         m_pTextureGroups->setSizeAdjustPolicy( QComboBox::AdjustToMinimumContentsLengthWithIcon );
 
-        auto *pTextureGroup = new QLabel( tr( "Texture group:" ) );
+        auto pTextureGroup = new QLabel( tr( "Texture group:" ) );
         pTextureGroup->setBuddy( m_pTextureGroups );
         pTextureForm->addWidget( pTextureGroup );
         pTextureForm->addWidget( m_pTextureGroups );
         connect( m_pTextureGroups, &QComboBox::currentIndexChanged, this, [this]
                  {
-                     if ( auto *pActive = CurrentMapWindow() )
+                     if ( auto pActive = CurrentMapWindow() )
                      {
                          pActive->Map()->strTextureGroup = m_pTextureGroups->currentData().toString();
                          UpdatePanels();
@@ -1831,14 +1831,14 @@ namespace pble
         m_pTextures->setInsertPolicy( QComboBox::NoInsert );
         InstallTextureListThumbnails( *m_pTextures, [this]() -> const CTextureCatalog *
                                       {
-                                          auto *pWindow = CurrentMapWindow();
+                                          auto pWindow = CurrentMapWindow();
 
                                           return pWindow ? &pWindow->Map()->TextureCatalog : nullptr;
                                       } );
         m_pTextures->setSizeAdjustPolicy( QComboBox::AdjustToMinimumContentsLengthWithIcon );
         m_pTextures->setMinimumContentsLength( 10 );
 
-        auto *pCurrentTexture = new QLabel( tr( "Current texture:" ) );
+        auto pCurrentTexture = new QLabel( tr( "Current texture:" ) );
         pCurrentTexture->setBuddy( m_pTextures );
         pTextureForm->addWidget( pCurrentTexture );
         pTextureForm->addWidget( m_pTextures );
@@ -1849,24 +1849,24 @@ namespace pble
         m_pTexturePreview->setFrameStyle( QFrame::StyledPanel | QFrame::Sunken );
         m_pTexturePreview->setFixedSize( 72, 76 );
 
-        auto *pPreviewRow = new QHBoxLayout;
+        auto pPreviewRow = new QHBoxLayout;
         pPreviewRow->addWidget( m_pTexturePreview, 1 );
 
-        auto *pTextureButtons = new QVBoxLayout;
+        auto pTextureButtons = new QVBoxLayout;
         m_pTextureDimensions = new QLabel;
         m_pTextureDimensions->setObjectName( "TextureBarDimensions" );
         pTextureButtons->addWidget( m_pTextureDimensions );
         pTextureButtons->addStretch();
 
-        auto *pBrowseTextures = new QAction( tr( "Texture Library..." ), m_pTextureDock );
+        auto pBrowseTextures = new QAction( tr( "Texture Library..." ), m_pTextureDock );
         m_MapActions.push_back( pBrowseTextures );
         connect( pBrowseTextures, &QAction::triggered, this, [this]
                  {
-                     if ( auto *pWindow = CurrentMapWindow() )
+                     if ( auto pWindow = CurrentMapWindow() )
                          BrowseMapTextures( *pWindow, TextureBrowseTarget::Solids );
                  } );
 
-        auto *pBrowseButton = fnCommandButton( pBrowseTextures, "Browse..." );
+        auto pBrowseButton = fnCommandButton( pBrowseTextures, "Browse..." );
         pBrowseButton->setObjectName( "TextureBarBrowse" );
         pTextureButtons->addWidget( pBrowseButton );
         pTextureButtons->addWidget( fnCommandButton( m_pReplaceTexturesAction, "Replace..." ) );
@@ -1875,13 +1875,13 @@ namespace pble
         pTextureForm->addStretch();
         connect( m_pTextures, &QComboBox::currentTextChanged, this, [this]( const QString &strName )
                  {
-                     if ( auto *pW = CurrentMapWindow() )
+                     if ( auto pW = CurrentMapWindow() )
                          SetCurrentTexture( *pW->Map(), strName, true );
                  } );
 
         const auto fnRememberTexture = [this]
         {
-            if ( auto *pWindow = CurrentMapWindow() )
+            if ( auto pWindow = CurrentMapWindow() )
             {
                 auto &Map = *pWindow->Map();
                 const auto strName = m_pTextures->currentText();
@@ -1892,10 +1892,10 @@ namespace pble
         connect( m_pTextures, &QComboBox::activated, this, fnRememberTexture );
         connect( m_pTextures->lineEdit(), &QLineEdit::returnPressed, this, fnRememberTexture );
 
-        auto *pFilterDock = fnDock( "Filter Control" );
+        auto pFilterDock = fnDock( "Filter Control" );
         pFilterDock->setWindowTitle( "VisGroups" );
 
-        auto *pFilterLayout = new QVBoxLayout( pFilterDock->widget() );
+        auto pFilterLayout = new QVBoxLayout( pFilterDock->widget() );
         fnCompact( pFilterLayout );
         pFilterLayout->addWidget( fnDivider() );
 
@@ -1905,7 +1905,7 @@ namespace pble
         m_pFilters->setMinimumHeight( m_pFilters->fontMetrics().height() + 4 );
         m_pFilters->setToolTip( tr( "Check a VisGroup to show its members. Uncheck it to hide them." ) );
 
-        auto *pFilterTabs = new CVISGroupTabs;
+        auto pFilterTabs = new CVISGroupTabs;
         pFilterTabs->setObjectName( "VisGroupCategories" );
 
         m_pAutoFilters = new QTreeWidget;
@@ -1921,19 +1921,19 @@ namespace pble
         pFilterTabs->setMinimumHeight( pFilterTabs->tabBar()->sizeHint().height() + m_pFilters->minimumHeight() + 4 );
         pFilterLayout->addWidget( pFilterTabs, 1 );
 
-        auto *pFilterButtons = new QHBoxLayout;
+        auto pFilterButtons = new QHBoxLayout;
         pFilterLayout->addLayout( pFilterButtons );
 
         m_pApplyFilter = new QPushButton( "Apply" );
         m_pApplyFilter->setObjectName( "ApplyVisGroups" );
 
-        auto *pEditFilter = new QPushButton( tr( "Edit" ) );
+        auto pEditFilter = new QPushButton( tr( "Edit" ) );
         pEditFilter->setEnabled( m_pManageVISGroups->isEnabled() );
         connect( pEditFilter, &QPushButton::clicked, m_pManageVISGroups, &QAction::trigger );
         connect( m_pManageVISGroups, &QAction::enabledChanged, pEditFilter, &QWidget::setEnabled );
         connect( m_pApplyFilter, &QPushButton::clicked, this, [this]
                  {
-                     if ( auto *pWindow = CurrentMapWindow() )
+                     if ( auto pWindow = CurrentMapWindow() )
                          SetVisibility( *pWindow->Map() );
                  } );
 
@@ -1943,7 +1943,7 @@ namespace pble
         m_pPurgeFilter->setObjectName( "PurgeUnusedVisGroups" );
         connect( m_pPurgeFilter, &QPushButton::clicked, this, [this]
                  {
-                     if ( auto *pWindow = CurrentMapWindow() )
+                     if ( auto pWindow = CurrentMapWindow() )
                      {
                          auto &Doc = pWindow->Map()->Document;
 
@@ -1956,7 +1956,7 @@ namespace pble
 
         pFilterButtons->setSpacing( 2 );
 
-        for ( auto *pButton : { m_pApplyFilter, pEditFilter, m_pMarkFilter, m_pPurgeFilter } )
+        for ( auto pButton : { m_pApplyFilter, pEditFilter, m_pMarkFilter, m_pPurgeFilter } )
         {
             pFilterButtons->addWidget( pButton, 1 );
             pButton->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Fixed );
@@ -1965,19 +1965,19 @@ namespace pble
 
         connect( m_pMarkFilter, &QPushButton::clicked, this, [this]
                  {
-                     if ( auto *pWindow = CurrentMapWindow() )
+                     if ( auto pWindow = CurrentMapWindow() )
                          MarkVisibilityGroup( *pWindow );
                  } );
         connect( m_pFilters, &QListWidget::currentItemChanged, this, [this]( QListWidgetItem *pItem )
                  {
-                     if ( auto *pWindow = CurrentMapWindow() )
+                     if ( auto pWindow = CurrentMapWindow() )
                          pWindow->Map()->iSelectedVISGroup = pItem ? pItem->data( Qt::UserRole ).toInt() : 0;
 
                      m_pMarkFilter->setEnabled( pItem != nullptr );
                  } );
         connect( m_pFilters, &QListWidget::itemChanged, this, [this]( QListWidgetItem *pItem )
                  {
-                     if ( auto *pWindow = CurrentMapWindow() )
+                     if ( auto pWindow = CurrentMapWindow() )
                      {
                          auto &Doc = pWindow->Map()->Document;
                          const VISGroupVisibility_t Change{ pItem->data( Qt::UserRole ).toInt(), pItem->checkState() == Qt::Checked };
@@ -1999,15 +1999,15 @@ namespace pble
                      }
                  } );
 
-        auto *pObjectDock = fnDock( "New Objects" );
-        auto *pObjectForm = new QFormLayout( pObjectDock->widget() );
+        auto pObjectDock = fnDock( "New Objects" );
+        auto pObjectForm = new QFormLayout( pObjectDock->widget() );
         fnCompact( pObjectForm );
         pObjectForm->addRow( fnDivider() );
         pObjectForm->setFormAlignment( Qt::AlignTop );
         pObjectForm->setRowWrapPolicy( QFormLayout::WrapAllRows );
         pObjectForm->setFieldGrowthPolicy( QFormLayout::AllNonFixedFieldsGrow );
 
-        auto *pOwnership = new QHBoxLayout;
+        auto pOwnership = new QHBoxLayout;
         pOwnership->addWidget( fnCommandButton( m_pReturnToWorld, "To world" ) );
         pOwnership->addWidget( fnCommandButton( m_pTieEntity, "To entity..." ) );
         pObjectForm->addRow( pOwnership );
@@ -2042,7 +2042,7 @@ namespace pble
         connect( m_pCreatePrefab, &QPushButton::clicked, m_pCreatePrefabAction, &QAction::trigger );
         connect( m_pObjectTypes, &QComboBox::currentTextChanged, this, [this]( const QString &strName )
                  {
-                     if ( auto *pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Entity )
+                     if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Entity )
                      {
                          pActive->Map()->strPointClass = strName;
                          pActive->Map()->bPointClassEntered = m_pObjectTypes->findText( strName, Qt::MatchFixedString ) < 0;
@@ -2052,9 +2052,9 @@ namespace pble
                      }
                  } );
 
-        for ( auto *pBar : { pSelectDock, m_pTextureDock, pFilterDock, pObjectDock } )
+        for ( auto pBar : { pSelectDock, m_pTextureDock, pFilterDock, pObjectDock } )
         {
-            for ( auto *pButton : pBar->widget()->findChildren<QAbstractButton *>() )
+            for ( auto pButton : pBar->widget()->findChildren<QAbstractButton *>() )
             {
                 if ( std::ranges::find( m_SelectionLevels, pButton ) != m_SelectionLevels.end() )
                     pButton->setFixedHeight( pButton->fontMetrics().height() + 4 );
@@ -2077,7 +2077,7 @@ namespace pble
 
         m_pGridStatus = new QLabel;
 
-        for ( auto *pField : { m_pCoordinates, m_pZoom, m_pGridStatus } )
+        for ( auto pField : { m_pCoordinates, m_pZoom, m_pGridStatus } )
         {
             pField->setFrameStyle( QFrame::Panel | QFrame::Sunken );
             pField->setMargin( 1 );
@@ -2133,7 +2133,7 @@ namespace pble
             m_pTerrainPanel->hide();
         }
 
-        for ( auto *pWindow : Windows() )
+        for ( auto pWindow : Windows() )
             pWindow->Views()->SetTerrainPanelOpen( bTerrain && pWindow->Map().get() == pMap );
 
         const bool bEditingFaces = pMap && pMap->Tool == ViewTool::Face;
@@ -2188,13 +2188,13 @@ namespace pble
         if ( pObject == this && pEvent->type() == QEvent::StyleChange && m_pHideUnselected )
             m_pHideUnselected->setIcon( VisibilityIcon( 1, DarkEditorStyleActive() ) );
 
-        if ( auto *pMenu = qobject_cast<QMenuBar *>( pObject ); pMenu && pEvent->type() == QEvent::LayoutRequest )
+        if ( auto pMenu = qobject_cast<QMenuBar *>( pObject ); pMenu && pEvent->type() == QEvent::LayoutRequest )
         {
-            if ( auto *pMenuIcon = pMenu->cornerWidget( Qt::TopLeftCorner ) )
+            if ( auto pMenuIcon = pMenu->cornerWidget( Qt::TopLeftCorner ) )
                 pMenuIcon->hide();
 
-            if ( auto *pButtons = pMenu->cornerWidget( Qt::TopRightCorner ); pButtons && m_pMapControlStyle &&
-                                                                             pButtons->style() != m_pMapControlStyle )
+            if ( auto pButtons = pMenu->cornerWidget( Qt::TopRightCorner ); pButtons && m_pMapControlStyle &&
+                                                                            pButtons->style() != m_pMapControlStyle )
                 pButtons->setStyle( m_pMapControlStyle );
         }
 
@@ -2202,12 +2202,12 @@ namespace pble
              QApplication::applicationState() == Qt::ApplicationActive &&
              !QApplication::activeModalWidget() && !QApplication::activePopupWidget() )
         {
-            auto *pFocus = QApplication::focusWidget();
-            auto *pReceiver = qobject_cast<QWidget *>( pObject );
+            auto pFocus = QApplication::focusWidget();
+            auto pReceiver = qobject_cast<QWidget *>( pObject );
 
             if ( pFocus && pReceiver && pFocus->window() == pReceiver->window() &&
                  !pFocus->testAttribute( Qt::WA_InputMethodEnabled ) && !qobject_cast<QComboBox *>( pFocus ) )
-                if ( auto *pViews = ActiveViews(); pViews && pViews->HandleCameraMovement( static_cast<QKeyEvent *>( pEvent ) ) )
+                if ( auto pViews = ActiveViews(); pViews && pViews->HandleCameraMovement( static_cast<QKeyEvent *>( pEvent ) ) )
                     return true;
         }
 
@@ -2226,10 +2226,10 @@ namespace pble
                 FocusTerrainViewport( qobject_cast<QRhiWidget *>( childAt( Position ) ) );
             }
 
-            if ( auto *pBar = qobject_cast<QDockWidget *>( pObject ); pBar && pBar->isFloating() )
+            if ( auto pBar = qobject_cast<QDockWidget *>( pObject ); pBar && pBar->isFloating() )
                 pBar->raise();
 
-            if ( auto *pBar = qobject_cast<QToolBar *>( pObject ); pBar && pBar->isFloating() )
+            if ( auto pBar = qobject_cast<QToolBar *>( pObject ); pBar && pBar->isFloating() )
                 pBar->raise();
         }
 
@@ -2238,12 +2238,12 @@ namespace pble
 
     void CMainWindow::UpdateActions()
     {
-        auto *pW = CurrentMapWindow();
+        auto pW = CurrentMapWindow();
 
-        for ( auto *pMenu : m_DocumentMenus )
+        for ( auto pMenu : m_DocumentMenus )
             pMenu->setVisible( pW != nullptr );
 
-        for ( auto *pAction : m_MapActions )
+        for ( auto pAction : m_MapActions )
             pAction->setEnabled( pW != nullptr );
 
         m_pCreatePrefabAction->setEnabled( pW && pW->Map()->Editing.HasObjectSelection() );
@@ -2261,7 +2261,7 @@ namespace pble
         ( pW->Views()->TerrainNormalAxis() ? m_pTerrainFaceAxis : m_TerrainAxes.at( static_cast<std::size_t>( pW->Views()->TerrainAxis() ) ) )->setChecked( true );
         m_pPreviewMotion->setChecked( M.Annotations.bPreviewMotion );
 
-        if ( auto *pPivot = findChild<QAction *>( "EditPivot" ) )
+        if ( auto pPivot = findChild<QAction *>( "EditPivot" ) )
         {
             const QSignalBlocker Blocked( pPivot );
             pPivot->setChecked( M.Editing.PivotEditing() );
@@ -2274,7 +2274,7 @@ namespace pble
         m_pRepeatMapExport->setEnabled( !M.strMapExportPath.isEmpty() );
         const bool bSelected = !M.Editing.GetSelection().empty();
 
-        for ( auto *pAction : m_SelectionActions )
+        for ( auto pAction : m_SelectionActions )
             pAction->setEnabled( bSelected );
 
         UpdateOrganizationActions( M );
@@ -2325,23 +2325,23 @@ namespace pble
         const bool bPlanar = pW->Views()->ActiveState().ProjectionValue != Projection::Camera;
         m_pCameraGrid->setEnabled( !bPlanar );
 
-        for ( auto *pAction : m_PlanarActions )
+        for ( auto pAction : m_PlanarActions )
             pAction->setEnabled( bPlanar && bSelected );
 
-        for ( auto *pAction : m_AlignmentActions )
+        for ( auto pAction : m_AlignmentActions )
             pAction->setEnabled( bPlanar && M.Editing.GetSelection().size() > 1 );
 
         m_pAutosize->setEnabled( !pW->Independent() );
         m_pMaximize->setEnabled( !pW->Independent() );
         m_pLoadLayout->setEnabled( m_Settings.contains( "Layout/windows" ) );
 
-        if ( auto *pTool = m_Tools.at( static_cast<std::size_t>( M.Tool ) ) )
+        if ( auto pTool = m_Tools.at( static_cast<std::size_t>( M.Tool ) ) )
             pTool->setChecked( true );
     }
 
     void CMainWindow::UpdateStatus()
     {
-        auto *pW = CurrentMapWindow();
+        auto pW = CurrentMapWindow();
 
         if ( !pW )
         {
@@ -2359,10 +2359,10 @@ namespace pble
         m_pSnap->setChecked( State.bSnapEnabled );
         const bool bPerspective = State.ProjectionValue == Projection::Camera;
 
-        for ( auto *pAction : m_PlanarActions )
+        for ( auto pAction : m_PlanarActions )
             pAction->setEnabled( !bPerspective && !M.Editing.GetSelection().empty() );
 
-        for ( auto *pAction : m_AlignmentActions )
+        for ( auto pAction : m_AlignmentActions )
             pAction->setEnabled( !bPerspective && M.Editing.GetSelection().size() > 1 );
 
         m_pCameraGrid->setEnabled( bPerspective );
@@ -2485,12 +2485,12 @@ namespace pble
         UpdateMessages();
         const QSignalBlocker QuietTextures( m_pTextures );
         const QSignalBlocker QuietFilters( m_pFilters );
-        auto *pW = CurrentMapWindow();
+        auto pW = CurrentMapWindow();
         UpdateNullIcon( pW ? pW->Map().get() : nullptr );
         m_pTextures->clear();
         UpdateAutoFilterChecks( pW ? pW->Map().get() : nullptr );
 
-        for ( auto *pButton : m_SelectionLevels )
+        for ( auto pButton : m_SelectionLevels )
             pButton->setEnabled( pW != nullptr );
 
         const auto Paths = pW ? pW->Map()->TextureCatalog.ArchivePaths() : QStringList{};
@@ -2522,7 +2522,7 @@ namespace pble
                 if ( Group.iID == 0 )
                     continue;
 
-                auto *pItem = m_pFilters->item( nGroupRows );
+                auto pItem = m_pFilters->item( nGroupRows );
 
                 if ( !pItem )
                     pItem = new QListWidgetItem( m_pFilters );
@@ -2609,7 +2609,7 @@ namespace pble
         {
             const QScopedValueRollback Reconciling( Map.bUpdatingSelection, true );
 
-            for ( auto *pWindow : Windows( &Map ) )
+            for ( auto pWindow : Windows( &Map ) )
             {
                 pWindow->Views()->SetVISGroupMembers( Map.FilterMembers );
                 pWindow->Views()->SetVISGroupColors( Map.pFilterColors );
@@ -2638,7 +2638,7 @@ namespace pble
         Map.strSkyName = strName;
         Map.pSkybox = LoadSkyboxPreview( Roots, strName );
 
-        for ( auto *pWindow : Windows( &Map ) )
+        for ( auto pWindow : Windows( &Map ) )
             pWindow->Views()->SetSkybox( Map.pSkybox );
     }
 
@@ -2653,7 +2653,7 @@ namespace pble
         bool bReconciled = false;
         OpenMap_t *pChangedMap = nullptr;
 
-        for ( auto *pWindow : Windows() )
+        for ( auto pWindow : Windows() )
         {
             auto &M = *pWindow->Map();
 
@@ -2782,7 +2782,7 @@ namespace pble
         std::set<OpenMap_t *> Checked;
         const auto Remaining = Windows();
 
-        for ( auto *pWindow : Remaining )
+        for ( auto pWindow : Remaining )
         {
             const auto &pMap = pWindow->Map();
 
@@ -2796,14 +2796,14 @@ namespace pble
 
         m_AutosaveTimer.stop();
 
-        for ( auto *pMap : Checked )
+        for ( auto pMap : Checked )
         {
             UpdateObjectInspectors( *this, pMap->Document, true );
             RememberCamera( *pMap );
             FinishRecovery( *pMap );
         }
 
-        for ( auto *pWindow : Remaining )
+        for ( auto pWindow : Remaining )
         {
             if ( !pWindow->Independent() )
             {
@@ -2847,7 +2847,7 @@ namespace pble
                          {
                              bStretch = m_Options.bStretchArches;
 
-                             for ( auto *pWindow : Windows() )
+                             for ( auto pWindow : Windows() )
                                  SetArchStretch( pWindow->Map()->Editing, bStretch );
                          }
 
@@ -2862,7 +2862,7 @@ namespace pble
         ConfigureAutosave();
         std::set<OpenMap_t *> BeamChanges;
 
-        for ( auto *pWindow : Windows() )
+        for ( auto pWindow : Windows() )
         {
             auto &M = *pWindow->Map();
 
@@ -2875,7 +2875,7 @@ namespace pble
             pWindow->Views()->SetPreferences( m_Options.Views );
         }
 
-        for ( auto *pMap : BeamChanges )
+        for ( auto pMap : BeamChanges )
             if ( !pMap->CurrentEntityTargets().BeamSources.empty() )
                 UpdatePointEntities( *pMap );
 

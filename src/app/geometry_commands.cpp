@@ -35,7 +35,7 @@ namespace pble
         QDoubleSpinBox *GetDecimalField( QFormLayout &Form, const QString &strLabel, const char *pszName, double dblValue,
                                          double dblMinimum, double dblMaximum, int iDecimals = 3 )
         {
-            auto *pField = new DecimalField;
+            auto pField = new DecimalField;
             pField->setObjectName( pszName );
             pField->setDecimals( iDecimals );
             pField->setRange( dblMinimum, dblMaximum );
@@ -47,7 +47,7 @@ namespace pble
 
         QDialogButtonBox *AddDialogButtons( QDialog &Dialog, QVBoxLayout &Layout )
         {
-            auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
+            auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
             Layout.addWidget( pButtons );
             QObject::connect( pButtons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );
             QObject::connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
@@ -82,10 +82,10 @@ namespace pble
                 setWindowTitle( bArch ? tr( "Arch" ) : tr( "Torus" ) );
                 setObjectName( bArch ? "ArchToolbox" : "TorusToolbox" );
 
-                auto *pLayout = new QVBoxLayout( this );
+                auto pLayout = new QVBoxLayout( this );
                 pLayout->setSizeConstraint( QLayout::SetFixedSize );
 
-                auto *pForm = new QFormLayout;
+                auto pForm = new QFormLayout;
                 pForm->setRowWrapPolicy( QFormLayout::DontWrapRows );
                 pLayout->addLayout( pForm );
                 auto &Editing = Window.Map()->Editing;
@@ -100,7 +100,7 @@ namespace pble
                 m_pFeedback->setMaximumWidth( 245 );
                 pLayout->addWidget( m_pFeedback );
 
-                auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Close );
+                auto pButtons = new QDialogButtonBox( QDialogButtonBox::Close );
                 m_pCreate = pButtons->addButton( tr( "Create" ), QDialogButtonBox::AcceptRole );
                 m_pCreate->setObjectName( "CreatePrimitive" );
                 m_pCreate->setDefault( true );
@@ -148,7 +148,7 @@ namespace pble
         private:
             static QSpinBox *GetIntegerField( QFormLayout &Form, const QString &strLabel, const char *pszName, int iMin, int iMax, int iValue )
             {
-                auto *pSpin = new IntegerField;
+                auto pSpin = new IntegerField;
                 pSpin->setObjectName( pszName );
                 pSpin->setRange( iMin, iMax );
                 pSpin->setValue( iValue );
@@ -160,13 +160,13 @@ namespace pble
             void AddArchFields( QFormLayout &Form, BrushEditing &Editing )
             {
                 const auto S = Editing.ArchParameters();
-                auto *pSegments = GetIntegerField( Form, tr( "Segments" ), "ArchSegments", 1, int( CBrush::MAX_FACES ), int( S.nSegments ) );
-                auto *pWall = GetDecimalField( Form, tr( "Wall thickness (HU)" ), "ArchWallThickness", S.dblWallThickness, -DISTANCE_LIMIT, DISTANCE_LIMIT );
+                auto pSegments = GetIntegerField( Form, tr( "Segments" ), "ArchSegments", 1, int( CBrush::MAX_FACES ), int( S.nSegments ) );
+                auto pWall = GetDecimalField( Form, tr( "Wall thickness (HU)" ), "ArchWallThickness", S.dblWallThickness, -DISTANCE_LIMIT, DISTANCE_LIMIT );
                 pWall->setToolTip( tr( "Positive thickness extends inward. Negative thickness extends outward." ) );
-                auto *pStart = GetDecimalField( Form, tr( "Start angle (°)" ), "ArchStartDegrees", S.dblStartDegrees, -360, 360 );
-                auto *pSweep = GetDecimalField( Form, tr( "Sweep (°)" ), "ArchSweepDegrees", S.dblSweepDegrees, -360, 360 );
-                auto *pRise = GetDecimalField( Form, tr( "Rise per segment (HU)" ), "ArchRisePerSegment", S.dblRisePerSegment, -DISTANCE_LIMIT, DISTANCE_LIMIT );
-                auto *pStretch = new QCheckBox( tr( "Stretch footprint to draft bounds" ) );
+                auto pStart = GetDecimalField( Form, tr( "Start angle (°)" ), "ArchStartDegrees", S.dblStartDegrees, -360, 360 );
+                auto pSweep = GetDecimalField( Form, tr( "Sweep (°)" ), "ArchSweepDegrees", S.dblSweepDegrees, -360, 360 );
+                auto pRise = GetDecimalField( Form, tr( "Rise per segment (HU)" ), "ArchRisePerSegment", S.dblRisePerSegment, -DISTANCE_LIMIT, DISTANCE_LIMIT );
+                auto pStretch = new QCheckBox( tr( "Stretch footprint to draft bounds" ) );
                 pStretch->setObjectName( "ArchStretchToBounds" );
                 pStretch->setChecked( S.bStretchToBounds );
                 Form.addRow( pStretch );
@@ -178,7 +178,7 @@ namespace pble
 
                 connect( pSegments, &QSpinBox::valueChanged, &Editing, fnChanged );
 
-                for ( auto *pField : { pWall, pStart, pSweep, pRise } )
+                for ( auto pField : { pWall, pStart, pSweep, pRise } )
                     connect( pField, &QDoubleSpinBox::valueChanged, &Editing, fnChanged );
 
                 connect( pStretch, &QCheckBox::toggled, &Editing, fnChanged );
@@ -192,22 +192,22 @@ namespace pble
             void AddTorusFields( QFormLayout &Form, BrushEditing &Editing )
             {
                 const auto S = Editing.TorusParameters();
-                auto *pSegments = GetIntegerField( Form, tr( "Ring segments" ), "TorusSegments", 1, 32, int( S.nSegments ) );
-                auto *pSweep = GetDecimalField( Form, tr( "Sweep (°)" ), "TorusSweepDegrees", S.dblSweepDegrees, -360, 360 );
+                auto pSegments = GetIntegerField( Form, tr( "Ring segments" ), "TorusSegments", 1, 32, int( S.nSegments ) );
+                auto pSweep = GetDecimalField( Form, tr( "Sweep (°)" ), "TorusSweepDegrees", S.dblSweepDegrees, -360, 360 );
                 pSweep->setToolTip( tr( "A full turn closes the ring. Smaller angles leave the tube ends exposed." ) );
-                auto *pSides = GetIntegerField( Form, tr( "Tube sides" ), "TorusSides", 3, 16, int( S.nSides ) );
-                auto *pWidth = GetDecimalField( Form, tr( "Tube width (%)" ), "TorusTubePercent", S.dblTubePercent, 1, 99, 1 );
+                auto pSides = GetIntegerField( Form, tr( "Tube sides" ), "TorusSides", 3, 16, int( S.nSides ) );
+                auto pWidth = GetDecimalField( Form, tr( "Tube width (%)" ), "TorusTubePercent", S.dblTubePercent, 1, 99, 1 );
                 pWidth->setToolTip( tr( "Tube diameter as a percentage of the ring's outer radius." ) );
 
-                auto *pHollow = new QCheckBox( tr( "Hollow tube" ) );
+                auto pHollow = new QCheckBox( tr( "Hollow tube" ) );
                 pHollow->setObjectName( "TorusHollow" );
                 pHollow->setChecked( S.bHollow );
                 Form.addRow( pHollow );
 
-                auto *pWall = GetDecimalField( Form, tr( "Wall thickness (HU)" ), "TorusWallThickness", S.dblWallThickness, 1, DISTANCE_LIMIT );
+                auto pWall = GetDecimalField( Form, tr( "Wall thickness (HU)" ), "TorusWallThickness", S.dblWallThickness, 1, DISTANCE_LIMIT );
                 pWall->setEnabled( S.bHollow );
 
-                auto *pTriangulate = new QCheckBox( tr( "Triangulate faces" ) );
+                auto pTriangulate = new QCheckBox( tr( "Triangulate faces" ) );
                 pTriangulate->setObjectName( "TorusTriangulate" );
                 pTriangulate->setChecked( S.bTriangulate );
                 pTriangulate->setToolTip( tr( "Add editable diagonals to each brush face. The brush count stays the same." ) );
@@ -245,7 +245,7 @@ namespace pble
                 setObjectName( "VertexScaleDialog" );
                 setWindowTitle( tr( "Scale" ) );
 
-                auto *pLayout = new QFormLayout( this );
+                auto pLayout = new QFormLayout( this );
                 pLayout->setSizeConstraint( QLayout::SetFixedSize );
                 m_pFactor = new CScaleFactorField;
                 m_pFactor->setObjectName( "VertexScaleFactor" );
@@ -255,12 +255,12 @@ namespace pble
                 m_pFactor->setValue( 1 );
                 m_pFactor->setToolTip( tr( "Changes apply immediately. Enter or Escape closes Scale." ) );
 
-                auto *pCaption = new QLabel( tr( "&Scale:" ) );
+                auto pCaption = new QLabel( tr( "&Scale:" ) );
                 pCaption->setBuddy( m_pFactor );
                 pLayout->addRow( pCaption );
                 pLayout->addRow( m_pFactor );
 
-                auto *pAxes = new QHBoxLayout;
+                auto pAxes = new QHBoxLayout;
                 const std::array Labels{ QStringLiteral( "X" ), QStringLiteral( "Y" ), QStringLiteral( "Z" ) };
 
                 for ( int iLoopIndex : { 2, 1, 0 } )
@@ -285,7 +285,7 @@ namespace pble
 
                 for ( auto Key : { Qt::Key_Return, Qt::Key_Enter } )
                 {
-                    auto *pApply = new QShortcut( QKeySequence( Key ), this );
+                    auto pApply = new QShortcut( QKeySequence( Key ), this );
                     pApply->setContext( Qt::WidgetWithChildrenShortcut );
                     connect( pApply, &QShortcut::activated, this, &QDialog::accept );
                 }
@@ -339,7 +339,7 @@ namespace pble
 
     void CMainWindow::InitializeGeometryCommands( QMenu *pMenu, QMenu *pAdditional )
     {
-        auto *pGeometry = pAdditional->addMenu( "Geometry" );
+        auto pGeometry = pAdditional->addMenu( "Geometry" );
         m_pCycleClip = MapAction( pGeometry, "Cycle Clip Sides", {}, []( CMapWindow &Window )
                                   {
                                       Window.Map()->Editing.CycleGeometryMode();
@@ -363,35 +363,35 @@ namespace pble
                                    HollowSelectedBrushes( Window );
                                } );
 
-        auto *pMerge = MapAction( pMenu, "Merge Brushes", QKeySequence( "Ctrl+Shift+M" ), [this]( CMapWindow &Window )
-                                  {
-                                      if ( !Window.Map()->Editing.MergeSelection() )
-                                          statusBar()->showMessage( tr( "Select two or more solids whose convex hull fits the map format." ), 5000 );
-                                  } );
+        auto pMerge = MapAction( pMenu, "Merge Brushes", QKeySequence( "Ctrl+Shift+M" ), [this]( CMapWindow &Window )
+                                 {
+                                     if ( !Window.Map()->Editing.MergeSelection() )
+                                         statusBar()->showMessage( tr( "Select two or more solids whose convex hull fits the map format." ), 5000 );
+                                 } );
 
         m_SelectionActions.append( { m_pCarve, m_pHollow, pMerge } );
 
         for ( const bool bAlign : { false, true } )
         {
-            auto *pDrop = MapAction( pMenu, bAlign ? tr( "Move Object and Align To Normal" ) : tr( "Move Object" ), {},
-                                     [this, bAlign]( CMapWindow &Window )
-                                     {
-                                         if ( !Window.Map()->Editing.DropSelection( Window.Views()->ActiveState(), bAlign ) )
-                                             statusBar()->showMessage( tr( "No selected object could move onto a visible surface below it." ), 5000 );
-                                     } );
+            auto pDrop = MapAction( pMenu, bAlign ? tr( "Move Object and Align To Normal" ) : tr( "Move Object" ), {},
+                                    [this, bAlign]( CMapWindow &Window )
+                                    {
+                                        if ( !Window.Map()->Editing.DropSelection( Window.Views()->ActiveState(), bAlign ) )
+                                            statusBar()->showMessage( tr( "No selected object could move onto a visible surface below it." ), 5000 );
+                                    } );
             pDrop->setObjectName( bAlign ? "MoveObjectAlignNormal" : "MoveObject" );
         }
 
-        auto *pPivot = MapAction( pGeometry, tr( "Edit Pivot" ), QKeySequence( "P" ), [this]( CMapWindow &Window )
-                                  {
-                                      auto &Editing = Window.Map()->Editing;
-                                      const bool bEnable = !Editing.PivotEditing();
+        auto pPivot = MapAction( pGeometry, tr( "Edit Pivot" ), QKeySequence( "P" ), [this]( CMapWindow &Window )
+                                 {
+                                     auto &Editing = Window.Map()->Editing;
+                                     const bool bEnable = !Editing.PivotEditing();
 
-                                      if ( bEnable )
-                                          SetMapTool( Window, ViewTool::Selection );
+                                     if ( bEnable )
+                                         SetMapTool( Window, ViewTool::Selection );
 
-                                      Editing.SetPivotEditing( bEnable );
-                                  } );
+                                     Editing.SetPivotEditing( bEnable );
+                                 } );
 
         pPivot->setObjectName( "EditPivot" );
         pPivot->setCheckable( true );
@@ -407,11 +407,11 @@ namespace pble
                        QDialog Dialog( this );
                        Dialog.setWindowTitle( tr( "Selection Pivot" ) );
                        QVBoxLayout Layout( &Dialog );
-                       auto *pForm = new QFormLayout;
+                       auto pForm = new QFormLayout;
                        Layout.addLayout( pForm );
-                       auto *pX = GetDecimalField( *pForm, "X", "PivotX", Start->dblX, -1e9, 1e9, 6 );
-                       auto *pY = GetDecimalField( *pForm, "Y", "PivotY", Start->dblY, -1e9, 1e9, 6 );
-                       auto *pZ = GetDecimalField( *pForm, "Z", "PivotZ", Start->dblZ, -1e9, 1e9, 6 );
+                       auto pX = GetDecimalField( *pForm, "X", "PivotX", Start->dblX, -1e9, 1e9, 6 );
+                       auto pY = GetDecimalField( *pForm, "Y", "PivotY", Start->dblY, -1e9, 1e9, 6 );
+                       auto pZ = GetDecimalField( *pForm, "Z", "PivotZ", Start->dblZ, -1e9, 1e9, 6 );
                        AddDialogButtons( Dialog, Layout );
 
                        if ( Dialog.exec() == QDialog::Accepted )
@@ -421,10 +421,10 @@ namespace pble
                        }
                    } );
 
-        auto *pResetPivot = MapAction( pGeometry, tr( "Reset Pivot" ), {}, []( CMapWindow &Window )
-                                       {
-                                           Window.Map()->Editing.SetPivot( {} );
-                                       } );
+        auto pResetPivot = MapAction( pGeometry, tr( "Reset Pivot" ), {}, []( CMapWindow &Window )
+                                      {
+                                          Window.Map()->Editing.SetPivot( {} );
+                                      } );
 
         pResetPivot->setObjectName( "ResetSelectionPivot" );
         m_pWeldVertices = MapAction( pGeometry, tr( "Weld Vertices" ), QKeySequence( "Ctrl+Alt+W" ), [this]( CMapWindow &Window )
@@ -458,10 +458,10 @@ namespace pble
 
         m_pSnapVertex->setToolTip( tr( "Move the selected handles together to snap their active vertex to the grid." ) );
 
-        for ( auto *pAction : { m_pWeldVertices, m_pSplitEdges, m_pTriangulateFace, m_pScaleVertices, m_pSnapVertex } )
+        for ( auto pAction : { m_pWeldVertices, m_pSplitEdges, m_pTriangulateFace, m_pScaleVertices, m_pSnapVertex } )
             pAction->setShortcutVisibleInContextMenu( true );
 
-        for ( auto *pAction : { m_pCarve, m_pHollow, m_pSplitEdges, m_pScaleVertices, m_pTriangulateFace, m_pWeldVertices, m_pSnapVertex } )
+        for ( auto pAction : { m_pCarve, m_pHollow, m_pSplitEdges, m_pScaleVertices, m_pTriangulateFace, m_pWeldVertices, m_pSnapVertex } )
             pAction->setAutoRepeat( false );
     }
 
@@ -490,13 +490,13 @@ namespace pble
                  {
                      m_Settings.setValue( "Options/returnToBlock", bChecked );
 
-                     for ( auto *pWindow : Windows() )
+                     for ( auto pWindow : Windows() )
                          pWindow->Map()->Editing.SetReturnToBlock( bChecked );
                  } );
 
         connect( m_pObjectCategories, &QComboBox::activated, this, [this]( int iIndex )
                  {
-                     if ( auto *pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Block )
+                     if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Block )
                      {
                          auto &Map = *pActive->Map();
                          Map.Editing.SetBlockShape( iIndex == 1 ? BlockShape::Prefab : BlockShape::Block );
@@ -522,8 +522,8 @@ namespace pble
                  } );
         connect( m_pSphereCountMode, &QComboBox::currentIndexChanged, this, [this]( int iChoice )
                  {
-                     if ( auto *pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Block &&
-                                                              pActive->Map()->Editing.GetBlockShape() == BlockShape::Sphere )
+                     if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Block &&
+                                                             pActive->Map()->Editing.GetBlockShape() == BlockShape::Sphere )
                      {
                          pActive->Map()->Editing.SetSphereDetail( static_cast<SphereDetail>( m_pSphereCountMode->itemData( iChoice ).toInt() ) );
                          UpdatePrimitiveControls( pActive->Map().get() );
@@ -531,7 +531,7 @@ namespace pble
                  } );
         connect( m_pPrimitiveSides, &QSpinBox::valueChanged, this, [this]( int nSides )
                  {
-                     if ( auto *pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Block )
+                     if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Block )
                      {
                          auto &Editing = pActive->Map()->Editing;
 
@@ -593,8 +593,8 @@ namespace pble
         m_pObjectForm->setRowVisible( m_pPrimitiveSides, bShowSides );
         m_pObjectForm->labelForField( m_pPrimitiveSides )->setVisible( bShowSides && !bSphere );
         m_pObjectForm->setRowVisible( m_pReturnToBlock, bBuilding && Shape != BlockShape::Block && Shape != BlockShape::Prefab );
-        auto *pActive = CurrentMapWindow();
-        auto *pToolbox = static_cast<CPrimitiveToolbox *>( m_pPrimitiveToolbox.data() );
+        auto pActive = CurrentMapWindow();
+        auto pToolbox = static_cast<CPrimitiveToolbox *>( m_pPrimitiveToolbox.data() );
 
         if ( pToolbox && pToolbox->Matches( pActive, Shape ) )
             return;
@@ -634,9 +634,9 @@ namespace pble
         Input.setDoubleRange( -DISTANCE_LIMIT, DISTANCE_LIMIT );
         Input.setDoubleValue( 32 );
 
-        if ( auto *pSpin = Input.findChild<QDoubleSpinBox *>() )
+        if ( auto pSpin = Input.findChild<QDoubleSpinBox *>() )
         {
-            if ( auto *pEdit = pSpin->findChild<QLineEdit *>() )
+            if ( auto pEdit = pSpin->findChild<QLineEdit *>() )
             {
                 PadEditorValue( *pEdit );
                 pSpin->setMinimumSize( pSpin->sizeHint().width() + pEdit->textMargins().left() + pEdit->textMargins().right(),
@@ -666,11 +666,11 @@ namespace pble
         if ( !Editing.BeginVertexScale() )
             return;
 
-        auto *pDialog = new CVertexScaleDialog( Editing, this );
+        auto pDialog = new CVertexScaleDialog( Editing, this );
         m_pVertexScaleDialog = pDialog;
         pDialog->adjustSize();
         pDialog->show();
-        auto *pPane = Window.Views()->focusProxy();
+        auto pPane = Window.Views()->focusProxy();
         const QRect PaneRect( pPane->mapToGlobal( QPoint{} ), pPane->size() );
         const QRect Screen = pPane->screen()->availableGeometry();
         const QSize Size = pDialog->frameGeometry().size();

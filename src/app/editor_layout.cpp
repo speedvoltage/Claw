@@ -157,14 +157,14 @@ namespace pble
         m_WindowList.clear();
         int nNumber = 0;
 
-        for ( auto *pWindow : Windows() )
+        for ( auto pWindow : Windows() )
         {
             static constexpr std::array LABELS{ "camera", "top (x/y)", "front (y/z)", "side (x/z)" };
             const auto ProjectionValue = pWindow->Views()->ActiveState().ProjectionValue;
             const QString strLabel = pWindow->Map()->strTitle + ( pWindow->Independent()
                                                                       ? QStringLiteral( " - " ) + LABELS.at( static_cast<std::size_t>( ProjectionValue ) )
                                                                       : QString() );
-            auto *pAction = m_pWindowMenu->addAction( QString( "&%1 %2" ).arg( ++nNumber ).arg( strLabel ) );
+            auto pAction = m_pWindowMenu->addAction( QString( "&%1 %2" ).arg( ++nNumber ).arg( strLabel ) );
             pAction->setCheckable( true );
             pAction->setChecked( pWindow == CurrentMapWindow() );
             connect( pAction, &QAction::triggered, this, [this, pTarget = QPointer<CMapWindow>( pWindow )]
@@ -192,7 +192,7 @@ namespace pble
 
         QVariantList Records;
 
-        for ( auto *pWindow : Windows( pActive->Map().get() ) )
+        for ( auto pWindow : Windows( pActive->Map().get() ) )
         {
             for ( int iLoopIndex = 0; iLoopIndex < pWindow->Views()->PaneCount(); ++iLoopIndex )
             {
@@ -255,7 +255,7 @@ namespace pble
         QList<CMapWindow *> Available;
         QList<CMapWindow *> Composites;
 
-        for ( auto *pWindow : Windows( pMap.get() ) )
+        for ( auto pWindow : Windows( pMap.get() ) )
         {
             if ( pWindow->Independent() )
                 Available.push_back( pWindow );
@@ -298,7 +298,7 @@ namespace pble
                 pWindow->showMaximized();
         }
 
-        for ( auto *pWindow : Composites )
+        for ( auto pWindow : Composites )
             pWindow->close();
 
         m_pArea->setActiveSubWindow( pActivate );
@@ -315,7 +315,7 @@ namespace pble
         int iBottom = m_pArea->viewport()->height();
         int nRowHeight = 0;
 
-        for ( auto *pWindow : Windows() )
+        for ( auto pWindow : Windows() )
         {
             if ( !pWindow->isMinimized() )
                 continue;

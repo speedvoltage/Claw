@@ -234,11 +234,11 @@ namespace pble
                             CountInput();
                             bool bKeep;
 
-                            if ( auto *pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
+                            if ( auto pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
                             {
                                 bKeep = ClipSolid( *pSolid );
                             }
-                            else if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                            else if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
                             {
                                 bKeep = ClipEntity( *pEntity );
                             }
@@ -289,7 +289,7 @@ namespace pble
 
             bool ClipSolid( MapSolid_t &Solid )
             {
-                auto *pBrush = std::get_if<CBrush>( &Solid.Geometry );
+                auto pBrush = std::get_if<CBrush>( &Solid.Geometry );
 
                 if ( !pBrush || pBrush->Faces().size() < 4 || pBrush->Vertices().size() < 4 || !std::isfinite( pBrush->Volume() ) || pBrush->Volume() <= 0 )
                     throw CordonError_t( "Cordon export requires a detached snapshot with valid brush geometry." );

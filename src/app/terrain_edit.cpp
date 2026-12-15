@@ -16,12 +16,12 @@ namespace pble
         {
             for ( auto &Obj : ObjectsValue )
             {
-                if ( auto *pGroup = std::get_if<MapGroup_t>( &Obj.Data ) )
+                if ( auto pGroup = std::get_if<MapGroup_t>( &Obj.Data ) )
                 {
                     if ( pGroup->ID == ID )
                         return pGroup;
 
-                    if ( auto *pFound = FindTerrainGroup( pGroup->Objects, ID ) )
+                    if ( auto pFound = FindTerrainGroup( pGroup->Objects, ID ) )
                         return pFound;
                 }
             }
@@ -41,8 +41,8 @@ namespace pble
                         return &Obj;
                 }
 
-                if ( auto *pGroup = std::get_if<MapGroup_t>( &Obj.Data ) )
-                    if ( auto *pMatch = FindSolid( pGroup->Objects, ID ) )
+                if ( auto pGroup = std::get_if<MapGroup_t>( &Obj.Data ) )
+                    if ( auto pMatch = FindSolid( pGroup->Objects, ID ) )
                         return pMatch;
             }
 
@@ -448,7 +448,7 @@ namespace pble
                 return FindTerrainGroup( Metadata.Objects, *Target.Group );
 
             const auto First = Target.Members.front();
-            auto *pSlot = FindSolid( Metadata.Objects, First );
+            auto pSlot = FindSolid( Metadata.Objects, First );
 
             if ( !pSlot )
                 return nullptr;
@@ -468,7 +468,7 @@ namespace pble
                 return false;
 
             const auto First = Target.Members.front();
-            auto *pGroup = PatchGroup( Metadata, Document, Target );
+            auto pGroup = PatchGroup( Metadata, Document, Target );
 
             if ( !pGroup )
                 return false;
@@ -601,6 +601,47 @@ namespace pble
 
             return true;
         }
+
+        void CollectTerrainPatches( const CDocument &Document, const std::vector<MapObject_t> &ObjectsValue,
+                                    std::set<ObjectID_t> &Remaining, std::vector<TerrainTarget_t> &Targets )
+        {
+            for ( const auto &Object : ObjectsValue )
+            {
+                const auto *pGroup = std::get_if<MapGroup_t>( &Object.Data );
+
+                if ( !pGroup )
+                    continue;
+
+                if ( !pGroup->iTerrainCells )
+                {
+                    CollectTerrainPatches( Document, pGroup->Objects, Remaining, Targets );
+
+                    continue;
+                }
+
+                std::optional<ObjectID_t> First;
+
+                for ( const auto &Member : pGroup->Objects )
+                {
+                    const auto *pSolid = std::get_if<MapSolid_t>( &Member.Data );
+                    const auto *pID = pSolid ? std::get_if<ObjectID_t>( &pSolid->Geometry ) : nullptr;
+
+                    if ( !pID )
+                        continue;
+
+                    Remaining.erase( *pID );
+
+                    if ( !First && Document.FindBrush( *pID ) )
+                        First = *pID;
+                }
+
+                if ( First )
+                {
+                    if ( auto Target = ReadPatch( Document, *pGroup, *First ) )
+                        Targets.push_back( std::move( *Target ) );
+                }
+            }
+        }
     }
 
     std::vector<TerrainTarget_t> TerrainSelectedTargets( const CDocument &Document, const std::set<ObjectID_t> &SelectionValue )
@@ -640,47 +681,8 @@ namespace pble
     {
         std::vector<TerrainTarget_t> ResultValue;
         auto Remaining = SelectedBoxes;
-        const auto fnVisit = [&]( auto &&fnSelf, const std::vector<MapObject_t> &ObjectsValue ) -> void
-        {
-            for ( const auto &Object : ObjectsValue )
-            {
-                const auto *pGroup = std::get_if<MapGroup_t>( &Object.Data );
 
-                if ( !pGroup )
-                    continue;
-
-                if ( !pGroup->iTerrainCells )
-                {
-                    fnSelf( fnSelf, pGroup->Objects );
-
-                    continue;
-                }
-
-                std::optional<ObjectID_t> First;
-
-                for ( const auto &Member : pGroup->Objects )
-                {
-                    const auto *pSolid = std::get_if<MapSolid_t>( &Member.Data );
-                    const auto *pID = pSolid ? std::get_if<ObjectID_t>( &pSolid->Geometry ) : nullptr;
-
-                    if ( !pID )
-                        continue;
-
-                    Remaining.erase( *pID );
-
-                    if ( !First && Document.FindBrush( *pID ) )
-                        First = *pID;
-                }
-
-                if ( First )
-                {
-                    if ( auto Target = ReadPatch( Document, *pGroup, *First ) )
-                        ResultValue.push_back( std::move( *Target ) );
-                }
-            }
-        };
-
-        fnVisit( fnVisit, Document.Metadata().Objects );
+        CollectTerrainPatches( Document, Document.Metadata().Objects, Remaining, ResultValue );
 
         for ( const auto ID : Remaining )
             if ( auto Target = TerrainTarget( Document, { ID, 0 } ) )

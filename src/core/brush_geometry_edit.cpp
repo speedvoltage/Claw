@@ -31,7 +31,7 @@ namespace pble
         {
             for ( auto &Object : Objects )
             {
-                auto *pGroup = std::get_if<MapGroup_t>( &Object.Data );
+                auto pGroup = std::get_if<MapGroup_t>( &Object.Data );
 
                 if ( !pGroup || Members.empty() )
                     continue;
@@ -142,7 +142,7 @@ namespace pble
 
                 for ( auto &Object : Objects )
                 {
-                    if ( auto *pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
+                    if ( auto pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
                     {
                         ReplaceSolid( *pSolid, [&]( MapSolid_t Part )
                                       {
@@ -152,7 +152,7 @@ namespace pble
                         continue;
                     }
 
-                    if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                    if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
                     {
                         std::vector<MapSolid_t> Solids;
                         Solids.reserve( pEntity->Solids.size() );

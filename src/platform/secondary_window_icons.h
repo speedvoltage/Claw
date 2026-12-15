@@ -44,7 +44,7 @@ namespace pble
             if ( pEvent->type() != QEvent::Show )
                 return false;
 
-            auto *pWidget = qobject_cast<QWidget *>( pObject );
+            auto pWidget = qobject_cast<QWidget *>( pObject );
 
             if ( !pWidget || !pWidget->isWindow() || pWidget->windowFlags().testFlag( Qt::FramelessWindowHint ) )
                 return false;
@@ -64,7 +64,7 @@ namespace pble
 
                 if ( bMain )
                 {
-                    if ( auto *pWindow = pWidget->windowHandle(); pWindow && pWindow->icon().isNull() )
+                    if ( auto pWindow = pWidget->windowHandle(); pWindow && pWindow->icon().isNull() )
                         pWindow->setIcon( m_EditorIcon );
                 }
                 else

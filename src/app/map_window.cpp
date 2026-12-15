@@ -22,9 +22,9 @@ namespace pble
         setWindowIcon( style()->standardIcon( QStyle::SP_FileIcon ) );
         setWidget( m_pViews );
 
-        if ( auto *pMenu = systemMenu() )
+        if ( auto pMenu = systemMenu() )
         {
-            for ( auto *pAction : pMenu->actions() )
+            for ( auto pAction : pMenu->actions() )
             {
                 auto Shortcuts = pAction->shortcuts();
 

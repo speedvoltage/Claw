@@ -174,7 +174,7 @@ namespace pble
         if ( Map.strCurrentTexture.isEmpty() || ( bCurrentWasLoaded && !Map.TextureCatalog.Find( Map.strCurrentTexture ) ) )
             SetCurrentTexture( Map, InitialTexture( Map ) );
 
-        for ( auto *pWindow : Windows( &Map ) )
+        for ( auto pWindow : Windows( &Map ) )
             pWindow->Views()->SetMaterialImages( Map.TextureCatalog.GetImages() );
 
         if ( !Map.DecalOrigins.empty() )
@@ -272,7 +272,7 @@ namespace pble
         const auto MountedBefore = pMap->TextureCatalog.LocalArchivePaths();
         const bool bCurrentWasLoaded = pMap->TextureCatalog.Find( pMap->strCurrentTexture ) != nullptr;
         const auto strCurrent = Target == TextureBrowseTarget::Faces ? pMap->FaceMaterial() : pMap->strCurrentTexture;
-        auto *pParent = Target == TextureBrowseTarget::Faces && m_pFaceSheet->isVisible() ? static_cast<QWidget *>( m_pFaceSheet ) : this;
+        auto pParent = Target == TextureBrowseTarget::Faces && m_pFaceSheet->isVisible() ? static_cast<QWidget *>( m_pFaceSheet ) : this;
         const auto Choice = BrowseTextures( *pParent, m_Settings, pMap->TextureCatalog, strCurrent, Used, pMap->RecentTextures, pMap->strTextureGroup );
 
         if ( Choice )
@@ -344,23 +344,23 @@ namespace pble
         QDialog Dialog( pMap->Tool == ViewTool::Face && m_pFaceSheet->isVisible() ? static_cast<QWidget *>( m_pFaceSheet ) : this );
         Dialog.setWindowTitle( "Replace Textures" );
         QFormLayout Form( &Dialog );
-        auto *pMatch = new QLineEdit( strInitialMatch, &Dialog );
+        auto pMatch = new QLineEdit( strInitialMatch, &Dialog );
         pMatch->setObjectName( "TextureMatch" );
 
-        auto *pReplacement = new QLineEdit( &Dialog );
+        auto pReplacement = new QLineEdit( &Dialog );
         pReplacement->setObjectName( "TextureReplacement" );
 
-        auto *pApproach = new QComboBox( &Dialog );
+        auto pApproach = new QComboBox( &Dialog );
         pApproach->setObjectName( "TextureReplaceMode" );
         pApproach->addItems( { "Exact Name", "Replace Full Name if It Contains Match", "Replace Matching Part of Name" } );
 
-        auto *pSelectedOnly = new QCheckBox( "Selected Faces or Solids Only", &Dialog );
+        auto pSelectedOnly = new QCheckBox( "Selected Faces or Solids Only", &Dialog );
         pSelectedOnly->setObjectName( "TextureReplaceSelectedOnly" );
 
-        auto *pIncludeHidden = new QCheckBox( "Include Hidden Solids", &Dialog );
+        auto pIncludeHidden = new QCheckBox( "Include Hidden Solids", &Dialog );
         pIncludeHidden->setObjectName( "TextureReplaceHidden" );
 
-        auto *pMarkOnly = new QCheckBox( "Mark Matches Without Changing Materials", &Dialog );
+        auto pMarkOnly = new QCheckBox( "Mark Matches Without Changing Materials", &Dialog );
         pMarkOnly->setObjectName( "TextureReplaceMarkOnly" );
         connect( pMarkOnly, &QCheckBox::toggled, pReplacement, &QWidget::setDisabled );
         Form.addRow( "Find", pMatch );
@@ -370,7 +370,7 @@ namespace pble
         Form.addRow( pIncludeHidden );
         Form.addRow( pMarkOnly );
 
-        auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
+        auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
         connect( pButtons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );
         connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
         Form.addRow( pButtons );
@@ -435,7 +435,7 @@ namespace pble
             for ( const auto ID : Marked )
                 pMap->SelectFace( ID );
 
-            if ( auto *pActive = CurrentMapWindow(); pActive && pActive->Map() == pMap )
+            if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map() == pMap )
                 SetMapTool( *pActive, ViewTool::Face, false );
             else
                 UpdateFaceViews( *pMap );

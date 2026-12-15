@@ -480,7 +480,7 @@ namespace pble
 
         return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
                           {
-                              auto *pCurrent = FindPath( RMF, iPath );
+                              auto pCurrent = FindPath( RMF, iPath );
 
                               if ( !pCurrent )
                                   return false;
@@ -504,7 +504,7 @@ namespace pble
 
         return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
                           {
-                              auto *pCurrent = FindPath( RMF, iPath );
+                              auto pCurrent = FindPath( RMF, iPath );
 
                               if ( !pCurrent || !RoomForNodes( RMF->Paths, 1 ) )
                                   return false;
@@ -543,7 +543,7 @@ namespace pble
 
         return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
                           {
-                              auto *pCurrent = FindPath( RMF, iPath );
+                              auto pCurrent = FindPath( RMF, iPath );
 
                               if ( !pCurrent )
                                   return false;
@@ -567,7 +567,7 @@ namespace pble
 
         return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
                           {
-                              auto *pCurrent = FindPath( RMF, iPath );
+                              auto pCurrent = FindPath( RMF, iPath );
 
                               if ( !pCurrent )
                                   return false;
@@ -609,7 +609,7 @@ namespace pble
 
         return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
                           {
-                              auto *pCurrent = FindPath( RMF, iPath );
+                              auto pCurrent = FindPath( RMF, iPath );
 
                               if ( !pCurrent )
                                   return false;
@@ -656,7 +656,7 @@ namespace pble
 
         return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
                           {
-                              auto *pCurrent = FindPath( RMF, iPath );
+                              auto pCurrent = FindPath( RMF, iPath );
 
                               if ( !pCurrent )
                                   return false;
@@ -718,7 +718,7 @@ namespace pble
     {
         return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
                           {
-                              auto *pCurrent = FindCameraSet( RMF, iCamera );
+                              auto pCurrent = FindCameraSet( RMF, iCamera );
 
                               if ( !pCurrent )
                                   return false;
@@ -747,7 +747,7 @@ namespace pble
     {
         return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
                           {
-                              auto *pCurrent = FindCameraSet( RMF, iCamera );
+                              auto pCurrent = FindCameraSet( RMF, iCamera );
 
                               if ( !pCurrent )
                                   return false;
@@ -774,7 +774,7 @@ namespace pble
     {
         return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
                           {
-                              auto *pCurrent = FindCameraSet( RMF, iCamera );
+                              auto pCurrent = FindCameraSet( RMF, iCamera );
 
                               if ( !pCurrent || !ValidCamera( pCurrent->Cameras[iCamera] ) )
                                   return false;

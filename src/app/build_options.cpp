@@ -602,9 +602,9 @@ namespace pble
         }
 
         template <class Step>
-        auto ProgramIn( Step &StepValue ) -> decltype( std::get_if<BuildProgram_t>( &StepValue.OperationValue ) )
+        auto ProgramIn( Step &StepValue )
         {
-            if ( auto *pLaunch = std::get_if<BuildLaunch_t>( &StepValue.OperationValue ) )
+            if ( auto pLaunch = std::get_if<BuildLaunch_t>( &StepValue.OperationValue ) )
                 return &pLaunch->Program;
 
             return std::get_if<BuildProgram_t>( &StepValue.OperationValue );
@@ -624,7 +624,7 @@ namespace pble
             if ( bGame != bLaunch )
             {
                 const bool bCapture = StepValue.UsesProcessWindow();
-                auto *pCurrent = ProgramIn( StepValue );
+                auto pCurrent = ProgramIn( StepValue );
                 auto Program = pCurrent ? *pCurrent : BuildProgram_t{};
                 Program.strExecutable = strText;
 
@@ -635,7 +635,7 @@ namespace pble
 
                 StepValue.UseProcessWindow = bCapture;
             }
-            else if ( auto *pCurrent = ProgramIn( StepValue ) )
+            else if ( auto pCurrent = ProgramIn( StepValue ) )
             {
                 pCurrent->strExecutable = strText;
             }
@@ -686,7 +686,7 @@ namespace pble
             if ( !Arguments )
                 return "Close the quoted parameter before running this command.";
 
-            if ( auto *pProgram = ProgramIn( StepValue ) )
+            if ( auto pProgram = ProgramIn( StepValue ) )
             {
                 pProgram->Arguments = *Arguments;
 
@@ -698,13 +698,13 @@ namespace pble
             if ( Arguments->size() != ( bPair ? 2 : 1 ) )
                 return bPair ? "Enter the source and destination as two parameters." : "Enter one path as the parameter.";
 
-            if ( auto *pDirectory = std::get_if<BuildChangeDirectory_t>( &StepValue.OperationValue ) )
+            if ( auto pDirectory = std::get_if<BuildChangeDirectory_t>( &StepValue.OperationValue ) )
                 pDirectory->strPath = Arguments->front();
-            else if ( auto *pCopy = std::get_if<BuildCopy_t>( &StepValue.OperationValue ) )
+            else if ( auto pCopy = std::get_if<BuildCopy_t>( &StepValue.OperationValue ) )
                 *pCopy = { Arguments->front(), Arguments->back() };
-            else if ( auto *pRename = std::get_if<BuildRename_t>( &StepValue.OperationValue ) )
+            else if ( auto pRename = std::get_if<BuildRename_t>( &StepValue.OperationValue ) )
                 *pRename = { Arguments->front(), Arguments->back() };
-            else if ( auto *pCheck = std::get_if<BuildCheck_t>( &StepValue.OperationValue ) )
+            else if ( auto pCheck = std::get_if<BuildCheck_t>( &StepValue.OperationValue ) )
                 pCheck->strPath = Arguments->front();
             else
                 std::get<BuildDelete_t>( StepValue.OperationValue ).strPath = Arguments->front();
@@ -881,7 +881,7 @@ namespace pble
             {
                 const auto strStem = ShortPaths.value( "file" );
 
-                for ( auto *pNames : { &LongPaths, &ShortPaths } )
+                for ( auto pNames : { &LongPaths, &ShortPaths } )
                 {
                     const auto strBase = QDir( pNames->value( "path" ) ).filePath( strStem );
                     pNames->insert( "file", strStem );
@@ -908,7 +908,7 @@ namespace pble
 
                 if ( strError.isEmpty() )
                 {
-                    if ( auto *pProgram = ProgramIn( StepValue ) )
+                    if ( auto pProgram = ProgramIn( StepValue ) )
                     {
                         if ( StepValue.bDefaultGameDirectory && pProgram->strWorkingDirectory.isEmpty() )
                             pProgram->strWorkingDirectory = Values.value( "exedir" );
@@ -917,22 +917,22 @@ namespace pble
                              std::holds_alternative<BuildLaunch_t>( StepValue.OperationValue ) && !StepValue.UsesProcessWindow() && !StepValue.bEnsureFile )
                             ConfigureGameLaunch( *pProgram, Profile );
                     }
-                    else if ( auto *pDirectory = std::get_if<BuildChangeDirectory_t>( &StepValue.OperationValue ) )
+                    else if ( auto pDirectory = std::get_if<BuildChangeDirectory_t>( &StepValue.OperationValue ) )
                     {
                         Expand( pDirectory->strPath, Values, strError );
                     }
-                    else if ( auto *pCopy = std::get_if<BuildCopy_t>( &StepValue.OperationValue ) )
+                    else if ( auto pCopy = std::get_if<BuildCopy_t>( &StepValue.OperationValue ) )
                     {
                         if ( Expand( pCopy->strSource, Values, strError ) && Expand( pCopy->strDestination, Values, strError ) &&
                              !Paths.strDestinationBSP.isEmpty() && pCopy->strDestination == ShortPaths.value( "target_bsp" ) )
                             pCopy->strDestination = Paths.strDestinationBSP;
                     }
-                    else if ( auto *pRename = std::get_if<BuildRename_t>( &StepValue.OperationValue ) )
+                    else if ( auto pRename = std::get_if<BuildRename_t>( &StepValue.OperationValue ) )
                     {
                         if ( Expand( pRename->strSource, Values, strError ) )
                             Expand( pRename->strDestination, Values, strError );
                     }
-                    else if ( auto *pCheck = std::get_if<BuildCheck_t>( &StepValue.OperationValue ) )
+                    else if ( auto pCheck = std::get_if<BuildCheck_t>( &StepValue.OperationValue ) )
                     {
                         Expand( pCheck->strPath, Values, strError );
                     }
@@ -960,7 +960,7 @@ namespace pble
 
         QHBoxLayout *FieldRow( QWidget *pParent, QLineEdit *pField )
         {
-            auto *pLayout = new QHBoxLayout( pParent );
+            auto pLayout = new QHBoxLayout( pParent );
             pLayout->setContentsMargins( 0, 0, 0, 0 );
             pLayout->addWidget( pField, 1 );
 
@@ -969,7 +969,7 @@ namespace pble
 
         QComboBox *VariablePicker( QWidget *pParent )
         {
-            auto *pPicker = new QComboBox( pParent );
+            auto pPicker = new QComboBox( pParent );
             pPicker->addItem( "Insert variable" );
 
             for ( const auto &strName : VariableNames() )
@@ -995,9 +995,9 @@ namespace pble
 
         QWidget *PathField( QLineEdit *pField )
         {
-            auto *pRow = new QWidget;
-            auto *pLayout = FieldRow( pRow, pField );
-            auto *pPicker = VariablePicker( pRow );
+            auto pRow = new QWidget;
+            auto pLayout = FieldRow( pRow, pField );
+            auto pPicker = VariablePicker( pRow );
             pLayout->addWidget( pPicker );
             ConnectPicker( pPicker, [pField]( const QString &strToken )
                            {
@@ -1017,8 +1017,8 @@ namespace pble
                 setWindowTitle( "Additional Command Settings" );
                 setObjectName( "BuildStepDialog" );
 
-                auto *pLayout = new QVBoxLayout( this );
-                auto *pSettings = new QFormLayout;
+                auto pLayout = new QVBoxLayout( this );
+                auto pSettings = new QFormLayout;
                 m_pName->setObjectName( "BuildStepName" );
                 m_pEnabled->setObjectName( "BuildStepEnabled" );
                 m_pAction->setObjectName( "BuildStepAction" );
@@ -1037,7 +1037,7 @@ namespace pble
                 pLayout->addWidget( m_pError );
                 m_pError->hide();
 
-                auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
+                auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
                 pLayout->addWidget( pButtons );
                 connect( pButtons, &QDialogButtonBox::accepted, this, [this]
                          {
@@ -1047,12 +1047,18 @@ namespace pble
                 connect( m_pAction, &QComboBox::currentIndexChanged, this, [this]( int iIndex )
                          {
                              const auto ActionValue = static_cast<Action>( iIndex );
-                             const int iPage = ActionValue == Action::Launch ? 0 : ActionValue == Action::Rename ? 2
-                                                                               : ActionValue == Action::Delete   ? 3
-                                                                                                                 : iIndex;
-                             m_pPages->setCurrentIndex( iPage );
+                             auto Page = ActionValue;
+
+                             if ( ActionValue == Action::Launch )
+                                 Page = Action::Program;
+                             else if ( ActionValue == Action::Rename )
+                                 Page = Action::Copy;
+                             else if ( ActionValue == Action::Delete )
+                                 Page = Action::Check;
+
+                             m_pPages->setCurrentIndex( static_cast<int>( Page ) );
                              m_pRequired->setVisible( ActionValue == Action::Check );
-                             m_pEncoding->setEnabled( iIndex != static_cast<int>( Action::Launch ) );
+                             m_pEncoding->setEnabled( ActionValue != Action::Launch );
                              m_pError->hide();
                          } );
 
@@ -1068,13 +1074,13 @@ namespace pble
         private:
             QWidget *ProgramPage()
             {
-                auto *pPage = new QWidget;
-                auto *pForm = new QFormLayout( pPage );
+                auto pPage = new QWidget;
+                auto pForm = new QFormLayout( pPage );
                 m_pExecutable->setObjectName( "BuildStepExecutable" );
 
-                auto *pCommandRow = new QWidget;
-                auto *pCommandLayout = FieldRow( pCommandRow, m_pExecutable );
-                auto *pCommands = new QComboBox;
+                auto pCommandRow = new QWidget;
+                auto pCommandLayout = FieldRow( pCommandRow, m_pExecutable );
+                auto pCommands = new QComboBox;
                 pCommands->setObjectName( "BuildExecutablePicker" );
                 pCommands->addItem( "Choose profile tool" );
                 pCommands->addItem( "CSG compiler", VariableToken( "csg" ) );
@@ -1088,7 +1094,7 @@ namespace pble
                                    m_pExecutable->setText( strToken );
                                } );
 
-                auto *pBrowse = new QPushButton( "Browse…" );
+                auto pBrowse = new QPushButton( "Browse…" );
                 pBrowse->setAutoDefault( false );
                 pCommandLayout->addWidget( pBrowse );
                 connect( pBrowse, &QPushButton::clicked, this, [this]
@@ -1104,16 +1110,16 @@ namespace pble
                 m_pArguments->setObjectName( "BuildStepArguments" );
                 m_pArguments->setToolTip( ARGUMENT_HINT );
 
-                auto *pArgumentsRow = new QWidget;
-                auto *pArgumentsLayout = FieldRow( pArgumentsRow, m_pArguments );
-                auto *pParameters = new QComboBox;
+                auto pArgumentsRow = new QWidget;
+                auto pArgumentsLayout = FieldRow( pArgumentsRow, m_pArguments );
+                auto pParameters = new QComboBox;
                 pParameters->setObjectName( "BuildParameterPicker" );
                 pParameters->addItem( "Insert parameter" );
 
                 for ( const auto pszFlag : { "-onlyents", "-fast", "-extra", "-hlbsp", "-wadpath", "+map" } )
                     pParameters->addItem( pszFlag, pszFlag );
 
-                auto *pVariables = VariablePicker( pArgumentsRow );
+                auto pVariables = VariablePicker( pArgumentsRow );
                 pVariables->addItem( "${game_args}", "${game_args}" );
                 pVariables->setItemData( pVariables->count() - 1, tr( "The mod and game arguments from Normal mode" ), Qt::ToolTipRole );
                 pVariables->setObjectName( "BuildArgumentVariables" );
@@ -1151,8 +1157,8 @@ namespace pble
 
             QWidget *DirectoryPage()
             {
-                auto *pPage = new QWidget;
-                auto *pForm = new QFormLayout( pPage );
+                auto pPage = new QWidget;
+                auto pForm = new QFormLayout( pPage );
                 m_pDirectory->setObjectName( "BuildStepDirectory" );
                 pForm->addRow( "Directory", PathField( m_pDirectory ) );
 
@@ -1161,8 +1167,8 @@ namespace pble
 
             QWidget *CopyPage()
             {
-                auto *pPage = new QWidget;
-                auto *pForm = new QFormLayout( pPage );
+                auto pPage = new QWidget;
+                auto pForm = new QFormLayout( pPage );
                 m_pSource->setObjectName( "BuildStepCopySource" );
                 m_pDestination->setObjectName( "BuildStepCopyDestination" );
                 pForm->addRow( "Source", PathField( m_pSource ) );
@@ -1173,8 +1179,8 @@ namespace pble
 
             QWidget *CheckPage()
             {
-                auto *pPage = new QWidget;
-                auto *pForm = new QFormLayout( pPage );
+                auto pPage = new QWidget;
+                auto pForm = new QFormLayout( pPage );
                 m_pCheck->setObjectName( "BuildStepCheckPath" );
                 m_pRequired->setObjectName( "BuildStepCheckRequired" );
                 m_pRequired->setChecked( true );
@@ -1380,11 +1386,11 @@ namespace pble
             explicit CNormalPanel( const NormalCompileOptions_t &Options )
                 : m_SavedArguments( Options.GameArguments )
             {
-                auto *pLayout = new QVBoxLayout( this );
+                auto pLayout = new QVBoxLayout( this );
                 pLayout->setContentsMargins( 0, 0, 0, 0 );
                 setMinimumWidth( 280 );
 
-                auto *pParameters = new QLabel( "&Additional game parameters:" );
+                auto pParameters = new QLabel( "&Additional game parameters:" );
                 pParameters->setBuddy( m_pArguments );
                 pLayout->addWidget( pParameters );
                 pLayout->addWidget( m_pArguments );
@@ -1392,18 +1398,18 @@ namespace pble
                 m_pArguments->setText( FormatArguments( Options.GameArguments ) );
                 m_pArguments->setToolTip( ARGUMENT_HINT );
 
-                auto *pStages = new QGridLayout;
+                auto pStages = new QGridLayout;
                 const auto fnAddStage = [&]( QString strTitle, QString strName, int iRow, int iColumn, int iSelected,
                                              std::initializer_list<std::pair<QString, int>> Choices, QButtonGroup &Group )
                 {
-                    auto *pBox = new QGroupBox( strTitle );
+                    auto pBox = new QGroupBox( strTitle );
                     pBox->setObjectName( strName );
 
-                    auto *pButtons = new QVBoxLayout( pBox );
+                    auto pButtons = new QVBoxLayout( pBox );
 
                     for ( const auto &[strLabel, iID] : Choices )
                     {
-                        auto *pButton = new QRadioButton( strLabel );
+                        auto pButton = new QRadioButton( strLabel );
                         pButtons->addWidget( pButton );
                         Group.addButton( pButton, iID );
                         pButton->setChecked( iID == iSelected );
@@ -1417,8 +1423,8 @@ namespace pble
 
                 fnAddStage( "Run &CSG", "BuildNormalCsg", 0, 0, int( Options.CSG ),
                             { { "No", int( CompileCSGMode::Skip ) }, { "Normal", int( CompileCSGMode::Full ) }, { "Entities only", int( CompileCSGMode::EntitiesOnly ) } }, m_CSG );
-                auto *pBSPBox = fnAddStage( "Run &BSP", "BuildNormalBsp", 0, 1, Options.bBSP,
-                                            { { "No", 0 }, { "Normal", 1 } }, m_BSP );
+                auto pBSPBox = fnAddStage( "Run &BSP", "BuildNormalBsp", 0, 1, Options.bBSP,
+                                           { { "No", 0 }, { "Normal", 1 } }, m_BSP );
                 fnAddStage( "Run &VIS", "BuildNormalVis", 1, 0, int( Options.VIS ),
                             { { "No", int( CompileVISMode::Skip ) }, { "Normal", int( CompileVISMode::Normal ) }, { "Fast", int( CompileVISMode::Fast ) } }, m_VIS );
                 fnAddStage( "Run &RAD", "BuildNormalRad", 1, 1, int( Options.RAD ),
@@ -1465,7 +1471,7 @@ namespace pble
 
         QPushButton *NamedButton( const QString &strText, const QString &strName )
         {
-            auto *pButton = new QPushButton( strText );
+            auto pButton = new QPushButton( strText );
             pButton->setObjectName( strName );
             pButton->setAutoDefault( false );
 
@@ -1480,10 +1486,10 @@ namespace pble
             {
                 setObjectName( "BuildConfigurationDialog" );
                 setWindowTitle( "Run Map Configurations" );
-                auto *pLayout = new CDialogUnitLayout( *this, { 181, 114 } );
+                auto pLayout = new CDialogUnitLayout( *this, { 181, 114 } );
                 m_pList->setObjectName( "BuildConfigurationList" );
-                auto *pAdd = NamedButton( "&New", "BuildAddSequence" );
-                auto *pClose = NamedButton( "&Close", "BuildCloseConfigurations" );
+                auto pAdd = NamedButton( "&New", "BuildAddSequence" );
+                auto pClose = NamedButton( "&Close", "BuildCloseConfigurations" );
                 pLayout->Place( m_pList, { 7, 7, 108, 100 }, { 0, 1, 0, 1 } );
                 pLayout->Place( pAdd, { 124, 7, 50, 14 }, { 1, 1 } );
                 pLayout->Place( m_pRemove, { 124, 24, 50, 14 }, { 1, 1 } );
@@ -1496,7 +1502,7 @@ namespace pble
 
                 connect( m_pList, &QListWidget::currentRowChanged, this, [this]( int iRow )
                          {
-                             for ( auto *pControl : { m_pRemove, m_pRename, m_pCopy } )
+                             for ( auto pControl : { m_pRemove, m_pRename, m_pCopy } )
                                  pControl->setEnabled( iRow >= 0 );
                          } );
                 connect( pAdd, &QPushButton::clicked, this, [this]
@@ -1525,7 +1531,7 @@ namespace pble
                 pClose->setDefault( true );
                 m_pList->setCurrentRow( iSelected );
 
-                for ( auto *pControl : { m_pRemove, m_pRename, m_pCopy } )
+                for ( auto pControl : { m_pRemove, m_pRename, m_pCopy } )
                     pControl->setEnabled( iSelected >= 0 );
 
                 ApplyDialogStyle( *this );
@@ -1610,17 +1616,17 @@ namespace pble
             CExpertPanel( QList<CompileSequence_t> Sequences, qsizetype iSelected )
                 : m_Sequences( std::move( Sequences ) )
             {
-                auto *pLayout = new CDialogUnitLayout( *this, { 360, 161 } );
-                auto *pEdit = NamedButton( "&Edit", "BuildEditConfigurations" );
+                auto pLayout = new CDialogUnitLayout( *this, { 360, 161 } );
+                auto pEdit = NamedButton( "&Edit", "BuildEditConfigurations" );
                 m_pSequencesBox->setObjectName( "BuildSequences" );
                 m_pSequencesBox->setSizeAdjustPolicy( QComboBox::AdjustToMinimumContentsLengthWithIcon );
 
-                auto *pConfigurations = new QLabel( "&Configurations:" );
+                auto pConfigurations = new QLabel( "&Configurations:" );
                 pConfigurations->setBuddy( m_pSequencesBox );
                 m_pSteps->setObjectName( "BuildSteps" );
                 m_pSteps->setHorizontalScrollMode( QAbstractItemView::ScrollPerPixel );
 
-                auto *pCommands = new QLabel( "Compile/run co&mmands:" );
+                auto pCommands = new QLabel( "Compile/run co&mmands:" );
                 pCommands->setBuddy( m_pSteps );
                 m_pVisible->setObjectName( "BuildExpertVisibleOnly" );
                 pLayout->Place( pConfigurations, { 7, 7, 129, 8 } );
@@ -1650,7 +1656,7 @@ namespace pble
                          } );
                 connect( m_pVisible, &QCheckBox::toggled, this, [this]( bool bVisible )
                          {
-                             if ( auto *pSequence = CurrentSequence() )
+                             if ( auto pSequence = CurrentSequence() )
                                  pSequence->bVisibleOnly = bVisible;
                          } );
                 connect( m_pSteps, &QListWidget::currentRowChanged, this, [this]
@@ -1659,14 +1665,14 @@ namespace pble
                          } );
                 connect( m_pSteps, &QListWidget::itemChanged, this, [this]( QListWidgetItem *pItem )
                          {
-                             if ( auto *pSequence = CurrentSequence() )
+                             if ( auto pSequence = CurrentSequence() )
                                  pSequence->Steps[m_pSteps->row( pItem )].bEnabled = pItem->checkState() == Qt::Checked;
 
                              UpdateToggle();
                          } );
                 connect( m_pToggle, &QPushButton::clicked, this, [this]
                          {
-                             auto *pSequence = CurrentSequence();
+                             auto pSequence = CurrentSequence();
 
                              if ( !pSequence )
                                  return;
@@ -1680,7 +1686,7 @@ namespace pble
                          } );
                 connect( m_pAdd, &QPushButton::clicked, this, [this]
                          {
-                             if ( auto *pSequence = CurrentSequence() )
+                             if ( auto pSequence = CurrentSequence() )
                              {
                                  BuildStep_t StepValue;
                                  StepValue.bLongFilenames = false;
@@ -1694,7 +1700,7 @@ namespace pble
                          {
                              const int iRow = m_pSteps->currentRow();
 
-                             if ( auto *pSequence = CurrentSequence(); pSequence && iRow >= 0 )
+                             if ( auto pSequence = CurrentSequence(); pSequence && iRow >= 0 )
                              {
                                  pSequence->Steps.removeAt( iRow );
                                  ReloadSteps( iRow );
@@ -1714,7 +1720,7 @@ namespace pble
                 m_pAdvanced->setObjectName( "BuildAdditionalSettings" );
                 connect( m_pAdvanced, &QAction::triggered, this, [this]
                          {
-                             if ( auto *pStep = CurrentStep() )
+                             if ( auto pStep = CurrentStep() )
                              {
                                  CStepDialog Dialog( *this, *pStep );
 
@@ -1743,12 +1749,12 @@ namespace pble
             void BuildProperties()
             {
                 m_pProperties->setObjectName( "BuildCommandProperties" );
-                auto *pLayout = new CDialogUnitLayout( *m_pProperties, { 153, 146 } );
+                auto pLayout = new CDialogUnitLayout( *m_pProperties, { 153, 146 } );
 
-                auto *pCommandLabel = new QLabel( "&Command:" );
+                auto pCommandLabel = new QLabel( "&Command:" );
                 pCommandLabel->setBuddy( m_pCommand );
 
-                auto *pParameterLabel = new QLabel( "&Parameters:" );
+                auto pParameterLabel = new QLabel( "&Parameters:" );
                 pParameterLabel->setBuddy( m_pParameters );
                 m_pCommand->setObjectName( "BuildStepExecutable" );
                 m_pParameters->setObjectName( "BuildStepParameters" );
@@ -1777,7 +1783,7 @@ namespace pble
                          } );
                 connect( m_pParameters, &QPlainTextEdit::textChanged, this, [this]
                          {
-                             if ( auto *pStep = EditingStep() )
+                             if ( auto pStep = EditingStep() )
                              {
                                  pStep->ParameterText = m_pParameters->toPlainText();
                                  ReadParameters( *pStep );
@@ -1786,31 +1792,31 @@ namespace pble
                          } );
                 connect( m_pLongNames, &QCheckBox::toggled, this, [this]( bool bEnabled )
                          {
-                             if ( auto *pStep = EditingStep() )
+                             if ( auto pStep = EditingStep() )
                                  pStep->bLongFilenames = bEnabled;
                          } );
                 connect( m_pEnsureFile, &QCheckBox::toggled, this, [this]( bool bEnabled )
                          {
-                             if ( auto *pStep = EditingStep() )
+                             if ( auto pStep = EditingStep() )
                                  pStep->bEnsureFile = bEnabled;
 
                              m_pPostFile->setEnabled( bEnabled );
                          } );
                 connect( m_pPostFile, &QLineEdit::textChanged, this, [this]( const QString &strText )
                          {
-                             if ( auto *pStep = EditingStep() )
+                             if ( auto pStep = EditingStep() )
                                  pStep->strPostFile = strText;
                          } );
                 connect( m_pProcessWindow, &QCheckBox::toggled, this, [this]( bool bEnabled )
                          {
-                             if ( auto *pStep = EditingStep() )
+                             if ( auto pStep = EditingStep() )
                                  pStep->UseProcessWindow = bEnabled;
                          } );
             }
 
             void BuildMenus()
             {
-                auto *pCommands = new QMenu( m_pCmds );
+                auto pCommands = new QMenu( m_pCmds );
                 pCommands->setObjectName( "BuildCommandsMenu" );
                 pCommands->addAction( "Executable", this, [this]
                                       {
@@ -1842,7 +1848,7 @@ namespace pble
                              pCommands->popup( m_pCmds->mapToGlobal( QPoint( 0, m_pCmds->height() ) ) );
                          } );
 
-                auto *pParameters = new QMenu( m_pParms );
+                auto pParameters = new QMenu( m_pParms );
                 pParameters->setObjectName( "BuildParametersMenu" );
                 const auto fnAddParameter = [&]( const QString &strLabel, const QString &strValue )
                 {
@@ -1876,7 +1882,7 @@ namespace pble
 
             BuildStep_t *CurrentStep()
             {
-                auto *pSequence = CurrentSequence();
+                auto pSequence = CurrentSequence();
                 const int iRow = m_pSteps->currentRow();
 
                 return pSequence && iRow >= 0 && iRow < pSequence->Steps.size() ? &pSequence->Steps[iRow] : nullptr;
@@ -1912,7 +1918,7 @@ namespace pble
                 const QSignalBlocker StepBlock( m_pSteps );
                 const QSignalBlocker VisibleBlock( m_pVisible );
                 m_pSteps->clear();
-                auto *pSequence = CurrentSequence();
+                auto pSequence = CurrentSequence();
                 m_pVisible->setChecked( pSequence && pSequence->bVisibleOnly );
                 m_pVisible->setEnabled( pSequence != nullptr );
                 m_pAdd->setEnabled( pSequence != nullptr );
@@ -1921,7 +1927,7 @@ namespace pble
                 {
                     for ( const auto &StepValue : pSequence->Steps )
                     {
-                        auto *pItem = new QListWidgetItem( RowText( StepValue ), m_pSteps );
+                        auto pItem = new QListWidgetItem( RowText( StepValue ), m_pSteps );
                         pItem->setToolTip( StepValue.strName );
                         pItem->setCheckState( StepValue.bEnabled ? Qt::Checked : Qt::Unchecked );
                     }
@@ -1978,7 +1984,7 @@ namespace pble
 
             void EditCommand( const QString &strText )
             {
-                auto *pStep = EditingStep();
+                auto pStep = EditingStep();
 
                 if ( !pStep )
                     return;
@@ -2023,7 +2029,7 @@ namespace pble
 
             void MoveStep( int iOffset )
             {
-                auto *pSequence = CurrentSequence();
+                auto pSequence = CurrentSequence();
                 const int iRow = m_pSteps->currentRow();
 
                 if ( !pSequence || iRow < 0 || iRow + iOffset < 0 || iRow + iOffset >= m_pSteps->count() )
@@ -2083,9 +2089,9 @@ namespace pble
                 if ( !Fields.contains( "longFilenames" ) && Command.strName == "Launch game" &&
                      ( Sequence.strName == "Default" || Sequence.strName == "Fast" || Sequence.strName == "Final" ) )
                 {
-                    if ( auto *pLaunch = std::get_if<BuildLaunch_t>( &Command.OperationValue ); pLaunch &&
-                                                                                                pLaunch->Program.strExecutable == "${game_exe}" && pLaunch->Program.strWorkingDirectory == "${game_dir}" &&
-                                                                                                pLaunch->Program.Arguments == QStringList{ "${game_args}", "+map", "${map_name}" } )
+                    if ( auto pLaunch = std::get_if<BuildLaunch_t>( &Command.OperationValue ); pLaunch &&
+                                                                                               pLaunch->Program.strExecutable == "${game_exe}" && pLaunch->Program.strWorkingDirectory == "${game_dir}" &&
+                                                                                               pLaunch->Program.Arguments == QStringList{ "${game_args}", "+map", "${map_name}" } )
                     {
                         pLaunch->Program.strWorkingDirectory.clear();
                         Command.bDefaultGameDirectory = true;
@@ -2262,24 +2268,24 @@ namespace pble
         QDialog Dialog( &Parent );
         Dialog.setObjectName( "BuildOptionsDialog" );
 
-        auto *pLayout = new QVBoxLayout( &Dialog );
-        auto *pNormal = new CNormalPanel( Options.Normal );
-        auto *pExpert = new CExpertPanel( Options.Sequences, Options.iSelectedSequence );
+        auto pLayout = new QVBoxLayout( &Dialog );
+        auto pNormal = new CNormalPanel( Options.Normal );
+        auto pExpert = new CExpertPanel( Options.Sequences, Options.iSelectedSequence );
         pLayout->addWidget( pNormal, 1 );
         pLayout->addWidget( pExpert, 1 );
 
-        auto *pError = new QLabel;
+        auto pError = new QLabel;
         pError->setWordWrap( true );
         pLayout->addWidget( pError );
         pError->hide();
 
-        auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
+        auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
 
-        auto *pChangeMode = new QPushButton;
+        auto pChangeMode = new QPushButton;
         pChangeMode->setAutoDefault( false );
         pChangeMode->setObjectName( "BuildOptionsMode" );
 
-        auto *pFooter = new QHBoxLayout;
+        auto pFooter = new QHBoxLayout;
         pFooter->addWidget( pChangeMode );
         pFooter->addStretch();
         pFooter->addWidget( pButtons );
@@ -2288,7 +2294,7 @@ namespace pble
         auto Mode = Options.Mode;
         const auto NormalMargins = pLayout->contentsMargins();
         const auto iNormalSpacing = pLayout->spacing();
-        auto *pButtonLayout = qobject_cast<QBoxLayout *>( pButtons->layout() );
+        auto pButtonLayout = qobject_cast<QBoxLayout *>( pButtons->layout() );
         const int iNormalButtonSpacing = pButtonLayout ? pButtonLayout->spacing() : 0;
         const auto fnShowMode = [&]
         {
@@ -2304,7 +2310,7 @@ namespace pble
             pLayout->setSpacing( bNormalMode ? iNormalSpacing : 0 );
             pFooter->setContentsMargins( bNormalMode ? QMargins{} : QMargins( U.X( 7 ), U.Y( 6 ), U.X( 8 ), U.Y( 7 ) ) );
 
-            for ( auto *pControl : { pChangeMode, pButtons->button( QDialogButtonBox::Ok ), pButtons->button( QDialogButtonBox::Cancel ) } )
+            for ( auto pControl : { pChangeMode, pButtons->button( QDialogButtonBox::Ok ), pButtons->button( QDialogButtonBox::Cancel ) } )
             {
                 if ( bNormalMode )
                 {

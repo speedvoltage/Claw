@@ -140,7 +140,7 @@ namespace pble
 
         void AddButtons( QDialog &Dialog, QVBoxLayout &Layout )
         {
-            auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
+            auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
             QObject::connect( pButtons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );
             QObject::connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
             Layout.addWidget( pButtons );
@@ -148,7 +148,7 @@ namespace pble
 
         QDoubleSpinBox *AxisValue( const QString &strName )
         {
-            auto *pValue = new DecimalField;
+            auto pValue = new DecimalField;
             pValue->setObjectName( strName );
             pValue->setDecimals( 6 );
             pValue->setRange( -1000000000, 1000000000 );
@@ -172,22 +172,22 @@ namespace pble
             QDialog Dialog( pParent );
             Dialog.setWindowTitle( "Paste Special" );
             QVBoxLayout Layout( &Dialog );
-            auto *pForm = new QFormLayout;
+            auto pForm = new QFormLayout;
             Layout.addLayout( pForm );
 
-            auto *pCopies = new IntegerField;
+            auto pCopies = new IntegerField;
             pCopies->setObjectName( "PasteCopies" );
             pCopies->setRange( 1, 16384 );
             pForm->addRow( "Number of copies", pCopies );
 
-            auto *pOriginal = new QCheckBox( "Start at center of original" );
+            auto pOriginal = new QCheckBox( "Start at center of original" );
             pOriginal->setChecked( true );
             pForm->addRow( pOriginal );
 
-            auto *pGroup = new QCheckBox( "Group copies" );
+            auto pGroup = new QCheckBox( "Group copies" );
             pForm->addRow( pGroup );
 
-            auto *pAxes = new QGridLayout;
+            auto pAxes = new QGridLayout;
             Layout.addLayout( pAxes );
             pAxes->addWidget( new QLabel( "Offset per copy" ), 0, 1 );
             pAxes->addWidget( new QLabel( "Rotation per copy (°)" ), 0, 3 );
@@ -203,7 +203,7 @@ namespace pble
                 Offsets[iLoopIndex] = AxisValue( "PasteOffset" + strAxis );
                 Angles[iLoopIndex] = AxisValue( "PasteRotation" + strAxis );
 
-                auto *pExtent = new QPushButton( "Use " + strAxis + " extent" );
+                auto pExtent = new QPushButton( "Use " + strAxis + " extent" );
                 pExtent->setAutoDefault( false );
                 QObject::connect( pExtent, &QPushButton::clicked, &Dialog, [pValue = Offsets[iLoopIndex], dblDistance = Extents[iLoopIndex]]
                                   {
@@ -325,7 +325,7 @@ namespace pble
                                       NumericTransform( W );
                                   } );
 
-        auto *pAlign = pMenu->addMenu( "Align Objects" );
+        auto pAlign = pMenu->addMenu( "Align Objects" );
         auto fnAddAlign = [this, pAlign]( const char *pszName, bool bHorizontal, bool bMaximum )
         {
             m_AlignmentActions.append( MapAction( pAlign, pszName, {}, [this, bHorizontal, bMaximum]( CMapWindow &W )
@@ -338,7 +338,7 @@ namespace pble
         fnAddAlign( "Right", true, true );
         fnAddAlign( "Top", false, true );
         fnAddAlign( "Bottom", false, false );
-        auto *pFlips = pMenu->addMenu( "Flip Objects" );
+        auto pFlips = pMenu->addMenu( "Flip Objects" );
         auto fnFlip = []( CMapWindow &W, bool bHorizontal )
         {
             const auto &View = W.Views()->ActiveState();
@@ -353,16 +353,16 @@ namespace pble
             Editing.TransformSelection( BrushTransform_t::Scaling( vecFactors, Editing.CustomPivot().value_or( ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5 ) ) );
         };
 
-        auto *pHorizontal = MapAction( pFlips, "Flip Horizontally", QKeySequence( "Ctrl+L" ),
-                                       [fnFlip]( CMapWindow &W )
-                                       {
-                                           fnFlip( W, true );
-                                       } );
-        auto *pVertical = MapAction( pFlips, "Flip Vertically", QKeySequence( "Ctrl+I" ),
-                                     [fnFlip]( CMapWindow &W )
-                                     {
-                                         fnFlip( W, false );
-                                     } );
+        auto pHorizontal = MapAction( pFlips, "Flip Horizontally", QKeySequence( "Ctrl+L" ),
+                                      [fnFlip]( CMapWindow &W )
+                                      {
+                                          fnFlip( W, true );
+                                      } );
+        auto pVertical = MapAction( pFlips, "Flip Vertically", QKeySequence( "Ctrl+I" ),
+                                    [fnFlip]( CMapWindow &W )
+                                    {
+                                        fnFlip( W, false );
+                                    } );
         m_PlanarActions.append( { pHorizontal, pVertical } );
     }
 
@@ -404,7 +404,7 @@ namespace pble
                 PrefabBytes = QByteArray::fromStdString( *pBytes );
         }
 
-        auto *pMime = new QMimeData;
+        auto pMime = new QMimeData;
 
         if ( BrushBytes )
             pMime->setData( BRUSH_CLIPBOARD_FORMAT, *BrushBytes );
@@ -470,7 +470,7 @@ namespace pble
             else
             {
                 auto Decoded = ReadPrefabLibrary( strInput );
-                auto *pObjects = std::get_if<PrefabLibrary_t>( &Decoded );
+                auto pObjects = std::get_if<PrefabLibrary_t>( &Decoded );
 
                 if ( !pObjects || pObjects->Entries.size() != 1 )
                 {
@@ -587,10 +587,10 @@ namespace pble
         QDialog Dialog( this );
         Dialog.setWindowTitle( "Transform" );
         QVBoxLayout Layout( &Dialog );
-        auto *pForm = new QFormLayout;
+        auto pForm = new QFormLayout;
         Layout.addLayout( pForm );
 
-        auto *pMode = new QComboBox;
+        auto pMode = new QComboBox;
         pMode->setObjectName( "TransformMode" );
         pMode->addItems( { "Move", "Rotate", "Scale" } );
         pForm->addRow( "Transformation", pMode );
@@ -605,7 +605,7 @@ namespace pble
 
         connect( pMode, &QComboBox::currentIndexChanged, &Dialog, [Values]( int iIndex )
                  {
-                     for ( auto *pValue : Values )
+                     for ( auto pValue : Values )
                          pValue->setValue( iIndex == 2 ? 1 : 0 );
                  } );
 

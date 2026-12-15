@@ -122,7 +122,7 @@ namespace pble
             for ( const auto &strCategory : Paths )
             {
                 QString strPath;
-                auto *pParent = pRoot;
+                auto pParent = pRoot;
 
                 for ( const auto &strPart : strCategory.split( '/' ) )
                 {
@@ -181,7 +181,7 @@ namespace pble
 
         if ( !Paths.isEmpty() )
         {
-            auto *pRoot = new QTreeWidgetItem( &Tree, { QObject::tr( "Auto" ) } );
+            auto pRoot = new QTreeWidgetItem( &Tree, { QObject::tr( "Auto" ) } );
             pRoot->setFlags( Qt::NoItemFlags );
             AddCategoryTree( pRoot, Paths, false );
             Tree.expandRecursively( Tree.indexFromItem( pRoot ) );
@@ -192,7 +192,7 @@ namespace pble
     {
         const auto fnRecordExpansion = [this]( QTreeWidgetItem *pItem, bool bCollapsed )
         {
-            auto *pWindow = CurrentMapWindow();
+            auto pWindow = CurrentMapWindow();
 
             if ( !pWindow || !pItem->childCount() )
                 return;
@@ -217,7 +217,7 @@ namespace pble
                  } );
         connect( m_pAutoFilters, &QTreeWidget::itemChanged, this, [this]( QTreeWidgetItem *pItem )
                  {
-                     auto *pWindow = CurrentMapWindow();
+                     auto pWindow = CurrentMapWindow();
 
                      if ( !pWindow )
                          return;

@@ -34,7 +34,7 @@ namespace pble
         CEntityPicker( QWidget &Source, QStatusBar &Status, const QList<CMapWindow *> &Windows, std::function<void( EntityId )> fnPicked )
             : QObject( &Source ), m_pMap( Windows.first()->Map() ), m_pStatus( &Status ), m_fnPicked( std::move( fnPicked ) )
         {
-            for ( auto *pWindow : Windows )
+            for ( auto pWindow : Windows )
                 AddView( pWindow->Views() );
 
             // Peter: Native file dialogs bypass Qt's cursor and mouse routing when opened by a shortcut.
@@ -67,7 +67,7 @@ namespace pble
 
             if ( Type == QEvent::Show )
             {
-                if ( auto *pWindow = dynamic_cast<CMapWindow *>( pReceiver ); pWindow && pWindow->Map() == m_pMap )
+                if ( auto pWindow = dynamic_cast<CMapWindow *>( pReceiver ); pWindow && pWindow->Map() == m_pMap )
                     AddView( pWindow->Views() );
 
                 return false;
@@ -365,36 +365,36 @@ namespace pble
 
     void CMainWindow::InitializeEntityCommands( QMenu *pEditMenu, QMenu *pToolsMenu )
     {
-        auto *pColors = MapAction( pEditMenu, tr( "Choose Entity Color" ), QKeySequence( "C" ), [this]( CMapWindow &Window )
-                                   {
-                                       const auto pMap = Window.Map();
-                                       auto IDs = pMap->PointSelection;
+        auto pColors = MapAction( pEditMenu, tr( "Choose Entity Color" ), QKeySequence( "C" ), [this]( CMapWindow &Window )
+                                  {
+                                      const auto pMap = Window.Map();
+                                      auto IDs = pMap->PointSelection;
 
-                                       for ( const auto Brush : pMap->Editing.GetSelection() )
-                                           if ( auto Owner = pMap->Document.OwnerOf( Brush ) )
-                                               IDs.insert( *Owner );
+                                      for ( const auto Brush : pMap->Editing.GetSelection() )
+                                          if ( auto Owner = pMap->Document.OwnerOf( Brush ) )
+                                              IDs.insert( *Owner );
 
-                                       std::map<EntityId, FGDProperty_t> Fields;
+                                      std::map<EntityId, FGDProperty_t> Fields;
 
-                                       for ( auto ID : IDs )
-                                       {
-                                           const auto *pEntity = pMap->Document.FindEntity( ID );
+                                      for ( auto ID : IDs )
+                                      {
+                                          const auto *pEntity = pMap->Document.FindEntity( ID );
 
-                                           if ( !pEntity )
-                                               continue;
+                                          if ( !pEntity )
+                                              continue;
 
-                                           if ( const auto *pField = PreferredEntityColor( EntityClass( *pMap, pEntity->strClassName ) ) )
-                                               Fields.emplace( ID, *pField );
-                                           else if ( pEntity->strClassName == "light" || pEntity->strClassName.starts_with( "light_" ) )
-                                               Fields.emplace( ID, FGDProperty_t{ "_light", "color255", "Light", "255 255 255 200" } );
-                                           else if ( pEntity->strClassName.starts_with( "prop_" ) || !PropertyValue( *pEntity, "model" ).empty() ||
-                                                     !PropertyValue( *pEntity, "rendercolor" ).empty() )
-                                               Fields.emplace( ID, FGDProperty_t{ "rendercolor", "color255", "FX Color", "255 255 255" } );
-                                       }
+                                          if ( const auto *pField = PreferredEntityColor( EntityClass( *pMap, pEntity->strClassName ) ) )
+                                              Fields.emplace( ID, *pField );
+                                          else if ( pEntity->strClassName == "light" || pEntity->strClassName.starts_with( "light_" ) )
+                                              Fields.emplace( ID, FGDProperty_t{ "_light", "color255", "Light", "255 255 255 200" } );
+                                          else if ( pEntity->strClassName.starts_with( "prop_" ) || !PropertyValue( *pEntity, "model" ).empty() ||
+                                                    !PropertyValue( *pEntity, "rendercolor" ).empty() )
+                                              Fields.emplace( ID, FGDProperty_t{ "rendercolor", "color255", "FX Color", "255 255 255" } );
+                                      }
 
-                                       if ( const auto Edit = EditEntityColors( *this, pMap->Document, Fields ) )
-                                           RefreshDocument( pMap->Document, *Edit );
-                                   } );
+                                      if ( const auto Edit = EditEntityColors( *this, pMap->Document, Fields ) )
+                                          RefreshDocument( pMap->Document, *Edit );
+                                  } );
 
         pColors->setObjectName( "ChooseEntityColor" );
         m_pObjectProperties = MapAction( pEditMenu, "Object Properties...", {},
@@ -522,7 +522,7 @@ namespace pble
 
         Map.pBrushEntityColors = std::make_shared<const BrushEntityColors>( std::move( Colors ) );
 
-        for ( auto *pWindow : Windows( &Map ) )
+        for ( auto pWindow : Windows( &Map ) )
             pWindow->Views()->SetBrushEntityColors( Map.pBrushEntityColors );
     }
 
@@ -787,7 +787,7 @@ namespace pble
 
         Map.pPointDisplay = std::move( pDisplay );
 
-        for ( auto *pWindow : Windows( &Map ) )
+        for ( auto pWindow : Windows( &Map ) )
         {
             pWindow->Views()->SetPointEntities( Map.pPointDisplay );
             pWindow->Views()->SetEntityPlacement( Map.EntityDraft );
@@ -811,7 +811,7 @@ namespace pble
 
         Map.EntityDraft = vecPoint;
 
-        for ( auto *pWindow : Windows( &Map ) )
+        for ( auto pWindow : Windows( &Map ) )
             pWindow->Views()->SetEntityPlacement( vecPoint );
     }
 
@@ -928,7 +928,7 @@ namespace pble
 
         Map.EntityDraft.reset();
 
-        for ( auto *pWindow : Windows( &Map ) )
+        for ( auto pWindow : Windows( &Map ) )
             pWindow->Views()->SetEntityPlacement( {} );
     }
 
@@ -976,7 +976,7 @@ namespace pble
         if ( m_Options.bMultipleObjectProperties )
             return *this;
 
-        auto *pHost = SelectionInspector( *this );
+        auto pHost = SelectionInspector( *this );
 
         if ( !pHost )
             pHost = new CObjectInspectorHost( *this );
@@ -993,12 +993,12 @@ namespace pble
         if ( m_Options.bMultipleObjectProperties )
             return;
 
-        auto *pHost = SelectionInspector( *this );
+        auto pHost = SelectionInspector( *this );
 
         if ( !pHost )
             return;
 
-        auto *pWindow = CurrentMapWindow();
+        auto pWindow = CurrentMapWindow();
 
         if ( pWindow && pWindow->Map()->Editing.PointerDown() )
         {
@@ -1076,8 +1076,8 @@ namespace pble
                                                  if ( IDs.empty() || Open.isEmpty() )
                                                      return;
 
-                                                 auto *pCurrent = CurrentMapWindow();
-                                                 auto *pWindow = pCurrent && pCurrent->Map() == pMap ? pCurrent : Open.front();
+                                                 auto pCurrent = CurrentMapWindow();
+                                                 auto pWindow = pCurrent && pCurrent->Map() == pMap ? pCurrent : Open.front();
                                                  m_pArea->setActiveSubWindow( pWindow );
                                                  std::set<ObjectID_t> Solids;
                                                  std::set<EntityId> Points;
@@ -1105,7 +1105,7 @@ namespace pble
                                                          const auto vecMidpoint = ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5;
                                                          const auto vecDelta = Bounds->vecMaxs - Bounds->vecMins;
 
-                                                         for ( auto *pView : Open )
+                                                         for ( auto pView : Open )
                                                          {
                                                              const auto vecDirection = pView->Views()->ActiveState().CameraForward();
                                                              const auto vecBack = Vec3{ vecDirection.x(), vecDirection.y(), vecDirection.z() } * std::max( 64.0, std::hypot( vecDelta.dblX, vecDelta.dblY, vecDelta.dblZ ) );
@@ -1186,7 +1186,7 @@ namespace pble
             Picker.setComboBoxItems( OwnerNames );
             Picker.setComboBoxEditable( false );
 
-            auto *pChoices = Picker.findChild<QComboBox *>();
+            auto pChoices = Picker.findChild<QComboBox *>();
             pChoices->setObjectName( "BrushEntityOwner" );
             ApplyDialogStyle( Picker );
 

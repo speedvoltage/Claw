@@ -166,8 +166,8 @@ namespace pble
         std::optional<bool> LimitedExport( QWidget &Parent, const QString &strTitle, const QString &strAllLabel )
         {
             QMessageBox Dialog( QMessageBox::Question, strTitle, "Choose which geometry to export.", QMessageBox::Cancel, &Parent );
-            auto *pAll = Dialog.addButton( strAllLabel, QMessageBox::AcceptRole );
-            auto *pLimited = Dialog.addButton( "Visible Only", QMessageBox::AcceptRole );
+            auto pAll = Dialog.addButton( strAllLabel, QMessageBox::AcceptRole );
+            auto pLimited = Dialog.addButton( "Visible Only", QMessageBox::AcceptRole );
             Dialog.setDefaultButton( pAll );
             Dialog.exec();
 
@@ -205,7 +205,7 @@ namespace pble
 
     void CMainWindow::InitializeFileCommands( QMenu *pMenu )
     {
-        auto *pOpen = pMenu->addAction( "&Open..." );
+        auto pOpen = pMenu->addAction( "&Open..." );
         pOpen->setShortcuts( QKeySequence::Open );
         connect( pOpen, &QAction::triggered, this, [this]
                  {
@@ -261,7 +261,7 @@ namespace pble
 
         const auto strFilePath = AbsoluteMapPath( strPath );
 
-        for ( auto *pWindow : Windows() )
+        for ( auto pWindow : Windows() )
         {
             if ( pWindow->Map()->strFilePath == strFilePath )
             {
@@ -387,14 +387,14 @@ namespace pble
         const auto Display = DisplayMode( iMode ) == DisplayMode::LightingPreview ? DisplayMode::Textured : DisplayMode( iMode );
         Map.LastCameraView = CameraView{ *Pose, Display, dblHalfWidth, *Perspective };
 
-        for ( auto *pWindow : Windows( &Map ) )
+        for ( auto pWindow : Windows( &Map ) )
             pWindow->Views()->RestoreCameraView( *Map.LastCameraView );
     }
 
     void CMainWindow::CenterOpenedMap( OpenMap_t &Map )
     {
         if ( const auto Center = MapCenter( MapRenderBounds( Map ) ) )
-            for ( auto *pWindow : Windows( &Map ) )
+            for ( auto pWindow : Windows( &Map ) )
                 pWindow->Views()->CenterOrthographic( *Center );
     }
 
@@ -508,7 +508,7 @@ namespace pble
 
         pMap->strTitle = QFileInfo( strPath ).fileName();
 
-        for ( auto *pWindow : Windows( pMap.get() ) )
+        for ( auto pWindow : Windows( pMap.get() ) )
         {
             pWindow->setWindowTitle( pMap->strTitle + "[*]" );
             pWindow->setWindowModified( pMap->Document.IsModified() );

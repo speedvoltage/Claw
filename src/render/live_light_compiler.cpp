@@ -217,10 +217,10 @@ namespace pble
         {
             for ( auto &Obj : Objects )
             {
-                if ( auto *pGroup = std::get_if<MapGroup_t>( &Obj.Data ) )
+                if ( auto pGroup = std::get_if<MapGroup_t>( &Obj.Data ) )
                     NormalizeLights( pGroup->Objects, Origins );
 
-                auto *pEntity = std::get_if<MapEntity_t>( &Obj.Data );
+                auto pEntity = std::get_if<MapEntity_t>( &Obj.Data );
 
                 if ( !pEntity || !pEntity->IsPoint() )
                     continue;

@@ -232,11 +232,11 @@ namespace pble
                     m_Style.polish( PaletteValue );
                 }
 
-                for ( auto *pWidget : QApplication::allWidgets() )
+                for ( auto pWidget : QApplication::allWidgets() )
                     if ( !ThemedControl( *pWidget ) && Includes( *pWidget ) )
                         Update( *pWidget );
 
-                for ( auto *pWidget : QApplication::allWidgets() )
+                for ( auto pWidget : QApplication::allWidgets() )
                     if ( ThemedControl( *pWidget ) )
                         Update( *pWidget );
             }
@@ -249,7 +249,7 @@ namespace pble
                 if ( Type != QEvent::Polish && Type != QEvent::KeyPress && Type != QEvent::KeyRelease && Type != QEvent::Close )
                     return false;
 
-                auto *pWidget = qobject_cast<QWidget *>( pObject );
+                auto pWidget = qobject_cast<QWidget *>( pObject );
 
                 if ( !pWidget || !Includes( *pWidget ) )
                     return false;
@@ -269,8 +269,8 @@ namespace pble
                 if ( ThemedControl( Widget ) )
                     return true;
 
-                for ( auto *pParent = &Widget; pParent; pParent = pParent->parentWidget() )
-                    if ( auto *pDialog = qobject_cast<QDialog *>( pParent ) )
+                for ( auto pParent = &Widget; pParent; pParent = pParent->parentWidget() )
+                    if ( auto pDialog = qobject_cast<QDialog *>( pParent ) )
                         return m_Dialogs.contains( pDialog );
 
                 return false;
@@ -280,22 +280,22 @@ namespace pble
             {
                 Update( Dialog );
 
-                for ( auto *pChild : Dialog.findChildren<QWidget *>() )
+                for ( auto pChild : Dialog.findChildren<QWidget *>() )
                     if ( Includes( *pChild ) )
                         Update( *pChild );
             }
 
             void Update( QWidget &Widget )
             {
-                auto *pCurrent = Widget.style();
-                auto *pApplication = QApplication::style();
+                auto pCurrent = Widget.style();
+                auto pApplication = QApplication::style();
 
                 if ( pCurrent != &m_Style && pCurrent != pApplication && pCurrent != m_pLightButtons && pCurrent != m_pDarkButtons )
                     return;
 
                 if ( ThemedControl( Widget ) )
                 {
-                    auto *pThemed = m_bLight ? m_pLightButtons : m_pDarkButtons;
+                    auto pThemed = m_bLight ? m_pLightButtons : m_pDarkButtons;
 
                     if ( pCurrent != pThemed )
                         Widget.setStyle( pThemed );
@@ -322,7 +322,7 @@ namespace pble
             static QPointer<CWindowsControlStyle> pAppearance;
 
             if ( !pAppearance && QApplication::platformName() == "windows" )
-                if ( auto *pStyle = QStyleFactory::create( "windowsvista" ) )
+                if ( auto pStyle = QStyleFactory::create( "windowsvista" ) )
                     pAppearance = new CWindowsControlStyle( *pStyle );
 
             return pAppearance;
@@ -333,7 +333,7 @@ namespace pble
     void ApplyDialogStyle( QDialog &Dialog )
     {
 #ifdef Q_OS_WIN
-        if ( auto *pAppearance = WindowsControlStyle() )
+        if ( auto pAppearance = WindowsControlStyle() )
             pAppearance->Add( Dialog );
 #else
         Q_UNUSED( Dialog );
@@ -495,7 +495,7 @@ namespace pble
     void EditorOptions_t::ApplyAppearance() const
     {
 #ifdef Q_OS_WIN
-        auto *pControls = WindowsControlStyle();
+        auto pControls = WindowsControlStyle();
 #endif
         const bool bDarkMode = Theme != EditorTheme::Light;
         const QString strStyle = bDarkMode ? "fusion" : "windows";
@@ -534,7 +534,7 @@ namespace pble
     {
         auto fnPage = [&]( const QString &strName, const QString &strHelp )
         {
-            auto *pWidget = new QWidget;
+            auto pWidget = new QWidget;
             pWidget->setWhatsThis( strHelp );
             Tabs.addTab( pWidget, strName );
 
@@ -543,7 +543,7 @@ namespace pble
 
         auto fnGroup = []( QBoxLayout *pParent, const QString &strTitle )
         {
-            auto *pBox = new QGroupBox( strTitle );
+            auto pBox = new QGroupBox( strTitle );
             pParent->addWidget( pBox );
 
             return new QFormLayout( pBox );
@@ -551,7 +551,7 @@ namespace pble
 
         auto fnAddSwitch = []( QFormLayout *pForm, const char *pszLabel, bool &bValue )
         {
-            auto *pControl = new QCheckBox( pszLabel );
+            auto pControl = new QCheckBox( pszLabel );
             pControl->setChecked( bValue );
             QObject::connect( pControl, &QCheckBox::toggled, pControl, [&bValue]( bool bChecked )
                               {
@@ -563,11 +563,11 @@ namespace pble
             return pControl;
         };
 
-        auto *pGeneral = fnPage( "General", "Window Setup applies when you open or create a map. Undo levels sets the "
-                                            "history limit for each map. Stretch arches makes a partial arch fill its drawn rectangle. "
-                                            "Autosave keeps recent iterations of each modified map in the selected directory." );
-        auto *pWindow = fnGroup( pGeneral, "Window Setup" );
-        auto *pThemeChoice = new QComboBox;
+        auto pGeneral = fnPage( "General", "Window Setup applies when you open or create a map. Undo levels sets the "
+                                           "history limit for each map. Stretch arches makes a partial arch fill its drawn rectangle. "
+                                           "Autosave keeps recent iterations of each modified map in the selected directory." );
+        auto pWindow = fnGroup( pGeneral, "Window Setup" );
+        auto pThemeChoice = new QComboBox;
         pThemeChoice->setObjectName( "EditorTheme" );
 
         for ( const auto &Choice : THEMES )
@@ -581,14 +581,14 @@ namespace pble
                               ApplyAppearance();
                           } );
 
-        auto *pIndependent = fnAddSwitch( pWindow, "Use independent window configurations for new maps", bIndependentWindows );
-        auto *pLoad = fnAddSwitch( pWindow, "Load default window positions with maps", bLoadWindowPositions );
+        auto pIndependent = fnAddSwitch( pWindow, "Use independent window configurations for new maps", bIndependentWindows );
+        auto pLoad = fnAddSwitch( pWindow, "Load default window positions with maps", bLoadWindowPositions );
         pLoad->setEnabled( bIndependentWindows );
         QObject::connect( pIndependent, &QCheckBox::toggled, pLoad, &QWidget::setEnabled );
-        auto *pMisc = fnGroup( pGeneral, "Miscellaneous" );
+        auto pMisc = fnGroup( pGeneral, "Miscellaneous" );
         fnAddSwitch( pMisc, "Allow multiple Object Properties windows", bMultipleObjectProperties )->setObjectName( "MultipleObjectProperties" );
 
-        auto *pHistory = new IntegerField;
+        auto pHistory = new IntegerField;
         pHistory->setObjectName( "UndoLevels" );
         pHistory->setRange( 1, 1000 );
         pHistory->setValue( nHistoryLength );
@@ -600,11 +600,11 @@ namespace pble
         pMisc->addRow( "Undo levels", pHistory );
         fnAddSwitch( pMisc, "Allow Group and Ungroup while Ignore Groups is active", Views.bGroupWhileIgnoring );
         fnAddSwitch( pMisc, "Stretch arches to fit original bounding rectangle", bStretchArches )->setObjectName( "StretchArches" );
-        auto *pRecovery = fnGroup( pGeneral, "Autosave" );
-        auto *pAutosave = fnAddSwitch( pRecovery, "Enable autosave", bAutosaveEnabled );
+        auto pRecovery = fnGroup( pGeneral, "Autosave" );
+        auto pAutosave = fnAddSwitch( pRecovery, "Enable autosave", bAutosaveEnabled );
         pAutosave->setObjectName( "AutosaveEnabled" );
 
-        auto *pInterval = new IntegerField;
+        auto pInterval = new IntegerField;
         pInterval->setObjectName( "AutosaveMinutes" );
         pInterval->setRange( 1, 120 );
         pInterval->setValue( nAutosaveMinutes );
@@ -618,12 +618,12 @@ namespace pble
         QObject::connect( pAutosave, &QCheckBox::toggled, pInterval, &QWidget::setEnabled );
         pRecovery->addRow( "Autosave interval", pInterval );
 
-        auto *pDirectoryRow = new QHBoxLayout;
-        auto *pDirectory = new QLineEdit( QDir::toNativeSeparators( strAutosaveDirectory ) );
+        auto pDirectoryRow = new QHBoxLayout;
+        auto pDirectory = new QLineEdit( QDir::toNativeSeparators( strAutosaveDirectory ) );
         pDirectory->setObjectName( "AutosaveDirectory" );
         pDirectory->setPlaceholderText( QDir::toNativeSeparators( CRecoveryStore().Directory() ) );
 
-        auto *pBrowse = new QPushButton( "Browse..." );
+        auto pBrowse = new QPushButton( "Browse..." );
         pBrowse->setObjectName( "BrowseAutosaveDirectory" );
         pDirectoryRow->addWidget( pDirectory, 1 );
         pDirectoryRow->addWidget( pBrowse );
@@ -644,7 +644,7 @@ namespace pble
 
         auto fnAddLimit = [&]( const char *pszName, const char *pszLabel, int &iValue, int iMaximum )
         {
-            auto *pSpin = new IntegerField;
+            auto pSpin = new IntegerField;
             pSpin->setObjectName( pszName );
             pSpin->setRange( 1, iMaximum );
             pSpin->setValue( iValue );
@@ -660,13 +660,13 @@ namespace pble
         fnAddLimit( "AutosaveMegabytes", "Amount of disk space used for autosaves (in megabytes)", nAutosaveMegabytes, 1048576 );
         pGeneral->addStretch();
 
-        auto *pPlanar = fnPage( "2D Views", "These controls affect selection, drawing, and the grid in orthographic views. "
-                                            "Default grid size applies to new maps. Use [ and ] to change it while editing." );
-        auto *pColumns = new QHBoxLayout;
+        auto pPlanar = fnPage( "2D Views", "These controls affect selection, drawing, and the grid in orthographic views. "
+                                           "Default grid size applies to new maps. Use [ and ] to change it while editing." );
+        auto pColumns = new QHBoxLayout;
         pPlanar->addLayout( pColumns );
-        auto *pEditing = fnGroup( pColumns, "Options" );
-        auto *pGrid = fnGroup( pColumns, "Grid" );
-        auto *pGridSize = new QComboBox;
+        auto pEditing = fnGroup( pColumns, "Options" );
+        auto pGrid = fnGroup( pColumns, "Grid" );
+        auto pGridSize = new QComboBox;
         pGridSize->setObjectName( "NewMapGridSize" );
 
         for ( int nSize : NEW_MAP_GRID_SIZES )
@@ -688,7 +688,7 @@ namespace pble
 
         for ( const auto Option : GRID_OPTIONS )
         {
-            auto *pControl = new IntegerField;
+            auto pControl = new IntegerField;
             pControl->setObjectName( Option.pszKey );
             pControl->setRange( Option.iMinimum, Option.iMaximum );
             pControl->setValue( Views.*Option.pMember );
@@ -699,14 +699,14 @@ namespace pble
 
             if ( Option.pMember == &ViewPreferences_t::iGridIntensity )
             {
-                auto *pSlider = new QSlider( Qt::Horizontal );
+                auto pSlider = new QSlider( Qt::Horizontal );
                 pSlider->setAccessibleName( Option.pszLabel );
                 pSlider->setRange( Option.iMinimum, Option.iMaximum );
                 pSlider->setValue( pControl->value() );
                 QObject::connect( pSlider, &QSlider::valueChanged, pControl, &QSpinBox::setValue );
                 QObject::connect( pControl, &QSpinBox::valueChanged, pSlider, &QSlider::setValue );
 
-                auto *pRow = new QHBoxLayout;
+                auto pRow = new QHBoxLayout;
                 pRow->addWidget( pSlider, 1 );
                 pRow->addWidget( pControl );
                 pGrid->addRow( Option.pszLabel, pRow );
@@ -719,19 +719,19 @@ namespace pble
 
         pPlanar->addStretch();
 
-        auto *pCamera = fnPage( "3D Views", "The back clipping plane sets the camera’s drawing distance. Texture filtering "
-                                            "smooths magnified surfaces. Hover over the camera view to move with WASD or the wheel. "
-                                            "Z toggles mouselook. Forward speed and time to top speed control travel and acceleration. "
-                                            "Horizontal FOV sets the perspective camera's field of view. "
-                                            "Mouse sensitivity scales how far the camera turns when you move the mouse." );
-        auto *pPerformance = fnGroup( pCamera, "Performance" );
-        auto *pNavigation = fnGroup( pCamera, "Navigation" );
-        auto *pSelection = fnGroup( pCamera, "General" );
+        auto pCamera = fnPage( "3D Views", "The back clipping plane sets the camera’s drawing distance. Texture filtering "
+                                           "smooths magnified surfaces. Hover over the camera view to move with WASD or the wheel. "
+                                           "Z toggles mouselook. Forward speed and time to top speed control travel and acceleration. "
+                                           "Horizontal FOV sets the perspective camera's field of view. "
+                                           "Mouse sensitivity scales how far the camera turns when you move the mouse." );
+        auto pPerformance = fnGroup( pCamera, "Performance" );
+        auto pNavigation = fnGroup( pCamera, "Navigation" );
+        auto pSelection = fnGroup( pCamera, "General" );
 
         for ( const auto Option : OPTIONS_3_D )
         {
-            auto *pTarget = Option.SectionValue == Section::General ? pSelection : Option.SectionValue == Section::Performance ? pPerformance
-                                                                                                                               : pNavigation;
+            auto pTarget = Option.SectionValue == Section::General ? pSelection : Option.SectionValue == Section::Performance ? pPerformance
+                                                                                                                              : pNavigation;
             fnAddSwitch( pTarget, Option.pszLabel, Views.*Option.pMember );
         }
 
@@ -741,7 +741,7 @@ namespace pble
 
         for ( const auto Option : CAMERA_OPTIONS )
         {
-            auto *pControl = new DecimalField;
+            auto pControl = new DecimalField;
             pControl->setObjectName( Option.pszKey );
             pControl->setRange( Option.dblMinimum, Option.dblMaximum );
             pControl->setSingleStep( 1.0 / Option.iStepsPerUnit );
@@ -751,7 +751,7 @@ namespace pble
                                   Views.*Option.pMember = dblValue;
                               } );
 
-            auto *pSlider = new QSlider( Qt::Horizontal );
+            auto pSlider = new QSlider( Qt::Horizontal );
             pSlider->setAccessibleName( Option.pszLabel );
             pSlider->setObjectName( QString::fromLatin1( Option.pszKey ) + "Slider" );
             const int iStepsPerUnit = Option.iStepsPerUnit;
@@ -768,11 +768,11 @@ namespace pble
                                   pSlider->setValue( qRound( dblValue * iStepsPerUnit ) );
                               } );
 
-            auto *pRow = new QHBoxLayout;
+            auto pRow = new QHBoxLayout;
             pRow->addWidget( pSlider, 1 );
             pRow->addWidget( pControl );
 
-            auto *pLabel = new QLabel( Option.pszLabel );
+            auto pLabel = new QLabel( Option.pszLabel );
             pLabel->setBuddy( pSlider );
             ( Option.pMember == &ViewPreferences_t::dblFarClip ? pPerformance : pNavigation )->addRow( pLabel, pRow );
             CameraRows.append( { pLabel, pControl } );

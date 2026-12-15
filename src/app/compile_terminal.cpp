@@ -627,7 +627,7 @@ namespace pble
             return;
         }
 
-        auto *pServer = new CTerminalSession( Runner, *this );
+        auto pServer = new CTerminalSession( Runner, *this );
         const auto strName = QStringLiteral( "pble-compile-" ) + QUuid::createUuid().toString( QUuid::WithoutBraces );
         const auto strError = pServer->listen( strName ) ? LaunchViewer( strName ) : tr( "Could not open the terminal output connection: %1" ).arg( pServer->errorString() );
 

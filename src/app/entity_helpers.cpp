@@ -236,7 +236,7 @@ namespace pble
 
             auto Expanded = ExpandMapPaths( Map.RMF->Paths, Ordinary, Map.WorldProperties );
 
-            if ( auto *pNodes = std::get_if<std::vector<MapEntity_t>>( &Expanded ) )
+            if ( auto pNodes = std::get_if<std::vector<MapEntity_t>>( &Expanded ) )
             {
                 LegacyNodes = std::move( *pNodes );
 
@@ -461,8 +461,15 @@ namespace pble
             return {};
 
         const auto iFlags = EntitySpawnFlags( Entity ).value_or( 0 );
-        const Vec3 vecAxis = iFlags & ( bFan ? 4 : 64 ) ? Vec3{ 1, 0, 0 } : iFlags & ( bFan ? 8 : 128 ) ? Vec3{ 0, 1, 0 }
-                                                                                                        : Vec3{ 0, 0, 1 };
+        const auto iXAxisFlag = bFan ? 4u : 64u;
+        const auto iYAxisFlag = bFan ? 8u : 128u;
+        Vec3 vecAxis{ 0, 0, 1 };
+
+        if ( iFlags & iXAxisFlag )
+            vecAxis = { 1, 0, 0 };
+        else if ( iFlags & iYAxisFlag )
+            vecAxis = { 0, 1, 0 };
+
         const auto vecMiddle = ( Frame.Bounds.vecMins + Frame.Bounds.vecMaxs ) * 0.5;
         auto vecRadial = vecMiddle - Frame.vecOrigin;
         vecRadial = vecRadial - vecAxis * Dot( vecRadial, vecAxis );

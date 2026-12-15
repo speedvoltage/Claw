@@ -3,6 +3,7 @@
 #include "terrain_groups.h"
 #include "core/entity_editing.h"
 #include "core/map_path_camera.h"
+#include "core/number_token.h"
 #include "source_plane.h"
 
 #include <algorithm>
@@ -10,7 +11,6 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
-#include <type_traits>
 
 namespace pble
 {
@@ -104,39 +104,9 @@ namespace pble
             return strValue;
         }
 
-        template <class Value>
-        std::optional<Value> ParseNumber( std::string_view strToken )
-        {
-            if ( strToken.starts_with( '+' ) )
-            {
-                strToken.remove_prefix( 1 );
-
-                if ( strToken.starts_with( '-' ) )
-                    return {};
-            }
-
-            if ( strToken.empty() )
-                return {};
-
-            Value iValue{};
-            const auto *pszEnd = strToken.data() + strToken.size();
-            const auto ResultValue = std::from_chars( strToken.data(), pszEnd, iValue );
-
-            if ( ResultValue.ec != std::errc{} || ResultValue.ptr != pszEnd )
-                return {};
-
-            if constexpr ( std::is_floating_point_v<Value> )
-            {
-                if ( !std::isfinite( iValue ) )
-                    return {};
-            }
-
-            return iValue;
-        }
-
         std::optional<MapDialect> MapVersion( std::string_view strValue )
         {
-            const auto Version = ParseNumber<int>( Trim( strValue ) );
+            const auto Version = ParseFiniteNumber<int>( Trim( strValue ) );
 
             if ( Version == 100 )
                 return MapDialect::Axial;
@@ -352,7 +322,7 @@ namespace pble
             double Number()
             {
                 SkipTrivia();
-                const auto TypedValue = ParseNumber<double>( Word() );
+                const auto TypedValue = ParseFiniteNumber<double>( Word() );
 
                 if ( !TypedValue )
                     Fail( "Expected a finite decimal number in the brush face." );
@@ -518,9 +488,9 @@ namespace pble
                 for ( const auto strText : m_FacetRecords )
                 {
                     CMapReader Record( strText );
-                    const auto Group = ParseNumber<std::size_t>( Record.Word() );
+                    const auto Group = ParseFiniteNumber<std::size_t>( Record.Word() );
                     Record.SkipTrivia();
-                    const auto Count = ParseNumber<std::size_t>( Record.Word() );
+                    const auto Count = ParseFiniteNumber<std::size_t>( Record.Word() );
 
                     if ( !Group || *Group >= Hull.Faces().size() || !Count || *Count < 3 || *Count > Hull.Vertices().size() )
                         return;
@@ -661,7 +631,7 @@ namespace pble
 
         std::optional<std::uint32_t> ParseFlags( std::string_view strValue )
         {
-            const auto Number = ParseNumber<std::int64_t>( Trim( strValue ) );
+            const auto Number = ParseFiniteNumber<std::int64_t>( Trim( strValue ) );
 
             if ( !Number || *Number < std::numeric_limits<std::int32_t>::min() ||
                  *Number > std::numeric_limits<std::uint32_t>::max() )

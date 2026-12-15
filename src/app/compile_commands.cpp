@@ -103,8 +103,8 @@ namespace pble
             setObjectName( "CompileOutput" );
             resize( 820, 510 );
 
-            auto *pLayout = new QVBoxLayout( this );
-            auto *pFallback = new QLabel( this );
+            auto pLayout = new QVBoxLayout( this );
+            auto pFallback = new QLabel( this );
             pFallback->setObjectName( "CompileFallbackReason" );
             pFallback->setWordWrap( true );
             pFallback->setTextFormat( Qt::PlainText );
@@ -124,18 +124,18 @@ namespace pble
             m_pLog->setLineWrapMode( QPlainTextEdit::NoWrap );
             pLayout->addWidget( m_pLog );
 
-            auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Close, this );
+            auto pButtons = new QDialogButtonBox( QDialogButtonBox::Close, this );
             m_pClose = pButtons->button( QDialogButtonBox::Close );
             m_pClose->setObjectName( "CompileClose" );
             m_pClose->setEnabled( false );
 
-            auto *pCancel = pButtons->addButton( "Cancel Build", QDialogButtonBox::ActionRole );
+            auto pCancel = pButtons->addButton( "Cancel Build", QDialogButtonBox::ActionRole );
             pCancel->setObjectName( "CompileCancel" );
 
-            auto *pCopy = pButtons->addButton( "Copy Log", QDialogButtonBox::ActionRole );
+            auto pCopy = pButtons->addButton( "Copy Log", QDialogButtonBox::ActionRole );
             pCopy->setObjectName( "CompileCopy" );
 
-            auto *pLeak = pButtons->addButton( "Load Pointfile", QDialogButtonBox::ActionRole );
+            auto pLeak = pButtons->addButton( "Load Pointfile", QDialogButtonBox::ActionRole );
             pLeak->setObjectName( "CompileLoadPointfile" );
             pLeak->setEnabled( false );
             pLayout->addWidget( pButtons );
@@ -295,8 +295,8 @@ namespace pble
                          const auto strMessage = strError.isEmpty()
                                                      ? tr( "A leak was detected. Follow the pointfile from blue to the red endpoint." )
                                                      : tr( "A leak was detected. The route could not be displayed.\n%1" ).arg( strError );
-                         auto *pNotice = new QMessageBox( QMessageBox::Warning, tr( "Map leak detected" ), strMessage, QMessageBox::Ok,
-                                                          isVisible() ? this : parentWidget() );
+                         auto pNotice = new QMessageBox( QMessageBox::Warning, tr( "Map leak detected" ), strMessage, QMessageBox::Ok,
+                                                         isVisible() ? this : parentWidget() );
                          pNotice->setObjectName( "CompileLeakDetected" );
                          pNotice->setAttribute( Qt::WA_DeleteOnClose );
                          pNotice->open();
@@ -384,7 +384,7 @@ namespace pble
 
         void UpdateLog()
         {
-            auto *pScroll = m_pLog->verticalScrollBar();
+            auto pScroll = m_pLog->verticalScrollBar();
             const auto iPrevious = pScroll->value();
             const bool bAtEnd = iPrevious == pScroll->maximum();
             const auto strSnapshot = m_Runner.Transcript();
@@ -481,7 +481,7 @@ namespace pble
                 for ( qsizetype iLoopIndex = 0; iLoopIndex < Plan.Steps.size(); ++iLoopIndex )
                 {
                     auto &Step = Plan.Steps[iLoopIndex];
-                    auto *pCommand = std::get_if<BuildProgram_t>( &Step.OperationValue );
+                    auto pCommand = std::get_if<BuildProgram_t>( &Step.OperationValue );
 
                     if ( !Step.bEnabled || !pCommand || QFileInfo( pCommand->strExecutable ) != Compiler )
                         continue;
@@ -525,7 +525,7 @@ namespace pble
         m_pCopyBuildLog = pMenu->addAction( tr( "Copy Compile Log" ) );
         m_pLoadBuildPointfile = pMenu->addAction( tr( "Load Compile Pointfile" ) );
 
-        for ( auto *pItem : { m_pCancelBuild, m_pCopyBuildLog, m_pLoadBuildPointfile } )
+        for ( auto pItem : { m_pCancelBuild, m_pCopyBuildLog, m_pLoadBuildPointfile } )
             pItem->setEnabled( false );
     }
 
@@ -701,7 +701,7 @@ namespace pble
 
         for ( auto &Step : Plan.Plan->Steps )
         {
-            auto *pProgram = std::get_if<BuildProgram_t>( &Step.OperationValue );
+            auto pProgram = std::get_if<BuildProgram_t>( &Step.OperationValue );
 
             if ( pProgram && Compilers.contains( QFileInfo( pProgram->strExecutable ) ) )
             {

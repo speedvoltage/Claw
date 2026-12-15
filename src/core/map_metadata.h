@@ -134,6 +134,27 @@ namespace pble
         bool operator==( const MapObject_t & ) const = default;
     };
 
+    // Peter: Visit groups in file order. A failed edit stops the walk before the next entity.
+    template <typename Objects, typename Visitor>
+    bool VisitMapEntities( Objects &Members, const Visitor &fnVisit )
+    {
+        for ( auto &Object : Members )
+        {
+            if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+            {
+                if ( !fnVisit( *pEntity ) )
+                    return false;
+            }
+            else if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+            {
+                if ( !VisitMapEntities( pGroup->Objects, fnVisit ) )
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
     struct MapVISGroup_t
     {
         std::string strName;

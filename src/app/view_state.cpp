@@ -504,7 +504,7 @@ namespace pble
             {
                 for ( int iY = 0; iY < Image.height(); ++iY )
                 {
-                    auto *pPixel = Image.scanLine( iY );
+                    auto pPixel = Image.scanLine( iY );
 
                     for ( int iX = 0; iX < Image.width(); ++iX, pPixel += 4 )
                     {

@@ -25,12 +25,12 @@ namespace pble
                             },
                             Object.Data );
 
-                if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
                 {
                     for ( auto &Solid : pEntity->Solids )
                         fnVisit( Solid.Header );
                 }
-                else if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+                else if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
                 {
                     ObjectHeaders( pGroup->Objects, fnVisit );
                 }

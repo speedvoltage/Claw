@@ -58,15 +58,15 @@ namespace pble
             QDialog Dialog( &Parent );
             Dialog.setWindowTitle( "Prefab Details" );
 
-            auto *pLayout = new QFormLayout( &Dialog );
-            auto *pName = new QLineEdit( NameFor( Draft ), &Dialog );
-            auto *pDescription = new QPlainTextEdit( QString::fromStdString( Draft.strDescription ), &Dialog );
+            auto pLayout = new QFormLayout( &Dialog );
+            auto pName = new QLineEdit( NameFor( Draft ), &Dialog );
+            auto pDescription = new QPlainTextEdit( QString::fromStdString( Draft.strDescription ), &Dialog );
             pName->setObjectName( "PrefabName" );
             pDescription->setObjectName( "PrefabDescription" );
             pLayout->addRow( "Name", pName );
             pLayout->addRow( "Description", pDescription );
 
-            auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
+            auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
             pLayout->addRow( pButtons );
             QObject::connect( pButtons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );
             QObject::connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
@@ -155,7 +155,7 @@ namespace pble
                                            {
                                                CreatePrefab( Window );
                                            } );
-        auto *pLibrary = pAdditional->addMenu( "Prefabs" );
+        auto pLibrary = pAdditional->addMenu( "Prefabs" );
         MapAction( pLibrary, "Insert Prefab...", {}, [this]( CMapWindow &Window )
                    {
                        PlacePrefab( Window, false );
@@ -268,14 +268,14 @@ namespace pble
         Dialog.setWindowTitle( "Prefab Factory" );
         Dialog.resize( 510, 420 );
 
-        auto *pLayout = new QVBoxLayout( &Dialog );
-        auto *pEntries = new QListWidget( &Dialog );
+        auto pLayout = new QVBoxLayout( &Dialog );
+        auto pEntries = new QListWidget( &Dialog );
         pEntries->setObjectName( "PrefabEntries" );
         pLayout->addWidget( pEntries );
 
-        auto *pFiles = new QDialogButtonBox( &Dialog );
+        auto pFiles = new QDialogButtonBox( &Dialog );
 
-        auto *pOperations = new QDialogButtonBox( &Dialog );
+        auto pOperations = new QDialogButtonBox( &Dialog );
         pLayout->addWidget( pFiles );
         pLayout->addWidget( pOperations );
         const auto fnSync = [&]
@@ -286,7 +286,7 @@ namespace pble
             for ( const auto &Entry : m_Prefabs.Entries )
             {
                 const auto strLabel = Entry.LoadError ? NameFor( Entry ) + " (unavailable)" : NameFor( Entry );
-                auto *pItem = new QListWidgetItem( strLabel, pEntries );
+                auto pItem = new QListWidgetItem( strLabel, pEntries );
                 pItem->setToolTip( QString::fromStdString( Entry.LoadError ? Entry.LoadError->strMessage : Entry.strDescription ) );
             }
 
@@ -312,7 +312,7 @@ namespace pble
 
         const auto fnAdd = [&]( QDialogButtonBox *pBox, const char *pszText, const auto &fnAction )
         {
-            auto *pButton = pBox->addButton( pszText, QDialogButtonBox::ActionRole );
+            auto pButton = pBox->addButton( pszText, QDialogButtonBox::ActionRole );
             connect( pButton, &QPushButton::clicked, &Dialog, fnAction );
 
             return pButton;
@@ -434,7 +434,7 @@ namespace pble
 
         const auto fnSelection = [&]() -> MapFile_t
         {
-            if ( auto *pActive = CurrentMapWindow() )
+            if ( auto pActive = CurrentMapWindow() )
             {
                 const auto &Map = *pActive->Map();
 
@@ -456,7 +456,7 @@ namespace pble
 
         fnAdd( pOperations, "Edit Details...", [&]
                {
-                   if ( auto *pEntry = fnSelected() )
+                   if ( auto pEntry = fnSelected() )
                        fnSetEntry( *pEntry, pEntry );
                } );
 
@@ -480,7 +480,7 @@ namespace pble
 
         fnAdd( pOperations, "Replace from Selection", [&]
                {
-                   if ( auto *pEntry = fnSelected() )
+                   if ( auto pEntry = fnSelected() )
                    {
                        auto Map = fnSelection();
 
@@ -522,13 +522,13 @@ namespace pble
                    }
                } );
 
-        auto *pClose = new QDialogButtonBox( QDialogButtonBox::Close, &Dialog );
+        auto pClose = new QDialogButtonBox( QDialogButtonBox::Close, &Dialog );
         connect( pClose, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
         pLayout->addWidget( pClose );
         fnSync();
         Dialog.exec();
 
-        if ( auto *pActive = CurrentMapWindow() )
+        if ( auto pActive = CurrentMapWindow() )
             UpdateObjectTypes( pActive->Map().get() );
     }
 

@@ -39,7 +39,7 @@ namespace pble
         {
             setAttribute( Qt::WA_DeleteOnClose );
 
-            auto *pBody = new QVBoxLayout( this );
+            auto pBody = new QVBoxLayout( this );
             pBody->setContentsMargins( 0, 0, 0, 0 );
 
             m_pEmpty = new QLabel( tr( "No objects selected" ), this );
@@ -54,7 +54,7 @@ namespace pble
             {
                 if ( m_pCurrent )
                 {
-                    if ( auto *pFocus = m_pCurrent->focusWidget() )
+                    if ( auto pFocus = m_pCurrent->focusWidget() )
                         pFocus->clearFocus();
 
                     m_pCurrent->hide();
@@ -103,9 +103,9 @@ namespace pble
             if ( fnMatches( m_pCurrent ) )
                 return m_pCurrent;
 
-            for ( auto *pChild : m_Drafts.findChildren<QDialog *>( Qt::FindDirectChildrenOnly ) )
+            for ( auto pChild : m_Drafts.findChildren<QDialog *>( Qt::FindDirectChildrenOnly ) )
             {
-                auto *pPage = dynamic_cast<CObjectPropertiesInspector *>( pChild );
+                auto pPage = dynamic_cast<CObjectPropertiesInspector *>( pChild );
 
                 if ( fnMatches( pPage ) && pPage->HasDraft() )
                 {
@@ -120,9 +120,9 @@ namespace pble
 
         void Refresh( const CDocument &Doc, bool bClosing )
         {
-            for ( auto *pChild : m_Drafts.findChildren<QDialog *>( Qt::FindDirectChildrenOnly ) )
+            for ( auto pChild : m_Drafts.findChildren<QDialog *>( Qt::FindDirectChildrenOnly ) )
             {
-                auto *pPage = dynamic_cast<CObjectPropertiesInspector *>( pChild );
+                auto pPage = dynamic_cast<CObjectPropertiesInspector *>( pChild );
 
                 if ( pPage && &pPage->m_InspectedDocument == &Doc )
                 {
@@ -158,9 +158,9 @@ namespace pble
 
             m_pCurrent.clear();
 
-            for ( auto *pDialog : Pages )
+            for ( auto pDialog : Pages )
             {
-                auto *pPage = dynamic_cast<CObjectPropertiesInspector *>( pDialog );
+                auto pPage = dynamic_cast<CObjectPropertiesInspector *>( pDialog );
 
                 if ( !pPage || ( pPage->parentWidget() == &m_Drafts && !pPage->HasDraft() ) )
                     continue;
@@ -198,7 +198,7 @@ namespace pble
 
     inline void CObjectPropertiesInspector::Present()
     {
-        if ( auto *pHost = dynamic_cast<CObjectInspectorHost *>( parentWidget() ) )
+        if ( auto pHost = dynamic_cast<CObjectInspectorHost *>( parentWidget() ) )
         {
             pHost->ShowPage( this );
 
@@ -216,10 +216,10 @@ namespace pble
 
     inline void CObjectPropertiesInspector::done( int iResult )
     {
-        auto *pHost = dynamic_cast<CObjectInspectorHost *>( parentWidget() );
+        auto pHost = dynamic_cast<CObjectInspectorHost *>( parentWidget() );
         QPointer<QWidget> pOwner = window()->isActiveWindow() ? ( pHost ? pHost->parentWidget() : parentWidget() ) : nullptr;
 
-        for ( auto *pChild : findChildren<QDialog *>( Qt::FindDirectChildrenOnly ) )
+        for ( auto pChild : findChildren<QDialog *>( Qt::FindDirectChildrenOnly ) )
             if ( pChild->isVisible() )
                 pChild->reject();
 
@@ -234,7 +234,7 @@ namespace pble
 
     inline void CObjectPropertiesInspector::Retire()
     {
-        if ( auto *pHost = dynamic_cast<CObjectInspectorHost *>( parentWidget() ) )
+        if ( auto pHost = dynamic_cast<CObjectInspectorHost *>( parentWidget() ) )
         {
             const auto bActivate = pHost->m_bActivatePage;
             pHost->m_bActivatePage = false;
@@ -247,8 +247,8 @@ namespace pble
 
     inline CObjectInspectorHost *SelectionInspector( QWidget &Owner )
     {
-        for ( auto *pDialog : Owner.findChildren<QDialog *>( Qt::FindDirectChildrenOnly ) )
-            if ( auto *pHost = dynamic_cast<CObjectInspectorHost *>( pDialog ); pHost && pHost->isVisible() )
+        for ( auto pDialog : Owner.findChildren<QDialog *>( Qt::FindDirectChildrenOnly ) )
+            if ( auto pHost = dynamic_cast<CObjectInspectorHost *>( pDialog ); pHost && pHost->isVisible() )
                 return pHost;
 
         return nullptr;
@@ -258,7 +258,7 @@ namespace pble
     {
         if ( bMultiple )
         {
-            if ( auto *pHost = SelectionInspector( Owner ) )
+            if ( auto pHost = SelectionInspector( Owner ) )
                 pHost->ReleasePages( Owner );
 
             return;
@@ -267,9 +267,9 @@ namespace pble
         CObjectInspectorHost *pHost{};
         const auto Windows = Owner.findChildren<QDialog *>( Qt::FindDirectChildrenOnly );
 
-        for ( auto *pDialog : Windows )
+        for ( auto pDialog : Windows )
         {
-            auto *pPage = dynamic_cast<CObjectPropertiesInspector *>( pDialog );
+            auto pPage = dynamic_cast<CObjectPropertiesInspector *>( pDialog );
 
             if ( !pPage || !pPage->isVisible() )
                 continue;
@@ -288,12 +288,12 @@ namespace pble
     inline CObjectPropertiesInspector *FindObjectInspector( QWidget &Parent, const CDocument &Document,
                                                             const std::vector<MapMemberID> &Members, const char *pszName )
     {
-        if ( auto *pHost = dynamic_cast<CObjectInspectorHost *>( &Parent ) )
+        if ( auto pHost = dynamic_cast<CObjectInspectorHost *>( &Parent ) )
             return pHost->FindPage( Document, Members, pszName );
 
-        for ( auto *pDialog : Parent.findChildren<QDialog *>( pszName, Qt::FindDirectChildrenOnly ) )
+        for ( auto pDialog : Parent.findChildren<QDialog *>( pszName, Qt::FindDirectChildrenOnly ) )
         {
-            auto *pInspector = dynamic_cast<CObjectPropertiesInspector *>( pDialog );
+            auto pInspector = dynamic_cast<CObjectPropertiesInspector *>( pDialog );
 
             if ( pInspector && pInspector->isVisible() && &pInspector->m_InspectedDocument == &Document &&
                  pInspector->m_InspectedMembers == Members )
@@ -305,9 +305,9 @@ namespace pble
 
     inline void UpdateObjectInspectors( QWidget &Parent, const CDocument &Document, bool bClosing = false )
     {
-        for ( auto *pDialog : Parent.findChildren<QDialog *>( Qt::FindDirectChildrenOnly ) )
+        for ( auto pDialog : Parent.findChildren<QDialog *>( Qt::FindDirectChildrenOnly ) )
         {
-            if ( auto *pHost = dynamic_cast<CObjectInspectorHost *>( pDialog ) )
+            if ( auto pHost = dynamic_cast<CObjectInspectorHost *>( pDialog ) )
             {
                 if ( pHost->isVisible() )
                     pHost->Refresh( Document, bClosing );
@@ -315,7 +315,7 @@ namespace pble
                 continue;
             }
 
-            auto *pInspector = dynamic_cast<CObjectPropertiesInspector *>( pDialog );
+            auto pInspector = dynamic_cast<CObjectPropertiesInspector *>( pDialog );
 
             if ( !pInspector || &pInspector->m_InspectedDocument != &Document || !pInspector->isVisible() )
                 continue;

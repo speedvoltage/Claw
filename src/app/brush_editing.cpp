@@ -1007,18 +1007,22 @@ namespace pble
 
         for ( const auto &HitValue : Hits )
         {
-            if ( const auto *pID = std::get_if<ObjectID_t>( &HitValue ) )
-                Selected.merge( VisibleGroup( *pID, View.HiddenBrushes ) );
+            const auto *pBrushID = std::get_if<ObjectID_t>( &HitValue );
+
+            if ( pBrushID )
+                Selected.merge( VisibleGroup( *pBrushID, View.HiddenBrushes ) );
             else
                 Entities.insert( std::get<EntityId>( HitValue ) );
 
-            if ( m_SelectionLevel != SelectionLevel::Groups || !View.pPointEntities ||
-                 !std::visit( [this]( auto ID )
-                              {
-                                  return m_Document.GroupOf( ID );
-                              },
-                              HitValue ) )
+            if ( m_SelectionLevel != SelectionLevel::Groups || !View.pPointEntities )
                 continue;
+
+            const auto Group = pBrushID ? m_Document.GroupOf( *pBrushID ) : m_Document.GroupOf( std::get<EntityId>( HitValue ) );
+
+            if ( !Group )
+                continue;
+
+            const auto &Points = View.pPointEntities->Points;
 
             for ( const auto &Member : OrdinaryGroupMembers( m_Document, HitValue ) )
             {
@@ -1027,13 +1031,12 @@ namespace pble
                     if ( !View.HiddenBrushes.contains( *pBrush ) )
                         Selected.insert( *pBrush );
                 }
-                else if ( const auto Point = std::get<EntityId>( Member ); std::ranges::any_of( View.pPointEntities->Points,
-                                                                                                [&]( const auto &Item )
-                                                                                                {
-                                                                                                    return Item.ID == Point;
-                                                                                                } ) )
+                else
                 {
-                    Entities.insert( Point );
+                    const auto Point = std::get<EntityId>( Member );
+
+                    if ( std::ranges::find( Points, Point, &PointEntityView_t::ID ) != Points.end() )
+                        Entities.insert( Point );
                 }
             }
         }
@@ -1646,6 +1649,18 @@ namespace pble
             std::set<EntityId> Points = m_bMarqueeAdd ? m_PointSelection : std::set<EntityId>{};
             std::map<ObjectID_t, MapMemberID> Groups;
             const auto Frame = Axes( m_MarqueeProjection );
+            const bool bSelectGroups = m_SelectionLevel == SelectionLevel::Groups;
+
+            const auto fnInside = [&]( const Bounds_t &Box, const CBrush *pShape )
+            {
+                if ( View.Preferences.bCenterHandlesOnly )
+                    return ProjectedInside( ( Box.vecMins + Box.vecMaxs ) * 0.5, Bounds, Frame );
+
+                if ( bContained )
+                    return ProjectedInside( Box.vecMins, Bounds, Frame ) && ProjectedInside( Box.vecMaxs, Bounds, Frame );
+
+                return pShape ? Intersects( *pShape, Bounds, Frame ) : ProjectedOverlap( Box, Bounds, Frame );
+            };
 
             for ( const auto &[ID, Brush] : m_Document.Brushes() )
             {
@@ -1654,20 +1669,15 @@ namespace pble
 
                 const auto Local = View.OrthoWorkplane ? Brush.Transformed( View.WorldToGrid(), true ) : std::nullopt;
                 const auto &Shape = Local ? *Local : Brush;
-                const auto &Box = Shape.Bounds();
-                const bool bInside = View.Preferences.bCenterHandlesOnly
-                                         ? ProjectedInside( ( Box.vecMins + Box.vecMaxs ) * 0.5, Bounds, Frame )
-                                     : bContained ? ProjectedInside( Box.vecMins, Bounds, Frame ) && ProjectedInside( Box.vecMaxs, Bounds, Frame )
-                                                  : Intersects( Shape, Bounds, Frame );
 
-                if ( bInside )
-                {
-                    Selected.merge( VisibleGroup( ID, View.HiddenBrushes ) );
+                if ( !fnInside( Shape.Bounds(), &Shape ) )
+                    continue;
 
-                    if ( m_SelectionLevel == SelectionLevel::Groups )
-                        if ( const auto Group = m_Document.GroupOf( ID ) )
-                            Groups.try_emplace( *Group, ID );
-                }
+                Selected.merge( VisibleGroup( ID, View.HiddenBrushes ) );
+
+                if ( bSelectGroups )
+                    if ( const auto Group = m_Document.GroupOf( ID ) )
+                        Groups.try_emplace( *Group, ID );
             }
 
             std::set<EntityId> VisiblePoints;
@@ -1676,21 +1686,17 @@ namespace pble
             {
                 for ( const auto &Point : View.pPointEntities->Points )
                 {
-                    VisiblePoints.insert( Point.ID );
-                    const auto Box = View.GridBounds( Point.Bounds );
-                    const bool bInside = View.Preferences.bCenterHandlesOnly
-                                             ? ProjectedInside( ( Box.vecMins + Box.vecMaxs ) * 0.5, Bounds, Frame )
-                                         : bContained ? ProjectedInside( Box.vecMins, Bounds, Frame ) && ProjectedInside( Box.vecMaxs, Bounds, Frame )
-                                                      : ProjectedOverlap( Box, Bounds, Frame );
+                    if ( bSelectGroups )
+                        VisiblePoints.insert( Point.ID );
 
-                    if ( bInside )
-                    {
-                        Points.insert( Point.ID );
+                    if ( !fnInside( View.GridBounds( Point.Bounds ), nullptr ) )
+                        continue;
 
-                        if ( m_SelectionLevel == SelectionLevel::Groups )
-                            if ( const auto Group = m_Document.GroupOf( Point.ID ) )
-                                Groups.try_emplace( *Group, Point.ID );
-                    }
+                    Points.insert( Point.ID );
+
+                    if ( bSelectGroups )
+                        if ( const auto Group = m_Document.GroupOf( Point.ID ) )
+                            Groups.try_emplace( *Group, Point.ID );
                 }
             }
 

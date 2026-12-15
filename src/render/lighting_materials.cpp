@@ -39,7 +39,7 @@ namespace pble
                     return {};
 
                 const auto *pIn = SourceValue.constScanLine( iY );
-                auto *pOut = ResultValue.scanLine( iY );
+                auto pOut = ResultValue.scanLine( iY );
 
                 for ( int iX = 0; iX < SourceValue.width(); ++iX, pIn += 4, pOut += 4 )
                 {
@@ -134,7 +134,7 @@ namespace pble
                     const qsizetype iExtent = Input.width();
                     const qsizetype iWindows = ( iExtent + 1 ) / 2;
                     const qsizetype nCapacity = StockBuffer.sizeInBytes() / 4;
-                    auto *pBuffer = StockBuffer.bits();
+                    auto pBuffer = StockBuffer.bits();
                     qsizetype iTarget = 0;
 
                     for ( int iY = 0; iY < Input.height() / 2; ++iY )
@@ -168,7 +168,7 @@ namespace pble
 
                     const auto *pTop = Input.constScanLine( 2 * iY );
                     const auto *pBottom = Input.constScanLine( std::min( 2 * iY + 1, Input.height() - 1 ) );
-                    auto *pPixel = Output.scanLine( iY );
+                    auto pPixel = Output.scanLine( iY );
 
                     for ( int iX = 0; iX < nWidth; ++iX, pPixel += 4 )
                     {
@@ -269,7 +269,7 @@ namespace pble
                     Listeners.swap( Entry.Callbacks );
             }
 
-            if ( auto *pApp = QCoreApplication::instance() )
+            if ( auto pApp = QCoreApplication::instance() )
                 for ( auto &[pView, fnNotify] : Listeners )
                     QMetaObject::invokeMethod( pApp, std::move( fnNotify ), Qt::QueuedConnection );
 

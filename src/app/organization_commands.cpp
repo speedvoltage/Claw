@@ -98,7 +98,7 @@ namespace pble
 
         m_pIgnoreGroups->setCheckable( true );
         m_pIgnoreGroups->setAutoRepeat( false );
-        auto *pFilters = pAdditional->addMenu( "VisGroups" );
+        auto pFilters = pAdditional->addMenu( "VisGroups" );
         m_pMoveToGroup = MapAction( pFilters, tr( "Move to VisGroup" ), {}, [this]( CMapWindow &Window )
                                     {
                                         MoveToVISGroup( Window );
@@ -215,7 +215,7 @@ namespace pble
             for ( const auto &Group : pMap->Document.Metadata().RMF->VISGroupsValue )
                 if ( Group.iID )
                 {
-                    auto *pItem = new QTreeWidgetItem( &Groups, { QString::fromStdString( Group.strName ) } );
+                    auto pItem = new QTreeWidgetItem( &Groups, { QString::fromStdString( Group.strName ) } );
                     pItem->setData( 0, Qt::UserRole, Group.iID );
 
                     if ( Group.iID == pMap->iSelectedVISGroup )
@@ -289,7 +289,7 @@ namespace pble
                          pMap->iSelectedVISGroup = ResultValue->iID;
                          Edit = std::move( ResultValue->Edit );
                      }
-                     else if ( auto *pSelected = Groups.currentItem() )
+                     else if ( auto pSelected = Groups.currentItem() )
                      {
                          pMap->iSelectedVISGroup = pSelected->data( 0, Qt::UserRole ).toInt();
                          Edit = AssignVISGroup( Doc, Doc.Version(), Members, pMap->iSelectedVISGroup, Assignment, Hide.isChecked() );

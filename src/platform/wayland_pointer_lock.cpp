@@ -14,20 +14,20 @@ namespace pble
 {
     std::unique_ptr<WaylandPointerLock> WaylandPointerLock::Request( QWidget &Viewport )
     {
-        auto *pIntegration = QtWaylandClient::QWaylandIntegration::instance();
-        auto *pDisplay = pIntegration ? pIntegration->display() : nullptr;
-        auto *pSeat = pDisplay ? pDisplay->lastInputDevice() : nullptr;
+        auto pIntegration = QtWaylandClient::QWaylandIntegration::instance();
+        auto pDisplay = pIntegration ? pIntegration->display() : nullptr;
+        auto pSeat = pDisplay ? pDisplay->lastInputDevice() : nullptr;
 
         if ( !pSeat || !pDisplay->inputDevices().contains( pSeat ) || !pSeat->pointer() || !Viewport.hasFocus() )
             return {};
 
-        auto *pNativeWidget = Viewport.windowHandle() ? &Viewport : Viewport.nativeParentWidget();
-        auto *pFocus = pSeat->pointerFocus();
+        auto pNativeWidget = Viewport.windowHandle() ? &Viewport : Viewport.nativeParentWidget();
+        auto pFocus = pSeat->pointerFocus();
 
         if ( !pNativeWidget || !pFocus || pFocus->window() != pNativeWidget->windowHandle() || !pFocus->wlSurface() )
             return {};
 
-        auto *pWindow = pFocus->window();
+        auto pWindow = pFocus->window();
         QRect Area = QHighDpi::toNativeLocalPosition( QRect( Viewport.mapTo( pNativeWidget, QPoint() ), Viewport.size() ), pWindow );
         const auto Margins = pFocus->clientSideMargins();
         Area.translate( Margins.left(), Margins.top() );
@@ -53,8 +53,8 @@ namespace pble
 
         if ( pConstraints && pManager )
         {
-            auto *pPointer = pSeat->pointer()->wl_pointer();
-            auto *pRegion = pDisplay->compositor()->create_region();
+            auto pPointer = pSeat->pointer()->wl_pointer();
+            auto pRegion = pDisplay->compositor()->create_region();
 
             if ( pRegion )
             {
@@ -92,7 +92,7 @@ namespace pble
             []( void *pData, zwp_relative_pointer_v1 *, uint32_t, uint32_t, wl_fixed_t iDx, wl_fixed_t iDy,
                 wl_fixed_t, wl_fixed_t )
             {
-                auto *pCapture = static_cast<WaylandPointerLock *>( pData );
+                auto pCapture = static_cast<WaylandPointerLock *>( pData );
 
                 if ( pCapture->m_bLocked && ( iDx || iDy ) )
                 {

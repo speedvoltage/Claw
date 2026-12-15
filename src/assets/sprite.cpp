@@ -54,7 +54,7 @@ namespace pble
 
                 for ( auto &Entry : m_Sprite.FramesValue )
                 {
-                    if ( auto *pSingle = std::get_if<SpriteFrame_t>( &Entry ) )
+                    if ( auto pSingle = std::get_if<SpriteFrame_t>( &Entry ) )
                     {
                         Expand( *pSingle, *IndicesValue++ );
                     }

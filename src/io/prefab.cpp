@@ -178,7 +178,7 @@ namespace pble
 
                 auto Map = ReadRMF( strPayload );
 
-                if ( auto *pError = std::get_if<MapFileError_t>( &Map ) )
+                if ( auto pError = std::get_if<MapFileError_t>( &Map ) )
                     Entry.LoadError = std::move( *pError );
                 else
                     Entry.Map = std::move( std::get<MapFile_t>( Map ) );
@@ -289,12 +289,12 @@ namespace pble
         {
             for ( auto &Object : Objects )
             {
-                if ( auto *pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
+                if ( auto pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
                 {
                     pSolid->Header.iVISGroupID = 0;
                     pSolid->Header.AdditionalVISGroups.clear();
                 }
-                else if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                else if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
                 {
                     pEntity->ID = {};
                     pEntity->Header.iVISGroupID = 0;
@@ -328,9 +328,9 @@ namespace pble
 
             for ( auto &Object : Objects )
             {
-                if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+                if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
                     RemoveOtherPoints( pGroup->Objects, Selected );
-                else if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                else if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
                     pEntity->RetainedBrushes.clear();
             }
         }
@@ -340,12 +340,12 @@ namespace pble
         {
             for ( auto &Object : Objects )
             {
-                if ( auto *pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
+                if ( auto pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
                 {
                     if ( !fnEditSolid( *pSolid ) )
                         return false;
                 }
-                else if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                else if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
                 {
                     if ( !std::ranges::all_of( pEntity->Solids, fnEditSolid ) || !fnEditEntity( *pEntity ) )
                         return false;
@@ -587,7 +587,7 @@ namespace pble
                 if ( iMembership == 0 )
                     iMembership = iInheritedVISGroup;
 
-                if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+                if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
                     FlattenGroups( Destination, pGroup->Objects, iMembership );
                 else
                     Destination.push_back( std::move( Object ) );
@@ -598,9 +598,9 @@ namespace pble
         {
             for ( auto &Object : Objects )
             {
-                if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
                     Entities.push_back( pEntity );
-                else if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+                else if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
                     CollectEntities( pGroup->Objects, Entities );
             }
         }
@@ -713,12 +713,12 @@ namespace pble
         std::map<std::string, std::vector<MapEntity_t *>> Destinations;
         std::set<MapEntity_t *> Network;
 
-        for ( auto *pEntity : Copies )
+        for ( auto pEntity : Copies )
             for ( const auto &[strKey, strValue] : pEntity->Properties )
                 if ( !strValue.empty() && GetEntityLinkRole( *pEntity, strKey, fnSchema ) == EntityLinkRole::Name )
                     Destinations[FoldedEntityName( strValue )].push_back( pEntity );
 
-        for ( auto *pEntity : Copies )
+        for ( auto pEntity : Copies )
         {
             if ( !PathLinkKey( *pEntity ).empty() )
                 Network.insert( pEntity );
@@ -742,7 +742,7 @@ namespace pble
         CEntityNameAllocator Names( ReservedEntityNames( Document, fnSchema ) );
         std::map<std::string, std::string> Renamed;
 
-        for ( auto *pEntity : Copies )
+        for ( auto pEntity : Copies )
         {
             if ( !Network.contains( pEntity ) )
                 continue;
@@ -761,7 +761,7 @@ namespace pble
             }
         }
 
-        for ( auto *pEntity : Copies )
+        for ( auto pEntity : Copies )
             for ( auto &[strKey, strValue] : pEntity->Properties )
                 if ( GetEntityLinkRole( *pEntity, strKey, fnSchema ) == EntityLinkRole::Target )
                     if ( const auto Found = Renamed.find( FoldedEntityName( strValue ) ); Found != Renamed.end() )
@@ -772,63 +772,68 @@ namespace pble
 
     namespace
     {
+        void IncludeBounds( std::optional<Bounds_t> &Bounds, const Bounds_t &Part )
+        {
+            if ( !IsFinite( Part.vecMins ) || !IsFinite( Part.vecMaxs ) )
+                return;
+
+            if ( !Bounds )
+            {
+                Bounds = Part;
+
+                return;
+            }
+
+            for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+            {
+                Bounds->vecMins.*pAxis = std::min( Bounds->vecMins.*pAxis, Part.vecMins.*pAxis );
+                Bounds->vecMaxs.*pAxis = std::max( Bounds->vecMaxs.*pAxis, Part.vecMaxs.*pAxis );
+            }
+        }
+
+        void IncludeSolid( std::optional<Bounds_t> &Bounds, const MapSolid_t &Solid )
+        {
+            if ( const auto *pBrush = std::get_if<CBrush>( &Solid.Geometry ) )
+                IncludeBounds( Bounds, pBrush->Bounds() );
+        }
+
+        void IncludeObjects( std::optional<Bounds_t> &Bounds, std::span<const MapObject_t> Objects, const PrefabPointBounds &fnPointBounds )
+        {
+            for ( const auto &Object : Objects )
+            {
+                if ( const auto *pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
+                {
+                    IncludeSolid( Bounds, *pSolid );
+
+                    continue;
+                }
+
+                if ( const auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+                {
+                    IncludeObjects( Bounds, pGroup->Objects, fnPointBounds );
+
+                    continue;
+                }
+
+                const auto &Entity = std::get<MapEntity_t>( Object.Data );
+
+                if ( Entity.IsPoint() )
+                {
+                    if ( const auto Origin = EntityOrigin( Entity ) )
+                        IncludeBounds( Bounds, fnPointBounds ? fnPointBounds( Entity ) : Bounds_t{ *Origin, *Origin } );
+                }
+                else
+                {
+                    for ( const auto &Solid : Entity.Solids )
+                        IncludeSolid( Bounds, Solid );
+                }
+            }
+        }
+
         std::optional<Bounds_t> ObjectBounds( std::span<const MapObject_t> Objects, const PrefabPointBounds &fnPointBounds )
         {
             std::optional<Bounds_t> Bounds;
-            const auto fnInclude = [&]( const Bounds_t &Part )
-            {
-                if ( !IsFinite( Part.vecMins ) || !IsFinite( Part.vecMaxs ) )
-                    return;
-
-                if ( !Bounds )
-                {
-                    Bounds = Part;
-
-                    return;
-                }
-
-                for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-                {
-                    Bounds->vecMins.*pAxis = std::min( Bounds->vecMins.*pAxis, Part.vecMins.*pAxis );
-                    Bounds->vecMaxs.*pAxis = std::max( Bounds->vecMaxs.*pAxis, Part.vecMaxs.*pAxis );
-                }
-            };
-
-            const auto fnSolid = [&]( const MapSolid_t &Value )
-            {
-                if ( const auto *pBrush = std::get_if<CBrush>( &Value.Geometry ) )
-                    fnInclude( pBrush->Bounds() );
-            };
-
-            const auto fnVisit = [&]( const auto &fnSelf, std::span<const MapObject_t> Members ) -> void
-            {
-                for ( const auto &Object : Members )
-                {
-                    if ( const auto *pValue = std::get_if<MapSolid_t>( &Object.Data ) )
-                    {
-                        fnSolid( *pValue );
-                    }
-                    else if ( const auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
-                    {
-                        if ( pEntity->IsPoint() )
-                        {
-                            if ( const auto Origin = EntityOrigin( *pEntity ) )
-                                fnInclude( fnPointBounds ? fnPointBounds( *pEntity ) : Bounds_t{ *Origin, *Origin } );
-                        }
-                        else
-                        {
-                            for ( const auto &Value : pEntity->Solids )
-                                fnSolid( Value );
-                        }
-                    }
-                    else
-                    {
-                        fnSelf( fnSelf, std::get<MapGroup_t>( Object.Data ).Objects );
-                    }
-                }
-            };
-
-            fnVisit( fnVisit, Objects );
+            IncludeObjects( Bounds, Objects, fnPointBounds );
 
             return Bounds;
         }

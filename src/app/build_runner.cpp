@@ -865,7 +865,7 @@ namespace pble
             SIZE_T nBytes{};
             InitializeProcThreadAttributeList( nullptr, 1, 0, &nBytes );
             JobAttributes.resize( static_cast<qsizetype>( nBytes ) );
-            auto *pList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>( JobAttributes.data() );
+            auto pList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>( JobAttributes.data() );
 
             if ( nBytes && SetInformationJobObject( pJob, JobObjectExtendedLimitInformation, &Limits, sizeof( Limits ) ) &&
                  InitializeProcThreadAttributeList( pList, 1, 0, &nBytes ) )

@@ -500,9 +500,15 @@ namespace pble
 
                 if ( std::min( { dblA, dblB, dblC } ) <= 10 )
                 {
-                    const auto Handle = Modifiers.testFlag( Qt::ControlModifier ) ? ClipHandle::Both : dblC < dblA && dblC < dblB ? ClipHandle::Third
-                                                                                                   : dblA <= dblB                 ? ClipHandle::First
-                                                                                                                                  : ClipHandle::Second;
+                    ClipHandle Handle;
+
+                    if ( Modifiers.testFlag( Qt::ControlModifier ) )
+                        Handle = ClipHandle::Both;
+                    else if ( dblC < dblA && dblC < dblB )
+                        Handle = ClipHandle::Third;
+                    else
+                        Handle = dblA <= dblB ? ClipHandle::First : ClipHandle::Second;
+
                     m_ClipDrag = ClipDrag_t{ Handle, World( View.WorldAt( Pixel, Size ) ), *m_ClipDraft };
 
                     emit changed();

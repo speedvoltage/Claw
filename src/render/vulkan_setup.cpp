@@ -236,7 +236,7 @@ namespace pble
             return false;
         }
 
-        auto *pHandles = static_cast<const QRhiVulkanNativeHandles *>( pDevice->nativeHandles() );
+        auto pHandles = static_cast<const QRhiVulkanNativeHandles *>( pDevice->nativeHandles() );
 
         if ( !pHandles || !pHandles->inst || !pHandles->dev || !pHandles->physDev || !pHandles->gfxQueue ||
              pHandles->inst->apiVersion() < QVersionNumber( 1, 1 ) )

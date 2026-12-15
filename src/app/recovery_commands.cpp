@@ -96,17 +96,17 @@ namespace pble
 
     void CMainWindow::InitializeRecoveryCommands( QMenu *pMenu )
     {
-        auto *pAutosave = pMenu->addAction( "Autosave Now", this, [this]
-                                            {
-                                                AutosaveDocuments( true );
-                                            } );
+        auto pAutosave = pMenu->addAction( "Autosave Now", this, [this]
+                                           {
+                                               AutosaveDocuments( true );
+                                           } );
 
         pAutosave->setObjectName( "AutosaveNow" );
 
-        auto *pRecover = pMenu->addAction( "Recovery Drafts...", this, [this]
-                                           {
-                                               OpenRecoveryDrafts( false );
-                                           } );
+        auto pRecover = pMenu->addAction( "Recovery Drafts...", this, [this]
+                                          {
+                                              OpenRecoveryDrafts( false );
+                                          } );
 
         pRecover->setObjectName( "RecoveryDrafts" );
         connect( &m_AutosaveTimer, &QTimer::timeout, this, [this]
@@ -165,7 +165,7 @@ namespace pble
         QStringList Problems;
         int iSaved{};
 
-        for ( auto *pWindow : Windows() )
+        for ( auto pWindow : Windows() )
         {
             auto &Map = *pWindow->Map();
             const auto Version = Map.Document.Version();
@@ -295,19 +295,19 @@ namespace pble
         Dialog.setWindowTitle( "Recovery Drafts" );
         Dialog.resize( 720, 340 );
         QVBoxLayout Layout( &Dialog );
-        auto *pInstructions = new QLabel( "Choose a draft to recover as a new unsaved map.", &Dialog );
+        auto pInstructions = new QLabel( "Choose a draft to recover as a new unsaved map.", &Dialog );
         pInstructions->setTextFormat( Qt::PlainText );
         Layout.addWidget( pInstructions );
 
         if ( !Listing.strProblem.isEmpty() )
         {
-            auto *pProblem = new QLabel( Listing.strProblem, &Dialog );
+            auto pProblem = new QLabel( Listing.strProblem, &Dialog );
             pProblem->setTextFormat( Qt::PlainText );
             pProblem->setWordWrap( true );
             Layout.addWidget( pProblem );
         }
 
-        auto *pDrafts = new QTreeWidget( &Dialog );
+        auto pDrafts = new QTreeWidget( &Dialog );
         pDrafts->setObjectName( "RecoveryDraftList" );
         pDrafts->setRootIsDecorated( false );
         pDrafts->setHeaderLabels( { "Map", "Original File", "Autosaved", "Iteration" } );
@@ -318,7 +318,7 @@ namespace pble
 
         for ( const auto &Entry : Listing.Entries )
         {
-            auto *pRow = new QTreeWidgetItem( pDrafts );
+            auto pRow = new QTreeWidgetItem( pDrafts );
             pRow->setData( 0, SNAPSHOT_ID_ROLE, Entry.ID );
             pRow->setData( 0, DIRECTORY_ROLE, Entry.strDirectory );
             pRow->setData( 0, ARCHIVED_ROLE, Entry.ArchivedRevision.has_value() );
@@ -347,11 +347,11 @@ namespace pble
             }
         }
 
-        auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Close, &Dialog );
-        auto *pRecover = pButtons->addButton( "Recover", QDialogButtonBox::ActionRole );
+        auto pButtons = new QDialogButtonBox( QDialogButtonBox::Close, &Dialog );
+        auto pRecover = pButtons->addButton( "Recover", QDialogButtonBox::ActionRole );
         pRecover->setObjectName( "RecoverSelectedDraft" );
 
-        auto *pDiscard = pButtons->addButton( "Discard...", QDialogButtonBox::DestructiveRole );
+        auto pDiscard = pButtons->addButton( "Discard...", QDialogButtonBox::DestructiveRole );
         pDiscard->setObjectName( "DiscardSelectedDraft" );
         pButtons->button( QDialogButtonBox::Close )->setDefault( true );
         Layout.addWidget( pButtons );
@@ -379,7 +379,7 @@ namespace pble
             const CRecoveryStore Store( pRow->data( 0, DIRECTORY_ROLE ).toString() );
             const auto Archived = ArchivedRevision( *pRow );
 
-            for ( auto *pWindow : Windows() )
+            for ( auto pWindow : Windows() )
             {
                 if ( !Archived && pWindow->Map()->RecoveryID == ID && pWindow->Map()->strRecoveryDirectory == Store.Directory() )
                 {
@@ -458,7 +458,7 @@ namespace pble
         connect( pDrafts, &QTreeWidget::itemDoubleClicked, &Dialog, fnRecoverSelected );
         connect( pDiscard, &QPushButton::clicked, &Dialog, [&]
                  {
-                     auto *pRow = pDrafts->currentItem();
+                     auto pRow = pDrafts->currentItem();
 
                      if ( !pRow )
                          return;
@@ -476,8 +476,14 @@ namespace pble
                      QMessageBox Confirm( QMessageBox::Question, "Discard recovery draft", {},
                                           QMessageBox::Discard | QMessageBox::Cancel, &Dialog );
                      Confirm.setTextFormat( Qt::PlainText );
-                     Confirm.setText( !Damage.isEmpty() ? QString( "Discard the damaged autosave for %1?" ).arg( pRow->text( 0 ) ) : Archived ? QString( "Discard iteration %1 of %2?" ).arg( pRow->text( 3 ), pRow->text( 0 ) )
-                                                                                                                                              : QString( "Discard the recovery draft and its iterations for %1?" ).arg( pRow->text( 0 ) ) );
+
+                     if ( !Damage.isEmpty() )
+                         Confirm.setText( QString( "Discard the damaged autosave for %1?" ).arg( pRow->text( 0 ) ) );
+                     else if ( Archived )
+                         Confirm.setText( QString( "Discard iteration %1 of %2?" ).arg( pRow->text( 3 ), pRow->text( 0 ) ) );
+                     else
+                         Confirm.setText( QString( "Discard the recovery draft and its iterations for %1?" ).arg( pRow->text( 0 ) ) );
+
                      Confirm.setDefaultButton( QMessageBox::Cancel );
 
                      if ( Confirm.exec() != QMessageBox::Discard )
@@ -492,7 +498,7 @@ namespace pble
                          return;
                      }
 
-                     for ( auto *pWindow : Windows() )
+                     for ( auto pWindow : Windows() )
                      {
                          if ( !Archived && pWindow->Map()->RecoveryID == ID && pWindow->Map()->strRecoveryDirectory == Store.Directory() )
                              ClearRecoveryIdentity( *pWindow->Map() );
@@ -500,7 +506,7 @@ namespace pble
 
                      for ( int iLoopIndex = pDrafts->topLevelItemCount() - 1; iLoopIndex >= 0; --iLoopIndex )
                      {
-                         auto *pItem = pDrafts->topLevelItem( iLoopIndex );
+                         auto pItem = pDrafts->topLevelItem( iLoopIndex );
 
                          if ( pItem == pRow || ( !Archived && Expected && Damage.isEmpty() && pItem->data( 0, SNAPSHOT_ID_ROLE ).toUuid() == ID &&
                                                  pItem->data( 0, DIRECTORY_ROLE ).toString() == Store.Directory() ) )

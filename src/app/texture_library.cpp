@@ -175,14 +175,14 @@ namespace pble
 
                     const auto iKey = pItem->Image.cacheKey();
 
-                    if ( auto *pCached = m_Opaque.object( iKey ) )
+                    if ( auto pCached = m_Opaque.object( iKey ) )
                         return *pCached;
 
                     auto Image = pItem->Image.copy();
 
                     for ( int iY = 0; iY < Image.height(); ++iY )
                     {
-                        auto *pPixels = Image.scanLine( iY );
+                        auto pPixels = Image.scanLine( iY );
 
                         for ( int iX = 0; iX < Image.width(); ++iX )
                             pPixels[iX * 4 + 3] = 255;
@@ -294,7 +294,7 @@ namespace pble
                 const QSize Available = Parent.screen()->availableGeometry().size() - QSize( 2 * iFrame, 2 * iFrame + iTitle );
                 resize( QSize( 988, 744 ).boundedTo( Available ) );
 
-                auto *pLayout = new QVBoxLayout( this );
+                auto pLayout = new QVBoxLayout( this );
                 pLayout->setContentsMargins( 0, 0, 0, 0 );
                 pLayout->setSpacing( 0 );
 
@@ -327,17 +327,17 @@ namespace pble
                 m_pErrors->hide();
                 pLayout->addWidget( m_pErrors );
 
-                auto *pControls = new QGridLayout;
+                auto pControls = new QGridLayout;
                 pControls->setContentsMargins( 4, 3, 4, 3 );
                 pControls->setSpacing( 4 );
                 pControls->setColumnStretch( 1, 2 );
                 pControls->setColumnStretch( 2, 1 );
                 pLayout->addLayout( pControls );
 
-                auto *pSizeRow = new QHBoxLayout;
+                auto pSizeRow = new QHBoxLayout;
                 pControls->addLayout( pSizeRow, 0, 0 );
 
-                auto *pSizeLabel = new QLabel( tr( "Size" ) );
+                auto pSizeLabel = new QLabel( tr( "Size" ) );
                 pSizeRow->addWidget( pSizeLabel );
 
                 m_pThumbnail = new QComboBox;
@@ -351,7 +351,7 @@ namespace pble
                 pSizeLabel->setBuddy( m_pThumbnail );
                 pSizeRow->addWidget( m_pThumbnail, 1 );
 
-                auto *pAlpha = new QCheckBox( tr( "Show alpha" ) );
+                auto pAlpha = new QCheckBox( tr( "Show alpha" ) );
                 pAlpha->setObjectName( "TextureShowAlpha" );
                 pAlpha->setToolTip( tr( "Show masked textures and decal opacity on a checkerboard" ) );
                 pAlpha->setChecked( m_Settings.value( "Options/textureBrowserAlpha", true ).toBool() );
@@ -363,10 +363,10 @@ namespace pble
                              m_Settings.setValue( "Options/textureBrowserAlpha", bEnabled );
                          } );
 
-                auto *pFilterRow = new QHBoxLayout;
+                auto pFilterRow = new QHBoxLayout;
                 pControls->addLayout( pFilterRow, 0, 1 );
 
-                auto *pFilterLabel = new QLabel( tr( "Filter" ) );
+                auto pFilterLabel = new QLabel( tr( "Filter" ) );
                 pFilterRow->addWidget( pFilterLabel );
 
                 m_pName = new QLineEdit;
@@ -377,7 +377,7 @@ namespace pble
                 pFilterLabel->setBuddy( m_pName );
                 pFilterRow->addWidget( m_pName, 1 );
 
-                auto *pSelection = new QHBoxLayout;
+                auto pSelection = new QHBoxLayout;
                 pControls->addLayout( pSelection, 0, 2 );
 
                 m_pMaterial = new QLabel;
@@ -394,7 +394,7 @@ namespace pble
                 m_pUsed->setObjectName( "TextureUsedOnly" );
                 pControls->addWidget( m_pUsed, 1, 0 );
 
-                auto *pArchiveRow = new QHBoxLayout;
+                auto pArchiveRow = new QHBoxLayout;
                 pControls->addLayout( pArchiveRow, 1, 1 );
 
                 m_pArchive = new QComboBox;
@@ -404,12 +404,12 @@ namespace pble
                 m_pArchive->setMinimumContentsLength( 12 );
                 pArchiveRow->addWidget( m_pArchive, 1 );
 
-                auto *pArchives = new QToolButton;
+                auto pArchives = new QToolButton;
                 pArchives->setText( tr( "WADs" ) );
                 pArchives->setAccessibleName( tr( "Manage WAD archives" ) );
                 pArchives->setPopupMode( QToolButton::InstantPopup );
 
-                auto *pMenu = new QMenu( pArchives );
+                auto pMenu = new QMenu( pArchives );
                 pArchives->setMenu( pMenu );
                 pMenu->addAction( tr( "Add WAD…" ), this, [this]
                                   {
@@ -447,7 +447,7 @@ namespace pble
                 m_pChoose->setDefault( true );
                 pControls->addWidget( m_pChoose, 1, 3 );
 
-                auto *pCancel = new QPushButton( tr( "Cancel" ) );
+                auto pCancel = new QPushButton( tr( "Cancel" ) );
                 pCancel->setAutoDefault( false );
                 pControls->addWidget( pCancel, 1, 4 );
 
@@ -495,7 +495,7 @@ namespace pble
 
                 for ( auto Key : { Qt::Key_Enter, Qt::Key_Return } )
                 {
-                    auto *pShortcut = new QShortcut( QKeySequence( Key ), m_pList );
+                    auto pShortcut = new QShortcut( QKeySequence( Key ), m_pList );
                     pShortcut->setContext( Qt::WidgetShortcut );
                     connect( pShortcut, &QShortcut::activated, m_pChoose, &QPushButton::click );
                 }

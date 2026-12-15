@@ -33,11 +33,11 @@ namespace pble
         {
             for ( auto &Object : Objects )
             {
-                if ( auto *pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
+                if ( auto pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
                 {
                     fnVisit( std::get<ObjectID_t>( pSolid->Geometry ), pSolid->Header, Kind::Brush, Parent, std::optional<EntityId>{} );
                 }
-                else if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                else if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
                 {
                     fnVisit( pEntity->ID, pEntity->Header, Kind::Entity, Parent, std::optional<EntityId>{} );
 
@@ -184,12 +184,12 @@ namespace pble
         std::vector<MapObject_t> *Children( std::vector<MapObject_t> &Objects, ObjectID_t Wanted )
         {
             for ( auto &Object : Objects )
-                if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+                if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
                 {
                     if ( pGroup->ID == Wanted )
                         return &pGroup->Objects;
 
-                    if ( auto *pFound = Children( pGroup->Objects, Wanted ) )
+                    if ( auto pFound = Children( pGroup->Objects, Wanted ) )
                         return pFound;
                 }
 
@@ -284,7 +284,7 @@ namespace pble
                     continue;
                 }
 
-                if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+                if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
                     Extract( pGroup->Objects, SelectionValue, Moved );
 
                 Retained.push_back( std::move( Object ) );
@@ -300,7 +300,7 @@ namespace pble
 
             for ( auto &Object : Objects )
             {
-                if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ); pGroup && Groups.contains( pGroup->ID ) )
+                if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ); pGroup && Groups.contains( pGroup->ID ) )
                     std::ranges::move( pGroup->Objects, std::back_inserter( Unpacked ) );
                 else
                     Unpacked.push_back( std::move( Object ) );
@@ -312,7 +312,7 @@ namespace pble
         void PruneVacated( std::vector<MapObject_t> &Objects, const std::set<ObjectID_t> &Parents )
         {
             for ( auto &Object : Objects )
-                if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+                if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
                     PruneVacated( pGroup->Objects, Parents );
 
             std::erase_if( Objects, [&]( const MapObject_t &Object )
@@ -409,7 +409,7 @@ namespace pble
                 return nullptr;
 
             auto &Entries = Map.RMF->VISGroupsValue;
-            auto *pMatch = static_cast<decltype( &Entries.front() )>( nullptr );
+            decltype( &Entries.front() ) pMatch = nullptr;
 
             for ( auto &Group : Entries )
             {
@@ -672,7 +672,7 @@ namespace pble
         if ( Moved.size() != Units->size() )
             return {};
 
-        auto *pTarget = Destination( Map, CommonParent );
+        auto pTarget = Destination( Map, CommonParent );
 
         if ( !pTarget )
             return {};
@@ -742,7 +742,7 @@ namespace pble
         for ( auto &[ID, Object] : Moved )
         {
             const auto Parent = LocationsValue.at( *LocationsValue.at( ID ).Parent ).Parent;
-            auto *pTarget = Destination( Map, Parent );
+            auto pTarget = Destination( Map, Parent );
 
             if ( !pTarget )
                 return {};
@@ -867,7 +867,12 @@ namespace pble
     std::optional<EditResult> AssignVISGroup( CDocument &Document, DocumentVersion_t Version,
                                               std::span<const MapMemberID> SelectionValue, std::int32_t iID, VISGroupAssignment Assignment, bool bHideGroup )
     {
-        if ( Document.Version() != Version || ( iID != 0 && !FindVISGroup( Document.Metadata(), iID ) ) )
+        if ( Document.Version() != Version )
+            return {};
+
+        const auto *pGroup = FindVISGroup( Document.Metadata(), iID );
+
+        if ( iID && !pGroup )
             return {};
 
         const auto LocationsValue = Inspect( Document );
@@ -884,7 +889,9 @@ namespace pble
                                   ( Assignment == VISGroupAssignment::KeepExisting || !Location.pHeader || Location.pHeader->AdditionalVISGroups.empty() );
                        } );
 
-        if ( Members->empty() && !( bHideGroup && iID && FindVISGroup( Document.Metadata(), iID )->bVisible ) )
+        const bool bVisibilityChanges = bHideGroup && pGroup && pGroup->bVisible;
+
+        if ( Members->empty() && !bVisibilityChanges )
             return {};
 
         auto Map = Assignment == VISGroupAssignment::ReplaceAll && Document.Metadata().WorldHeader.iVISGroupID ? MetadataWithLooseBrushes( Document ) : Document.Metadata();
@@ -904,7 +911,7 @@ namespace pble
             return {};
 
         auto Map = Document.Metadata();
-        auto *pGroup = FindVISGroup( Map, iID );
+        auto pGroup = FindVISGroup( Map, iID );
 
         if ( !pGroup )
             return {};
@@ -921,7 +928,7 @@ namespace pble
             return {};
 
         auto Map = Document.Metadata();
-        auto *pGroup = FindVISGroup( Map, iID );
+        auto pGroup = FindVISGroup( Map, iID );
 
         if ( !pGroup )
             return {};
@@ -942,7 +949,7 @@ namespace pble
 
         for ( const auto [iID, bVisible] : Visibility )
         {
-            auto *pGroup = FindVISGroup( Map, iID );
+            auto pGroup = FindVISGroup( Map, iID );
 
             if ( !pGroup || !Seen.insert( iID ).second )
                 return {};

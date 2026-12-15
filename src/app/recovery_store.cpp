@@ -247,7 +247,7 @@ namespace pble
         {
             QByteArray Header( PREFIX_SIZE, Qt::Uninitialized );
             std::ranges::copy( MAGIC, Header.begin() );
-            auto *pszFields = Header.data() + MAGIC.size();
+            auto pszFields = Header.data() + MAGIC.size();
             qToLittleEndian( FORMAT_VERSION, pszFields );
             qToLittleEndian( static_cast<quint32>( Metadata.size() ), pszFields + FIELD_SIZE );
             qToLittleEndian( static_cast<quint32>( Payload.size() ), pszFields + 2 * FIELD_SIZE );
@@ -355,7 +355,7 @@ namespace pble
 
             auto Info = ReadMetadata( Metadata, ID );
 
-            if ( auto *pProblem = std::get_if<QString>( &Info ) )
+            if ( auto pProblem = std::get_if<QString>( &Info ) )
                 return EnvelopeError_t{ std::move( *pProblem ), true };
 
             auto &Details = std::get<RecoveryInfo_t>( Info );
@@ -749,7 +749,7 @@ namespace pble
 
             auto Envelope = LoadEnvelope( File.filePath(), Name.ID, Name.Revision, true );
 
-            if ( auto *pCurrent = std::get_if<RecoveryEnvelope_t>( &Envelope ) )
+            if ( auto pCurrent = std::get_if<RecoveryEnvelope_t>( &Envelope ) )
                 ResultValue.Entries.push_back( { Name.ID, std::move( pCurrent->Info ), {}, Name.Revision, m_strDirectory } );
             else if ( !Name.Revision || std::get<EnvelopeError_t>( Envelope ).bMalformed )
                 ResultValue.Entries.push_back( { Name.ID, std::nullopt, std::get<EnvelopeError_t>( std::move( Envelope ) ).strText, Name.Revision, m_strDirectory } );
@@ -785,7 +785,7 @@ namespace pble
 
         auto Loaded = LoadEnvelope( RecordPath( m_strDirectory, ID, ArchivedRevision ), ID, ArchivedRevision );
 
-        if ( auto *pError = std::get_if<EnvelopeError_t>( &Loaded ) )
+        if ( auto pError = std::get_if<EnvelopeError_t>( &Loaded ) )
             return std::move( pError->strText );
 
         auto &Envelope = std::get<RecoveryEnvelope_t>( Loaded );

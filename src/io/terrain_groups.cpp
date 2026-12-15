@@ -49,7 +49,7 @@ namespace pble
                 {
                     ++nSolidCount;
                 }
-                else if ( auto *pGroup = std::get_if<MapGroup_t>( &Obj.Data ); pGroup && iDepth < MAX_MAP_GROUP_DEPTH )
+                else if ( auto pGroup = std::get_if<MapGroup_t>( &Obj.Data ); pGroup && iDepth < MAX_MAP_GROUP_DEPTH )
                 {
                     const auto iFirst = nSolidCount;
                     VisitGroups( pGroup->Objects, nSolidCount, fnVisit, iDepth + 1 );

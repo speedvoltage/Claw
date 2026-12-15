@@ -1,13 +1,12 @@
 #include "fgd.h"
+#include "core/number_token.h"
 
 #include <algorithm>
 #include <bit>
 #include <charconv>
-#include <cmath>
 #include <exception>
 #include <map>
 #include <set>
-#include <type_traits>
 
 namespace pble
 {
@@ -115,36 +114,6 @@ namespace pble
             return ( iCh < 32 && !Whitespace( char( iCh ) ) ) || iCh == 127;
         }
 
-        template <class Value>
-        std::optional<Value> Number( std::string_view strToken )
-        {
-            if ( strToken.starts_with( '+' ) )
-            {
-                strToken.remove_prefix( 1 );
-
-                if ( strToken.starts_with( '-' ) )
-                    return {};
-            }
-
-            if ( strToken.empty() )
-                return {};
-
-            Value iValue{};
-            const auto *pszEnd = strToken.data() + strToken.size();
-            const auto Parsed = std::from_chars( strToken.data(), pszEnd, iValue );
-
-            if ( Parsed.ec != std::errc{} || Parsed.ptr != pszEnd )
-                return {};
-
-            if constexpr ( std::is_floating_point_v<Value> )
-            {
-                if ( !std::isfinite( iValue ) )
-                    return {};
-            }
-
-            return iValue;
-        }
-
         class CSource
         {
         public:
@@ -237,7 +206,7 @@ namespace pble
             Value Numeric( std::string strMessage )
             {
                 const auto Start = Location();
-                const auto Parsed = Number<Value>( ReadValue() );
+                const auto Parsed = ParseFiniteNumber<Value>( ReadValue() );
 
                 if ( !Parsed )
                     Fail( Start, std::move( strMessage ) );
@@ -831,13 +800,13 @@ namespace pble
 
                     if ( bFlags )
                     {
-                        const auto Bit = Number<std::uint32_t>( strValue );
+                        const auto Bit = ParseFiniteNumber<std::uint32_t>( strValue );
 
                         if ( !Bit || !std::has_single_bit( *Bit ) )
                             Fail( Location, "An FGD flag must use a single unsigned 32-bit mask bit." );
 
                         const auto Selected = OptionalField( SourceValue );
-                        const auto Checked = Selected ? Number<unsigned>( *Selected ) : std::optional<unsigned>{ 0 };
+                        const auto Checked = Selected ? ParseFiniteNumber<unsigned>( *Selected ) : std::optional<unsigned>{ 0 };
 
                         if ( !Checked || *Checked > 1 )
                             Fail( Location, "An FGD flag default must be 0 or 1." );

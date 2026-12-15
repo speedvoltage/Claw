@@ -180,7 +180,7 @@ namespace pble
 
         QLabel *PlainLabel( const QString &strValue, QWidget &Parent )
         {
-            auto *pLabel = new QLabel( &Parent );
+            auto pLabel = new QLabel( &Parent );
             pLabel->setTextFormat( Qt::PlainText );
             pLabel->setText( strValue );
 
@@ -189,7 +189,7 @@ namespace pble
 
         QPushButton *AddAction( QDialogButtonBox &Buttons, const QString &strLabel, const char *pszName )
         {
-            auto *pButton = Buttons.addButton( strLabel, QDialogButtonBox::ActionRole );
+            auto pButton = Buttons.addButton( strLabel, QDialogButtonBox::ActionRole );
             pButton->setObjectName( pszName );
             pButton->setAutoDefault( false );
 
@@ -596,16 +596,16 @@ namespace pble
         Dialog.setWindowTitle( QObject::tr( "Entity Report" ) );
         Dialog.resize( 780, 530 );
 
-        auto *pLayout = new QVBoxLayout( &Dialog );
-        auto *pFilters = new QFormLayout;
+        auto pLayout = new QVBoxLayout( &Dialog );
+        auto pFilters = new QFormLayout;
         pLayout->addLayout( pFilters );
 
-        auto *pType = new QComboBox( &Dialog );
+        auto pType = new QComboBox( &Dialog );
         pType->setObjectName( "EntityReportType" );
         pType->addItems( { QObject::tr( "All entities" ), QObject::tr( "Point entities" ), QObject::tr( "Brush entities" ) } );
         pFilters->addRow( QObject::tr( "Type" ), pType );
 
-        auto *pVisibility = new QComboBox( &Dialog );
+        auto pVisibility = new QComboBox( &Dialog );
         pVisibility->setObjectName( "EntityReportVisibility" );
         pVisibility->addItems( { QObject::tr( "Any visibility" ), QObject::tr( "Visible" ), QObject::tr( "Hidden" ) } );
         pFilters->addRow( QObject::tr( "Visibility" ), pVisibility );
@@ -617,28 +617,28 @@ namespace pble
 
         auto Classes = MapClasses.values();
         Classes.sort( Qt::CaseInsensitive );
-        auto *pClasses = new QComboBox( &Dialog );
+        auto pClasses = new QComboBox( &Dialog );
         pClasses->setEditable( true );
         pClasses->addItems( Classes );
         pClasses->setCurrentIndex( -1 );
         EnableEntityClassSearch( *pClasses );
-        auto *pClassName = pClasses->lineEdit();
+        auto pClassName = pClasses->lineEdit();
         pClassName->setObjectName( "EntityReportClass" );
         pFilters->addRow( QObject::tr( "Class contains" ), pClasses );
 
-        auto *pKey = new QLineEdit( &Dialog );
+        auto pKey = new QLineEdit( &Dialog );
         pKey->setObjectName( "EntityReportKey" );
         pFilters->addRow( QObject::tr( "Key" ), pKey );
 
-        auto *pValue = new QLineEdit( &Dialog );
+        auto pValue = new QLineEdit( &Dialog );
         pValue->setObjectName( "EntityReportValue" );
         pFilters->addRow( QObject::tr( "Value" ), pValue );
 
-        auto *pExact = new QCheckBox( QObject::tr( "Exact key and value match" ), &Dialog );
+        auto pExact = new QCheckBox( QObject::tr( "Exact key and value match" ), &Dialog );
         pExact->setObjectName( "EntityReportExact" );
         pFilters->addRow( pExact );
 
-        auto *pTable = new QTableWidget( &Dialog );
+        auto pTable = new QTableWidget( &Dialog );
         pTable->setObjectName( "EntityReportRows" );
         pTable->setAccessibleName( QObject::tr( "Matching entities" ) );
         pTable->setColumnCount( 5 );
@@ -658,15 +658,15 @@ namespace pble
 
         pLayout->addWidget( pTable, 1 );
 
-        auto *pSummary = PlainLabel( {}, Dialog );
+        auto pSummary = PlainLabel( {}, Dialog );
         pSummary->setObjectName( "EntityReportSummary" );
         pLayout->addWidget( pSummary );
 
-        auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Close, &Dialog );
-        auto *pMark = AddAction( *pButtons, QObject::tr( "Mark" ), "EntityReportMark" );
-        auto *pCenter = AddAction( *pButtons, QObject::tr( "Center" ), "EntityReportCenter" );
-        auto *pProperties = AddAction( *pButtons, QObject::tr( "Properties…" ), "EntityReportProperties" );
-        auto *pRemove = AddAction( *pButtons, QObject::tr( "Delete" ), "EntityReportDelete" );
+        auto pButtons = new QDialogButtonBox( QDialogButtonBox::Close, &Dialog );
+        auto pMark = AddAction( *pButtons, QObject::tr( "Mark" ), "EntityReportMark" );
+        auto pCenter = AddAction( *pButtons, QObject::tr( "Center" ), "EntityReportCenter" );
+        auto pProperties = AddAction( *pButtons, QObject::tr( "Properties…" ), "EntityReportProperties" );
+        auto pRemove = AddAction( *pButtons, QObject::tr( "Delete" ), "EntityReportDelete" );
         pLayout->addWidget( pButtons );
         QObject::connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
 
@@ -753,7 +753,7 @@ namespace pble
 
         QObject::connect( &TypingDelay, &QTimer::timeout, &Dialog, fnRefresh );
 
-        for ( auto *pField : { pClassName, pKey, pValue } )
+        for ( auto pField : { pClassName, pKey, pValue } )
             QObject::connect( pField, &QLineEdit::textChanged, &Dialog, [&]
                               {
                                   TypingDelay.start();
@@ -841,28 +841,28 @@ namespace pble
         Dialog.setWindowTitle( QObject::tr( "Check map for problems" ) );
         Dialog.resize( 790, 480 );
 
-        auto *pLayout = new QVBoxLayout( &Dialog );
-        auto *pIssues = new QListWidget( &Dialog );
+        auto pLayout = new QVBoxLayout( &Dialog );
+        auto pIssues = new QListWidget( &Dialog );
         pIssues->setObjectName( "MapDiagnosticsRows" );
         pIssues->setAccessibleName( QObject::tr( "Map issues" ) );
         pIssues->setWordWrap( true );
         pIssues->setAlternatingRowColors( true );
         pLayout->addWidget( pIssues, 1 );
 
-        auto *pDetails = PlainLabel( {}, Dialog );
+        auto pDetails = PlainLabel( {}, Dialog );
         pDetails->setObjectName( "MapDiagnosticsDetails" );
         pDetails->setWordWrap( true );
         pLayout->addWidget( pDetails );
 
-        auto *pSummary = PlainLabel( {}, Dialog );
+        auto pSummary = PlainLabel( {}, Dialog );
         pSummary->setObjectName( "MapDiagnosticsSummary" );
         pLayout->addWidget( pSummary );
 
-        auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Close, &Dialog );
-        auto *pNavigate = AddAction( *pButtons, QObject::tr( "Go to error" ), "MapDiagnosticsNavigate" );
-        auto *pProperties = AddAction( *pButtons, QObject::tr( "Properties..." ), "MapDiagnosticsProperties" );
-        auto *pFix = AddAction( *pButtons, QObject::tr( "Fix" ), "MapDiagnosticsFix" );
-        auto *pFixAll = AddAction( *pButtons, QObject::tr( "Fix all (of type)" ), "MapDiagnosticsFixAll" );
+        auto pButtons = new QDialogButtonBox( QDialogButtonBox::Close, &Dialog );
+        auto pNavigate = AddAction( *pButtons, QObject::tr( "Go to error" ), "MapDiagnosticsNavigate" );
+        auto pProperties = AddAction( *pButtons, QObject::tr( "Properties..." ), "MapDiagnosticsProperties" );
+        auto pFix = AddAction( *pButtons, QObject::tr( "Fix" ), "MapDiagnosticsFix" );
+        auto pFixAll = AddAction( *pButtons, QObject::tr( "Fix all (of type)" ), "MapDiagnosticsFixAll" );
         pLayout->addWidget( pButtons );
         QObject::connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
 
@@ -1028,8 +1028,8 @@ namespace pble
         Dialog.setWindowTitle( QObject::tr( "Map Information" ) );
         Dialog.resize( 720, 470 );
 
-        auto *pLayout = new QVBoxLayout( &Dialog );
-        auto *pSummary = new QFormLayout;
+        auto pLayout = new QVBoxLayout( &Dialog );
+        auto pSummary = new QFormLayout;
         pLayout->addLayout( pSummary );
         const QLocale Locale;
         const auto fnCount = [&]( std::size_t iValue )
@@ -1058,7 +1058,7 @@ namespace pble
         }
         else
         {
-            auto *pArchives = new QTableWidget( static_cast<int>( Info.Archives.size() ), 3, &Dialog );
+            auto pArchives = new QTableWidget( static_cast<int>( Info.Archives.size() ), 3, &Dialog );
             pArchives->setObjectName( "MapInformationArchives" );
             pArchives->setAccessibleName( QObject::tr( "Mounted texture archives" ) );
             pArchives->setHorizontalHeaderLabels( { QObject::tr( "Mounted texture archive" ), QObject::tr( "Referenced textures" ),
@@ -1072,7 +1072,7 @@ namespace pble
             for ( int iLoopIndex = 0; iLoopIndex < pArchives->rowCount(); ++iLoopIndex )
             {
                 const auto &Archive = Info.Archives[static_cast<std::size_t>( iLoopIndex )];
-                auto *pArchiveName = new QTableWidgetItem( QFileInfo( Archive.strPath ).fileName() );
+                auto pArchiveName = new QTableWidgetItem( QFileInfo( Archive.strPath ).fileName() );
                 pArchiveName->setToolTip( QStringLiteral( "<qt>%1</qt>" ).arg( Archive.strPath.toHtmlEscaped() ) );
                 pArchives->setItem( iLoopIndex, 0, pArchiveName );
                 pArchives->setItem( iLoopIndex, 1, new QTableWidgetItem( fnCount( Archive.iReferencedTextures ) ) );
@@ -1082,7 +1082,7 @@ namespace pble
             pLayout->addWidget( pArchives, 1 );
         }
 
-        auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Close, &Dialog );
+        auto pButtons = new QDialogButtonBox( QDialogButtonBox::Close, &Dialog );
         QObject::connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
         pLayout->addWidget( pButtons );
         Dialog.exec();

@@ -108,7 +108,7 @@ namespace pble
         private:
             void AlignWithDividers()
             {
-                auto *pColumnHandle = m_Columns.handle( 1 );
+                auto pColumnHandle = m_Columns.handle( 1 );
                 const int iX = pColumnHandle->mapTo( &m_Rows, QPoint{} ).x() - parentWidget()->x();
                 setGeometry( iX, 0, pColumnHandle->width(), parentWidget()->height() );
             }
@@ -425,7 +425,7 @@ namespace pble
                  },
                  Qt::QueuedConnection );
 #endif
-        auto *pLayout = new QVBoxLayout( this );
+        auto pLayout = new QVBoxLayout( this );
         pLayout->setContentsMargins( 0, 0, 0, 0 );
         m_pRows = new CViewSplitter( Qt::Vertical, this );
         m_pRows->setObjectName( "viewRows" );
@@ -506,7 +506,7 @@ namespace pble
         Pane.pPanel = new QWidget( pRow );
         Pane.pPanel->setMinimumSize( 76, 64 );
 
-        auto *pLayout = new QGridLayout( Pane.pPanel );
+        auto pLayout = new QGridLayout( Pane.pPanel );
         pLayout->setContentsMargins( 0, 0, 0, 0 );
         pLayout->setSpacing( 0 );
         Pane.pViewport = new CBrushViewport( m_Document, Pane.State, Pane.pPanel );
@@ -515,11 +515,11 @@ namespace pble
         Pane.pViewport->setMouseTracking( true );
         pLayout->addWidget( Pane.pViewport, 0, 0 );
 
-        auto *pOverlays = new QGridLayout( Pane.pViewport );
+        auto pOverlays = new QGridLayout( Pane.pViewport );
         pOverlays->setContentsMargins( 0, 0, 0, 0 );
         pOverlays->setSizeConstraint( QLayout::SetNoConstraint );
 
-        auto *pOverlay = new QVBoxLayout;
+        auto pOverlay = new QVBoxLayout;
         pOverlays->addLayout( pOverlay, 0, 0 );
         pOverlay->setContentsMargins( 0, 0, 0, 0 );
         pOverlay->setSpacing( 1 );
@@ -533,7 +533,7 @@ namespace pble
         Pane.pLabel->setPopupMode( QToolButton::InstantPopup );
         Pane.pLabel->setObjectName( QStringLiteral( "paneLabel%1" ).arg( iIndex ) );
 
-        auto *pMenu = new QMenu( Pane.pLabel );
+        auto pMenu = new QMenu( Pane.pLabel );
 
         for ( Projection ProjectionValue : { Projection::Top, Projection::Front, Projection::Side } )
         {
@@ -555,12 +555,12 @@ namespace pble
                               } );
         }
 
-        auto *pLightingMenu = pMenu->addMenu( tr( "Lighting Quality" ) );
-        auto *pQualities = new QActionGroup( pLightingMenu );
+        auto pLightingMenu = pMenu->addMenu( tr( "Lighting Quality" ) );
+        auto pQualities = new QActionGroup( pLightingMenu );
 
         for ( bool bBake : { false, true } )
         {
-            auto *pOption = pLightingMenu->addAction( bBake ? tr( "Compiler Bake" ) : tr( "Classic Interactive Preview" ) );
+            auto pOption = pLightingMenu->addAction( bBake ? tr( "Compiler Bake" ) : tr( "Classic Interactive Preview" ) );
             pOption->setObjectName( bBake ? "CompilerBake" : "ClassicInteractivePreview" );
             pOption->setCheckable( true );
             pQualities->addAction( pOption );
@@ -588,7 +588,7 @@ namespace pble
                                                      ? tr( "3D %1" ).arg( ModeName( State.DisplayModeValue ) )
                                                      : ProjectionName( State.ProjectionValue );
 
-                     for ( auto *pAction : pMenu->actions() )
+                     for ( auto pAction : pMenu->actions() )
                      {
                          auto Font = pAction->font();
                          Font.setBold( pAction->text() == strSelected );
@@ -630,7 +630,7 @@ namespace pble
         pLayout->setColumnStretch( 0, 1 );
         pLayout->setRowStretch( 0, 1 );
 
-        for ( auto *pBar : { Pane.pHorizontal, Pane.pVertical } )
+        for ( auto pBar : { Pane.pHorizontal, Pane.pVertical } )
         {
             pBar->setRange( -65536, 65536 );
             connect( pBar, &QScrollBar::valueChanged, this, [this, iIndex, pBar]( int iValue )
@@ -1511,7 +1511,7 @@ namespace pble
         if ( Mouse.button() != Qt::RightButton )
             return false;
 
-        auto *pMenu = new QMenu( this );
+        auto pMenu = new QMenu( this );
         pMenu->setAttribute( Qt::WA_DeleteOnClose );
         pMenu->addAction( tr( "Center on Entity" ), this, [this, Handle, Version = m_Document.Version()]
                           {
@@ -1586,7 +1586,7 @@ namespace pble
             if ( std::abs( Offset.x() ) > 8 || std::abs( Offset.y() ) > 8 )
                 return;
 
-            auto *pMenu = new QMenu( Pane.pViewport );
+            auto pMenu = new QMenu( Pane.pViewport );
             pMenu->setObjectName( "EntityPlacementContextMenu" );
             connect( pMenu, &QMenu::aboutToHide, pMenu, &QObject::deleteLater );
             pMenu->addAction( tr( "Create Object" ), this, [this, iIndex, vecOrigin]
@@ -1605,14 +1605,14 @@ namespace pble
         if ( m_Tool != ViewTool::Block || Overlay.KindValue != OverlayKind::Block || !Overlay.Bounds || m_Editing.PointerDown() )
             return;
 
-        auto *pMenu = new QMenu( m_Panes[iIndex].pViewport );
+        auto pMenu = new QMenu( m_Panes[iIndex].pViewport );
         pMenu->setObjectName( "BlockContextMenu" );
         connect( pMenu, &QMenu::aboutToHide, pMenu, &QObject::deleteLater );
-        auto *pCreate = pMenu->addAction( tr( "Create Object" ), this, [this, iIndex, Bounds = *Overlay.Bounds]
-                                          {
-                                              if ( m_Tool == ViewTool::Block && m_Editing.Overlay().KindValue == OverlayKind::Block && m_Editing.Overlay().Bounds == Bounds )
-                                                  m_Editing.AcceptDraft( m_Panes[iIndex].State, false );
-                                          } );
+        auto pCreate = pMenu->addAction( tr( "Create Object" ), this, [this, iIndex, Bounds = *Overlay.Bounds]
+                                         {
+                                             if ( m_Tool == ViewTool::Block && m_Editing.Overlay().KindValue == OverlayKind::Block && m_Editing.Overlay().Bounds == Bounds )
+                                                 m_Editing.AcceptDraft( m_Panes[iIndex].State, false );
+                                         } );
 
         const auto &Bounds = Overlay.GridBounds ? *Overlay.GridBounds : *Overlay.Bounds;
         const auto vecSize = Bounds.vecMaxs - Bounds.vecMins;
@@ -1814,7 +1814,7 @@ namespace pble
         quint32 iVertical{};
         Stream >> iHorizontal >> iVertical;
 
-        for ( auto *pRow : m_Columns )
+        for ( auto pRow : m_Columns )
             pRow->setSizes( { int( iHorizontal ), 10000 - int( iHorizontal ) } );
 
         m_pRows->setSizes( { int( iVertical ), 10000 - int( iVertical ) } );
@@ -2033,7 +2033,7 @@ namespace pble
 
     MapViews *MapViews::HoveredSibling() const
     {
-        for ( auto *pSibling : window()->findChildren<MapViews *>() )
+        for ( auto pSibling : window()->findChildren<MapViews *>() )
         {
             if ( pSibling == this || pSibling->m_iHovered < 0 )
                 continue;
@@ -2057,7 +2057,7 @@ namespace pble
 
         if ( pEvent->type() == QEvent::KeyRelease )
         {
-            auto *pTarget = this;
+            auto pTarget = this;
 
             if ( !m_MovementKeys.contains( iKey ) )
             {
@@ -2093,7 +2093,7 @@ namespace pble
         if ( pEvent->modifiers() != Qt::NoModifier || ( m_bSpace && !m_bMouseLook ) )
             return false;
 
-        auto *pTarget = !m_bMouseLook && m_iHovered < 0 ? HoveredSibling() : this;
+        auto pTarget = !m_bMouseLook && m_iHovered < 0 ? HoveredSibling() : this;
 
         if ( !pTarget || &pTarget->m_Document != &m_Document )
             return false;
@@ -2376,7 +2376,7 @@ namespace pble
 
         if ( bDigitKey && !m_bSpace && !m_bMouseLook )
         {
-            if ( auto *pSibling = HoveredSibling() )
+            if ( auto pSibling = HoveredSibling() )
             {
                 const auto &Pane = pSibling->m_Panes[pSibling->m_iHovered];
 
@@ -2598,7 +2598,7 @@ namespace pble
         }
         else if ( Type == QEvent::KeyPress || Type == QEvent::KeyRelease || Type == QEvent::ShortcutOverride )
         {
-            auto *pKey = static_cast<QKeyEvent *>( pEvent );
+            auto pKey = static_cast<QKeyEvent *>( pEvent );
 
             if ( Type != QEvent::ShortcutOverride && m_CursorModifiers != pKey->modifiers() )
             {

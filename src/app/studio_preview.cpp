@@ -169,7 +169,7 @@ namespace pble
 
                 for ( int iY = 0; iY < nHeight; ++iY )
                 {
-                    auto *pOut = Image.scanLine( iY );
+                    auto pOut = Image.scanLine( iY );
 
                     for ( int iX = 0; iX < nWidth; ++iX )
                     {

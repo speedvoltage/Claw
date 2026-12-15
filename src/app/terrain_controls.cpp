@@ -28,12 +28,12 @@ namespace pble
              QApplication::activeModalWidget() || QApplication::activePopupWidget() )
             return;
 
-        if ( auto *pViews = ActiveViews() )
+        if ( auto pViews = ActiveViews() )
         {
             if ( pActive == m_pTerrainPanel )
                 activateWindow();
 
-            auto *pTarget = pEntered && pViews->isAncestorOf( pEntered ) ? pEntered : pViews->focusProxy();
+            auto pTarget = pEntered && pViews->isAncestorOf( pEntered ) ? pEntered : pViews->focusProxy();
 
             if ( pTarget )
                 pTarget->setFocus( Qt::OtherFocusReason );
@@ -42,10 +42,10 @@ namespace pble
 
     void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
     {
-        auto *pForm = new QFormLayout;
+        auto pForm = new QFormLayout;
         pPanel->addLayout( pForm );
 
-        auto *pMode = new QComboBox( m_pTerrainPanel );
+        auto pMode = new QComboBox( m_pTerrainPanel );
         pMode->setObjectName( "TerrainMode" );
 
         for ( const auto &[strLabel, Value] : { std::pair{ tr( "Sculpt" ), TerrainBrushMode::Sculpt },
@@ -56,8 +56,8 @@ namespace pble
         pMode->setCurrentIndex( std::max( 0, pMode->findData( m_Settings.value( "Terrain/mode", 0 ) ) ) );
         pForm->addRow( tr( "&Mode" ), pMode );
 
-        auto *pRadiusRow = new QHBoxLayout;
-        auto *pRadius = new QSpinBox( m_pTerrainPanel );
+        auto pRadiusRow = new QHBoxLayout;
+        auto pRadius = new QSpinBox( m_pTerrainPanel );
         pRadius->setObjectName( "TerrainRadius" );
         pRadius->setRange( 0, 1024 );
         pRadius->setSpecialValueText( tr( "Vertex" ) );
@@ -66,7 +66,7 @@ namespace pble
         pRadius->setAccessibleName( tr( "Terrain brush radius in map units" ) );
         pRadius->setToolTip( tr( "Radius in map units. Zero affects one vertex." ) );
 
-        auto *pRadiusSlider = new QSlider( Qt::Horizontal, m_pTerrainPanel );
+        auto pRadiusSlider = new QSlider( Qt::Horizontal, m_pTerrainPanel );
         pRadiusSlider->setObjectName( "TerrainRadiusSlider" );
         pRadiusSlider->setRange( pRadius->minimum(), pRadius->maximum() );
         pRadiusSlider->setValue( pRadius->value() );
@@ -77,11 +77,11 @@ namespace pble
         pRadiusRow->addWidget( pRadiusSlider, 1 );
         pRadiusRow->addWidget( pRadius );
 
-        auto *pRadiusLabel = new QLabel( tr( "&Radius" ), m_pTerrainPanel );
+        auto pRadiusLabel = new QLabel( tr( "&Radius" ), m_pTerrainPanel );
         pRadiusLabel->setBuddy( pRadius );
         pForm->addRow( pRadiusLabel, pRadiusRow );
 
-        auto *pStrength = new QSpinBox( m_pTerrainPanel );
+        auto pStrength = new QSpinBox( m_pTerrainPanel );
         pStrength->setObjectName( "TerrainStrength" );
         pStrength->setRange( 1, 100 );
         pStrength->setSuffix( tr( "%" ) );
@@ -89,12 +89,12 @@ namespace pble
         pStrength->setKeyboardTracking( false );
         pForm->addRow( tr( "S&trength" ), pStrength );
 
-        auto *pSnap = new QCheckBox( tr( "Snap to grid" ), m_pTerrainPanel );
+        auto pSnap = new QCheckBox( tr( "Snap to grid" ), m_pTerrainPanel );
         pSnap->setObjectName( "TerrainSnap" );
         pSnap->setChecked( m_Settings.value( "Terrain/snap", true ).toBool() );
         pSnap->setToolTip( tr( "Snap edited coordinates to the current grid spacing. Alt uses one-unit steps." ) );
 
-        auto *pSew = new QCheckBox( tr( "Auto-sew selected brushes" ), m_pTerrainPanel );
+        auto pSew = new QCheckBox( tr( "Auto-sew selected brushes" ), m_pTerrainPanel );
         pSew->setObjectName( "TerrainSew" );
         pSew->setChecked( m_Settings.value( "Terrain/sew", true ).toBool() );
         pSew->setToolTip( tr( "Keep matching edges and faces of adjoining selected brushes together." ) );
@@ -102,7 +102,7 @@ namespace pble
         pPanel->addWidget( pSnap );
         pPanel->addWidget( pSew );
 
-        auto *pGrid = new QCheckBox( tr( "Always show terrain grid" ), m_pTerrainPanel );
+        auto pGrid = new QCheckBox( tr( "Always show terrain grid" ), m_pTerrainPanel );
         pGrid->setObjectName( "TerrainAlwaysGrid" );
         pGrid->setChecked( m_Settings.value( "Terrain/alwaysGrid", true ).toBool() );
         pGrid->setToolTip( tr( "Keep the grid visible while the Terrain panel is open." ) );
@@ -119,18 +119,18 @@ namespace pble
                  {
                      m_Settings.setValue( "Terrain/hideMask", bHidden );
 
-                     for ( auto *pWindow : Windows() )
+                     for ( auto pWindow : Windows() )
                          pWindow->Views()->SetTerrainMaskHidden( bHidden );
                  } );
 
-        auto *pManual = new QPushButton( tr( "Sew" ), m_pTerrainPanel );
+        auto pManual = new QPushButton( tr( "Sew" ), m_pTerrainPanel );
         pManual->setObjectName( "TerrainManualSew" );
         pManual->setToolTip( tr( "Join nearby facing boundaries of selected terrain brushes" ) );
         pManual->setAutoDefault( false );
         pPanel->addWidget( pManual );
         connect( pManual, &QPushButton::clicked, this, [this]
                  {
-                     if ( auto *pWindow = CurrentMapWindow() )
+                     if ( auto pWindow = CurrentMapWindow() )
                          statusBar()->showMessage( pWindow->Views()->SewTerrain(), 6000 );
                  } );
 
@@ -151,7 +151,7 @@ namespace pble
             m_Settings.setValue( "Terrain/sew", m_TerrainBrush.bSew );
             m_Settings.setValue( "Terrain/alwaysGrid", m_TerrainBrush.bAlwaysGrid );
 
-            for ( auto *pWindow : Windows() )
+            for ( auto pWindow : Windows() )
                 pWindow->Views()->SetTerrainBrush( m_TerrainBrush );
         };
 
@@ -166,13 +166,13 @@ namespace pble
             FocusTerrainViewport();
         };
 
-        for ( auto *pButton : m_pTerrainPanel->findChildren<QAbstractButton *>( Qt::FindDirectChildrenOnly ) )
+        for ( auto pButton : m_pTerrainPanel->findChildren<QAbstractButton *>( Qt::FindDirectChildrenOnly ) )
             connect( pButton, &QAbstractButton::clicked, this, fnResume, Qt::QueuedConnection );
 
         connect( pMode, &QComboBox::activated, this, fnResume, Qt::QueuedConnection );
         pRadiusSlider->installEventFilter( this );
 
-        for ( auto *pField : { pRadius, pStrength } )
+        for ( auto pField : { pRadius, pStrength } )
             connect( pField, &QSpinBox::returnPressed, this, fnResume, Qt::QueuedConnection );
     }
 }

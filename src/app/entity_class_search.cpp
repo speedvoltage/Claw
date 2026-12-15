@@ -120,7 +120,7 @@ namespace pble
 
     void ResolveEntityClassSearch( QComboBox &Box )
     {
-        if ( auto *pCompleter = dynamic_cast<CEntityCompleter *>( Box.completer() ) )
+        if ( auto pCompleter = dynamic_cast<CEntityCompleter *>( Box.completer() ) )
             pCompleter->SelectMatch();
     }
 }

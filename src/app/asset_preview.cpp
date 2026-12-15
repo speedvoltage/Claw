@@ -85,7 +85,7 @@ namespace pble
             : Host( Owner )
         {
             const bool bCompact = Orientation == Qt::Horizontal;
-            auto *pLayout = new QBoxLayout( bCompact ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom, &Host );
+            auto pLayout = new QBoxLayout( bCompact ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom, &Host );
             pLayout->setContentsMargins( 0, 0, 0, 0 );
 
             pStage = new QStackedWidget;
@@ -105,7 +105,7 @@ namespace pble
             pSpriteCanvas->setToolTip( QObject::tr( "Drag to pan." ) );
             pStage->addWidget( pSpriteCanvas );
 
-            auto *pSettings = new QVBoxLayout;
+            auto pSettings = new QVBoxLayout;
             pLayout->addLayout( pSettings, bCompact ? 1 : 0 );
 
             if ( bCompact )
@@ -113,7 +113,7 @@ namespace pble
 
             pForm = new QWidget;
 
-            auto *pFields = new QFormLayout( pForm );
+            auto pFields = new QFormLayout( pForm );
             pFields->setContentsMargins( 0, 0, 0, 0 );
 
             pSequence = new QComboBox;
@@ -127,7 +127,7 @@ namespace pble
 
             pControls = new QWidget;
 
-            auto *pRow = new QHBoxLayout( pControls );
+            auto pRow = new QHBoxLayout( pControls );
             pRow->setContentsMargins( 0, 0, 0, 0 );
 
             pPlay = new QPushButton( QObject::tr( "Pause" ) );
@@ -567,12 +567,12 @@ namespace pble
         if ( pObject != V.pViewport && pObject != V.pSpriteCanvas )
             return QWidget::eventFilter( pObject, pEvent );
 
-        auto *pCanvas = static_cast<QWidget *>( pObject );
+        auto pCanvas = static_cast<QWidget *>( pObject );
         const bool bSprite = pCanvas == V.pSpriteCanvas;
 
         if ( pEvent->type() == QEvent::MouseButtonPress )
         {
-            auto *pMouse = static_cast<QMouseEvent *>( pEvent );
+            auto pMouse = static_cast<QMouseEvent *>( pEvent );
 
             if ( V.DragButton == Qt::NoButton && ( pMouse->button() == Qt::LeftButton || pMouse->button() == Qt::MiddleButton ) )
             {
@@ -588,7 +588,7 @@ namespace pble
         }
         else if ( pEvent->type() == QEvent::MouseMove )
         {
-            auto *pMouse = static_cast<QMouseEvent *>( pEvent );
+            auto pMouse = static_cast<QMouseEvent *>( pEvent );
 
             if ( V.DragButton != Qt::NoButton && pMouse->buttons().testFlag( V.DragButton ) )
             {

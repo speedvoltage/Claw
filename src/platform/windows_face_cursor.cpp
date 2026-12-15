@@ -63,7 +63,7 @@ namespace pble
 
                 for ( int iY = 0; iY < Pixels.height(); ++iY )
                 {
-                    auto *pRow = reinterpret_cast<QRgb *>( Pixels.scanLine( iY ) );
+                    auto pRow = reinterpret_cast<QRgb *>( Pixels.scanLine( iY ) );
 
                     for ( int iX = 0; iX < Pixels.width(); ++iX )
                     {

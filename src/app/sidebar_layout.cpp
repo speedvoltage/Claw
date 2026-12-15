@@ -39,18 +39,18 @@ namespace pble
         m_pSpace->setFeatures( QDockWidget::NoDockWidgetFeatures );
         m_pSpace->setAllowedAreas( Qt::RightDockWidgetArea );
 
-        auto *pTitle = new CBlankWidget( m_pSpace );
+        auto pTitle = new CBlankWidget( m_pSpace );
         pTitle->setFixedSize( 0, 0 );
         m_pSpace->setTitleBarWidget( pTitle );
 
-        auto *pEmpty = new CBlankWidget( m_pSpace );
+        auto pEmpty = new CBlankWidget( m_pSpace );
         pEmpty->setMinimumSize( 1, 1 );
         pEmpty->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Expanding );
         m_pSpace->setWidget( pEmpty );
         m_pSpace->toggleViewAction()->setVisible( false );
         m_Window.addDockWidget( Qt::RightDockWidgetArea, m_pSpace, Qt::Vertical );
 
-        for ( auto *pPanel : m_Panels )
+        for ( auto pPanel : m_Panels )
         {
             pPanel->installEventFilter( this );
             connect( pPanel, &QDockWidget::dockLocationChanged, this, [this]
@@ -74,7 +74,7 @@ namespace pble
         m_pSpace->show();
         m_Heights.clear();
 
-        for ( auto *pPanel : m_Panels )
+        for ( auto pPanel : m_Panels )
         {
             const auto strKey = pPanel->objectName();
             const int nHeight = Heights.value( strKey ).toInt();
@@ -111,7 +111,7 @@ namespace pble
 
         QList<QDockWidget *> Visible;
 
-        for ( auto *pPanel : m_Panels )
+        for ( auto pPanel : m_Panels )
             if ( InSidebar( pPanel ) )
                 Visible.append( pPanel );
 
@@ -152,7 +152,7 @@ namespace pble
         int iAvailable = m_pSpace->height();
         QList<int> Sizes;
 
-        for ( auto *pPanel : Visible )
+        for ( auto pPanel : Visible )
         {
             iAvailable += pPanel->height();
             const int iPreferred = m_Heights.value( pPanel->objectName(), pPanel->sizeHint().height() ).toInt();
@@ -191,7 +191,7 @@ namespace pble
 
         const int iSeparator = m_Window.style()->pixelMetric( QStyle::PM_DockWidgetSeparatorExtent, nullptr, &m_Window );
 
-        for ( auto *pPanel : m_Panels )
+        for ( auto pPanel : m_Panels )
         {
             const QRect Rect = pPanel->geometry();
 
@@ -219,11 +219,11 @@ namespace pble
         case QEvent::MouseButtonPress:
             if ( pObject == &m_Window )
             {
-                auto *pMouse = static_cast<QMouseEvent *>( pEvent );
+                auto pMouse = static_cast<QMouseEvent *>( pEvent );
 
                 if ( pMouse->button() == Qt::LeftButton && ( m_pDragging = PanelAbove( pMouse->position().toPoint() ) ) )
                 {
-                    for ( auto *pPanel : m_Panels )
+                    for ( auto pPanel : m_Panels )
                         if ( InSidebar( pPanel ) && !m_Heights.contains( pPanel->objectName() ) )
                             m_Heights.insert( pPanel->objectName(), pPanel->height() );
 
@@ -241,7 +241,7 @@ namespace pble
         case QEvent::MouseButtonRelease:
             if ( pObject == &m_Window && m_pDragging )
             {
-                auto *pMouse = static_cast<QMouseEvent *>( pEvent );
+                auto pMouse = static_cast<QMouseEvent *>( pEvent );
                 const int nHeight = m_nStartHeight + pMouse->globalPosition().toPoint().y() - m_iStartY;
                 const int iMinimum = m_pDragging->minimumSizeHint().height();
                 m_Heights.insert( m_pDragging->objectName(), std::clamp( nHeight, iMinimum, std::max( iMinimum, m_nMaximumDragHeight ) ) );

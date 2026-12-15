@@ -53,7 +53,7 @@ namespace pble
 
         ~CDialogUnitLayout() override
         {
-            while ( auto *pItem = takeAt( 0 ) )
+            while ( auto pItem = takeAt( 0 ) )
                 delete pItem;
         }
 
@@ -113,7 +113,7 @@ namespace pble
                                     qRound( Extra.height() * S.dblBottom );
                 const QRect Bounds( iX, iY, iRight - iX, iBottom - iY );
 
-                if ( auto *pWidget = Item.pItem->widget() )
+                if ( auto pWidget = Item.pItem->widget() )
                     pWidget->setGeometry( Bounds );
                 else
                     Item.pItem->setGeometry( Bounds );

@@ -170,13 +170,13 @@ namespace pble
         Dialog.setWindowTitle( QObject::tr( "Choose Color" ) );
         Dialog.resize( 510, 385 );
 
-        auto *pLayout = new QVBoxLayout( &Dialog );
-        auto *pBody = new QHBoxLayout;
+        auto pLayout = new QVBoxLayout( &Dialog );
+        auto pBody = new QHBoxLayout;
         pLayout->addLayout( pBody, 1 );
-        auto *pField = new CColorField;
+        auto pField = new CColorField;
         pBody->addWidget( pField, 1 );
 
-        auto *pHueBar = new CHueStrip;
+        auto pHueBar = new CHueStrip;
         pHueBar->setObjectName( "HueStrip" );
         pHueBar->setAccessibleName( QObject::tr( "Hue" ) );
         pHueBar->setRange( 0, 359 );
@@ -185,14 +185,14 @@ namespace pble
                                 "QSlider::handle:vertical { height: 5px; background: white; border: 1px solid black; margin: 0 -2px; }" );
         pBody->addWidget( pHueBar );
 
-        auto *pChannels = new QGridLayout;
+        auto pChannels = new QGridLayout;
         pBody->addLayout( pChannels );
         std::array<QSpinBox *, 6> Inputs{};
         const std::array Labels{ "R", "G", "B", "H", "S", "V" };
 
         for ( int iLoopIndex = 0; iLoopIndex < 6; ++iLoopIndex )
         {
-            auto *pInput = new QSpinBox;
+            auto pInput = new QSpinBox;
             pInput->setObjectName( QStringLiteral( "Color" ) + QLatin1String( Labels[iLoopIndex] ) );
             pInput->setRange( 0, iLoopIndex == 3 ? 359 : iLoopIndex > 3 ? 100
                                                                         : 255 );
@@ -200,20 +200,20 @@ namespace pble
             if ( iLoopIndex > 3 )
                 pInput->setSuffix( "%" );
 
-            auto *pLabel = new QLabel( Labels[iLoopIndex] );
+            auto pLabel = new QLabel( Labels[iLoopIndex] );
             pLabel->setBuddy( pInput );
             pChannels->addWidget( pLabel, iLoopIndex % 3, 2 * ( iLoopIndex / 3 ) );
             pChannels->addWidget( pInput, iLoopIndex % 3, 2 * ( iLoopIndex / 3 ) + 1 );
             Inputs[iLoopIndex] = pInput;
         }
 
-        auto *pHex = new QLineEdit;
+        auto pHex = new QLineEdit;
         pHex->setObjectName( "ColorHex" );
         pHex->setMaxLength( 7 );
         pChannels->addWidget( new QLabel( QObject::tr( "Hex" ) ), 3, 0 );
         pChannels->addWidget( pHex, 3, 1, 1, 3 );
-        auto *pInitialSwatch = new CColorSwatchButton( QObject::tr( "Original" ) );
-        auto *pNextSwatch = new CColorSwatchButton( QObject::tr( "Current" ) );
+        auto pInitialSwatch = new CColorSwatchButton( QObject::tr( "Original" ) );
+        auto pNextSwatch = new CColorSwatchButton( QObject::tr( "Current" ) );
         pNextSwatch->setFocusPolicy( Qt::NoFocus );
         pInitialSwatch->setIcon( ColorIcon( Initial, { 32, 18 } ) );
         pChannels->addWidget( pInitialSwatch, 4, 0, 1, 2 );
@@ -310,18 +310,18 @@ namespace pble
 
         fnRefresh( Initial );
         auto Colors = PaletteValue;
-        auto *pStored = new QGroupBox( QObject::tr( "Map palette" ) );
-        auto *pTiles = new QGridLayout( pStored );
+        auto pStored = new QGroupBox( QObject::tr( "Map palette" ) );
+        auto pTiles = new QGridLayout( pStored );
         pLayout->addWidget( pStored );
         std::array<QToolButton *, 24> Swatches{};
         int iSelected = -1;
-        auto *pAdd = new QPushButton( QObject::tr( "Add color" ) );
-        auto *pRemove = new QPushButton( QObject::tr( "Remove" ) );
+        auto pAdd = new QPushButton( QObject::tr( "Add color" ) );
+        auto pRemove = new QPushButton( QObject::tr( "Remove" ) );
         const auto fnShowPalette = [&]
         {
             for ( int iLoopIndex = 0; iLoopIndex < int( Swatches.size() ); ++iLoopIndex )
             {
-                auto *pSwatch = Swatches[iLoopIndex];
+                auto pSwatch = Swatches[iLoopIndex];
                 const bool bValid = iLoopIndex < int( Colors.size() );
                 pSwatch->setEnabled( bValid );
                 pSwatch->setChecked( bValid && iSelected == iLoopIndex );
@@ -346,7 +346,7 @@ namespace pble
 
         for ( int iLoopIndex = 0; iLoopIndex < int( Swatches.size() ); ++iLoopIndex )
         {
-            auto *pSwatch = Swatches[iLoopIndex] = new QToolButton;
+            auto pSwatch = Swatches[iLoopIndex] = new QToolButton;
             pSwatch->setAccessibleName( QObject::tr( "Map color %1" ).arg( iLoopIndex + 1 ) );
             pSwatch->setIconSize( { 22, 16 } );
             pSwatch->setCheckable( true );
@@ -360,7 +360,7 @@ namespace pble
                               } );
         }
 
-        auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
+        auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
         pButtons->addButton( pAdd, QDialogButtonBox::ActionRole );
         pButtons->addButton( pRemove, QDialogButtonBox::ActionRole );
         pLayout->addWidget( pButtons );
@@ -495,19 +495,16 @@ namespace pble
         };
 
         fnAssign( Map.WorldProperties, {} );
-        const auto fnVisit = [&]( const auto &fnSelf, std::vector<MapObject_t> &Objects ) -> void
-        {
-            for ( auto &Object : Objects )
-            {
-                if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
-                    fnAssign( pEntity->Properties, pEntity->ID );
-                else if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
-                    fnSelf( fnSelf, pGroup->Objects );
-            }
-        };
 
         if ( !Fields.empty() )
-            fnVisit( fnVisit, Map.Objects );
+        {
+            VisitMapEntities( Map.Objects, [&]( MapEntity_t &Entity )
+                              {
+                                  fnAssign( Entity.Properties, Entity.ID );
+
+                                  return true;
+                              } );
+        }
 
         if ( !bChanged )
             return {};

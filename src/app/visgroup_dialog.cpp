@@ -74,7 +74,7 @@ namespace pble
 
         QLabel *ErrorLabel( const char *pszName )
         {
-            auto *pLabel = new QLabel;
+            auto pLabel = new QLabel;
             pLabel->setObjectName( pszName );
             pLabel->setTextFormat( Qt::PlainText );
             pLabel->setWordWrap( true );
@@ -93,15 +93,15 @@ namespace pble
                 setWindowTitle( tr( "Visibility Groups" ) );
                 resize( 590, 450 );
 
-                auto *pLayout = new QVBoxLayout( this );
+                auto pLayout = new QVBoxLayout( this );
                 m_pList = new QListWidget;
                 m_pList->setObjectName( "VisGroupList" );
                 m_pList->setAccessibleName( tr( "Visibility groups" ) );
                 m_pList->setSelectionMode( QAbstractItemView::ExtendedSelection );
                 pLayout->addWidget( m_pList, 1 );
 
-                auto *pNameRow = new QHBoxLayout;
-                auto *pLabel = new QLabel( tr( "Name" ) );
+                auto pNameRow = new QHBoxLayout;
+                auto pLabel = new QLabel( tr( "Name" ) );
                 m_pName = new QLineEdit;
                 m_pName->setObjectName( "VisGroupName" );
                 pLabel->setBuddy( m_pName );
@@ -111,7 +111,7 @@ namespace pble
                 pNameRow->addWidget( m_pRename );
                 pLayout->addLayout( pNameRow );
 
-                auto *pCommands = new QHBoxLayout;
+                auto pCommands = new QHBoxLayout;
                 m_pColor = Button( tr( "Change color…" ), "VisGroupRecolor" );
                 pCommands->addWidget( m_pColor );
                 m_pMerge = Button( tr( "Merge…" ), "VisGroupMerge" );
@@ -125,7 +125,7 @@ namespace pble
                 m_pError = ErrorLabel( "VisGroupError" );
                 pLayout->addWidget( m_pError );
 
-                auto *pActions = new QDialogButtonBox( QDialogButtonBox::Close );
+                auto pActions = new QDialogButtonBox( QDialogButtonBox::Close );
                 m_pApply = pActions->addButton( tr( "Apply visibility" ), QDialogButtonBox::ApplyRole );
                 m_pApply->setObjectName( "VisGroupApplyVisibility" );
                 m_pApply->setAutoDefault( false );
@@ -174,7 +174,7 @@ namespace pble
         private:
             static QPushButton *Button( const QString &strText, const char *pszName )
             {
-                auto *pControl = new QPushButton( strText );
+                auto pControl = new QPushButton( strText );
                 pControl->setObjectName( pszName );
                 pControl->setAutoDefault( false );
 
@@ -228,7 +228,7 @@ namespace pble
 
                 for ( const auto &Group : Groups( m_Document ) )
                 {
-                    auto *pItem = new QListWidgetItem( GroupName( Group ), m_pList );
+                    auto pItem = new QListWidgetItem( GroupName( Group ), m_pList );
                     pItem->setData( Qt::UserRole, Group.iID );
                     pItem->setData( Qt::DecorationRole, GroupColor( Group ) );
                     const bool bEditable = Group.iID != 0 && Counts.at( Group.iID ) == 1;
@@ -266,7 +266,7 @@ namespace pble
                 }
                 else if ( pFirstEditable )
                 {
-                    auto *pReplacement = m_pList->item( std::clamp( iCurrentRow, 0, m_pList->count() - 1 ) );
+                    auto pReplacement = m_pList->item( std::clamp( iCurrentRow, 0, m_pList->count() - 1 ) );
 
                     if ( !pReplacement->flags().testFlag( Qt::ItemIsSelectable ) )
                         pReplacement = pFirstEditable;
@@ -568,8 +568,8 @@ namespace pble
                                                       QWidget *pParent, std::function<void( bool )> fnEnableConfirm )
         : QWidget( pParent ), m_Document( Document ), m_Members( Members.begin(), Members.end() )
     {
-        auto *pLayout = new QVBoxLayout( this );
-        auto *pForm = new QFormLayout;
+        auto pLayout = new QVBoxLayout( this );
+        auto pForm = new QFormLayout;
         m_pChoice = new QComboBox;
         m_pChoice->setObjectName( "VisGroupAssignmentChoice" );
         m_pChoice->setSizeAdjustPolicy( QComboBox::AdjustToMinimumContentsLengthWithIcon );
@@ -577,11 +577,11 @@ namespace pble
         m_pChoice->setPlaceholderText( tr( "New group" ) );
         m_pChoice->setAccessibleName( tr( "VisGroup" ) );
 
-        auto *pCreate = new QPushButton( tr( "New VisGroup..." ) );
+        auto pCreate = new QPushButton( tr( "New VisGroup..." ) );
         pCreate->setObjectName( "NewVisGroup" );
         pCreate->setAutoDefault( false );
 
-        auto *pGroupRow = new QHBoxLayout;
+        auto pGroupRow = new QHBoxLayout;
         pGroupRow->addWidget( m_pChoice, 1 );
         pGroupRow->addWidget( pCreate );
         pForm->addRow( tr( "VisGroup" ), pGroupRow );
@@ -684,7 +684,7 @@ namespace pble
         {
             if ( const auto *pGroup = FindGroup( m_Document, iID ) )
             {
-                auto *pItem = new QListWidgetItem( GroupName( *pGroup ), m_pInherited );
+                auto pItem = new QListWidgetItem( GroupName( *pGroup ), m_pInherited );
                 pItem->setData( Qt::DecorationRole, GroupColor( *pGroup ) );
             }
             else
@@ -769,10 +769,10 @@ namespace pble
             setWindowTitle( tr( "Object Properties" ) );
             resize( 430, 285 );
 
-            auto *pLayout = new QVBoxLayout( this );
-            auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply );
-            auto *pConfirm = pButtons->button( QDialogButtonBox::Ok );
-            auto *pApply = pButtons->button( QDialogButtonBox::Apply );
+            auto pLayout = new QVBoxLayout( this );
+            auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply );
+            auto pConfirm = pButtons->button( QDialogButtonBox::Ok );
+            auto pApply = pButtons->button( QDialogButtonBox::Apply );
             pApply->setAutoDefault( false );
             m_pPage = new CVISGroupAssignmentPage( Document, m_InspectedMembers, this, [pConfirm, pApply]( bool bEnabled )
                                                    {
@@ -868,14 +868,14 @@ namespace pble
 
         std::vector<MapMemberID> Targets( Members.begin(), Members.end() );
 
-        if ( auto *pInspector = FindObjectInspector( Parent, Document, Targets, "VisGroupAssignment" ) )
+        if ( auto pInspector = FindObjectInspector( Parent, Document, Targets, "VisGroupAssignment" ) )
         {
             pInspector->Present();
 
             return;
         }
 
-        auto *pDialog = new CObjectVISGroupDialog( Parent, Document, std::move( Targets ), std::move( fnAvailable ), std::move( fnCommitted ) );
+        auto pDialog = new CObjectVISGroupDialog( Parent, Document, std::move( Targets ), std::move( fnAvailable ), std::move( fnCommitted ) );
         pDialog->Present();
     }
 }

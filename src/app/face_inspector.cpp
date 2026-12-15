@@ -172,18 +172,18 @@ namespace pble
     {
         setObjectName( "SurfaceInspector" );
 
-        auto *pLayout = new QVBoxLayout( this );
+        auto pLayout = new QVBoxLayout( this );
         pLayout->setContentsMargins( 8, 5, 8, 6 );
         pLayout->setSpacing( 3 );
 
-        auto *pProjection = new QGridLayout;
+        auto pProjection = new QGridLayout;
         pProjection->setHorizontalSpacing( 3 );
         pProjection->setVerticalSpacing( 2 );
 
         for ( int iColumn : { 1, 2, 3 } )
             pProjection->setColumnStretch( iColumn, 1 );
 
-        auto *pProjectionRow = new QHBoxLayout;
+        auto pProjectionRow = new QHBoxLayout;
         m_pPreview = new QLabel( this );
         m_pPreview->setObjectName( "FaceTexturePreview" );
         m_pPreview->setAccessibleName( tr( "Current texture preview" ) );
@@ -198,13 +198,13 @@ namespace pble
         const auto fnNumber = [this]( const char *pszName, const QString &strAccessibleName, double dblInitial,
                                       std::optional<double> FaceValues::*pMember )
         {
-            auto *pField = new CFaceValueField( this, dblInitial, [this, pMember]( double dblValue, bool bContinuing )
-                                                {
-                                                    FaceValues Edit;
-                                                    Edit.*pMember = dblValue;
+            auto pField = new CFaceValueField( this, dblInitial, [this, pMember]( double dblValue, bool bContinuing )
+                                               {
+                                                   FaceValues Edit;
+                                                   Edit.*pMember = dblValue;
 
-                                                    emit projectionEdited( Edit, bContinuing );
-                                                } );
+                                                   emit projectionEdited( Edit, bContinuing );
+                                               } );
 
             pField->setObjectName( pszName );
             pField->setAccessibleName( strAccessibleName );
@@ -220,7 +220,7 @@ namespace pble
         m_pShiftV = fnNumber( "FaceShiftV", tr( "Y shift" ), 0, &FaceValues::OffsetV );
         const auto fnAxis = [&]( int iRow, int iColumn, const QString &strLabel, CFaceValueField *pField )
         {
-            auto *pCaption = new QLabel( strLabel, this );
+            auto pCaption = new QLabel( strLabel, this );
             pCaption->setBuddy( pField );
             pProjection->addWidget( pCaption, iRow, iColumn, Qt::AlignRight );
             pProjection->addWidget( pField, iRow, iColumn + 1 );
@@ -231,19 +231,19 @@ namespace pble
         pProjection->addWidget( m_pShiftU, 1, 2 );
         pProjection->addWidget( m_pShiftV, 2, 2 );
 
-        auto *pVectors = new QGridLayout;
+        auto pVectors = new QGridLayout;
         pLayout->addLayout( pVectors );
 
         for ( int iLoopIndex = 0; iLoopIndex < 6; ++iLoopIndex )
         {
             const QString strName = QString( iLoopIndex < 3 ? 'U' : 'V' ) + QStringLiteral( "XYZ" ).at( iLoopIndex % 3 );
-            auto *pField = new CFaceValueField( this, 0, [this, iLoopIndex]( double dblValue, bool bContinuing )
-                                                {
-                                                    FaceValues Edit;
-                                                    Edit.Axes[iLoopIndex] = dblValue;
+            auto pField = new CFaceValueField( this, 0, [this, iLoopIndex]( double dblValue, bool bContinuing )
+                                               {
+                                                   FaceValues Edit;
+                                                   Edit.Axes[iLoopIndex] = dblValue;
 
-                                                    emit projectionEdited( Edit, bContinuing );
-                                                } );
+                                                   emit projectionEdited( Edit, bContinuing );
+                                               } );
 
             m_Axes[iLoopIndex] = pField;
             pField->setObjectName( "FaceAxis" + strName );
@@ -255,14 +255,14 @@ namespace pble
             pVectors->addWidget( pField, iLoopIndex / 3, iLoopIndex % 3 + 1 );
         }
 
-        auto *pShortcuts = new QHBoxLayout;
+        auto pShortcuts = new QHBoxLayout;
         pLayout->addLayout( pShortcuts );
 
         for ( const auto &[strLabel, Command, pszName] : { std::tuple{ tr( "Apply NULL" ), FaceAdjustment::NoDraw, "FaceNoDraw" },
                                                            std::tuple{ tr( "Random X shift" ), FaceAdjustment::RandomShiftU, "FaceRandomShiftU" },
                                                            std::tuple{ tr( "Random Y shift" ), FaceAdjustment::RandomShiftV, "FaceRandomShiftV" } } )
         {
-            auto *pButton = new QPushButton( strLabel, this );
+            auto pButton = new QPushButton( strLabel, this );
             pButton->setObjectName( pszName );
             pShortcuts->addWidget( pButton );
             connect( pButton, &QPushButton::clicked, this, [this, Command]
@@ -273,14 +273,14 @@ namespace pble
 
         m_pJustificationControls = new QWidget( this );
 
-        auto *pJustify = new QGridLayout( m_pJustificationControls );
+        auto pJustify = new QGridLayout( m_pJustificationControls );
         pJustify->setContentsMargins( 0, 0, 0, 0 );
         pJustify->setSpacing( 2 );
         pJustify->addWidget( new QLabel( tr( "Justify:" ), this ), 0, 0, 1, 3 );
         const auto fnJustifyButton = [&]( const char *pszName, const QString &strCaption, const QString &strDescription,
                                           int iRow, int iColumn, TextureJustify Direction )
         {
-            auto *pButton = new QPushButton( strCaption, m_pJustificationControls );
+            auto pButton = new QPushButton( strCaption, m_pJustificationControls );
             pButton->setObjectName( pszName );
             pButton->setToolTip( strDescription );
             pButton->setAccessibleName( strDescription );
@@ -301,7 +301,7 @@ namespace pble
         fnJustifyButton( "JustifyFaceBottom", tr( "B" ), tr( "Justify bottom" ), 2, 1, TextureJustify::Bottom );
         fnJustifyButton( "JustifyFaceCenter", tr( "C" ), tr( "Center texture" ), 2, 2, TextureJustify::Center );
 
-        auto *pFit = new QPushButton( tr( "Fit" ), m_pJustificationControls );
+        auto pFit = new QPushButton( tr( "Fit" ), m_pJustificationControls );
         pFit->setObjectName( "FitFaceTexture" );
         pFit->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Fixed );
         pFit->setMinimumWidth( pFit->fontMetrics().horizontalAdvance( pFit->text() ) + 10 );
@@ -311,13 +311,13 @@ namespace pble
                      emit adjustRequested( FaceAdjustment::Fit );
                  } );
 
-        auto *pAlignmentRow = new QHBoxLayout;
+        auto pAlignmentRow = new QHBoxLayout;
         pLayout->insertLayout( 1, pAlignmentRow );
         pAlignmentRow->addWidget( m_pJustificationControls, 1 );
 
         m_pRotation = fnNumber( "FaceRotation", tr( "Rotation" ), 0, &FaceValues::Rotation );
 
-        auto *pRotationLabel = new QLabel( tr( "Rotation:" ), this );
+        auto pRotationLabel = new QLabel( tr( "Rotation:" ), this );
         pRotationLabel->setBuddy( m_pRotation );
         pProjection->addWidget( pRotationLabel, 0, 3 );
         pProjection->addWidget( m_pRotation, 1, 3 );
@@ -327,13 +327,13 @@ namespace pble
 
         m_pAlignmentControls = new QWidget( this );
 
-        auto *pAlign = new QGridLayout( m_pAlignmentControls );
+        auto pAlign = new QGridLayout( m_pAlignmentControls );
         pAlign->setContentsMargins( 0, 0, 0, 0 );
         pAlign->setVerticalSpacing( 2 );
         pAlign->addWidget( new QLabel( tr( "Align:" ), this ), 0, 0, 1, 2 );
         const auto fnAlignment = [&]( const char *pszName, const QString &strCaption, FaceAdjustment Command, int iColumn )
         {
-            auto *pBox = new QCheckBox( strCaption, m_pAlignmentControls );
+            auto pBox = new QCheckBox( strCaption, m_pAlignmentControls );
             pBox->setObjectName( pszName );
             pAlign->addWidget( pBox, 1, iColumn );
             connect( pBox, &QCheckBox::clicked, this, [this, Command]
@@ -349,8 +349,8 @@ namespace pble
         pAlign->addWidget( m_pTogether, 2, 0, 1, 2 );
         pAlignmentRow->addWidget( m_pAlignmentControls, 1 );
 
-        auto *pGroupHeading = new QHBoxLayout;
-        auto *pGroupLabel = new QLabel( tr( "Texture group:" ), this );
+        auto pGroupHeading = new QHBoxLayout;
+        auto pGroupLabel = new QLabel( tr( "Texture group:" ), this );
         pGroupHeading->addWidget( pGroupLabel );
 
         m_pDimensions = new QLabel( this );
@@ -365,7 +365,7 @@ namespace pble
         pGroupLabel->setBuddy( m_pGroups );
         pLayout->addWidget( m_pGroups );
 
-        auto *pMaterialLabel = new QLabel( tr( "Current texture:" ), this );
+        auto pMaterialLabel = new QLabel( tr( "Current texture:" ), this );
         pLayout->addWidget( pMaterialLabel );
 
         m_pMaterials = new QComboBox( this );
@@ -390,7 +390,7 @@ namespace pble
                      }
                  } );
 
-        auto *pPainting = new QGridLayout;
+        auto pPainting = new QGridLayout;
         pPainting->setSpacing( 3 );
         pLayout->addLayout( pPainting );
 
@@ -403,7 +403,7 @@ namespace pble
                      emit highlightChanged( !bHide );
                  } );
 
-        auto *pApply = new QPushButton( tr( "Apply" ), this );
+        auto pApply = new QPushButton( tr( "Apply" ), this );
         pApply->setObjectName( "ApplyFaceValues" );
         pPainting->addWidget( pApply, 0, 1 );
         connect( pApply, &QPushButton::clicked, this, [this]
@@ -411,12 +411,12 @@ namespace pble
                      emit adjustRequested( FaceAdjustment::Values );
                  } );
 
-        auto *pBrowse = new QPushButton( tr( "Browse..." ), this );
+        auto pBrowse = new QPushButton( tr( "Browse..." ), this );
         pBrowse->setObjectName( "FaceBrowseTextures" );
         pPainting->addWidget( pBrowse, 1, 1 );
         connect( pBrowse, &QPushButton::clicked, this, &FaceInspector::browseTexturesRequested );
 
-        auto *pReplace = new QPushButton( tr( "Replace..." ), this );
+        auto pReplace = new QPushButton( tr( "Replace..." ), this );
         pReplace->setObjectName( "FaceReplaceTextures" );
         pPainting->addWidget( pReplace, 1, 0 );
         connect( pReplace, &QPushButton::clicked, this, &FaceInspector::replaceTexturesRequested );
@@ -424,13 +424,13 @@ namespace pble
         m_pMode = new QPushButton( this );
         m_pMode->setObjectName( "FaceClickMode" );
 
-        auto *pModes = new QMenu( m_pMode );
+        auto pModes = new QMenu( m_pMode );
         m_pMode->setMenu( pModes );
 
         for ( const QString &strName : { tr( "Select" ), tr( "Lift Values" ), tr( "Lift+Select" ), tr( "Apply Texture" ),
                                          tr( "Apply Texture and Values" ), tr( "Align to View" ) } )
         {
-            auto *pAction = pModes->addAction( strName );
+            auto pAction = pModes->addAction( strName );
             pAction->setCheckable( true );
             const auto Mode = static_cast<FaceClickMode>( pModes->actions().size() - 1 );
             connect( pAction, &QAction::triggered, this, [this, Mode]
@@ -442,7 +442,7 @@ namespace pble
         m_pMode->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Fixed );
         pLayout->addWidget( m_pMode );
 
-        for ( auto *pButton : findChildren<QPushButton *>() )
+        for ( auto pButton : findChildren<QPushButton *>() )
             pButton->setFixedHeight( EditorButtonHeight( *pButton ) );
     }
 
@@ -493,9 +493,9 @@ namespace pble
     {
         const QSignalBlocker QuietHighlight( m_pHide );
         const auto Actions = m_pMode->menu()->actions();
-        auto *pCurrent = Actions.at( static_cast<int>( Mode ) );
+        auto pCurrent = Actions.at( static_cast<int>( Mode ) );
 
-        for ( auto *pAction : Actions )
+        for ( auto pAction : Actions )
             pAction->setChecked( pAction == pCurrent );
 
         m_pMode->setText( tr( "Mode: %1" ).arg( pCurrent->text() ) );

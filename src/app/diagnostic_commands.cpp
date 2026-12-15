@@ -73,7 +73,7 @@ namespace pble
         {
             const auto vecPoint = ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5;
 
-            for ( auto *pSibling : Windows( &Map ) )
+            for ( auto pSibling : Windows( &Map ) )
                 pSibling->Views()->CenterOrthographic( { float( vecPoint.dblX ), float( vecPoint.dblY ), float( vecPoint.dblZ ) } );
         }
     }
@@ -204,25 +204,25 @@ namespace pble
         Dialog.setObjectName( "FindBrush" );
         Dialog.setWindowTitle( "Go to Brush Number" );
 
-        auto *pLayout = new QFormLayout( &Dialog );
-        auto *pEntity = new IntegerField( &Dialog );
+        auto pLayout = new QFormLayout( &Dialog );
+        auto pEntity = new IntegerField( &Dialog );
         pEntity->setObjectName( "FindBrushEntityNumber" );
 
-        auto *pBrush = new IntegerField( &Dialog );
+        auto pBrush = new IntegerField( &Dialog );
         pBrush->setObjectName( "FindBrushBrushNumber" );
 
-        for ( auto *pNumber : { pEntity, pBrush } )
+        for ( auto pNumber : { pEntity, pBrush } )
             pNumber->setRange( 0, static_cast<int>( MAX_MAP_OBJECTS ) - 1 );
 
         pLayout->addRow( "MAP entity number (zero-based)", pEntity );
         pLayout->addRow( "MAP brush number (zero-based)", pBrush );
 
-        auto *pVisible = new QCheckBox( "Use visible-only export order", &Dialog );
+        auto pVisible = new QCheckBox( "Use visible-only export order", &Dialog );
         pVisible->setObjectName( "FindBrushVisibleOnly" );
         pVisible->setChecked( pMap->bExportVisibleOnly );
         pLayout->addRow( pVisible );
 
-        auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
+        auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
         pButtons->setObjectName( "FindBrushButtons" );
         pLayout->addRow( pButtons );
         connect( pButtons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );

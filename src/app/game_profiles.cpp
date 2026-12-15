@@ -365,18 +365,18 @@ namespace pble
 
             QGroupBox *ArchiveGroup( const QString &strTitle, const QString &strFilter )
             {
-                auto *pGroup = new QGroupBox( strTitle );
-                auto *pLayout = new QVBoxLayout( pGroup );
+                auto pGroup = new QGroupBox( strTitle );
+                auto pLayout = new QVBoxLayout( pGroup );
                 pLayout->addWidget( this, 1 );
 
-                auto *pButtons = new QHBoxLayout;
+                auto pButtons = new QHBoxLayout;
                 pButtons->addWidget( AddButton( strTitle, strFilter, tr( "Add WAD…" ) ) );
                 pButtons->addWidget( RemoveButton() );
 
                 for ( const int iStep : { -1, 1 } )
                 {
-                    auto *pAction = MoveAction( iStep );
-                    auto *pButton = CommandButton( pAction->text(), pAction->objectName() );
+                    auto pAction = MoveAction( iStep );
+                    auto pButton = CommandButton( pAction->text(), pAction->objectName() );
                     connect( pButton, &QPushButton::clicked, pAction, &QAction::trigger );
                     connect( pAction, &QAction::enabledChanged, pButton, &QWidget::setEnabled );
                     pButton->setEnabled( pAction->isEnabled() );
@@ -391,12 +391,12 @@ namespace pble
 
             void PlaceDefinitions( QGridLayout &Layout, const std::function<void( const QString & )> &fnEditFile )
             {
-                auto *pLabel = new QLabel( tr( "Game Data files:" ) );
+                auto pLabel = new QLabel( tr( "Game Data files:" ) );
                 pLabel->setBuddy( this );
                 Layout.addWidget( pLabel, 2, 0, 1, 3 );
                 Layout.addWidget( this, 3, 0, 3, 2 );
                 Layout.addWidget( AddButton( tr( "Game Data files" ), tr( "FGD files (*.fgd *.FGD);;All files (*)" ), tr( "Add" ) ), 3, 2 );
-                auto *pEdit = CommandButton( tr( "Edit" ), objectName() + "Edit" );
+                auto pEdit = CommandButton( tr( "Edit" ), objectName() + "Edit" );
                 connect( pEdit, &QPushButton::clicked, this, [this, fnEditFile]
                          {
                              if ( const auto *pItem = currentItem() )
@@ -413,24 +413,24 @@ namespace pble
                 Layout.setRowStretch( 5, 1 );
                 setContextMenuPolicy( Qt::ActionsContextMenu );
 
-                auto *pChange = addAction( tr( "Change file path..." ), this, [this]
-                                           {
-                                               auto *pItem = currentItem();
+                auto pChange = addAction( tr( "Change file path..." ), this, [this]
+                                          {
+                                              auto pItem = currentItem();
 
-                                               if ( !pItem )
-                                                   return;
+                                              if ( !pItem )
+                                                  return;
 
-                                               bool bAccepted = false;
-                                               const auto strPath = QInputDialog::getText( this, tr( "Game Data file" ), tr( "File path:" ), QLineEdit::Normal,
-                                                                                           pItem->text(), &bAccepted )
-                                                                        .trimmed();
+                                              bool bAccepted = false;
+                                              const auto strPath = QInputDialog::getText( this, tr( "Game Data file" ), tr( "File path:" ), QLineEdit::Normal,
+                                                                                          pItem->text(), &bAccepted )
+                                                                       .trimmed();
 
-                                               if ( bAccepted && !strPath.isEmpty() && ( strPath == pItem->text() || findItems( strPath, Qt::MatchExactly ).isEmpty() ) )
-                                               {
-                                                   pItem->setText( strPath );
-                                                   pItem->setToolTip( QStringLiteral( "<qt>%1</qt>" ).arg( strPath.toHtmlEscaped() ) );
-                                               }
-                                           } );
+                                              if ( bAccepted && !strPath.isEmpty() && ( strPath == pItem->text() || findItems( strPath, Qt::MatchExactly ).isEmpty() ) )
+                                              {
+                                                  pItem->setText( strPath );
+                                                  pItem->setToolTip( QStringLiteral( "<qt>%1</qt>" ).arg( strPath.toHtmlEscaped() ) );
+                                              }
+                                          } );
 
                 pChange->setObjectName( objectName() + "ChangePath" );
                 pChange->setEnabled( false );
@@ -441,7 +441,7 @@ namespace pble
 
                 for ( const int iStep : { -1, 1 } )
                 {
-                    auto *pAction = MoveAction( iStep );
+                    auto pAction = MoveAction( iStep );
                     pAction->setShortcut( iStep < 0 ? QKeySequence( "Alt+Up" ) : QKeySequence( "Alt+Down" ) );
                     pAction->setShortcutContext( Qt::WidgetShortcut );
                     addAction( pAction );
@@ -471,7 +471,7 @@ namespace pble
         private:
             QPushButton *CommandButton( const QString &strLabel, const QString &strName )
             {
-                auto *pButton = new QPushButton( strLabel );
+                auto pButton = new QPushButton( strLabel );
                 pButton->setObjectName( strName );
                 pButton->setAutoDefault( false );
 
@@ -480,13 +480,13 @@ namespace pble
 
             void Append( const QString &strPath )
             {
-                auto *pItem = new QListWidgetItem( strPath, this );
+                auto pItem = new QListWidgetItem( strPath, this );
                 pItem->setToolTip( QStringLiteral( "<qt>%1</qt>" ).arg( strPath.toHtmlEscaped() ) );
             }
 
             QPushButton *AddButton( const QString &strTitle, const QString &strFilter, const QString &strLabel )
             {
-                auto *pButton = CommandButton( strLabel, objectName() + "Add" );
+                auto pButton = CommandButton( strLabel, objectName() + "Add" );
                 connect( pButton, &QPushButton::clicked, this, [this, strTitle, strFilter]
                          {
                              const auto Paths = QFileDialog::getOpenFileNames( this, strTitle, {}, strFilter );
@@ -506,7 +506,7 @@ namespace pble
 
             QPushButton *RemoveButton()
             {
-                auto *pButton = CommandButton( tr( "Remove" ), objectName() + "Remove" );
+                auto pButton = CommandButton( tr( "Remove" ), objectName() + "Remove" );
                 pButton->setEnabled( false );
                 connect( this, &QListWidget::currentRowChanged, pButton, [pButton]( int iRow )
                          {
@@ -522,7 +522,7 @@ namespace pble
 
             QAction *MoveAction( int iStep )
             {
-                auto *pAction = new QAction( iStep < 0 ? tr( "Move up" ) : tr( "Move down" ), this );
+                auto pAction = new QAction( iStep < 0 ? tr( "Move up" ) : tr( "Move down" ), this );
                 pAction->setObjectName( objectName() + ( iStep < 0 ? "MoveUp" : "MoveDown" ) );
                 const auto fnUpdate = [this, pAction, iStep]
                 {
@@ -611,9 +611,9 @@ namespace pble
                 setObjectName( "GameConfigurationManager" );
                 setWindowTitle( tr( "Edit Game Configurations" ) );
                 UseConfigurationFont( *this );
-                auto *pLayout = new CDialogUnitLayout( *this, { 186, 103 }, { 6, 13 } );
+                auto pLayout = new CDialogUnitLayout( *this, { 186, 103 }, { 6, 13 } );
 
-                auto *pLabel = new QLabel( tr( "Configurations:" ) );
+                auto pLabel = new QLabel( tr( "Configurations:" ) );
                 m_pList = new QListWidget;
                 m_pList->setObjectName( "ManagedGameConfigurations" );
                 pLabel->setBuddy( m_pList );
@@ -621,7 +621,7 @@ namespace pble
                 pLayout->Place( m_pList, { 7, 17, 119, 58 }, { 0, 1, 0, 1 } );
                 auto fnButton = [&]( const QString &strText, const char *pszName, int iY, StretchEdges_t Stretch )
                 {
-                    auto *pControl = new QPushButton( strText );
+                    auto pControl = new QPushButton( strText );
                     pControl->setObjectName( QLatin1String( pszName ) );
                     pControl->setAutoDefault( false );
                     pLayout->Place( pControl, { 129, iY, 50, 14 }, Stretch );
@@ -629,10 +629,10 @@ namespace pble
                     return pControl;
                 };
 
-                auto *pAdd = fnButton( tr( "Add" ), "GameProfileNew", 17, { 1, 1 } );
+                auto pAdd = fnButton( tr( "Add" ), "GameProfileNew", 17, { 1, 1 } );
                 m_pRemove = fnButton( tr( "Remove" ), "GameProfileDelete", 34, { 1, 1 } );
-                auto *pCopy = fnButton( tr( "Copy" ), "GameProfileCopy", 51, { 1, 1 } );
-                auto *pClose = fnButton( tr( "Close" ), "GameConfigurationClose", 82, { 1, 1, 1, 1 } );
+                auto pCopy = fnButton( tr( "Copy" ), "GameProfileCopy", 51, { 1, 1 } );
+                auto pClose = fnButton( tr( "Close" ), "GameConfigurationClose", 82, { 1, 1, 1, 1 } );
                 pClose->setDefault( true );
                 connect( pClose, &QPushButton::clicked, this, &QDialog::accept );
                 connect( pAdd, &QPushButton::clicked, this, [this]
@@ -660,10 +660,10 @@ namespace pble
 
                 m_pList->setContextMenuPolicy( Qt::ActionsContextMenu );
 
-                auto *pRename = m_pList->addAction( tr( "Rename..." ), QKeySequence( Qt::Key_F2 ), this, [this]
-                                                    {
-                                                        NameProfile( Operation::Rename );
-                                                    } );
+                auto pRename = m_pList->addAction( tr( "Rename..." ), QKeySequence( Qt::Key_F2 ), this, [this]
+                                                   {
+                                                       NameProfile( Operation::Rename );
+                                                   } );
 
                 pRename->setShortcutContext( Qt::WidgetShortcut );
                 connect( m_pList, &QListWidget::itemDoubleClicked, this, [this]
@@ -767,7 +767,7 @@ namespace pble
                 setObjectName( pOptions ? "EditorOptions" : "GameProfiles" );
                 setWindowTitle( pOptions ? tr( "Options" ) : tr( "Game Profiles" ) );
 
-                auto *pLayout = new QVBoxLayout( this );
+                auto pLayout = new QVBoxLayout( this );
                 m_pTabs = new QTabWidget;
                 m_pTabs->setObjectName( "GameProfileTabs" );
 
@@ -777,16 +777,16 @@ namespace pble
                 pLayout->addWidget( m_pTabs, 1 );
 
                 const auto strWADFilter = tr( "WAD files (*.wad *.WAD);;All files (*)" );
-                auto *pTextures = new QWidget;
+                auto pTextures = new QWidget;
                 pTextures->setWhatsThis( tr( "Add WAD3 archives to make their materials available in the texture browser. "
                                              "Additional archives apply only to the selected configuration and take precedence over shared archives." ) );
 
-                auto *pTextureLayout = new QVBoxLayout( pTextures );
+                auto pTextureLayout = new QVBoxLayout( pTextures );
                 m_pGlobalWads = new COrderedFiles( "OptionsWadFiles" );
                 m_pGlobalWads->SetPaths( m_Draft.WADFiles );
                 pTextureLayout->addWidget( m_pGlobalWads->ArchiveGroup( tr( "Texture archives for all configurations" ), strWADFilter ), 1 );
 
-                auto *pTextureForm = new QFormLayout;
+                auto pTextureForm = new QFormLayout;
                 m_pTextureConfiguration = new QComboBox;
                 m_pTextureConfiguration->setObjectName( "TextureConfiguration" );
                 pTextureForm->addRow( tr( "Configuration" ), m_pTextureConfiguration );
@@ -803,12 +803,12 @@ namespace pble
                                                      "The RMF directory is the starting folder when opening or saving a map. "
                                                      "Game Profiles includes engine selection and the default for new maps." ) );
 
-                auto *pSheet = new QGridLayout( m_pConfigurations );
+                auto pSheet = new QGridLayout( m_pConfigurations );
                 pSheet->setColumnStretch( 0, 1 );
                 pSheet->setColumnStretch( 1, 1 );
                 auto fnLabel = [pSheet]( const QString &strText, QWidget *pBuddy, int iRow, int iColumn, int iSpan )
                 {
-                    auto *pControl = new QLabel( strText );
+                    auto pControl = new QLabel( strText );
                     pControl->setBuddy( pBuddy );
                     pSheet->addWidget( pControl, iRow, iColumn, 1, iSpan );
                 };
@@ -818,7 +818,7 @@ namespace pble
                 fnLabel( tr( "Configuration:" ), m_pConfiguration, 0, 0, 3 );
                 pSheet->addWidget( m_pConfiguration, 1, 0, 1, 2 );
 
-                auto *pManage = new QPushButton( tr( "Edit" ) );
+                auto pManage = new QPushButton( tr( "Edit" ) );
                 pManage->setObjectName( "EditGameConfigurations" );
                 pManage->setAutoDefault( false );
                 pSheet->addWidget( pManage, 1, 2 );
@@ -843,7 +843,7 @@ namespace pble
 
                 auto fnFormat = [&]( const char *pszName, const QString &strCaption, const QString &strValue, int iColumn )
                 {
-                    auto *pBox = new QComboBox;
+                    auto pBox = new QComboBox;
                     pBox->setObjectName( QLatin1String( pszName ) );
                     pBox->addItem( strValue );
                     pBox->setEnabled( false );
@@ -884,24 +884,24 @@ namespace pble
                 fnDirectory( tr( "Game Directory (ex: C:\\Half-Life\\valve)" ), "GameProfileBaseGameDirectory",
                              &GameProfile_t::strBaseGameDirectory );
                 fnDirectory( tr( "RMF Directory:" ), "GameProfileRmfDirectory", &GameProfile_t::strRMFDirectory );
-                auto *pFiles = m_pFGD->model();
+                auto pFiles = m_pFGD->model();
                 connect( pFiles, &QAbstractItemModel::rowsInserted, this, &CGameProfileDialog::InvalidateClasses );
                 connect( pFiles, &QAbstractItemModel::rowsRemoved, this, &CGameProfileDialog::InvalidateClasses );
                 connect( pFiles, &QAbstractItemModel::modelReset, this, &CGameProfileDialog::InvalidateClasses );
                 connect( pFiles, &QAbstractItemModel::dataChanged, this, &CGameProfileDialog::InvalidateClasses );
                 m_pTabs->addTab( m_pConfigurations, tr( "Game Configurations" ) );
 
-                auto *pCompilers = new QWidget;
+                auto pCompilers = new QWidget;
                 pCompilers->setWhatsThis( tr( "Choose the game and compile executables for the selected configuration. "
                                               "Run Map uses these paths and publishes the compiled BSP to the compiled maps directory." ) );
 
-                auto *pCompilerForm = new QFormLayout( pCompilers );
+                auto pCompilerForm = new QFormLayout( pCompilers );
                 m_pBuildConfiguration = new QComboBox;
                 m_pBuildConfiguration->setObjectName( "BuildConfiguration" );
                 pCompilerForm->addRow( tr( "Configuration" ), m_pBuildConfiguration );
                 AddPath( *pCompilerForm, tr( "Game executable" ), "GameProfileExecutable", &GameProfile_t::strExecutable, false );
 
-                auto *pChooseFolder = new QPushButton( tr( "Choose Folder..." ) );
+                auto pChooseFolder = new QPushButton( tr( "Choose Folder..." ) );
                 pChooseFolder->setObjectName( "GameProfileCompilerFolder" );
                 pChooseFolder->setToolTip( tr( "Fill the four compiler paths from an installed SDHLT, ReSDHLT, VHLT or Valve SDK suite." ) );
                 pChooseFolder->setAutoDefault( false );
@@ -917,18 +917,18 @@ namespace pble
 
                 if ( !pOptions )
                 {
-                    auto *pProfilePage = new QWidget;
-                    auto *pProfileLayout = new QHBoxLayout( pProfilePage );
-                    auto *pColumn = new QVBoxLayout;
+                    auto pProfilePage = new QWidget;
+                    auto pProfileLayout = new QHBoxLayout( pProfilePage );
+                    auto pColumn = new QVBoxLayout;
                     m_pProfiles = new QListWidget;
                     m_pProfiles->setObjectName( "GameProfileList" );
                     pColumn->addWidget( new QLabel( tr( "Configurations" ) ) );
                     pColumn->addWidget( m_pProfiles );
 
-                    auto *pCommands = new QHBoxLayout;
+                    auto pCommands = new QHBoxLayout;
                     auto fnButton = [&]( const QString &strText, const char *pszName, auto fnCallback )
                     {
-                        auto *pControl = new QPushButton( strText );
+                        auto pControl = new QPushButton( strText );
                         pControl->setObjectName( QLatin1String( pszName ) );
                         pControl->setAutoDefault( false );
                         pCommands->addWidget( pControl );
@@ -955,7 +955,7 @@ namespace pble
                     pColumn->addLayout( pCommands );
                     pProfileLayout->addLayout( pColumn );
 
-                    auto *pDetails = new QFormLayout;
+                    auto pDetails = new QFormLayout;
                     m_pName = new QLineEdit;
                     m_pName->setObjectName( "GameProfileName" );
                     pDetails->addRow( tr( "Configuration name" ), m_pName );
@@ -984,7 +984,7 @@ namespace pble
                                      const auto strLabel = DisplayName( strName );
                                      m_pProfiles->item( m_iActive )->setText( strLabel );
 
-                                     for ( auto *pSelector : { m_pConfiguration, m_pDefault, m_pBuildConfiguration, m_pTextureConfiguration } )
+                                     for ( auto pSelector : { m_pConfiguration, m_pDefault, m_pBuildConfiguration, m_pTextureConfiguration } )
                                          pSelector->setItemText( m_iActive, strLabel );
                                  }
 
@@ -1013,7 +1013,7 @@ namespace pble
                              ShowProfile( iRow );
                          } );
 
-                for ( auto *pSelector : { m_pBuildConfiguration, m_pTextureConfiguration } )
+                for ( auto pSelector : { m_pBuildConfiguration, m_pTextureConfiguration } )
                     connect( pSelector, &QComboBox::currentIndexChanged, m_pConfiguration, &QComboBox::setCurrentIndex );
 
                 const auto strID = m_Draft.Find( strActiveProfile ) ? strActiveProfile : m_Draft.strDefaultID;
@@ -1171,7 +1171,7 @@ namespace pble
             std::pair<QLineEdit *, QPushButton *> PathControls( const QString &strLabel, const QString &strName,
                                                                 QString GameProfile_t::*pMember, bool bDirectory )
             {
-                auto *pField = new QLineEdit;
+                auto pField = new QLineEdit;
                 pField->setObjectName( strName );
 
                 if ( pMember == &GameProfile_t::strGameDirectory || pMember == &GameProfile_t::strModDirectory || pMember == &GameProfile_t::strBaseGameDirectory )
@@ -1179,7 +1179,7 @@ namespace pble
 
                 m_PathFields.append( { pMember, pField } );
 
-                auto *pBrowse = new QPushButton( tr( "Browse..." ) );
+                auto pBrowse = new QPushButton( tr( "Browse..." ) );
                 pBrowse->setObjectName( strName + "Browse" );
                 pBrowse->setAutoDefault( false );
                 connect( pBrowse, &QPushButton::clicked, this, [this, strLabel, bDirectory, pField]
@@ -1198,7 +1198,7 @@ namespace pble
             QLineEdit *AddPath( QFormLayout &Form, const QString &strLabel, const QString &strName, QString GameProfile_t::*pMember, bool bDirectory )
             {
                 const auto [pField, pBrowse] = PathControls( strLabel, strName, pMember, bDirectory );
-                auto *pRow = new QHBoxLayout;
+                auto pRow = new QHBoxLayout;
                 pRow->addWidget( pField, 1 );
                 pRow->addWidget( pBrowse );
                 Form.addRow( strLabel, pRow );
@@ -1332,7 +1332,7 @@ namespace pble
                 if ( m_pProfiles )
                     m_pProfiles->clear();
 
-                for ( auto *pSelector : { m_pConfiguration, m_pDefault, m_pBuildConfiguration, m_pTextureConfiguration } )
+                for ( auto pSelector : { m_pConfiguration, m_pDefault, m_pBuildConfiguration, m_pTextureConfiguration } )
                     if ( pSelector )
                         pSelector->clear();
 
@@ -1343,7 +1343,7 @@ namespace pble
                     if ( m_pProfiles )
                         m_pProfiles->addItem( strName );
 
-                    for ( auto *pSelector : { m_pConfiguration, m_pDefault, m_pBuildConfiguration, m_pTextureConfiguration } )
+                    for ( auto pSelector : { m_pConfiguration, m_pDefault, m_pBuildConfiguration, m_pTextureConfiguration } )
                         if ( pSelector )
                             pSelector->addItem( strName, Profile.strID );
                 }

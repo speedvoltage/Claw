@@ -223,7 +223,7 @@ namespace pble
                     return EntityLocation_t{ &Objects, iLoopIndex };
                 }
 
-                if ( auto *pGroup = std::get_if<MapGroup_t>( &Object ) )
+                if ( auto pGroup = std::get_if<MapGroup_t>( &Object ) )
                 {
                     if ( auto Location = LocateEntity( pGroup->Objects, ID ) )
                     {
@@ -239,14 +239,14 @@ namespace pble
         {
             for ( auto &Object : Objects )
             {
-                if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+                if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
                 {
                     if ( pGroup->ID == ID )
                     {
                         return &pGroup->Objects;
                     }
 
-                    if ( auto *pNested = LocateGroup( pGroup->Objects, ID ) )
+                    if ( auto pNested = LocateGroup( pGroup->Objects, ID ) )
                     {
                         return pNested;
                     }
@@ -331,12 +331,12 @@ namespace pble
         {
             std::erase_if( Objects, [&]( MapObject_t &Object )
                            {
-                               if ( auto *pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
+                               if ( auto pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
                                {
                                    return TakeSolid( *pSolid, Selected, Found );
                                }
 
-                               if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                               if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
                                {
                                    return TakeOwnedSolids( *pEntity, Selected, Found );
                                }
@@ -363,17 +363,31 @@ namespace pble
             }
         }
 
+        void EraseEntities( std::vector<MapObject_t> &Objects, const std::set<EntityId> &Owners )
+        {
+            for ( auto &Object : Objects )
+                if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+                    EraseEntities( pGroup->Objects, Owners );
+
+            std::erase_if( Objects, [&]( const MapObject_t &Object )
+                           {
+                               const auto *pEntity = std::get_if<MapEntity_t>( &Object.Data );
+
+                               return pEntity && Owners.contains( pEntity->ID );
+                           } );
+        }
+
         void ReturnToParent( std::vector<MapObject_t> &Objects, std::set<ObjectID_t> &Selected )
         {
             std::vector<MapSolid_t> Returned;
             std::erase_if( Objects, [&]( MapObject_t &Object )
                            {
-                               if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                               if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
                                {
                                    return TakeOwnedSolids( *pEntity, Selected, Returned );
                                }
 
-                               if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+                               if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
                                {
                                    ReturnToParent( pGroup->Objects, Selected );
                                }
@@ -532,23 +546,17 @@ namespace pble
         if ( !ChangedEntities.empty() )
         {
             auto Metadata = Document.Metadata();
-            const auto fnApply = [&]( const auto &fnSelf, std::vector<MapObject_t> &Objects ) -> void
-            {
-                for ( auto &Object : Objects )
-                {
-                    if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
-                    {
-                        if ( auto Changed = ChangedEntities.find( pEntity->ID ); Changed != ChangedEntities.end() )
-                            *pEntity = std::move( Changed->second );
-                    }
-                    else if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
-                    {
-                        fnSelf( fnSelf, pGroup->Objects );
-                    }
-                }
-            };
 
-            fnApply( fnApply, Metadata.Objects );
+            VisitMapEntities( Metadata.Objects, [&]( MapEntity_t &Entity )
+                              {
+                                  auto Changed = ChangedEntities.find( Entity.ID );
+
+                                  if ( Changed != ChangedEntities.end() )
+                                      Entity = std::move( Changed->second );
+
+                                  return true;
+                              } );
+
             Edit.SetMetadata( std::move( Metadata ) );
         }
 
@@ -639,27 +647,25 @@ namespace pble
             return {};
 
         auto Metadata = Document.Metadata();
-        const auto fnRepair = [&]( const auto &fnSelf, std::vector<MapObject_t> &Objects ) -> void
-        {
-            for ( auto &Object : Objects )
-            {
-                if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
-                {
-                    fnSelf( fnSelf, pGroup->Objects );
-                }
-                else if ( auto *pPoint = std::get_if<MapEntity_t>( &Object.Data ); pPoint && ( bAll || pPoint->ID == Selected ) )
-                {
-                    const auto Issue = PointOriginProblem( *pPoint );
 
-                    if ( Issue && Issue->RepairValue )
-                        for ( auto &[strKey, strValue] : pPoint->Properties )
-                            if ( strKey == "origin" && !ParsePosition( strValue ) )
-                                strValue = *Issue->RepairValue;
-                }
-            }
-        };
+        VisitMapEntities( Metadata.Objects, [&]( MapEntity_t &Point )
+                          {
+                              if ( !bAll && Point.ID != Selected )
+                                  return true;
 
-        fnRepair( fnRepair, Metadata.Objects );
+                              const auto Issue = PointOriginProblem( Point );
+
+                              if ( !Issue || !Issue->RepairValue )
+                                  return true;
+
+                              for ( auto &[strKey, strValue] : Point.Properties )
+                              {
+                                  if ( strKey == "origin" && !ParsePosition( strValue ) )
+                                      strValue = *Issue->RepairValue;
+                              }
+
+                              return true;
+                          } );
 
         return CommitMetadata( Document, std::move( Metadata ) );
     }
@@ -809,11 +815,12 @@ namespace pble
                                                            const MapProperties &Changes, const VISGroupChoice_t &Group,
                                                            const std::map<EntityId, std::string> &NameTargets )
     {
-        if ( Entities.empty() || ( Changes.empty() && !Group.ID && NameTargets.empty() ) || std::ranges::any_of( Changes, []( const auto &Entry )
-                                                                                                                 {
-                                                                                                                     return !SharedEntityKeyEditable( Entry.first );
-                                                                                                                 } ) )
+        if ( Entities.empty() || ( Changes.empty() && !Group.ID && NameTargets.empty() ) )
             return {};
+
+        for ( const auto &Entry : Changes )
+            if ( !SharedEntityKeyEditable( Entry.first ) )
+                return {};
 
         auto Metadata = Document.Metadata();
 
@@ -825,53 +832,50 @@ namespace pble
         for ( const auto &[ID, pEntity] : Document.Entities() )
             nPropertyCount += pEntity->Properties.size();
 
-        std::size_t iVisited = 0;
-        const auto fnUpdate = [&]( const auto &fnSelf, std::vector<MapObject_t> &Objects ) -> bool
+        std::size_t nVisited = 0;
+        const auto fnUpdate = [&]( MapEntity_t &Entity )
         {
-            for ( auto &Object : Objects )
+            if ( !Entities.contains( Entity.ID ) )
+                return true;
+
+            if ( Group.ID )
             {
-                if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ); pEntity && Entities.contains( pEntity->ID ) )
-                {
-                    if ( Group.ID )
-                    {
-                        pEntity->Header.iVISGroupID = *Group.ID;
-                        pEntity->Header.AdditionalVISGroups.clear();
-                    }
-
-                    for ( const auto &[strKey, strValue] : Changes )
-                    {
-                        const auto Match = std::find_if( pEntity->Properties.rbegin(), pEntity->Properties.rend(),
-                                                         [&]( const auto &Property )
-                                                         {
-                                                             return Property.first == strKey;
-                                                         } );
-
-                        if ( Match != pEntity->Properties.rend() )
-                        {
-                            Match->second = strValue;
-                        }
-                        else
-                        {
-                            if ( nPropertyCount >= MAX_MAP_PROPERTIES )
-                                return false;
-
-                            pEntity->Properties.emplace_back( strKey, strValue );
-                            ++nPropertyCount;
-                        }
-                    }
-
-                    ++iVisited;
-                }
-                else if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ); pGroup && !fnSelf( fnSelf, pGroup->Objects ) )
-                {
-                    return false;
-                }
+                Entity.Header.iVISGroupID = *Group.ID;
+                Entity.Header.AdditionalVISGroups.clear();
             }
+
+            auto &Properties = Entity.Properties;
+
+            for ( const auto &[strKey, strValue] : Changes )
+            {
+                const auto Match = std::find_if( Properties.rbegin(), Properties.rend(), [&]( const auto &Property )
+                                                 {
+                                                     return Property.first == strKey;
+                                                 } );
+
+                if ( Match != Properties.rend() )
+                {
+                    Match->second = strValue;
+
+                    continue;
+                }
+
+                if ( nPropertyCount >= MAX_MAP_PROPERTIES )
+                    return false;
+
+                Properties.emplace_back( strKey, strValue );
+                ++nPropertyCount;
+            }
+
+            ++nVisited;
 
             return true;
         };
 
-        if ( !fnUpdate( fnUpdate, Metadata.Objects ) || iVisited != Entities.size() || !AssignTargetNames( Metadata, NameTargets ) )
+        if ( !VisitMapEntities( Metadata.Objects, fnUpdate ) || nVisited != Entities.size() )
+            return {};
+
+        if ( !AssignTargetNames( Metadata, NameTargets ) )
             return {};
 
         return CommitMetadata( Document, std::move( Metadata ) );
@@ -938,21 +942,7 @@ namespace pble
         if ( !Owners.empty() )
         {
             auto Metadata = Document.Metadata();
-            const auto fnErase = [&]( const auto &fnSelf, std::vector<MapObject_t> &Objects ) -> void
-            {
-                for ( auto &Object : Objects )
-                    if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
-                        fnSelf( fnSelf, pGroup->Objects );
-
-                std::erase_if( Objects, [&]( const MapObject_t &Object )
-                               {
-                                   const auto *pEntity = std::get_if<MapEntity_t>( &Object.Data );
-
-                                   return pEntity && Owners.contains( pEntity->ID );
-                               } );
-            };
-
-            fnErase( fnErase, Metadata.Objects );
+            EraseEntities( Metadata.Objects, Owners );
             Edit.SetMetadata( std::move( Metadata ) );
         }
 
@@ -1009,7 +999,7 @@ namespace pble
         AppendOwnedSolids( Entity.Solids, Document, {}, *Selected );
         InitializeBrushOrigin( Document, Entity, bOriginHelper );
 
-        auto *pDestination = Group ? LocateGroup( Metadata.Objects, *Group ) : &Metadata.Objects;
+        auto pDestination = Group ? LocateGroup( Metadata.Objects, *Group ) : &Metadata.Objects;
         pDestination->push_back( { std::move( Entity ) } );
 
         return CommitMetadata( Document, std::move( Metadata ) );

@@ -801,7 +801,7 @@ namespace pble
                                                           Listeners.swap( pSelf->FileListeners );
                                                       }
 
-                                                      if ( auto *pApp = QCoreApplication::instance() )
+                                                      if ( auto pApp = QCoreApplication::instance() )
                                                           for ( auto &fnListener : Listeners )
                                                               QMetaObject::invokeMethod( pApp, std::move( fnListener ), Qt::QueuedConnection );
                                                   },
@@ -2352,7 +2352,7 @@ namespace pble
                 {
                     for ( int iY = 0; iY < Map.nHeight; ++iY )
                     {
-                        auto *pDest = Frame.scanLine( Patch.Origin.y() + iY ) + 4 * Patch.Origin.x();
+                        auto pDest = Frame.scanLine( Patch.Origin.y() + iY ) + 4 * Patch.Origin.x();
 
                         for ( int iX = 0; iX < Map.nWidth; ++iX, pDest += 4 )
                             std::copy_n( Colors[size_t( iY ) * Map.nWidth + iX].data(), 3, pDest );
@@ -2363,7 +2363,7 @@ namespace pble
                     for ( const auto &Sample : Patch.Samples )
                     {
                         const auto vecC = Sample.Tap.Sample( Colors, Map.nWidth, Map.nHeight );
-                        auto *pDest = Frame.scanLine( Sample.iAtlasY ) + 4 * Sample.iAtlasX;
+                        auto pDest = Frame.scanLine( Sample.iAtlasY ) + 4 * Sample.iAtlasX;
                         pDest[0] = uchar( std::lround( 255 * vecC.dblX ) );
                         pDest[1] = uchar( std::lround( 255 * vecC.dblY ) );
                         pDest[2] = uchar( std::lround( 255 * vecC.dblZ ) );
@@ -2385,7 +2385,7 @@ namespace pble
                 const auto *pA = From.constScanLine( P.iY ) + 4 * P.iX;
                 const auto *pB = From.constScanLine( std::min( P.iY + 1, From.height() - 1 ) ) + 4 * P.iX;
                 const int iDx = P.iX + 1 < From.width() ? 4 : 0;
-                auto *pOut = Frame.scanLine( Dest.iAtlasY ) + 4 * Dest.iAtlasX;
+                auto pOut = Frame.scanLine( Dest.iAtlasY ) + 4 * Dest.iAtlasX;
 
                 for ( int iC = 0; iC < 3; ++iC )
                     pOut[iC] = uchar( std::lround( std::lerp( std::lerp( float( pA[iC] ), float( pA[iC + iDx] ), P.flFx ),
@@ -2525,7 +2525,7 @@ namespace pble
             pResult->Version = Version;
             const CLightEncoding Encode( Gamma, Settings, bRaw );
             const LuxelFilter_t Filter( Settings.dblBlur );
-            auto *pPixels = pResult->Atlas.bits();
+            auto pPixels = pResult->Atlas.bits();
             ParallelLightRows( Mesh.Solids.size(), Canceled, [&]( size_t iS )
                                {
                                    const auto &Solid = Mesh.Solids[iS];
@@ -2548,7 +2548,7 @@ namespace pble
                                                                                                                     : pNext->Direct[iInnerIndex];
                                            const auto vecC = vecDirect + ( Indirect != Radiosity.Faces.end() ? Indirect->second[iLoopIndex].Indirect( Mesh.Samples[iInnerIndex].vecPoint, Radiosity.Mesh ) : Previous[iIndex] );
                                            const auto vecRGB = Encode( Settings.bModern ? vecC + vecGlow : Vec3{ std::max( vecC.dblX, vecGlow.dblX ), std::max( vecC.dblY, vecGlow.dblY ), std::max( vecC.dblZ, vecGlow.dblZ ) } );
-                                           auto *pPixel = pPixels + Mesh.Samples[iInnerIndex].iPixel;
+                                           auto pPixel = pPixels + Mesh.Samples[iInnerIndex].iPixel;
                                            pPixel[0] = uchar( std::lround( 255 * vecRGB.dblX ) );
                                            pPixel[1] = uchar( std::lround( 255 * vecRGB.dblY ) );
                                            pPixel[2] = uchar( std::lround( 255 * vecRGB.dblZ ) );
@@ -2582,7 +2582,7 @@ namespace pble
             pResult->iCompiledFaces = 0;
             pResult->ModelLight = After.pFrame->ModelLight;
             pResult->ModelCoordinates.clear();
-            auto *pOut = pResult->Atlas.bits();
+            auto pOut = pResult->Atlas.bits();
             const auto iStride = pResult->Atlas.bytesPerLine();
             const auto &DetailedCharts = Base.Charts;
             const bool bStyled = Base.pAnimation || Before.pFrame->pAnimation || After.pFrame->pAnimation;
@@ -2680,7 +2680,7 @@ namespace pble
 
                                        for ( int iY = 0; iY < Chart.nHeight; ++iY )
                                        {
-                                           auto *pPixel = pOut + ( Chart.iY + iY ) * iStride + 4 * Chart.iX;
+                                           auto pPixel = pOut + ( Chart.iY + iY ) * iStride + 4 * Chart.iX;
                                            auto vecPoint = vecOrigin + vecDv * iY;
 
                                            for ( int iX = 0; iX < Chart.nWidth; ++iX, vecPoint = vecPoint + vecDu, pPixel += 4 )
@@ -3078,7 +3078,7 @@ namespace pble
 
             const CShadowGeometry Shadows( Scene.Solids );
             const auto Radiosity = pBSP ? Radiosity_t{} : SolveIndirect( Scene, Shadows, pTextures, Settings, Canceled );
-            auto *pAtlas = pBaked->Atlas.bits();
+            auto pAtlas = pBaked->Atlas.bits();
             const auto iStride = pBaked->Atlas.bytesPerLine();
             const auto &ChartMap = std::as_const( pBaked->Charts );
             quint64 nCompilerSamples{};
@@ -3154,7 +3154,7 @@ namespace pble
                         if ( Canceled.load( std::memory_order_relaxed ) )
                             return;
 
-                        auto *pPixel = pAtlas + ( Chart.iY + iY ) * iStride + Chart.iX * 4;
+                        auto pPixel = pAtlas + ( Chart.iY + iY ) * iStride + Chart.iX * 4;
 
                         for ( int iX = 0; iX < Chart.nWidth; ++iX, pPixel += 4 )
                         {
@@ -3377,7 +3377,7 @@ namespace pble
 
                     for ( int iY = 0; iY < Chart.nHeight; ++iY )
                     {
-                        auto *pOut = pResult->Atlas.scanLine( Chart.iY + iY ) + 4 * Chart.iX;
+                        auto pOut = pResult->Atlas.scanLine( Chart.iY + iY ) + 4 * Chart.iX;
 
                         for ( int iX = 0; iX < Chart.nWidth; ++iX, pOut += 4 )
                             std::copy_n( Colors[size_t( iY ) * Chart.nWidth + iX].data(), 3, pOut );
@@ -3600,7 +3600,7 @@ namespace pble
                                               {
                                                   const auto Notify = qScopeGuard( [&]
                                                                                    {
-                                                                                       if ( auto *pApp = QCoreApplication::instance(); pApp && fnFinished )
+                                                                                       if ( auto pApp = QCoreApplication::instance(); pApp && fnFinished )
                                                                                            QMetaObject::invokeMethod( pApp, std::move( fnFinished ), Qt::QueuedConnection );
                                                                                    } );
 
@@ -3725,6 +3725,45 @@ namespace pble
         std::atomic_bool Canceled{};
         std::atomic_bool StopRefinement{};
         std::atomic_bool Finished{};
+
+        std::shared_ptr<BakedLighting_t> BuildInteractiveFrame( const Scene_t &Scene, CompiledLightingSource_t *pCache,
+                                                                std::shared_ptr<const InteractiveLighting_t> &pHistory )
+        {
+            if ( !pCache )
+                return AuthoredBake( Scene, Version, pLights.get(), Canceled, &pHistory );
+
+            while ( !pCache->InteractionMutex.tryLock( 8 ) )
+                if ( Canceled )
+                    return {};
+
+            const auto Unlock = qScopeGuard( [&]
+                                             {
+                                                 pCache->InteractionMutex.unlock();
+                                             } );
+
+            if ( Canceled )
+                return {};
+
+            if ( pCache->iInteractionStamp == iStamp && pCache->pInteraction )
+            {
+                pHistory = pCache->pInteraction;
+
+                if ( pCache->pInteractionFrame->Version == Version && pCache->InteractionDrag == Moving )
+                    return pCache->pInteractionFrame;
+            }
+
+            auto pFrame = AuthoredBake( Scene, Version, pLights.get(), Canceled, &pHistory );
+
+            if ( pFrame )
+            {
+                pCache->pInteraction = pHistory;
+                pCache->pInteractionFrame = pFrame;
+                pCache->iInteractionStamp = iStamp;
+                pCache->InteractionDrag = Moving;
+            }
+
+            return pFrame;
+        }
     };
 
     struct CLightingPreview::WorkerQueue_t : std::enable_shared_from_this<WorkerQueue_t>
@@ -4013,43 +4052,8 @@ namespace pble
 
                               ResolveSuns( Scene );
                               AddSurfaceLights( Scene, pTask->pLights.get(), pTask->Canceled );
-                              const auto pQuick = [&]
-                              {
-                                  if ( !pCache )
-                                      return AuthoredBake( Scene, pTask->Version, pTask->pLights.get(), pTask->Canceled, &pHistory );
 
-                                  while ( !pCache->InteractionMutex.tryLock( 8 ) )
-                                      if ( pTask->Canceled )
-                                          return std::shared_ptr<BakedLighting_t>{};
-
-                                  const auto Unlock = qScopeGuard( [&]
-                                                                   {
-                                                                       pCache->InteractionMutex.unlock();
-                                                                   } );
-
-                                  if ( pTask->Canceled )
-                                      return std::shared_ptr<BakedLighting_t>{};
-
-                                  if ( pCache->iInteractionStamp == pTask->iStamp && pCache->pInteraction )
-                                  {
-                                      pHistory = pCache->pInteraction;
-
-                                      if ( pCache->pInteractionFrame->Version == pTask->Version && pCache->InteractionDrag == pTask->Moving )
-                                          return pCache->pInteractionFrame;
-                                  }
-
-                                  auto pFrame = AuthoredBake( Scene, pTask->Version, pTask->pLights.get(), pTask->Canceled, &pHistory );
-
-                                  if ( pFrame )
-                                  {
-                                      pCache->pInteraction = pHistory;
-                                      pCache->pInteractionFrame = pFrame;
-                                      pCache->iInteractionStamp = pTask->iStamp;
-                                      pCache->InteractionDrag = pTask->Moving;
-                                  }
-
-                                  return pFrame;
-                              }();
+                              const auto pQuick = pTask->BuildInteractiveFrame( Scene, pCache.get(), pHistory );
 
                               if ( !pQuick || pTask->Canceled )
                                   return;

@@ -247,16 +247,29 @@ namespace pble
             return true;
         }
 
-        template <class Objects, class Visit>
-        void VisitEntityRecords( Objects &ObjectsValue, const Visit &fnVisit )
+        using BrushRemovals = std::map<std::optional<EntityId>, std::map<std::size_t, std::size_t>>;
+
+        void PruneEmptyOwners( std::vector<MapObject_t> &Objects, const BrushRemovals &Requested, const CDocument &Document )
         {
-            for ( auto &Object : ObjectsValue )
+            const auto fnEmptyOwner = [&]( const MapObject_t &Object )
             {
-                if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
-                    fnVisit( std::optional{ pEntity->ID }, pEntity->RetainedBrushes );
-                else if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
-                    VisitEntityRecords( pGroup->Objects, fnVisit );
-            }
+                const auto *pEntity = std::get_if<MapEntity_t>( &Object.Data );
+
+                if ( !pEntity || !Requested.contains( pEntity->ID ) || !pEntity->RetainedBrushes.empty() )
+                    return false;
+
+                for ( const auto &Solid : pEntity->Solids )
+                    if ( Document.FindBrush( std::get<ObjectID_t>( Solid.Geometry ) ) )
+                        return false;
+
+                return true;
+            };
+
+            std::erase_if( Objects, fnEmptyOwner );
+
+            for ( auto &Object : Objects )
+                if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+                    PruneEmptyOwners( pGroup->Objects, Requested, Document );
         }
     }
 
@@ -270,7 +283,13 @@ namespace pble
         };
 
         fnCollect( {}, Map.RetainedBrushes );
-        VisitEntityRecords( Map.Objects, fnCollect );
+        VisitMapEntities( Map.Objects, [&]( const MapEntity_t &Entity )
+                          {
+                              fnCollect( Entity.ID, Entity.RetainedBrushes );
+
+                              return true;
+                          } );
+
         std::ranges::sort( ResultValue, {}, []( const auto &Item )
                            {
                                return std::tuple{ Item.iLine, Item.Owner, Item.iIndex };
@@ -285,7 +304,7 @@ namespace pble
         if ( LocationsValue.empty() )
             return {};
 
-        std::map<std::optional<EntityId>, std::map<std::size_t, std::size_t>> Requested;
+        BrushRemovals Requested;
 
         for ( const auto &Item : LocationsValue )
         {
@@ -294,51 +313,41 @@ namespace pble
         }
 
         auto Metadata = Document.Metadata();
-        std::size_t iRemoved{};
+        std::size_t nRemoved{};
         const auto fnRemove = [&]( std::optional<EntityId> Owner, std::vector<MapRetainedBrush_t> &Records )
         {
             const auto Group = Requested.find( Owner );
 
             if ( Group == Requested.end() )
-                return;
+                return true;
 
             for ( const auto &[iIndex, iLine] : Group->second )
             {
                 if ( iIndex >= Records.size() || Records[iIndex].iLine != iLine )
-                    return;
+                    return false;
             }
 
             std::size_t iIndex{};
-            iRemoved += std::erase_if( Records, [&]( const auto & )
+            nRemoved += std::erase_if( Records, [&]( const auto & )
                                        {
                                            return Group->second.contains( iIndex++ );
                                        } );
+
+            return true;
         };
 
-        fnRemove( {}, Metadata.RetainedBrushes );
-        VisitEntityRecords( Metadata.Objects, fnRemove );
-
-        if ( iRemoved != LocationsValue.size() )
+        if ( !fnRemove( {}, Metadata.RetainedBrushes ) )
             return {};
 
-        const auto fnPrune = [&]( const auto &fnSelf, std::vector<MapObject_t> &ObjectsValue ) -> void
-        {
-            std::erase_if( ObjectsValue, [&]( const MapObject_t &Object )
-                           {
-                               const auto *pEntity = std::get_if<MapEntity_t>( &Object.Data );
+        const bool bValid = VisitMapEntities( Metadata.Objects, [&]( MapEntity_t &Entity )
+                                              {
+                                                  return fnRemove( Entity.ID, Entity.RetainedBrushes );
+                                              } );
 
-                               return pEntity && Requested.contains( pEntity->ID ) && pEntity->RetainedBrushes.empty() && std::ranges::none_of( pEntity->Solids, [&]( const auto &Solid )
-                                                                                                                                                {
-                                                                                                                                                    return Document.FindBrush( std::get<ObjectID_t>( Solid.Geometry ) );
-                                                                                                                                                } );
-                           } );
+        if ( !bValid || nRemoved != LocationsValue.size() )
+            return {};
 
-            for ( auto &Object : ObjectsValue )
-                if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
-                    fnSelf( fnSelf, pGroup->Objects );
-        };
-
-        fnPrune( fnPrune, Metadata.Objects );
+        PruneEmptyOwners( Metadata.Objects, Requested, Document );
 
         auto Edit = Document.BeginEdit();
         Edit.SetMetadata( std::move( Metadata ) );

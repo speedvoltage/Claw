@@ -75,14 +75,14 @@ namespace pble
 
         void Olive( QWidget &Host )
         {
-            auto *pFusion = QStyleFactory::create( "Fusion" );
+            auto pFusion = QStyleFactory::create( "Fusion" );
 
             if ( pFusion )
             {
                 pFusion->setParent( &Host );
                 Host.setStyle( pFusion );
 
-                for ( auto *pChild : Host.findChildren<QWidget *>() )
+                for ( auto pChild : Host.findChildren<QWidget *>() )
                     pChild->setStyle( pFusion );
             }
 
@@ -212,16 +212,16 @@ namespace pble
                 setWindowTitle( Title( KindValue ) );
                 resize( ( KindValue == AssetKind::Sound ? QSize( 850, 580 ) : ( KindValue == AssetKind::Model ? QSize( 1530, 740 ) : QSize( 1120, 700 ) ) ).boundedTo( screen()->availableSize() ) );
 
-                auto *pLayout = new QVBoxLayout( this );
-                auto *pSplit = new QSplitter( Qt::Horizontal );
+                auto pLayout = new QVBoxLayout( this );
+                auto pSplit = new QSplitter( Qt::Horizontal );
                 pSplit->setChildrenCollapsible( false );
                 pLayout->addWidget( pSplit, 1 );
 
-                auto *pBrowser = new QWidget;
-                auto *pLeft = new QVBoxLayout( pBrowser );
+                auto pBrowser = new QWidget;
+                auto pLeft = new QVBoxLayout( pBrowser );
                 pLeft->setContentsMargins( 0, 0, 0, 0 );
 
-                auto *pRoots = new QHBoxLayout;
+                auto pRoots = new QHBoxLayout;
                 pRoots->addWidget( new QLabel( tr( "Mod filter" ) ) );
 
                 m_pSources = new QComboBox;
@@ -250,7 +250,7 @@ namespace pble
 
                 pLeft->addLayout( pRoots );
 
-                auto *pSearch = new QHBoxLayout;
+                auto pSearch = new QHBoxLayout;
                 pSearch->addWidget( new QLabel( tr( "Filter" ) ) );
 
                 m_pFilter = new QLineEdit;
@@ -259,7 +259,7 @@ namespace pble
                 pSearch->addWidget( m_pFilter, 1 );
                 pLeft->addLayout( pSearch );
 
-                auto *pTreeSplit = new QSplitter( Qt::Vertical );
+                auto pTreeSplit = new QSplitter( Qt::Vertical );
                 pLeft->addWidget( pTreeSplit, 1 );
 
                 m_pFolders = new QTreeWidget;
@@ -294,14 +294,14 @@ namespace pble
                 else
                 {
                     const bool bModel = KindValue == AssetKind::Model;
-                    auto *pRight = new QSplitter( bModel ? Qt::Horizontal : Qt::Vertical );
+                    auto pRight = new QSplitter( bModel ? Qt::Horizontal : Qt::Vertical );
                     pRight->setChildrenCollapsible( false );
                     m_pGallery = new AssetGallery( KindValue, m_Profile, m_pFiles->model() );
                     pRight->addWidget( m_pGallery );
 
-                    auto *pSizeRow = new QHBoxLayout;
-                    auto *pSizeLabel = new QLabel( tr( "Thumbnail size" ) );
-                    auto *pSize = new QSlider( Qt::Horizontal );
+                    auto pSizeRow = new QHBoxLayout;
+                    auto pSizeLabel = new QLabel( tr( "Thumbnail size" ) );
+                    auto pSize = new QSlider( Qt::Horizontal );
                     pSize->setObjectName( "AssetThumbnailSize" );
                     pSize->setAccessibleName( pSizeLabel->text() );
                     pSizeLabel->setBuddy( pSize );
@@ -324,7 +324,7 @@ namespace pble
                     connect( m_pPreview, &CAssetPreview::spriteFrameChanged, m_pGallery, &AssetGallery::SetSpriteFrame );
                     pSplit->addWidget( pRight );
 
-                    auto *pFull = new QHBoxLayout;
+                    auto pFull = new QHBoxLayout;
                     pFull->addWidget( new QLabel( tr( "Full path" ) ) );
 
                     m_pFullPath = new QLineEdit;
@@ -345,7 +345,7 @@ namespace pble
 
                 pSplit->setSizes( KindValue == AssetKind::Sound ? QList<int>{ 500, 300 } : ( KindValue == AssetKind::Model ? QList<int>{ 270, 1225 } : QList<int>{ 270, 810 } ) );
 
-                auto *pFooter = new QHBoxLayout;
+                auto pFooter = new QHBoxLayout;
                 pFooter->addWidget( new QLabel( tr( "Selected asset" ) ) );
 
                 m_pPath = new QLineEdit;
@@ -373,7 +373,7 @@ namespace pble
                                  m_Audition.Play( Recordings() );
                          } );
 
-                auto *pCurrentItem = ReplaceEntries( Scan( Profile, KindValue, BindingValue ), QDir::fromNativeSeparators( strCurrent.trimmed() ) );
+                auto pCurrentItem = ReplaceEntries( Scan( Profile, KindValue, BindingValue ), QDir::fromNativeSeparators( strCurrent.trimmed() ) );
                 auto Prefs = OpenEditorSettings();
                 restoreGeometry( Prefs.value( m_strPrefix + ( m_Kind == AssetKind::Model ? "wideGeometry" : "geometry" ) ).toByteArray() );
                 m_pRecursive->setChecked( Prefs.value( m_strPrefix + "recursive", true ).toBool() );
@@ -470,7 +470,7 @@ namespace pble
                 m_pFolders->clear();
                 m_pFiles->clear();
                 m_Entries = std::move( Entries );
-                auto *pRoot = AddFolder( {} );
+                auto pRoot = AddFolder( {} );
                 m_pFolders->setCurrentItem( pRoot );
                 QTreeWidgetItem *pCurrent{};
                 QList<QTreeWidgetItem *> Rows;
@@ -481,10 +481,14 @@ namespace pble
                     const auto &Entry = m_Entries[iLoopIndex];
                     AddFolder( Entry.strDirectory );
                     const auto strFilename = QFileInfo( Entry.strFullPath ).fileName();
-                    const auto strLabel = m_Kind == AssetKind::Sound
-                                              ? ( Entry.strDescription.isEmpty() ? Entry.strKey : Entry.strKey + "   " + Entry.strDescription )
-                                              : ( Entry.strDirectory.isEmpty() ? strFilename : Entry.strDirectory + "/" + strFilename );
-                    auto *pItem = new QTreeWidgetItem( { strLabel, QFileInfo( Entry.strSource ).fileName() } );
+                    QString strLabel;
+
+                    if ( m_Kind == AssetKind::Sound )
+                        strLabel = Entry.strDescription.isEmpty() ? Entry.strKey : Entry.strKey + "   " + Entry.strDescription;
+                    else
+                        strLabel = Entry.strDirectory.isEmpty() ? strFilename : Entry.strDirectory + "/" + strFilename;
+
+                    auto pItem = new QTreeWidgetItem( { strLabel, QFileInfo( Entry.strSource ).fileName() } );
                     pItem->setData( 0, Qt::UserRole, iLoopIndex );
 
                     if ( m_pGallery )
@@ -525,7 +529,7 @@ namespace pble
                                const auto strFolder = m_pFolders->currentItem()->data( 0, Qt::UserRole ).toString();
                                m_pGallery->ClearThumbnails();
                                m_pPreview->Clear();
-                               auto *pItem = ReplaceEntries( std::move( Entries ), strWanted );
+                               auto pItem = ReplaceEntries( std::move( Entries ), strWanted );
                                {
                                    const QSignalBlocker Quiet( m_pFolders );
                                    m_pFolders->setCurrentItem( m_Directories.value( strFolder, m_Directories.value( {} ) ) );
@@ -539,7 +543,7 @@ namespace pble
 
             QTreeWidgetItem *AddFolder( const QString &strPath )
             {
-                if ( auto *pExisting = m_Directories.value( strPath ) )
+                if ( auto pExisting = m_Directories.value( strPath ) )
                     return pExisting;
 
                 QTreeWidgetItem *pNode;
@@ -551,7 +555,7 @@ namespace pble
                 else
                 {
                     const auto iSeparator = strPath.lastIndexOf( '/' );
-                    auto *pParent = AddFolder( iSeparator >= 0 ? strPath.left( iSeparator ) : QString{} );
+                    auto pParent = AddFolder( iSeparator >= 0 ? strPath.left( iSeparator ) : QString{} );
                     pNode = new QTreeWidgetItem( pParent, { strPath.mid( iSeparator + 1 ) } );
                 }
 
@@ -566,7 +570,7 @@ namespace pble
                 const auto strDirectory = m_pFolders->currentItem()->data( 0, Qt::UserRole ).toString();
                 const auto strMod = m_pSources->currentData().toString();
                 const auto strQuery = m_pFilter->text().trimmed();
-                auto *pActive = pPreferred ? pPreferred : m_pFiles->currentItem();
+                auto pActive = pPreferred ? pPreferred : m_pFiles->currentItem();
                 QTreeWidgetItem *pFirst{};
                 QBitArray Matches( m_pFiles->topLevelItemCount() );
                 {
@@ -574,7 +578,7 @@ namespace pble
 
                     for ( int iLoopIndex = 0; iLoopIndex < m_pFiles->topLevelItemCount(); ++iLoopIndex )
                     {
-                        auto *pItem = m_pFiles->topLevelItem( iLoopIndex );
+                        auto pItem = m_pFiles->topLevelItem( iLoopIndex );
                         const auto &Entry = m_Entries[pItem->data( 0, Qt::UserRole ).toInt()];
                         const bool bFolder = strDirectory == Entry.strDirectory || ( m_pRecursive->isChecked() &&
                                                                                      ( strDirectory.isEmpty() || Entry.strDirectory.startsWith( strDirectory + "/" ) ) );
@@ -604,11 +608,11 @@ namespace pble
 
             QWidget *CreateSoundControls()
             {
-                auto *pPanel = new QWidget;
-                auto *pLayout = new QVBoxLayout( pPanel );
+                auto pPanel = new QWidget;
+                auto pLayout = new QVBoxLayout( pPanel );
                 pLayout->setContentsMargins( 6, 0, 0, 0 );
 
-                auto *pRow = new QHBoxLayout;
+                auto pRow = new QHBoxLayout;
                 m_pSoundPlay = new QPushButton( tr( "Play" ) );
                 m_pSoundPlay->setObjectName( "SoundPlay" );
                 m_pSoundPlay->setAutoDefault( false );
@@ -620,10 +624,10 @@ namespace pble
                 pRow->addWidget( m_pSoundStop );
                 pLayout->addLayout( pRow );
 
-                auto *pGain = new QHBoxLayout;
+                auto pGain = new QHBoxLayout;
                 pGain->addWidget( new QLabel( tr( "Volume" ) ) );
 
-                auto *pVolume = new QSlider( Qt::Horizontal );
+                auto pVolume = new QSlider( Qt::Horizontal );
                 pVolume->setObjectName( "SoundVolume" );
                 pVolume->setRange( 0, 100 );
                 pVolume->setValue( OpenEditorSettings().value( m_strPrefix + "volume", 85 ).toInt() );
@@ -708,9 +712,16 @@ namespace pble
                     m_pSoundStatus->clear();
                     const auto List = Recordings();
                     const auto strInformation = List.isEmpty() ? QString{} : DescribeSoundFile( List.front() );
-                    m_pSoundInfo->setText( List.isEmpty() ? tr( "No playable recording." ) : strInformation.isEmpty() ? tr( "This recording is invalid or unsupported." )
-                                                                                         : List.size() == 1           ? strInformation
-                                                                                                                      : tr( "%1 recordings" ).arg( List.size() ) );
+
+                    if ( List.isEmpty() )
+                        m_pSoundInfo->setText( tr( "No playable recording." ) );
+                    else if ( strInformation.isEmpty() )
+                        m_pSoundInfo->setText( tr( "This recording is invalid or unsupported." ) );
+                    else if ( List.size() == 1 )
+                        m_pSoundInfo->setText( strInformation );
+                    else
+                        m_pSoundInfo->setText( tr( "%1 recordings" ).arg( List.size() ) );
+
                     m_pSoundPlay->setEnabled( !strInformation.isEmpty() );
                     m_pSoundStop->setEnabled( false );
 

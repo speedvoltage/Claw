@@ -19,7 +19,7 @@ namespace pble
             const bool bHot = State.testFlag( QStyle::State_MouseOver );
             const auto Direction = bHot ? QAbstractAnimation::Forward : QAbstractAnimation::Backward;
             constexpr auto NAME = "ProjectWButtonHover";
-            auto *pFade = Button.findChild<QVariantAnimation *>( NAME, Qt::FindDirectChildrenOnly );
+            auto pFade = Button.findChild<QVariantAnimation *>( NAME, Qt::FindDirectChildrenOnly );
 
             if ( !pFade )
             {
@@ -100,7 +100,7 @@ namespace pble
             auto Blended = fnImageFor( false );
             const auto Hovered = fnImageFor( true );
             const int iWeight = qRound( 256 * dblAmount );
-            auto *pIdleBytes = Blended.bits();
+            auto pIdleBytes = Blended.bits();
             const auto *pHotBytes = Hovered.constBits();
 
             for ( qsizetype iLoopIndex = 0; iLoopIndex < Blended.sizeInBytes(); ++iLoopIndex )
@@ -120,7 +120,7 @@ namespace pble
                 if ( Element == CE_PushButton )
                 {
                     const auto *pOpt = qstyleoption_cast<const QStyleOptionButton *>( pOption );
-                    auto *pPush = qobject_cast<QPushButton *>( pOption->styleObject );
+                    auto pPush = qobject_cast<QPushButton *>( pOption->styleObject );
 
                     if ( pOpt && pPush )
                     {
@@ -156,7 +156,7 @@ namespace pble
                 if ( Control == CC_ToolButton )
                 {
                     const auto *pOpt = qstyleoption_cast<const QStyleOptionToolButton *>( pOption );
-                    auto *pTool = qobject_cast<QToolButton *>( pOption->styleObject );
+                    auto pTool = qobject_cast<QToolButton *>( pOption->styleObject );
 
                     if ( pOpt && pTool )
                     {

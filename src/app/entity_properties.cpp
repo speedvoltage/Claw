@@ -507,7 +507,7 @@ namespace pble
 
             QWidget *createEditor( QWidget *pParent, const QStyleOptionViewItem &, const QModelIndex &Index ) const override
             {
-                auto *pField = new QLineEdit( pParent );
+                auto pField = new QLineEdit( pParent );
                 PadEditorValue( *pField );
                 pField->setMaxLength( std::numeric_limits<int>::max() );
 
@@ -518,7 +518,7 @@ namespace pble
 
             void setEditorData( QWidget *pEditor, const QModelIndex &IndexValue ) const override
             {
-                auto *pField = static_cast<QLineEdit *>( pEditor );
+                auto pField = static_cast<QLineEdit *>( pEditor );
                 pField->setText( IndexValue.data( Qt::EditRole ).toString() );
                 pField->setPlaceholderText( IndexValue.data( CPropertyModel::MIXED_VALUE_ROLE ).toBool() ? tr( "Multiple values" ) : QString{} );
                 pField->setProperty( "initialText", pField->text() );
@@ -526,7 +526,7 @@ namespace pble
 
             void setModelData( QWidget *pEditor, QAbstractItemModel *pModel, const QModelIndex &IndexValue ) const override
             {
-                auto *pField = static_cast<QLineEdit *>( pEditor );
+                auto pField = static_cast<QLineEdit *>( pEditor );
 
                 if ( pField->text() != pField->property( "initialText" ).toString() ||
                      ( IndexValue.data( CPropertyModel::MIXED_VALUE_ROLE ).toBool() && pField->isModified() ) )
@@ -656,7 +656,7 @@ namespace pble
                 setWindowTitle( m_bWorld ? tr( "Map Properties" ) : tr( "Entity Properties" ) );
                 resize( 820, 530 );
 
-                auto *pLayout = new QVBoxLayout( this );
+                auto pLayout = new QVBoxLayout( this );
                 m_pTabs = new QTabWidget;
                 m_pTabs->setObjectName( "EntityPropertyTabs" );
                 m_pModel = new CPropertyModel( m_Original.Properties, m_Shared ? &m_Shared->Values : nullptr, this );
@@ -682,8 +682,8 @@ namespace pble
 
                 if ( m_Brush && !m_Brush->Owners.empty() )
                 {
-                    auto *pRow = new QWidget;
-                    auto *pControls = new QHBoxLayout( pRow );
+                    auto pRow = new QWidget;
+                    auto pControls = new QHBoxLayout( pRow );
                     pControls->setContentsMargins( 0, 0, 0, 0 );
 
                     m_pOwner = new QComboBox;
@@ -716,7 +716,7 @@ namespace pble
                     m_pSoundStop->setEnabled( m_Audition.Playing() );
                 };
 
-                auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply );
+                auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply );
                 m_pReload = pButtons->addButton( tr( "Reload from map" ), QDialogButtonBox::ResetRole );
                 m_pReload->setObjectName( "EntityReloadProperties" );
                 m_pReload->hide();
@@ -727,7 +727,7 @@ namespace pble
 
                 pLayout->addWidget( pButtons );
 
-                auto *pApply = pButtons->button( QDialogButtonBox::Apply );
+                auto pApply = pButtons->button( QDialogButtonBox::Apply );
                 pApply->setAutoDefault( false );
                 m_pClass->installEventFilter( this );
 
@@ -792,7 +792,7 @@ namespace pble
 
                     if ( iKey == Qt::Key_Return || iKey == Qt::Key_Enter )
                     {
-                        if ( auto *pBox = qobject_cast<QComboBox *>( m_pClass->parentWidget() ) )
+                        if ( auto pBox = qobject_cast<QComboBox *>( m_pClass->parentWidget() ) )
                             ResolveEntityClassSearch( *pBox );
 
                         ApplyClassFromEditor();
@@ -1099,7 +1099,7 @@ namespace pble
                     return false;
                 }
 
-                if ( auto *pEditor = QApplication::focusWidget(); pEditor && m_pKeys->isAncestorOf( pEditor ) )
+                if ( auto pEditor = QApplication::focusWidget(); pEditor && m_pKeys->isAncestorOf( pEditor ) )
                     m_pKeys->setFocus( Qt::OtherFocusReason );
 
                 if ( m_pOwner && m_pOwner->currentIndex() > 0 )
@@ -1396,14 +1396,14 @@ namespace pble
 
             void AddPropertiesTab()
             {
-                auto *pPage = new QWidget;
-                auto *pLayout = new QVBoxLayout( pPage );
-                auto *pHeading = new QGridLayout;
+                auto pPage = new QWidget;
+                auto pLayout = new QVBoxLayout( pPage );
+                auto pHeading = new QGridLayout;
                 QWidget *pClassControl{};
 
                 if ( !m_bWorld && !m_Shared )
                 {
-                    auto *pClasses = new QComboBox;
+                    auto pClasses = new QComboBox;
                     pClasses->setObjectName( m_Brush ? "BrushEntityClasses" : "PointEntityClasses" );
                     pClasses->setEditable( true );
 
@@ -1449,7 +1449,7 @@ namespace pble
                 m_pClass->setObjectName( "EntityClass" );
                 m_pClass->setReadOnly( m_bWorld || m_Shared );
 
-                auto *pClassLabel = new QLabel( tr( "Class" ) );
+                auto pClassLabel = new QLabel( tr( "Class" ) );
                 pClassLabel->setBuddy( m_pClass );
                 pHeading->addWidget( pClassLabel, 0, 0 );
                 pHeading->addWidget( pClassControl, 1, 0 );
@@ -1468,20 +1468,20 @@ namespace pble
                 pLayout->addWidget( m_pPropertyPages, 1 );
                 m_pTabs->addTab( pPage, tr( "Class Info" ) );
 
-                auto *pDefined = new QWidget;
-                auto *pDefinedLayout = new QHBoxLayout( pDefined );
+                auto pDefined = new QWidget;
+                auto pDefinedLayout = new QHBoxLayout( pDefined );
                 m_pFields = new QListWidget;
                 m_pFields->setObjectName( "EntityDefinedFields" );
                 m_pFields->setAccessibleName( tr( "Class-defined fields" ) );
                 pDefinedLayout->addWidget( m_pFields, 1 );
 
-                auto *pValueLayout = new QVBoxLayout;
+                auto pValueLayout = new QVBoxLayout;
                 m_pDescription = new QLabel;
                 m_pDescription->setTextFormat( Qt::PlainText );
                 m_pDescription->setWordWrap( true );
                 pValueLayout->addWidget( m_pDescription );
 
-                auto *pValueRow = new QHBoxLayout;
+                auto pValueRow = new QHBoxLayout;
                 m_pValuePages = new QStackedWidget;
                 m_pValuePages->setSizePolicy( QSizePolicy::Expanding, QSizePolicy::Fixed );
 
@@ -1551,7 +1551,7 @@ namespace pble
 
                 m_pSchedulePanel = new QWidget;
 
-                auto *pScheduleLayout = new QVBoxLayout( m_pSchedulePanel );
+                auto pScheduleLayout = new QVBoxLayout( m_pSchedulePanel );
                 pScheduleLayout->setContentsMargins( 0, 0, 0, 0 );
 
                 m_pScheduleTable = new QTableView;
@@ -1564,14 +1564,14 @@ namespace pble
                 m_pScheduleTable->setSelectionMode( QAbstractItemView::SingleSelection );
                 pScheduleLayout->addWidget( m_pScheduleTable );
 
-                auto *pScheduleButtons = new QHBoxLayout;
-                auto *pAddTarget = new QPushButton( tr( "Add target" ) );
+                auto pScheduleButtons = new QHBoxLayout;
+                auto pAddTarget = new QPushButton( tr( "Add target" ) );
                 pAddTarget->setObjectName( "ManagerAddTarget" );
 
                 m_pRemoveTarget = new QPushButton( tr( "Remove target" ) );
                 m_pRemoveTarget->setObjectName( "ManagerRemoveTarget" );
 
-                for ( auto *pButton : { pAddTarget, m_pRemoveTarget } )
+                for ( auto pButton : { pAddTarget, m_pRemoveTarget } )
                 {
                     pButton->setAutoDefault( false );
                     pScheduleButtons->addWidget( pButton );
@@ -1601,7 +1601,7 @@ namespace pble
                                  m_pModel->Remove( Idx.row() );
                          } );
 
-                auto *pReferences = new QHBoxLayout;
+                auto pReferences = new QHBoxLayout;
                 m_pMark = new QPushButton( tr( "Mark" ) );
                 m_pMark->setObjectName( "EntityMarkTarget" );
 
@@ -1616,7 +1616,7 @@ namespace pble
                 m_pPick->setFixedWidth( m_pPick->sizeHint().height() + 4 );
                 m_pPick->setToolTip( tr( "Pick an entity in a map view to copy its name" ) );
 
-                for ( auto *pButton : { m_pMark, m_pGo, m_pPick } )
+                for ( auto pButton : { m_pMark, m_pGo, m_pPick } )
                 {
                     pButton->setAutoDefault( false );
                     pReferences->addWidget( pButton );
@@ -1639,7 +1639,7 @@ namespace pble
 
                 m_pSoundPanel = new QWidget;
 
-                auto *pSoundRow = new QHBoxLayout( m_pSoundPanel );
+                auto pSoundRow = new QHBoxLayout( m_pSoundPanel );
                 pSoundRow->setContentsMargins( 0, 0, 0, 0 );
 
                 m_pSoundPlay = new QPushButton( tr( "Play" ) );
@@ -1648,7 +1648,7 @@ namespace pble
                 m_pSoundStop = new QPushButton( tr( "Stop" ) );
                 m_pSoundStop->setObjectName( "EntitySoundStop" );
 
-                for ( auto *pButton : { m_pSoundPlay, m_pSoundStop } )
+                for ( auto pButton : { m_pSoundPlay, m_pSoundStop } )
                 {
                     pButton->setAutoDefault( false );
                     pSoundRow->addWidget( pButton );
@@ -1671,8 +1671,8 @@ namespace pble
                 pDefinedLayout->addLayout( pValueLayout, 2 );
                 m_pPropertyPages->addWidget( pDefined );
 
-                auto *pRaw = new QWidget;
-                auto *pRawLayout = new QVBoxLayout( pRaw );
+                auto pRaw = new QWidget;
+                auto pRawLayout = new QVBoxLayout( pRaw );
                 m_pKeys = new QTableView;
                 m_pKeys->setObjectName( "EntityKeys" );
                 m_pKeys->setModel( m_pModel );
@@ -1690,14 +1690,14 @@ namespace pble
                 m_pKeys->horizontalHeader()->resizeSection( 0, 200 );
                 pRawLayout->addWidget( m_pKeys, 1 );
 
-                auto *pCommands = new QHBoxLayout;
-                auto *pAdd = new QPushButton( tr( "Add key" ) );
+                auto pCommands = new QHBoxLayout;
+                auto pAdd = new QPushButton( tr( "Add key" ) );
                 pAdd->setObjectName( "EntityAddKey" );
                 pAdd->setAutoDefault( false );
                 pAdd->setVisible( !m_Shared );
                 pCommands->addWidget( pAdd );
 
-                auto *pRemove = new QPushButton( tr( "Remove key" ) );
+                auto pRemove = new QPushButton( tr( "Remove key" ) );
                 pRemove->setObjectName( "EntityRemoveKey" );
                 pRemove->setAutoDefault( false );
                 pRemove->setEnabled( false );
@@ -1787,6 +1787,7 @@ namespace pble
                          {
                              pRemove->setEnabled( m_pKeys->selectionModel()->hasSelection() );
                              m_pRawColorButton->setVisible( RawColorField().has_value() );
+
                              if ( !m_pSmart->isChecked() )
                                  RefreshSoundControls();
                          } );
@@ -1794,14 +1795,14 @@ namespace pble
 
             void AddFlagsTab()
             {
-                auto *pPage = new QWidget;
-                auto *pLayout = new QVBoxLayout( pPage );
+                auto pPage = new QWidget;
+                auto pLayout = new QVBoxLayout( pPage );
                 m_pFlagStatus = new QLabel;
                 m_pFlagStatus->setObjectName( "EntityFlagStatus" );
                 m_pFlagStatus->setWordWrap( true );
                 pLayout->addWidget( m_pFlagStatus );
 
-                auto *pScroll = new QScrollArea;
+                auto pScroll = new QScrollArea;
                 pScroll->setWidgetResizable( true );
 
                 m_pFlagPanel = new QWidget;
@@ -1823,7 +1824,7 @@ namespace pble
 
                         for ( const auto &Flag : Field.Flags )
                         {
-                            auto *pToggle = new QCheckBox( Text( Flag.strLabel ) );
+                            auto pToggle = new QCheckBox( Text( Flag.strLabel ) );
                             pToggle->setObjectName( QStringLiteral( "EntityFlag%1" ).arg( Flag.iBit ) );
 
                             if ( !Flag.strDescription.empty() )
@@ -1890,7 +1891,7 @@ namespace pble
                     m_pDefinition = pDefinition;
                     m_FlagEditors.clear();
 
-                    while ( auto *pItem = m_pFlags->takeAt( 0 ) )
+                    while ( auto pItem = m_pFlags->takeAt( 0 ) )
                     {
                         delete pItem->widget();
                         delete pItem;
@@ -1917,7 +1918,7 @@ namespace pble
                 for ( int iYaw = 0; iYaw < 360; iYaw += 45 )
                     m_pAngle->addItem( QString::number( iYaw ) );
 
-                auto *pLabel = new QLabel( tr( "Angles" ) );
+                auto pLabel = new QLabel( tr( "Angles" ) );
                 pLabel->setBuddy( m_pAngle );
                 m_pDial = new CYawDial;
                 Heading.addWidget( pLabel, 0, 2 );
@@ -2315,8 +2316,8 @@ namespace pble
 
             static QStringListModel *AttachTargetCompleter( QLineEdit &Field, const QStringList &Names )
             {
-                auto *pNames = new QStringListModel( Names, &Field );
-                auto *pCompleter = new QCompleter( pNames, &Field );
+                auto pNames = new QStringListModel( Names, &Field );
+                auto pCompleter = new QCompleter( pNames, &Field );
                 pCompleter->setCaseSensitivity( Qt::CaseInsensitive );
                 pCompleter->setFilterMode( Qt::MatchContains );
                 Field.setCompleter( pCompleter );
@@ -2357,7 +2358,7 @@ namespace pble
             {
                 const auto [Role, strName] = CurrentReference();
 
-                for ( auto *pButton : { m_pMark, m_pGo } )
+                for ( auto pButton : { m_pMark, m_pGo } )
                 {
                     pButton->setVisible( Role != EntityLinkRole::None && bool( m_Target.fnMarkEntities ) );
                     pButton->setEnabled( !strName.isEmpty() );
@@ -2704,6 +2705,7 @@ namespace pble
             void RefreshSoundControls()
             {
                 const auto *pField = AuditionField();
+
                 if ( m_pAuditionField != pField )
                 {
                     m_Audition.Stop();
@@ -2712,7 +2714,7 @@ namespace pble
                 }
 
                 const bool bSmart = m_pSmart->isChecked();
-                auto *pLayout = bSmart ? m_pInlineSound : m_pRawSound;
+                auto pLayout = bSmart ? m_pInlineSound : m_pRawSound;
 
                 if ( pField && pLayout->indexOf( m_pSoundPanel ) < 0 )
                 {
@@ -2890,7 +2892,7 @@ namespace pble
     {
         const std::vector<MapMemberID> Members( Target.Entities.begin(), Target.Entities.end() );
 
-        if ( auto *pInspector = static_cast<CEntityPropertiesDialog *>( FindObjectInspector( Parent, Target.Document, Members, "EntityProperties" ) ) )
+        if ( auto pInspector = static_cast<CEntityPropertiesDialog *>( FindObjectInspector( Parent, Target.Document, Members, "EntityProperties" ) ) )
         {
             pInspector->InspectRow( Target.PropertyRow );
             pInspector->Present();
@@ -2933,8 +2935,8 @@ namespace pble
             }
         }
 
-        auto *pDialog = new CEntityPropertiesDialog( Parent, std::move( SourceValue ), Target, std::move( pCatalog ), pProfile, pBrush,
-                                                     std::move( Shared ) );
+        auto pDialog = new CEntityPropertiesDialog( Parent, std::move( SourceValue ), Target, std::move( pCatalog ), pProfile, pBrush,
+                                                    std::move( Shared ) );
         pDialog->Present();
     }
 }
