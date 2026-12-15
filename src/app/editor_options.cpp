@@ -20,6 +20,10 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QStyle>
+#include <QPainter>
+#include <QProxyStyle>
+#include <QStyleFactory>
+#include <QStyleOption>
 #include <QStyleHints>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -30,7 +34,6 @@
 #include <QEvent>
 #include <QPointer>
 #include <QSet>
-#include <QStyleFactory>
 #include <QToolBar>
 #include <QToolButton>
 #endif
@@ -44,6 +47,48 @@ namespace pble
     namespace
     {
         constexpr std::array NEW_MAP_GRID_SIZES{ 4, 8, 16, 32, 64, 128, 256 };
+
+        class CDarkEditorStyle final : public QProxyStyle
+        {
+        public:
+            CDarkEditorStyle()
+                : QProxyStyle( QStyleFactory::create( "Fusion" ) )
+            {
+                setObjectName( "fusion" );
+            }
+
+            void drawPrimitive( PrimitiveElement Element, const QStyleOption *pOption, QPainter *pPainter,
+                                const QWidget *pWidget ) const override
+            {
+                if ( Element != PE_IndicatorCheckBox && Element != PE_IndicatorItemViewItemCheck )
+                {
+                    QProxyStyle::drawPrimitive( Element, pOption, pPainter, pWidget );
+
+                    return;
+                }
+
+                const bool bEnabled = pOption->state.testFlag( State_Enabled );
+                const int iSide = std::min( pOption->rect.width(), pOption->rect.height() );
+                QRect Box( 0, 0, iSide - 1, iSide - 1 );
+                Box.moveCenter( pOption->rect.center() );
+                pPainter->save();
+                pPainter->translate( Box.topLeft() );
+                pPainter->scale( Box.width() / 13.0, Box.height() / 13.0 );
+                pPainter->setPen( bEnabled ? QColor( 177, 182, 186 ) : QColor( 100, 103, 106 ) );
+                pPainter->setBrush( pOption->state.testFlag( State_Sunken ) ? QColor( 68, 71, 74 ) : QColor( 42, 44, 46 ) );
+                pPainter->drawRect( QRectF( 0.5, 0.5, 12, 12 ) );
+
+                pPainter->setRenderHint( QPainter::Antialiasing );
+                pPainter->setPen( QPen( bEnabled ? Qt::white : Qt::gray, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin ) );
+
+                if ( pOption->state.testFlag( State_NoChange ) )
+                    pPainter->drawLine( QPointF( 3, 6.5 ), QPointF( 10, 6.5 ) );
+                else if ( pOption->state.testFlag( State_On ) )
+                    pPainter->drawPolyline( QPolygonF{ { 2.8, 6.4 }, { 5.4, 9.2 }, { 10.4, 3.6 } } );
+
+                pPainter->restore();
+            }
+        };
 
         struct ThemeChoice_t
         {
@@ -442,6 +487,11 @@ namespace pble
         Settings.endGroup();
     }
 
+    bool DarkEditorStyleActive()
+    {
+        return dynamic_cast<CDarkEditorStyle *>( QApplication::style() ) != nullptr;
+    }
+
     void EditorOptions_t::ApplyAppearance() const
     {
 #ifdef Q_OS_WIN
@@ -450,7 +500,11 @@ namespace pble
         const bool bDarkMode = Theme != EditorTheme::Light;
         const QString strStyle = bDarkMode ? "fusion" : "windows";
 
-        if ( QApplication::style()->name().compare( strStyle, Qt::CaseInsensitive ) != 0 )
+        const bool bDarkStyle = DarkEditorStyleActive();
+
+        if ( Theme == EditorTheme::Dark && !bDarkStyle )
+            QApplication::setStyle( new CDarkEditorStyle );
+        else if ( Theme != EditorTheme::Dark && ( bDarkStyle || QApplication::style()->name().compare( strStyle, Qt::CaseInsensitive ) != 0 ) )
             QApplication::setStyle( strStyle );
 
         QApplication::styleHints()->setColorScheme( bDarkMode ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light );

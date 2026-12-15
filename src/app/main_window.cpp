@@ -137,12 +137,14 @@ namespace pble
             pAction->setToolTip( strShortcut.isEmpty() ? strLabel : QStringLiteral( "%1 (%2)" ).arg( strLabel, strShortcut ) );
         }
 
-        QIcon VisibilityIcon( int iIndex )
+        QIcon VisibilityIcon( int iIndex, bool bDark )
         {
             QPixmap Icon( 16, 16 );
             Icon.fill( Qt::transparent );
             QPainter Painter( &Icon );
-            const QColor EdgeValue = iIndex == 0 || iIndex == 2 ? QColor( 208, 45, 10 ) : QColor( 30, 40, 48 );
+            const QColor EdgeValue = iIndex == 0 || iIndex == 2 ? QColor( 208, 45, 10 )
+                                     : iIndex == 1 && bDark     ? QColor( 212, 223, 231 )
+                                                                : QColor( 30, 40, 48 );
             Painter.setPen( QPen( EdgeValue, 1, Qt::SolidLine ) );
             Painter.drawPolyline( QPolygon{ QPoint( 1, 5 ), QPoint( 5, 2 ), QPoint( 14, 2 ), QPoint( 14, 10 ), QPoint( 10, 13 ) } );
             Painter.drawLine( 10, 5, 14, 2 );
@@ -1477,7 +1479,7 @@ namespace pble
 
         for ( auto *pAction : { m_pMoveToGroup, m_pHideUnselected, m_pQuickHide, m_pQuickHideUnselected, m_pRestoreHidden } )
         {
-            pAction->setIcon( VisibilityIcon( iVisibilityIndex++ ) );
+            pAction->setIcon( VisibilityIcon( iVisibilityIndex++, m_Options.Theme == EditorTheme::Dark ) );
             pAction->setToolTip( pAction->text() + ( pAction->shortcut().isEmpty() ? QString{} : QStringLiteral( " (%1)" ).arg( pAction->shortcut().toString() ) ) );
             pVisibility->addAction( pAction );
         }
@@ -2130,6 +2132,9 @@ namespace pble
 
     bool CMainWindow::eventFilter( QObject *pObject, QEvent *pEvent )
     {
+        if ( pObject == this && pEvent->type() == QEvent::StyleChange && m_pHideUnselected )
+            m_pHideUnselected->setIcon( VisibilityIcon( 1, DarkEditorStyleActive() ) );
+
         if ( auto *pMenu = qobject_cast<QMenuBar *>( pObject ); pMenu && pEvent->type() == QEvent::LayoutRequest )
         {
             if ( auto *pMenuIcon = pMenu->cornerWidget( Qt::TopLeftCorner ) )

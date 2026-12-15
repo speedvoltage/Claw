@@ -10,6 +10,8 @@ namespace pble
 {
     void ApplyDialogStyle( QDialog &Dialog );
 
+    bool DarkEditorStyleActive();
+
     enum class EditorTheme
     {
         Light,
