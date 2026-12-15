@@ -1496,6 +1496,8 @@ namespace pble
                          } );
 
                 pValueLayout->addLayout( pValueRow );
+                m_pInlineSound = new QVBoxLayout;
+                pValueLayout->addLayout( m_pInlineSound );
 
                 m_pSchedulePanel = new QWidget;
 
@@ -1599,14 +1601,6 @@ namespace pble
                 auto *pSoundRow = new QHBoxLayout( m_pSoundPanel );
                 pSoundRow->setContentsMargins( 0, 0, 0, 0 );
 
-                auto *pSoundLabel = new QLabel( tr( "Preview sound" ) );
-                m_pSoundFields = new QComboBox;
-                m_pSoundFields->setObjectName( "EntitySoundFields" );
-                m_pSoundFields->setAccessibleName( pSoundLabel->text() );
-                pSoundLabel->setBuddy( m_pSoundFields );
-                pSoundRow->addWidget( pSoundLabel );
-                pSoundRow->addWidget( m_pSoundFields );
-
                 m_pSoundPlay = new QPushButton( tr( "Play" ) );
                 m_pSoundPlay->setObjectName( "EntitySoundPlay" );
 
@@ -1619,7 +1613,7 @@ namespace pble
                     pSoundRow->addWidget( pButton );
                 }
 
-                pLayout->addWidget( m_pSoundPanel );
+                m_pInlineSound->addWidget( m_pSoundPanel );
 
                 m_pSoundStatus = new QLabel;
                 m_pSoundStatus->setObjectName( "EntitySoundStatus" );
@@ -1675,22 +1669,22 @@ namespace pble
 
                 pCommands->addStretch();
                 pRawLayout->addLayout( pCommands );
+                m_pRawSound = new QVBoxLayout;
+                pRawLayout->addLayout( m_pRawSound );
                 m_pPropertyPages->addWidget( pRaw );
 
                 connect( m_pSmart, &QCheckBox::toggled, this, [this]( bool bTyped )
                          {
                              m_pPropertyPages->setCurrentIndex( bTyped ? 0 : 1 );
+                             m_Audition.Stop();
+                             m_pSoundStatus->clear();
+
+                             RefreshSoundControls();
                          } );
                 connect( m_pFields, &QListWidget::currentRowChanged, this, [this]
                          {
-                             SelectSoundField( m_pFields->currentRow() );
-                             RefreshDefinedField();
-                         } );
-                connect( m_pSoundFields, &QComboBox::currentIndexChanged, this, [this]
-                         {
-                             m_Audition.Stop();
-                             m_pSoundStatus->clear();
                              RefreshSoundControls();
+                             RefreshDefinedField();
                          } );
                 connect( m_pValue, &QLineEdit::textChanged, this, [this]( const QString &strValue )
                          {
@@ -1745,16 +1739,8 @@ namespace pble
                          {
                              pRemove->setEnabled( m_pKeys->selectionModel()->hasSelection() );
                              m_pRawColorButton->setVisible( RawColorField().has_value() );
-                             const auto Rows = m_pKeys->selectionModel()->selectedRows();
-
-                             if ( Rows.size() == 1 )
-                             {
-                                 const auto strKey = Rows.front().data().toString().toStdString();
-                                 const auto Field = std::ranges::find( m_Defined, strKey, &FGDProperty_t::strKey );
-
-                                 if ( Field != m_Defined.end() )
-                                     SelectSoundField( int( Field - m_Defined.begin() ) );
-                             }
+                             if ( !m_pSmart->isChecked() )
+                                 RefreshSoundControls();
                          } );
             }
 
@@ -2106,6 +2092,7 @@ namespace pble
                     if ( !m_Shared && FoldedEntityName( m_pClass->text().trimmed().toStdString() ) == "multi_manager" )
                         m_pFields->addItem( tr( "Scheduled targets" ) );
 
+                    const QSignalBlocker QuietSmart( m_pSmart );
                     const bool bCanEdit = m_pFields->count() > 0;
                     m_pSmart->setEnabled( bCanEdit );
                     m_pSmart->setChecked( bCanEdit );
@@ -2113,29 +2100,6 @@ namespace pble
                     m_pFields->setCurrentRow( 0 );
                     m_Audition.Stop();
                     m_pSoundStatus->clear();
-                    const QSignalBlocker QuietSound( m_pSoundFields );
-                    m_pSoundFields->clear();
-                    int iPreferred = -1;
-
-                    for ( int iLoopIndex = 0; iLoopIndex < int( m_Defined.size() ); ++iLoopIndex )
-                    {
-                        const auto &Field = *m_Defined[iLoopIndex];
-                        const auto strValue = DisplayedAsset( Field );
-                        const auto BindingValue = SoundBinding( Field );
-
-                        if ( BindingValue.KindValue == SoundKind::Files && GetAssetKind( Field, m_pDefinition, strValue ) != AssetKind::Sound )
-                            continue;
-
-                        m_pSoundFields->addItem( m_pFields->item( iLoopIndex )->text(), iLoopIndex );
-
-                        if ( iPreferred < 0 && !m_pModel->IsMixed( Field.strKey ) && HasAuditionValue( BindingValue, strValue ) )
-                            iPreferred = m_pSoundFields->count() - 1;
-                    }
-
-                    if ( iPreferred >= 0 )
-                        m_pSoundFields->setCurrentIndex( iPreferred );
-
-                    m_pSoundPanel->setVisible( m_pSoundFields->count() > 0 );
                     m_pFlagPanel->setVisible( bAvailable && !m_FlagEditors.empty() );
                 }
 
@@ -2501,8 +2465,9 @@ namespace pble
                 m_pDescription->setText( Text( pField->strDescription ) );
                 m_pDefault->setText( pField->DefaultValue ? tr( "Default value · %1" ).arg( Text( *pField->DefaultValue ) ) : QString{} );
                 const auto strAsset = DisplayedAsset( *pField );
-                const auto KindValue = SoundBinding( *pField ).KindValue != SoundKind::Files ? AssetKind::Sound : GetAssetKind( *pField, m_pDefinition, strAsset );
-                m_pBrowse->setVisible( bEditable && KindValue != AssetKind::None );
+                const auto BindingValue = SoundBinding( *pField );
+                const auto KindValue = BindingValue.KindValue != SoundKind::Files ? AssetKind::Sound : GetAssetKind( *pField, m_pDefinition, strAsset );
+                m_pBrowse->setVisible( bEditable && KindValue != AssetKind::None && !( BindingValue.KindValue == SoundKind::Presets && !pField->Choices.empty() ) );
                 m_pBrowse->setEnabled( m_Profile && !m_Profile->ResourceRoots().isEmpty() );
 
                 if ( m_pSkyChoices && pField->strKey == "skyname" )
@@ -2638,20 +2603,47 @@ namespace pble
 
             const FGDProperty_t *AuditionField() const
             {
-                return m_pSoundFields->currentIndex() >= 0 ? m_Defined.at( m_pSoundFields->currentData().toInt() ) : nullptr;
-            }
+                const auto *pField = SelectedField();
 
-            void SelectSoundField( int iRow )
-            {
-                const int iIndex = m_pSoundFields->findData( iRow );
+                if ( !m_pSmart->isChecked() )
+                {
+                    const auto Rows = m_pKeys->selectionModel()->selectedRows();
 
-                if ( iIndex >= 0 )
-                    m_pSoundFields->setCurrentIndex( iIndex );
+                    if ( Rows.size() != 1 )
+                        return nullptr;
+
+                    const auto strKey = Rows.front().siblingAtColumn( 0 ).data().toString().toStdString();
+                    const auto It = std::ranges::find( m_Defined, strKey, &FGDProperty_t::strKey );
+                    pField = It != m_Defined.end() ? *It : nullptr;
+                }
+
+                if ( !pField || ( SoundBinding( *pField ).KindValue == SoundKind::Files &&
+                                  GetAssetKind( *pField, m_pDefinition, DisplayedAsset( *pField ) ) != AssetKind::Sound ) )
+                    return nullptr;
+
+                return pField;
             }
 
             void RefreshSoundControls()
             {
                 const auto *pField = AuditionField();
+                if ( m_pAuditionField != pField )
+                {
+                    m_Audition.Stop();
+                    m_pSoundStatus->clear();
+                    m_pAuditionField = pField;
+                }
+
+                const bool bSmart = m_pSmart->isChecked();
+                auto *pLayout = bSmart ? m_pInlineSound : m_pRawSound;
+
+                if ( pField && pLayout->indexOf( m_pSoundPanel ) < 0 )
+                {
+                    ( bSmart ? m_pRawSound : m_pInlineSound )->removeWidget( m_pSoundPanel );
+                    pLayout->addWidget( m_pSoundPanel );
+                }
+
+                m_pSoundPanel->setVisible( pField != nullptr );
                 m_pSoundPlay->setEnabled( m_Profile && pField && !m_pModel->IsMixed( pField->strKey ) &&
                                           HasAuditionValue( SoundBinding( *pField ), DisplayedAsset( *pField ) ) );
                 m_pSoundStop->setEnabled( m_Audition.Playing() );
@@ -2798,7 +2790,9 @@ namespace pble
             bool m_bSkyMenuLoaded{};
             bool m_bCommittingLive{};
             QWidget *m_pSoundPanel{};
-            QComboBox *m_pSoundFields{};
+            const FGDProperty_t *m_pAuditionField{};
+            QVBoxLayout *m_pInlineSound{};
+            QVBoxLayout *m_pRawSound{};
             QPushButton *m_pSoundPlay{};
             QPushButton *m_pSoundStop{};
             QLabel *m_pSoundStatus{};
