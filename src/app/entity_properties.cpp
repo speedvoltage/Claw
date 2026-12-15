@@ -1,6 +1,7 @@
 #include "control_sizes.h"
 #include "entity_properties.h"
 #include "entity_colors.h"
+#include "entity_class_search.h"
 #include "skybox_preview.h"
 
 #include "asset_browser.h"
@@ -19,6 +20,8 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCompleter>
+#include <QStringListModel>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDial>
@@ -496,13 +499,18 @@ namespace pble
         class CRawPropertyEditor final : public QStyledItemDelegate
         {
         public:
-            using QStyledItemDelegate::QStyledItemDelegate;
+            CRawPropertyEditor( QObject *pParent, std::function<void( QLineEdit &, const QModelIndex & )> fnConfigure )
+                : QStyledItemDelegate( pParent ), m_fnConfigure( std::move( fnConfigure ) )
+            {
+            }
 
-            QWidget *createEditor( QWidget *pParent, const QStyleOptionViewItem &, const QModelIndex & ) const override
+            QWidget *createEditor( QWidget *pParent, const QStyleOptionViewItem &, const QModelIndex &Index ) const override
             {
                 auto *pField = new QLineEdit( pParent );
                 PadEditorValue( *pField );
                 pField->setMaxLength( std::numeric_limits<int>::max() );
+
+                m_fnConfigure( *pField, Index );
 
                 return pField;
             }
@@ -523,6 +531,9 @@ namespace pble
                      ( IndexValue.data( CPropertyModel::MIXED_VALUE_ROLE ).toBool() && pField->isModified() ) )
                     pModel->setData( IndexValue, pField->text(), Qt::EditRole );
             }
+
+        private:
+            std::function<void( QLineEdit &, const QModelIndex & )> m_fnConfigure;
         };
 
         AssetKind GetAssetKind( const FGDProperty_t &Field, const FGDClass_t *pDefinition, const QString &strValue )
@@ -757,8 +768,22 @@ namespace pble
                 ApplyDialogStyle( *this );
             }
 
+            void ApplyClassFromEditor()
+            {
+                if ( ApplyChanges() )
+                    m_bUseBrushClassDefaults = false;
+            }
+
             bool eventFilter( QObject *pWatched, QEvent *pEvent ) override
             {
+                if ( pWatched == m_pValue && pEvent->type() == QEvent::FocusIn )
+                {
+                    if ( CurrentReference().first == EntityLinkRole::Target )
+                        m_pTargetSuggestions->setStringList( TargetNames() );
+                    else if ( m_pTargetSuggestions->rowCount() )
+                        m_pTargetSuggestions->setStringList( {} );
+                }
+
                 if ( pEvent->type() == QEvent::KeyPress && !m_pClass->isReadOnly() &&
                      ( pWatched == m_pClass || pWatched == m_pClass->parentWidget() ) )
                 {
@@ -766,8 +791,10 @@ namespace pble
 
                     if ( iKey == Qt::Key_Return || iKey == Qt::Key_Enter )
                     {
-                        if ( ApplyChanges() )
-                            m_bUseBrushClassDefaults = false;
+                        if ( auto *pBox = qobject_cast<QComboBox *>( m_pClass->parentWidget() ) )
+                            ResolveEntityClassSearch( *pBox );
+
+                        ApplyClassFromEditor();
 
                         return true;
                     }
@@ -1373,24 +1400,44 @@ namespace pble
                 auto *pHeading = new QGridLayout;
                 QWidget *pClassControl{};
 
-                if ( m_Brush )
+                if ( !m_bWorld && !m_Shared )
                 {
                     auto *pClasses = new QComboBox;
-                    pClasses->setObjectName( "BrushEntityClasses" );
+                    pClasses->setObjectName( m_Brush ? "BrushEntityClasses" : "PointEntityClasses" );
                     pClasses->setEditable( true );
-                    pClasses->setInsertPolicy( QComboBox::NoInsert );
-                    pClasses->addItems( m_Brush->Classes );
+
+                    if ( m_Brush )
+                    {
+                        pClasses->addItems( m_Brush->Classes );
+                    }
+                    else if ( m_pCatalog )
+                    {
+                        const auto Kind = m_Original.IsPoint() ? FGDClassKind::Point : FGDClassKind::Solid;
+
+                        for ( const auto &Definition : m_pCatalog->Classes )
+                            if ( Definition.KindValue == Kind && FoldedEntityName( Definition.strName ) != "worldspawn" )
+                                pClasses->addItem( Text( Definition.strName ) );
+                    }
+
+                    EnableEntityClassSearch( *pClasses, [this]
+                                             {
+                                                 ApplyClassFromEditor();
+                                             } );
                     pClasses->setCurrentText( Text( m_Original.strClassName ) );
                     m_pClass = pClasses->lineEdit();
                     pClassControl = pClasses;
-                    connect( pClasses, &QComboBox::activated, this, [this]
-                             {
-                                 ChangeBrushClass();
-                             } );
-                    connect( m_pClass, &QLineEdit::editingFinished, this, [this]
-                             {
-                                 ChangeBrushClass();
-                             } );
+
+                    if ( m_Brush )
+                    {
+                        connect( pClasses, &QComboBox::activated, this, [this]
+                                 {
+                                     ChangeBrushClass();
+                                 } );
+                        connect( m_pClass, &QLineEdit::editingFinished, this, [this]
+                                 {
+                                     ChangeBrushClass();
+                                 } );
+                    }
                 }
                 else
                 {
@@ -1438,6 +1485,8 @@ namespace pble
                 m_pValuePages->setSizePolicy( QSizePolicy::Expanding, QSizePolicy::Fixed );
 
                 m_pValue = new QLineEdit;
+                m_pTargetSuggestions = AttachTargetCompleter( *m_pValue, {} );
+                m_pValue->installEventFilter( this );
                 PadEditorValue( *m_pValue );
                 m_pValue->setSizePolicy( QSizePolicy::Expanding, QSizePolicy::Fixed );
                 m_pValue->setObjectName( "EntityFieldValue" );
@@ -1506,6 +1555,10 @@ namespace pble
 
                 m_pScheduleTable = new QTableView;
                 m_pScheduleTable->setObjectName( "ManagerTargets" );
+                m_pScheduleTable->setItemDelegateForColumn( 0, new CRawPropertyEditor( m_pScheduleTable, [this]( QLineEdit &Field, const QModelIndex & )
+                                                                                       {
+                                                                                           AttachTargetCompleter( Field, TargetNames() );
+                                                                                       } ) );
                 m_pScheduleTable->setSelectionBehavior( QAbstractItemView::SelectRows );
                 m_pScheduleTable->setSelectionMode( QAbstractItemView::SingleSelection );
                 pScheduleLayout->addWidget( m_pScheduleTable );
@@ -1635,7 +1688,14 @@ namespace pble
                 m_pKeys = new QTableView;
                 m_pKeys->setObjectName( "EntityKeys" );
                 m_pKeys->setModel( m_pModel );
-                m_pKeys->setItemDelegate( new CRawPropertyEditor( m_pKeys ) );
+                m_pKeys->setItemDelegate( new CRawPropertyEditor( m_pKeys, [this]( QLineEdit &Field, const QModelIndex &Index )
+                                                                  {
+                                                                      const auto strKey = Index.siblingAtColumn( 0 ).data().toString().toStdString();
+
+                                                                      if ( ( Index.column() == 1 && LinkRole( m_Original, strKey ) == EntityLinkRole::Target ) ||
+                                                                           ( Index.column() == 0 && ManagerTargetName( m_Original, strKey, m_pDefinition ) ) )
+                                                                          AttachTargetCompleter( Field, TargetNames() );
+                                                                  } ) );
                 m_pKeys->setSelectionBehavior( QAbstractItemView::SelectRows );
                 m_pKeys->setSelectionMode( QAbstractItemView::ExtendedSelection );
                 m_pKeys->horizontalHeader()->setStretchLastSection( true );
@@ -2265,6 +2325,35 @@ namespace pble
                 return Names;
             }
 
+            static QStringListModel *AttachTargetCompleter( QLineEdit &Field, const QStringList &Names )
+            {
+                auto *pNames = new QStringListModel( Names, &Field );
+                auto *pCompleter = new QCompleter( pNames, &Field );
+                pCompleter->setCaseSensitivity( Qt::CaseInsensitive );
+                pCompleter->setFilterMode( Qt::MatchContains );
+                Field.setCompleter( pCompleter );
+
+                return pNames;
+            }
+
+            QStringList TargetNames()
+            {
+                QStringList Names;
+
+                for ( const auto &[ID, pEntity] : m_Target.Document.Entities() )
+                    for ( const auto &[strKey, strValue] : pEntity->Properties )
+                        if ( !strValue.empty() && LinkRole( *pEntity, strKey ) == EntityLinkRole::Name )
+                            Names.push_back( Text( strValue ) );
+
+                for ( const auto &[ID, strName] : m_PendingTargetNames )
+                    Names.push_back( Text( strName ) );
+
+                Names.removeDuplicates();
+                Names.sort( Qt::CaseInsensitive );
+
+                return Names;
+            }
+
             std::pair<EntityLinkRole, QString> CurrentReference()
             {
                 if ( const auto *pField = SelectedField() )
@@ -2769,6 +2858,7 @@ namespace pble
             QTableView *m_pKeys{};
             QListWidget *m_pFields{};
             QLineEdit *m_pValue{};
+            QStringListModel *m_pTargetSuggestions{};
             QComboBox *m_pChoices{};
             QPushButton *m_pBrowse{};
             QPushButton *m_pColorButton{};

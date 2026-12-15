@@ -1,3 +1,4 @@
+#include "entity_class_search.h"
 #include "game_profiles.h"
 #include "dialog_unit_layout.h"
 #include "editor_options.h"
@@ -586,6 +587,7 @@ namespace pble
                 const auto Names = m_fnClasses();
                 clear();
                 addItems( Names );
+                EnableEntityClassSearch( *this );
                 setCurrentIndex( findText( strText, Qt::MatchFixedString ) );
                 setEditText( strText );
             }

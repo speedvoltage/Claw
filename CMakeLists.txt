@@ -88,6 +88,7 @@ add_library(pble-shell STATIC
     src/app/asset_preview.cpp
     src/app/asset_thumbnail.cpp
     src/app/sound_browser.cpp
+    src/app/entity_class_search.cpp
     src/app/entity_properties.cpp
     src/app/entity_colors.cpp
     src/app/face_commands.cpp

@@ -3,6 +3,7 @@
 #include "assets/fgd.h"
 #include "build_options.h"
 #include "compile_staging.h"
+#include "entity_class_search.h"
 #include "map_views.h"
 #include "map_window.h"
 #include "../render/lighting_preview.h"
@@ -10,8 +11,6 @@
 
 #include <QComboBox>
 #include <QCheckBox>
-#include <QAbstractItemView>
-#include <QCompleter>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDockWidget>
@@ -19,7 +18,6 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QInputDialog>
-#include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
@@ -34,79 +32,6 @@ namespace pble
 {
     namespace
     {
-        QString EntitySearchKey( const QString &strName )
-        {
-            QString strKey;
-
-            for ( const auto Ch : strName )
-                if ( Ch.isLetterOrNumber() )
-                    strKey += Ch.toCaseFolded();
-
-            return strKey;
-        }
-
-        class CEntityCompleter final : public QCompleter
-        {
-        public:
-            static constexpr int SEARCH_ROLE = Qt::UserRole + 1;
-
-            explicit CEntityCompleter( QComboBox &Box )
-                : QCompleter( Box.model(), Box.lineEdit() ), m_Box( Box )
-            {
-                setFilterMode( Qt::MatchContains );
-                setCaseSensitivity( Qt::CaseInsensitive );
-                setCompletionRole( SEARCH_ROLE );
-            }
-
-            QStringList splitPath( const QString &strPath ) const override
-            {
-                return { EntitySearchKey( strPath ) };
-            }
-
-            QString pathFromIndex( const QModelIndex &IndexValue ) const override
-            {
-                return IndexValue.data( Qt::DisplayRole ).toString();
-            }
-
-            bool eventFilter( QObject *pObject, QEvent *pEvent ) override
-            {
-                if ( pEvent->type() == QEvent::KeyPress )
-                {
-                    const auto iKey = static_cast<QKeyEvent *>( pEvent )->key();
-
-                    if ( iKey == Qt::Key_Return || iKey == Qt::Key_Enter )
-                    {
-                        const auto strQuery = EntitySearchKey( m_Box.currentText() );
-
-                        if ( !strQuery.isEmpty() )
-                        {
-                            int iRow = m_Box.findData( strQuery, SEARCH_ROLE );
-
-                            if ( popup()->isVisible() && popup()->currentIndex().isValid() )
-                                iRow = m_Box.findText( pathFromIndex( popup()->currentIndex() ) );
-
-                            if ( iRow < 0 )
-                                iRow = m_Box.findData( strQuery, SEARCH_ROLE, Qt::MatchContains );
-
-                            if ( iRow >= 0 )
-                            {
-                                m_Box.setCurrentIndex( iRow );
-                                m_Box.setEditText( m_Box.itemText( iRow ) );
-                                popup()->hide();
-
-                                return true;
-                            }
-                        }
-                    }
-                }
-
-                return QCompleter::eventFilter( pObject, pEvent );
-            }
-
-        private:
-            QComboBox &m_Box;
-        };
-
         QString ProfileKey( const QString &strPath )
         {
             const auto Digest = QCryptographicHash::hash( strPath.toUtf8(), QCryptographicHash::Sha256 ).toHex();
@@ -548,16 +473,7 @@ namespace pble
         if ( !m_pObjectTypes->count() )
             m_pObjectTypes->addItems( { pProfile && !pProfile->strDefaultPointClass.isEmpty() ? pProfile->strDefaultPointClass : QStringLiteral( "info_player_start" ), "path_corner", "path_track", "light_spot" } );
 
-        m_pObjectTypes->setInsertPolicy( QComboBox::NoInsert );
-
-        for ( int iLoopIndex = 0; iLoopIndex < m_pObjectTypes->count(); ++iLoopIndex )
-            m_pObjectTypes->setItemData( iLoopIndex, EntitySearchKey( m_pObjectTypes->itemText( iLoopIndex ) ), CEntityCompleter::SEARCH_ROLE );
-
-        if ( !dynamic_cast<CEntityCompleter *>( m_pObjectTypes->completer() ) )
-        {
-            m_pObjectTypes->setCompleter( new CEntityCompleter( *m_pObjectTypes ) );
-            m_pObjectTypes->lineEdit()->setPlaceholderText( tr( "Search entities" ) );
-        }
+        EnableEntityClassSearch( *m_pObjectTypes );
 
         if ( pMap->strPointClass.isEmpty() )
         {

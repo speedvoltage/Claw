@@ -1,3 +1,4 @@
+#include "entity_class_search.h"
 #include "map_diagnostics.h"
 
 #include "assets/fgd.h"
@@ -609,9 +610,21 @@ namespace pble
         pVisibility->addItems( { QObject::tr( "Any visibility" ), QObject::tr( "Visible" ), QObject::tr( "Hidden" ) } );
         pFilters->addRow( QObject::tr( "Visibility" ), pVisibility );
 
-        auto *pClassName = new QLineEdit( &Dialog );
+        QSet<QString> MapClasses;
+
+        for ( const auto &[ID, pEntity] : Document.Entities() )
+            MapClasses.insert( Text( pEntity->strClassName ) );
+
+        auto Classes = MapClasses.values();
+        Classes.sort( Qt::CaseInsensitive );
+        auto *pClasses = new QComboBox( &Dialog );
+        pClasses->setEditable( true );
+        pClasses->addItems( Classes );
+        pClasses->setCurrentIndex( -1 );
+        EnableEntityClassSearch( *pClasses );
+        auto *pClassName = pClasses->lineEdit();
         pClassName->setObjectName( "EntityReportClass" );
-        pFilters->addRow( QObject::tr( "Class contains" ), pClassName );
+        pFilters->addRow( QObject::tr( "Class contains" ), pClasses );
 
         auto *pKey = new QLineEdit( &Dialog );
         pKey->setObjectName( "EntityReportKey" );
