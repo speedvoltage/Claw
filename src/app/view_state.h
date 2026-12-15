@@ -350,6 +350,7 @@ namespace pble
         void ZoomAt( double dblScale, QPointF Pixel, QSize Size );
         void PanBy( QPointF PixelDelta );
         void RotateBy( QPointF PixelDelta );
+        void TurnBy( double dblYawDelta, double dblPitchDelta );
         void MoveBy( double dblRight, double dblUp, double dblForward );
         void DragCamera( QPointF Delta, bool bLeft, bool bRight, bool bShift );
         double TravelDistance( double dblElapsed ) const;

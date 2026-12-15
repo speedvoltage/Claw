@@ -1997,10 +1997,22 @@ namespace pble
         auto &State = m_Panes[m_iMovementPane].State;
         const int iForward = int( m_MovementKeys.contains( Qt::Key_W ) ) - int( m_MovementKeys.contains( Qt::Key_S ) );
         const int iRight = int( m_MovementKeys.contains( Qt::Key_D ) ) - int( m_MovementKeys.contains( Qt::Key_A ) );
+        const int iYaw = int( m_MovementKeys.contains( Qt::Key_Left ) ) - int( m_MovementKeys.contains( Qt::Key_Right ) );
+        const int iPitch = int( m_MovementKeys.contains( Qt::Key_Up ) ) - int( m_MovementKeys.contains( Qt::Key_Down ) );
+        constexpr double KEY_TURN_DEGREES_PER_SECOND = 90.0;
+
+        if ( iYaw || iPitch )
+            State.TurnBy( iYaw * KEY_TURN_DEGREES_PER_SECOND * dblInterval, iPitch * KEY_TURN_DEGREES_PER_SECOND * dblInterval );
+
         const double dblLength = std::hypot( double( iForward ), double( iRight ) );
 
         if ( dblLength == 0 )
+        {
+            if ( iYaw || iPitch )
+                CameraChanged( m_iMovementPane, false );
+
             return;
+        }
 
         const auto fnDistance = [&]( int iDirection, double &dblElapsed )
         {
@@ -2042,8 +2054,9 @@ namespace pble
     bool MapViews::HandleCameraMovement( QKeyEvent *pEvent )
     {
         const auto iKey = pEvent->key();
+        const bool bTurn = iKey == Qt::Key_Left || iKey == Qt::Key_Right || iKey == Qt::Key_Up || iKey == Qt::Key_Down;
 
-        if ( iKey != Qt::Key_W && iKey != Qt::Key_A && iKey != Qt::Key_S && iKey != Qt::Key_D )
+        if ( !bTurn && iKey != Qt::Key_W && iKey != Qt::Key_A && iKey != Qt::Key_S && iKey != Qt::Key_D )
             return false;
 
         if ( pEvent->type() == QEvent::KeyRelease )
@@ -2068,7 +2081,9 @@ namespace pble
             {
                 pTarget->AdvanceCamera();
                 pTarget->m_MovementKeys.erase( iKey );
-                ( iKey == Qt::Key_A || iKey == Qt::Key_D ? pTarget->m_dblStrafeTime : pTarget->m_dblForwardTime ) = 0;
+
+                if ( !bTurn )
+                    ( iKey == Qt::Key_A || iKey == Qt::Key_D ? pTarget->m_dblStrafeTime : pTarget->m_dblForwardTime ) = 0;
 
                 if ( pTarget->m_MovementKeys.empty() )
                     pTarget->StopCameraMovement();
@@ -2110,7 +2125,7 @@ namespace pble
             pTarget->m_MovementTimer.start();
         }
 
-        if ( pTarget->m_MovementKeys.insert( iKey ).second )
+        if ( pTarget->m_MovementKeys.insert( iKey ).second && !bTurn )
             ( iKey == Qt::Key_A || iKey == Qt::Key_D ? pTarget->m_dblStrafeTime : pTarget->m_dblForwardTime ) = 0;
 
         return true;

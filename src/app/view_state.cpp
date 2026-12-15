@@ -827,11 +827,16 @@ namespace pble
 
     void ViewState_t::RotateBy( QPointF PixelDelta )
     {
-        const auto vecPreviousForward = CameraForward();
         const double dblDegreesPerPixel = 0.25 * Preferences.dblMouseSensitivity;
-        dblYaw = std::remainder( dblYaw - PixelDelta.x() * dblDegreesPerPixel, 360.0 );
         const double dblVertical = Preferences.bReverseMouseY ? PixelDelta.y() : -PixelDelta.y();
-        dblPitch = std::clamp( dblPitch + dblVertical * dblDegreesPerPixel, -89.0, 89.0 );
+        TurnBy( -PixelDelta.x() * dblDegreesPerPixel, dblVertical * dblDegreesPerPixel );
+    }
+
+    void ViewState_t::TurnBy( double dblYawDelta, double dblPitchDelta )
+    {
+        const auto vecPreviousForward = CameraForward();
+        dblYaw = std::remainder( dblYaw + dblYawDelta, 360.0 );
+        dblPitch = std::clamp( dblPitch + dblPitchDelta, -89.0, 89.0 );
 
         if ( OrthoCamera() )
             vecCameraPosition += ( vecPreviousForward - CameraForward() ) * float( dblOrthoHalfWidth );

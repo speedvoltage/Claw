@@ -83,6 +83,52 @@ namespace pble
         constexpr int CLASSIC_SIDEBAR_WIDTH = 152;
         constexpr int DOCK_STATE_VERSION = 2;
 
+        class CHoverCameraArrowKeys final : public QObject
+        {
+        public:
+            explicit CHoverCameraArrowKeys( CMainWindow &Editor )
+                : QObject( &Editor ), m_Editor( Editor )
+            {
+                qApp->installEventFilter( this );
+            }
+
+        protected:
+            bool eventFilter( QObject *pReceiver, QEvent *pEvent ) override
+            {
+                if ( pEvent->type() != QEvent::ShortcutOverride && pEvent->type() != QEvent::KeyPress && pEvent->type() != QEvent::KeyRelease )
+                    return false;
+
+                auto *pKey = static_cast<QKeyEvent *>( pEvent );
+
+                if ( pKey->key() != Qt::Key_Left && pKey->key() != Qt::Key_Right && pKey->key() != Qt::Key_Up && pKey->key() != Qt::Key_Down )
+                    return false;
+
+                auto *pFocus = QApplication::focusWidget();
+
+                if ( !pFocus || pFocus != pReceiver || QApplication::activeModalWidget() ||
+                     QApplication::activePopupWidget() || QApplication::applicationState() != Qt::ApplicationActive )
+                    return false;
+
+                if ( pFocus->window() != &m_Editor )
+                {
+                    const auto *pDock = qobject_cast<QDockWidget *>( pFocus->window() );
+
+                    if ( !pDock || pDock->parentWidget() != &m_Editor )
+                        return false;
+                }
+
+                if ( pFocus->testAttribute( Qt::WA_InputMethodEnabled ) || qobject_cast<QComboBox *>( pFocus ) )
+                    return false;
+
+                auto *pViews = m_Editor.ActiveViews();
+
+                return pViews && pViews->HandleCameraMovement( pKey );
+            }
+
+        private:
+            CMainWindow &m_Editor;
+        };
+
         class CVISGroupTabs final : public QTabWidget
         {
         public:
@@ -295,6 +341,7 @@ namespace pble
             m_pMapControlStyle->setParent( this );
 
         menuBar()->installEventFilter( this );
+        new CHoverCameraArrowKeys( *this );
         connect( m_pArea, &QMdiArea::subWindowActivated, this, [this]( QMdiSubWindow *pActivated )
                  {
                      if ( auto *pNextWindow = static_cast<CMapWindow *>( pActivated ); pNextWindow && !pNextWindow->Closing() )
