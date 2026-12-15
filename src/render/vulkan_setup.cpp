@@ -117,7 +117,7 @@ namespace pble
         }
 
         CProbeWindow Window;
-        Window.setTitle( QStringLiteral( "P.B.L.E. graphics setup" ) );
+        Window.setTitle( QStringLiteral( "Graphics Setup" ) );
         Window.setFlags( Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus );
         Window.setSurfaceType( QSurface::VulkanSurface );
         Window.setVulkanInstance( &Instance );

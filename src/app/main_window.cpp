@@ -58,6 +58,7 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QWindow>
 
 #include <algorithm>
 #include <set>
@@ -408,6 +409,29 @@ namespace pble
         return ResultValue;
     }
 
+    void CMainWindow::UpdateWindowCaption()
+    {
+        auto *pHandle = windowHandle();
+
+        if ( !pHandle )
+            return;
+
+        QString strTitle = QStringLiteral( "P.B.L.E." );
+
+        if ( const auto *pWindow = CurrentMapWindow() )
+        {
+            const auto &Map = *pWindow->Map();
+            strTitle += QStringLiteral( " - " ) + Map.strTitle;
+
+            if ( Map.Document.IsModified() )
+                strTitle += QLatin1Char( '*' );
+        }
+
+        // Peter: Qt maintains a separate bracketed QWidget title for maximized MDI children.
+        if ( pHandle->title() != strTitle )
+            pHandle->setTitle( strTitle );
+    }
+
     void CMainWindow::UpdateMapTabs()
     {
         const QSignalBlocker Blocked( m_pMapTabs );
@@ -451,6 +475,7 @@ namespace pble
                 m_pMapTabs->removeTab( iLoopIndex );
 
         m_pMapTabs->setVisible( !Seen.isEmpty() );
+        UpdateWindowCaption();
     }
 
     CMapWindow *CMainWindow::AddMapWindow( const std::shared_ptr<OpenMap_t> &pMap,
@@ -1353,7 +1378,7 @@ namespace pble
         connect( pTopics, &QAction::triggered, this, &CMainWindow::ShowHelp );
         connect( pHelp->addAction( "About P.B.L.E." ), &QAction::triggered, this, [this]
                  {
-                     QMessageBox::about( this, "About P.B.L.E.",
+                     QMessageBox::about( this, "About",
                                          "P.B.L.E. (Peter Brev's Level Editor) is an independently developed brush-map editor for GoldSrc and Xash3D. "
                                          "Its multiple-document workspace uses Qt Widgets and Vulkan viewports." );
                  } );
@@ -1632,6 +1657,11 @@ namespace pble
     void CMainWindow::showEvent( QShowEvent *pEvent )
     {
         QMainWindow::showEvent( pEvent );
+
+        if ( auto *pHandle = windowHandle() )
+            connect( pHandle, &QWindow::windowTitleChanged, this, &CMainWindow::UpdateWindowCaption, Qt::UniqueConnection );
+
+        UpdateWindowCaption();
 
         if ( !m_bCheckLegacySidebarWidth )
             return;

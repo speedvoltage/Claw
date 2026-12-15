@@ -166,6 +166,7 @@ namespace pble
         void FlipSelectedDecal( OpenMap_t &Map );
         void PreviewDecal( CMapWindow &Window, std::optional<FaceHit> HitValue );
         void UpdateMapTabs();
+        void UpdateWindowCaption();
         void UpdateSkybox( OpenMap_t &Map );
         void UpdateMapLighting( OpenMap_t &Map, const GameProfile_t &Profile );
         void InitializeMapProfile( OpenMap_t &Map );

@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "platform/secondary_window_icons.h"
 #include "compile_terminal.h"
 
 #include "application_identity.h"
@@ -13,11 +14,12 @@ int main( int nArgc, char *Argv[] )
         return pble::RunCompileTerminal( nArgc, Argv );
 
     QApplication Application( nArgc, Argv );
+    pble::CSecondaryWindowIcons SecondaryIcons( Application );
     const auto strSettingsError = pble::InitializeApplicationIdentity( Application );
 
     if ( !strSettingsError.isEmpty() )
     {
-        QMessageBox::critical( nullptr, "P.B.L.E.", strSettingsError );
+        QMessageBox::critical( nullptr, "Settings Error", strSettingsError );
 
         return 1;
     }

@@ -104,7 +104,6 @@ namespace pble
         const QString strPreviousOrganization = Application.organizationName();
         Application.setOrganizationName( "PBLE" );
         Application.setApplicationName( "PBLE" );
-        Application.setApplicationDisplayName( "P.B.L.E." );
         Application.setDesktopFileName( "pble" );
 
         const QString strRoot = QDir::fromNativeSeparators( qEnvironmentVariable( "PBLE_SETTINGS_ROOT" ) );

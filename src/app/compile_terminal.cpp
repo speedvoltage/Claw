@@ -334,14 +334,14 @@ namespace pble
                 if ( m_pScreen == INVALID_HANDLE_VALUE )
                     return QObject::tr( "The viewer could not open the console screen buffer (Windows error %1)." ).arg( GetLastError() );
 
-                SetConsoleTitleW( L"P.B.L.E. Compile Output" );
+                SetConsoleTitleW( L"Compile Output" );
 
                 return {};
 #else
                 if ( !isatty( STDOUT_FILENO ) )
                     return QObject::tr( "The terminal emulator started the viewer without a terminal on standard output." );
 
-                if ( std::fputs( "\033]0;P.B.L.E. Compile Output\007", stdout ) < 0 || std::fflush( stdout ) != 0 )
+                if ( std::fputs( "\033]0;Compile Output\007", stdout ) < 0 || std::fflush( stdout ) != 0 )
                     return QObject::tr( "The viewer could not write to the terminal emulator." );
 
                 return {};
