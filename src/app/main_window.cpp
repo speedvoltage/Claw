@@ -3,6 +3,7 @@
 #include "main_window.h"
 #include "object_properties.h"
 #include "sidebar_layout.h"
+#include "platform/mdi_control_style.h"
 
 #include "brush_clipboard.h"
 #include "map_views.h"
@@ -278,12 +279,17 @@ namespace pble
                      } );
         }
 
+#ifdef Q_OS_LINUX
+        menuBar()->setNativeMenuBar( false );
+#endif
         InitializeMenus();
         InitializeBars();
+#ifdef Q_OS_WIN
         m_pMapControlStyle = QStyleFactory::create( "windows11" );
+#endif
 
         if ( !m_pMapControlStyle )
-            m_pMapControlStyle = QStyleFactory::create( "Fusion" );
+            m_pMapControlStyle = new CMapControlStyle;
 
         if ( m_pMapControlStyle )
             m_pMapControlStyle->setParent( this );
