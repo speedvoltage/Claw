@@ -206,6 +206,7 @@ namespace pble
         };
         void BrowseMapTextures( CMapWindow &Window, TextureBrowseTarget Target );
         void ReplaceTextures( CMapWindow &Window, const QString &strInitialMatch );
+        void RememberTexture( OpenMap_t &Map, const QString &strName );
         void SetCurrentTexture( OpenMap_t &Map, const QString &strName, bool bExplicitChoice = false );
         void UpdateTexturePreview( const OpenMap_t *pMap );
         void UpdateMaterialImages( OpenMap_t &Map, bool bCurrentWasLoaded );

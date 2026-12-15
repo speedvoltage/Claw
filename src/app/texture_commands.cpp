@@ -78,6 +78,36 @@ namespace pble
                    } );
     }
 
+    void CMainWindow::RememberTexture( OpenMap_t &Map, const QString &strName )
+    {
+        const auto *pTexture = Map.TextureCatalog.Find( strName );
+        const QString strMaterial = pTexture ? pTexture->strName : strName;
+
+        if ( strMaterial.isEmpty() )
+            return;
+
+        Map.RecentTextures.removeAll( strMaterial );
+        Map.RecentTextures.prepend( strMaterial );
+
+        if ( Map.RecentTextures.size() > 12 )
+            Map.RecentTextures.removeLast();
+
+        const int iRow = m_pTextures->findText( strMaterial, Qt::MatchFixedString );
+
+        if ( iRow != 0 && ( iRow > 0 || Map.strTextureGroup.isEmpty() ) && CurrentMapWindow() && CurrentMapWindow()->Map().get() == &Map )
+        {
+            const QSignalBlocker Quiet( m_pTextures );
+            const auto strCurrent = m_pTextures->currentText();
+
+            if ( iRow > 0 )
+                m_pTextures->removeItem( iRow );
+
+            m_pTextures->insertItem( 0, strMaterial );
+            m_pTextures->setCurrentIndex( m_pTextures->findText( strCurrent, Qt::MatchFixedString ) );
+            m_pTextures->setEditText( strCurrent );
+        }
+    }
+
     void CMainWindow::SetCurrentTexture( OpenMap_t &Map, const QString &strName, bool bExplicitChoice )
     {
         Map.strCurrentTexture = strName;
@@ -270,12 +300,7 @@ namespace pble
             return;
         }
 
-        pMap->RecentTextures.removeAll( Choice->strMaterial );
-        pMap->RecentTextures.prepend( Choice->strMaterial );
-
-        if ( pMap->RecentTextures.size() > 12 )
-            pMap->RecentTextures.removeLast();
-
+        RememberTexture( *pMap, Choice->strMaterial );
         SetCurrentTexture( *pMap, Choice->strMaterial, true );
 
         if ( Choice->ActionValue != TextureLibraryAction::Mark )

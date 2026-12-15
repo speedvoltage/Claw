@@ -19,6 +19,7 @@
 #include <QListView>
 #include <QMenu>
 #include <QPainter>
+#include <QPixmapCache>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
@@ -40,6 +41,55 @@ namespace pble
         constexpr int THUMBNAIL_EDGE_ROLE = Qt::UserRole + 2;
         constexpr int CHECKER_ROLE = Qt::UserRole + 3;
         constexpr int TILE_MARGIN = 2;
+
+        QIcon TextureListThumbnail( const QImage &Image, qreal dblScale )
+        {
+            const int iPixels = qRound( 26 * dblScale );
+            const auto strKey = QStringLiteral( "pble.texture.%1.%2" ).arg( Image.cacheKey() ).arg( iPixels );
+            QPixmap Thumbnail;
+
+            if ( !QPixmapCache::find( strKey, &Thumbnail ) )
+            {
+                Thumbnail = QPixmap::fromImage( Image.scaled( iPixels, iPixels, Qt::KeepAspectRatio, Qt::SmoothTransformation ) );
+                Thumbnail.setDevicePixelRatio( dblScale );
+                QPixmapCache::insert( strKey, Thumbnail );
+            }
+
+            return QIcon( Thumbnail );
+        }
+
+        class CTextureListDelegate final : public QStyledItemDelegate
+        {
+        public:
+            explicit CTextureListDelegate( QComboBox &Box, std::function<const CTextureCatalog *()> fnCatalog )
+                : QStyledItemDelegate( &Box ), m_fnCatalog( std::move( fnCatalog ) )
+            {
+            }
+
+            QSize sizeHint( const QStyleOptionViewItem &Option, const QModelIndex &Index ) const override
+            {
+                return { Option.fontMetrics.horizontalAdvance( Index.data().toString() ) + 40, std::max( 30, Option.fontMetrics.height() + 4 ) };
+            }
+
+        protected:
+            void initStyleOption( QStyleOptionViewItem *pOption, const QModelIndex &Index ) const override
+            {
+                QStyledItemDelegate::initStyleOption( pOption, Index );
+                const auto *pCatalog = m_fnCatalog();
+                const auto *pTexture = pCatalog ? pCatalog->Find( pOption->text ) : nullptr;
+
+                if ( !pTexture || pTexture->Image.isNull() )
+                    return;
+
+                const qreal dblScale = pOption->widget ? pOption->widget->devicePixelRatioF() : 1;
+                pOption->icon = TextureListThumbnail( pTexture->Image, dblScale );
+                pOption->decorationSize = QSize( 26, 26 );
+                pOption->features |= QStyleOptionViewItem::HasDecoration;
+            }
+
+        private:
+            std::function<const CTextureCatalog *()> m_fnCatalog;
+        };
 
         class CTextureListModel final : public QAbstractListModel
         {
@@ -377,6 +427,7 @@ namespace pble
 
                 m_pRecent = new QComboBox;
                 m_pRecent->setObjectName( "TextureRecent" );
+                m_pRecent->setIconSize( QSize( 26, 26 ) );
                 m_pRecent->setAccessibleName( tr( "Recent textures" ) );
                 m_pRecent->setPlaceholderText( tr( "Recent textures" ) );
                 pControls->addWidget( m_pRecent, 1, 2 );
@@ -517,7 +568,7 @@ namespace pble
                     if ( pItem && !Seen.contains( pItem->strName.toCaseFolded() ) )
                     {
                         Seen.insert( pItem->strName.toCaseFolded() );
-                        m_pRecent->addItem( pItem->strName );
+                        m_pRecent->addItem( TextureListThumbnail( pItem->Image, devicePixelRatioF() ), pItem->strName );
                     }
                 }
 
@@ -616,6 +667,11 @@ namespace pble
             QPushButton *m_pReplace{};
             std::optional<TextureLibraryResult_t> m_Choice;
         };
+    }
+
+    void InstallTextureListThumbnails( QComboBox &Box, std::function<const CTextureCatalog *()> fnCatalog )
+    {
+        Box.setItemDelegate( new CTextureListDelegate( Box, std::move( fnCatalog ) ) );
     }
 
     void PopulateTextureGroups( QComboBox &Combo, const QStringList &Paths, const QString &strSelected, const QString &strAllLabel )

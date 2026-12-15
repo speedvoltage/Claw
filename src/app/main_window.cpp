@@ -39,6 +39,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPainter>
+#include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRhiWidget>
@@ -1772,6 +1773,13 @@ namespace pble
         m_pTextures = new QComboBox;
         m_pTextures->setObjectName( "CurrentTexture" );
         m_pTextures->setEditable( true );
+        m_pTextures->setInsertPolicy( QComboBox::NoInsert );
+        InstallTextureListThumbnails( *m_pTextures, [this]() -> const CTextureCatalog *
+                                      {
+                                          auto *pWindow = CurrentMapWindow();
+
+                                          return pWindow ? &pWindow->Map()->TextureCatalog : nullptr;
+                                      } );
         m_pTextures->setSizeAdjustPolicy( QComboBox::AdjustToMinimumContentsLengthWithIcon );
         m_pTextures->setMinimumContentsLength( 10 );
 
@@ -1815,6 +1823,19 @@ namespace pble
                      if ( auto *pW = CurrentMapWindow() )
                          SetCurrentTexture( *pW->Map(), strName, true );
                  } );
+
+        const auto fnRememberTexture = [this]
+        {
+            if ( auto *pWindow = CurrentMapWindow() )
+            {
+                auto &Map = *pWindow->Map();
+                const auto strName = m_pTextures->currentText();
+
+                RememberTexture( Map, strName );
+            }
+        };
+        connect( m_pTextures, &QComboBox::activated, this, fnRememberTexture );
+        connect( m_pTextures->lineEdit(), &QLineEdit::returnPressed, this, fnRememberTexture );
 
         auto *pFilterDock = fnDock( "Filter Control" );
         pFilterDock->setWindowTitle( "VisGroups" );
@@ -2480,6 +2501,10 @@ namespace pble
         for ( const auto &Texture : M.TextureCatalog.Textures() )
             if ( M.strTextureGroup.isEmpty() || Texture.strArchivePath == M.strTextureGroup )
                 Materials.insert( Texture.strName );
+
+        for ( const auto &strRecent : M.RecentTextures )
+            if ( Materials.erase( strRecent ) || M.strTextureGroup.isEmpty() )
+                m_pTextures->addItem( strRecent );
 
         for ( const QString &strMaterial : Materials )
             m_pTextures->addItem( strMaterial );
