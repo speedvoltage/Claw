@@ -5,7 +5,6 @@
 
 #include <QByteArray>
 #include <QElapsedTimer>
-#include <QPointer>
 #include <QTimer>
 #include <QWidget>
 
@@ -61,7 +60,13 @@ namespace pble
         bool HandleCameraMovement( QKeyEvent *pEvent );
         void ApplyEdit( const EditResult &Edit );
         void SetSelection( std::set<ObjectID_t> SelectionValue );
-        void SetEntityPicker( QWidget *pSource, std::function<void( std::optional<EntityId> )> fnPicked = {} );
+
+        void SetEntityPicking( bool bActive )
+        {
+            m_bEntityPicking = bActive;
+        }
+
+        bool TryPickEntity( QObject *pReceiver, const QMouseEvent &Mouse, std::optional<EntityId> &Target );
         void SetMaterialImages( std::shared_ptr<const MaterialImages> pImages );
         void SetSkybox( std::shared_ptr<const SkyboxPreview_t> pSkybox );
         void SetTextureLights( std::shared_ptr<const TextureLights_t> pLights );
@@ -253,8 +258,7 @@ namespace pble
         QPointF m_AnnotationOrigin;
         Qt::KeyboardModifiers m_CursorModifiers{};
         bool m_bPlainPointMove{};
-        QPointer<QWidget> m_pEntityPickerSource;
-        std::function<void( std::optional<EntityId> )> m_fnFinishEntityPick;
+        bool m_bEntityPicking{};
         bool m_bCyclePointHandles{};
         QElapsedTimer m_MovementClock;
         double m_dblStrafeTime{};

@@ -38,6 +38,7 @@ namespace pble
 {
     class FaceInspector;
     class CBuildOutputDialog;
+    class CEntityPicker;
     class MapViews;
     class CMapWindow;
     struct DecalView_t;
@@ -266,6 +267,7 @@ namespace pble
         QList<QAction *> m_PlanarActions;
         QList<QAction *> m_AlignmentActions;
         QPointer<CMapWindow> m_pLastMapWindow;
+        QPointer<CEntityPicker> m_pEntityPicker;
         std::weak_ptr<OpenMap_t> m_pPreviousMap;
         std::array<QAction *, 4> m_DocumentMenus{};
         QToolBar *m_pMapViewBar{};

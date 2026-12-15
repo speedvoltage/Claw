@@ -3,6 +3,7 @@
 #include "assets/fgd.h"
 #include "core/entity_editing.h"
 #include "entity_properties.h"
+#include "entity_picker_icon.h"
 #include "object_properties.h"
 #include "io/cordon.h"
 #include "entity_colors.h"
@@ -11,7 +12,10 @@
 #include "map_window.h"
 #include "stock_entity_visuals.h"
 
+#include <QApplication>
 #include <QComboBox>
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QCheckBox>
 #include <QRandomGenerator>
 #include <QInputDialog>
@@ -24,6 +28,123 @@
 
 namespace pble
 {
+    class CEntityPicker final : public QObject
+    {
+    public:
+        CEntityPicker( QWidget &Source, QStatusBar &Status, const QList<CMapWindow *> &Windows, std::function<void( EntityId )> fnPicked )
+            : QObject( &Source ), m_pMap( Windows.first()->Map() ), m_pStatus( &Status ), m_fnPicked( std::move( fnPicked ) )
+        {
+            for ( auto *pWindow : Windows )
+                AddView( pWindow->Views() );
+
+            // Peter: Native file dialogs bypass Qt's cursor and mouse routing when opened by a shortcut.
+            QApplication::setAttribute( Qt::AA_DontUseNativeDialogs );
+            QApplication::setOverrideCursor( QCursor( EntityPickerPixmap( Source.devicePixelRatioF() ), 3, 15 ) );
+            qApp->installEventFilter( this );
+            Status.showMessage( tr( "Pick an entity in a map view to copy its name. Press Escape to cancel." ) );
+        }
+
+        ~CEntityPicker() override
+        {
+            Reset();
+        }
+
+        bool PickingFrom( const QWidget &Source ) const
+        {
+            return m_fnPicked && parent() == &Source;
+        }
+
+        void Cancel()
+        {
+            Reset();
+            deleteLater();
+        }
+
+    protected:
+        bool eventFilter( QObject *pReceiver, QEvent *pEvent ) override
+        {
+            const auto Type = pEvent->type();
+
+            if ( Type == QEvent::Show )
+            {
+                if ( auto *pWindow = dynamic_cast<CMapWindow *>( pReceiver ); pWindow && pWindow->Map() == m_pMap )
+                    AddView( pWindow->Views() );
+
+                return false;
+            }
+
+            if ( ( Type == QEvent::Hide && pReceiver == parent() ) || Type == QEvent::NonClientAreaMouseButtonPress )
+            {
+                Cancel();
+
+                return false;
+            }
+
+            if ( ( Type == QEvent::ShortcutOverride || Type == QEvent::KeyPress ) && static_cast<QKeyEvent *>( pEvent )->key() == Qt::Key_Escape )
+            {
+                pEvent->accept();
+
+                if ( Type == QEvent::KeyPress )
+                    Cancel();
+
+                return true;
+            }
+
+            // Peter: Wait for delivery to the actual widget, after the window has routed the press.
+            if ( ( Type != QEvent::MouseButtonPress && Type != QEvent::MouseButtonDblClick ) || !pReceiver->isWidgetType() )
+                return false;
+
+            const auto &Mouse = *static_cast<QMouseEvent *>( pEvent );
+            std::optional<EntityId> Target;
+            const bool bHandled = pReceiver == parent() || std::any_of( m_Views.begin(), m_Views.end(), [&]( const auto &pViews )
+                                                                        {
+                                                                            return pViews && pViews->TryPickEntity( pReceiver, Mouse, Target );
+                                                                        } );
+
+            auto fnPicked = m_fnPicked;
+            Cancel();
+
+            if ( Target && fnPicked )
+                fnPicked( *Target );
+
+            return bHandled;
+        }
+
+    private:
+        void AddView( MapViews *pViews )
+        {
+            if ( m_Views.contains( pViews ) )
+                return;
+
+            m_Views.append( pViews );
+            pViews->SetEntityPicking( true );
+        }
+
+        void Reset()
+        {
+            if ( !m_fnPicked )
+                return;
+
+            m_fnPicked = {};
+            qApp->removeEventFilter( this );
+            QApplication::restoreOverrideCursor();
+            QApplication::setAttribute( Qt::AA_DontUseNativeDialogs, m_bWidgetDialogs );
+
+            for ( auto &pViews : m_Views )
+                if ( pViews )
+                    pViews->SetEntityPicking( false );
+
+            if ( m_pStatus )
+                m_pStatus->clearMessage();
+        }
+
+        const bool m_bWidgetDialogs = QApplication::testAttribute( Qt::AA_DontUseNativeDialogs );
+        std::shared_ptr<OpenMap_t> m_pMap;
+        QList<QPointer<MapViews>> m_Views;
+        QPointer<QStatusBar> m_pStatus;
+        std::function<void( EntityId )> m_fnPicked;
+    };
+
     namespace
     {
         std::string PropertyValue( const MapEntity_t &Entity, const char *pszKey )
@@ -995,24 +1116,19 @@ namespace pble
                                              },
                                              [this, pMap]( QWidget &SourceValue, std::function<void( EntityId )> fnPicked )
                                              {
-                                                 for ( auto *pWindow : Windows() )
-                                                     pWindow->Views()->SetEntityPicker( nullptr );
+                                                 if ( m_pEntityPicker )
+                                                 {
+                                                     const bool bToggleOff = m_pEntityPicker->PickingFrom( SourceValue );
+                                                     m_pEntityPicker->Cancel();
 
-                                                 const QPointer<QWidget> pGuard( &SourceValue );
+                                                     if ( bToggleOff )
+                                                         return;
+                                                 }
 
-                                                 for ( auto *pWindow : Windows( pMap.get() ) )
-                                                     pWindow->Views()->SetEntityPicker( &SourceValue, [this, pGuard, fnPicked, pMap]( std::optional<EntityId> ID )
-                                                                                        {
-                                                                                            for ( auto *pSibling : Windows( pMap.get() ) )
-                                                                                                pSibling->Views()->SetEntityPicker( nullptr );
+                                                 const auto Open = Windows( pMap.get() );
 
-                                                                                            statusBar()->clearMessage();
-
-                                                                                            if ( ID && pGuard && pGuard->isVisible() )
-                                                                                                fnPicked( *ID );
-                                                                                        } );
-
-                                                 statusBar()->showMessage( tr( "Pick an entity in a map view to copy its name. Press Escape to cancel." ) );
+                                                 if ( !Open.empty() )
+                                                     m_pEntityPicker = new CEntityPicker( SourceValue, *statusBar(), Open, std::move( fnPicked ) );
                                              },
                                              [pMap]( const std::string &strName ) -> std::size_t
                                              {

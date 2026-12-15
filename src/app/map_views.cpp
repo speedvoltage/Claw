@@ -804,10 +804,6 @@ namespace pble
         {
             Cursor = Qt::ClosedHandCursor;
         }
-        else if ( m_pEntityPickerSource )
-        {
-            Cursor = Qt::CrossCursor;
-        }
         else if ( m_iActive == iIndex && m_bMouseLook )
         {
             Cursor = Qt::BlankCursor;
@@ -2224,7 +2220,7 @@ namespace pble
         const bool bTerrainAxisKey = ( Modifiers == Qt::NoModifier && ( iKey == Qt::Key_X || iKey == Qt::Key_Y ) ) ||
                                      ( Modifiers == Qt::AltModifier && iKey == Qt::Key_Z );
 
-        if ( m_Tool == ViewTool::Terrain && !m_bMouseLook && !m_bSpace && !m_pEntityPickerSource && bTerrainAxisKey )
+        if ( m_Tool == ViewTool::Terrain && !m_bMouseLook && !m_bSpace && !m_bEntityPicking && bTerrainAxisKey )
         {
             pEvent->accept();
 
@@ -2477,30 +2473,40 @@ namespace pble
         return true;
     }
 
-    void MapViews::SetEntityPicker( QWidget *pSource, std::function<void( std::optional<EntityId> )> fnPicked )
+    bool MapViews::TryPickEntity( QObject *pReceiver, const QMouseEvent &Mouse, std::optional<EntityId> &Target )
     {
-        if ( m_pEntityPickerSource )
-            m_pEntityPickerSource->removeEventFilter( this );
+        for ( int iIndex = 0; iIndex < m_nCount; ++iIndex )
+        {
+            auto &Pane = m_Panes[iIndex];
 
-        m_pEntityPickerSource = pSource;
-        m_fnFinishEntityPick = std::move( fnPicked );
+            if ( Pane.pViewport != pReceiver )
+                continue;
 
-        if ( pSource )
-            pSource->installEventFilter( this );
+            if ( Mouse.button() != Qt::LeftButton )
+                return true;
 
-        for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
-            UpdateCursor( iLoopIndex );
+            Activate( iIndex, true );
+            Pane.Cursor = Mouse.position();
+            m_LastMouse = *Pane.Cursor;
+            const auto Size = Pane.pViewport->size();
+            Target = Pane.State.PickPointEntity( m_Document, *Pane.Cursor, Size, Pane.pViewport->SpriteSeconds() );
+
+            if ( !Target )
+            {
+                const auto Solids = Pane.State.Hits( m_Document, *Pane.Cursor, Size, true );
+
+                if ( !Solids.empty() )
+                    Target = m_Document.OwnerOf( Solids.front() );
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     bool MapViews::eventFilter( QObject *pObject, QEvent *pEvent )
     {
-        if ( pObject == m_pEntityPickerSource && ( pEvent->type() == QEvent::Hide || pEvent->type() == QEvent::Destroy ) )
-        {
-            SetEntityPicker( nullptr );
-
-            return false;
-        }
-
         int iIndex = 0;
 
         while ( iIndex < m_nCount && pObject != m_Panes[iIndex].pViewport )
@@ -2594,19 +2600,6 @@ namespace pble
         {
             auto *pKey = static_cast<QKeyEvent *>( pEvent );
 
-            if ( m_pEntityPickerSource && pKey->key() == Qt::Key_Escape )
-            {
-                if ( Type == QEvent::KeyPress )
-                {
-                    auto fnFinish = m_fnFinishEntityPick;
-                    fnFinish( {} );
-                }
-
-                pEvent->accept();
-
-                return true;
-            }
-
             if ( Type != QEvent::ShortcutOverride && m_CursorModifiers != pKey->modifiers() )
             {
                 m_CursorModifiers = pKey->modifiers();
@@ -2626,7 +2619,7 @@ namespace pble
             Pane.Cursor = static_cast<QEnterEvent *>( pEvent )->position();
 
             if ( Pane.State.ProjectionValue == Projection::Camera && m_Tool == ViewTool::Terrain && m_iTerrainDragPane < 0 &&
-                 !m_bMouseLook && !m_bSpace && !m_Editing.PickingWorkplane() && !m_pEntityPickerSource )
+                 !m_bMouseLook && !m_bSpace && !m_Editing.PickingWorkplane() && !m_bEntityPicking )
                 HoverTerrain( iIndex, *Pane.Cursor );
 
             UpdateCursor( iIndex );
@@ -2764,34 +2757,6 @@ namespace pble
             }
 
             const bool bCamera = Pane.State.ProjectionValue == Projection::Camera;
-
-            if ( m_pEntityPickerSource && ( pMouse->button() == Qt::LeftButton || pMouse->button() == Qt::RightButton ) )
-            {
-                auto fnFinish = m_fnFinishEntityPick;
-
-                if ( pMouse->button() == Qt::RightButton )
-                {
-                    fnFinish( {} );
-                }
-                else
-                {
-                    const auto Size = Pane.pViewport->size();
-                    auto Target = Pane.State.PickPointEntity( m_Document, *Pane.Cursor, Size, Pane.pViewport->SpriteSeconds() );
-
-                    if ( !Target )
-                    {
-                        const auto Solids = Pane.State.Hits( m_Document, *Pane.Cursor, Size, true );
-
-                        if ( !Solids.empty() )
-                            Target = m_Document.OwnerOf( Solids.front() );
-                    }
-
-                    if ( Target )
-                        fnFinish( Target );
-                }
-
-                return true;
-            }
 
             if ( !m_bMouseLook && !m_bSpace && pMouse->button() == Qt::LeftButton &&
                  m_Editing.PickWorkplane( Pane.State, Pane.pViewport->size(), *Pane.Cursor ) )
@@ -3104,7 +3069,7 @@ namespace pble
             Pane.Cursor = pMouse->position();
 
             if ( m_Tool == ViewTool::Terrain && Pane.State.ProjectionValue == Projection::Camera && !m_bMouseLook && !m_bSpace &&
-                 !m_pEntityPickerSource && !m_Editing.PickingWorkplane() )
+                 !m_bEntityPicking && !m_Editing.PickingWorkplane() )
             {
                 if ( m_iTerrainDragPane == iIndex )
                 {

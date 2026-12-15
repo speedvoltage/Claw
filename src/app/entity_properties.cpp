@@ -2,6 +2,7 @@
 #include "entity_properties.h"
 #include "entity_colors.h"
 #include "entity_class_search.h"
+#include "entity_picker_icon.h"
 #include "skybox_preview.h"
 
 #include "asset_browser.h"
@@ -1611,20 +1612,7 @@ namespace pble
                 m_pPick->setObjectName( "EntityPickTarget" );
                 m_pPick->setAccessibleName( tr( "Pick entity" ) );
 
-                QPixmap Tip( 18, 18 );
-                Tip.fill( Qt::transparent );
-                {
-                    QPainter Painter( &Tip );
-                    Painter.setRenderHint( QPainter::Antialiasing );
-                    Painter.setPen( QPen( palette().buttonText().color(), 1.6, Qt::SolidLine, Qt::RoundCap ) );
-                    Painter.drawLine( 3, 15, 5, 11 );
-                    Painter.drawLine( 5, 11, 11, 5 );
-                    Painter.drawLine( 6, 13, 13, 6 );
-                    Painter.drawLine( 9, 4, 14, 9 );
-                    Painter.drawLine( 12, 4, 15, 1 );
-                    Painter.drawLine( 14, 6, 17, 3 );
-                }
-                m_pPick->setIcon( Tip );
+                m_pPick->setIcon( EntityPickerPixmap( devicePixelRatioF() ) );
                 m_pPick->setFixedWidth( m_pPick->sizeHint().height() + 4 );
                 m_pPick->setToolTip( tr( "Pick an entity in a map view to copy its name" ) );
 
@@ -2426,7 +2414,7 @@ namespace pble
                 if ( !pField && !m_pSchedule )
                     return;
 
-                m_Target.fnPickEntity( *this, [this, strKey, Row]( EntityId Picked )
+                m_Target.fnPickEntity( *m_pPick, [this, strKey, Row]( EntityId Picked )
                                        {
                                            const auto *pEntity = m_Target.Document.FindEntity( Picked );
 
