@@ -5,6 +5,7 @@
 #include <QIcon>
 #include <QMainWindow>
 #include <QWidget>
+#include <QWindow>
 
 #ifdef Q_OS_WIN
 #include <QtCore/qt_windows.h>
@@ -45,10 +46,10 @@ namespace pble
 
             auto *pWidget = qobject_cast<QWidget *>( pObject );
 
-            if ( !pWidget || !pWidget->isWindow() || qobject_cast<QMainWindow *>( pWidget ) ||
-                 pWidget->windowFlags().testFlag( Qt::FramelessWindowHint ) )
+            if ( !pWidget || !pWidget->isWindow() || pWidget->windowFlags().testFlag( Qt::FramelessWindowHint ) )
                 return false;
 
+            const bool bMain = qobject_cast<QMainWindow *>( pWidget ) != nullptr;
             const auto Type = pWidget->windowType();
 
             if ( Type != Qt::Window && Type != Qt::Dialog && Type != Qt::Tool && Type != Qt::Sheet )
@@ -59,20 +60,52 @@ namespace pble
 
             if ( Handle && QApplication::platformName() == QLatin1String( "windows" ) )
             {
-                HideNativeIcon( Handle );
+                TakeClassIcon( Handle );
+
+                if ( bMain )
+                {
+                    if ( auto *pWindow = pWidget->windowHandle(); pWindow && pWindow->icon().isNull() )
+                        pWindow->setIcon( m_EditorIcon );
+                }
+                else
+                {
+                    HideNativeIcon( Handle );
+                }
 
                 return false;
             }
 #endif
 
             // Peter: Some window managers inherit the application icon when a dialog has an empty icon.
-            pWidget->setWindowIcon( m_BlankIcon );
+            if ( !bMain )
+                pWidget->setWindowIcon( m_BlankIcon );
 
             return false;
         }
 
     private:
 #ifdef Q_OS_WIN
+        void TakeClassIcon( HWND Handle )
+        {
+            // Peter: Qt registers the same native class for the editor and its dialogs. Windows
+            // falls back to both class icons when a window has no explicit icon.
+            wchar_t wszClass[128]{};
+
+            if ( !GetClassNameW( Handle, wszClass, 128 ) || std::wcsncmp( wszClass, L"Qt", 2 ) != 0 )
+                return;
+
+            for ( const int iSlot : { GCLP_HICONSM, GCLP_HICON } )
+            {
+                const auto hIcon = reinterpret_cast<HICON>( GetClassLongPtrW( Handle, iSlot ) );
+
+                if ( !hIcon )
+                    continue;
+
+                m_EditorIcon.addPixmap( QPixmap::fromImage( QImage::fromHICON( hIcon ) ) );
+                SetClassLongPtrW( Handle, iSlot, 0 );
+            }
+        }
+
         static void HideNativeIcon( HWND Handle )
         {
             // Peter: Windows supplies a fallback caption icon unless the dialog frame also suppresses it.
@@ -94,6 +127,7 @@ namespace pble
                 HideNativeIcon( Handle );
         }
 
+        QIcon m_EditorIcon;
         HWINEVENTHOOK m_hDialogEvents{};
 #endif
         QIcon m_BlankIcon;
