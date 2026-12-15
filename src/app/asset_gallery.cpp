@@ -2,6 +2,7 @@
 
 #include "asset_thumbnail.h"
 #include "game_profiles.h"
+#include "studio_preview.h"
 
 #include <QCache>
 #include <QApplication>
@@ -39,8 +40,7 @@ namespace pble
             return Pool;
         }
 
-        constexpr int PREFERRED_CELL_WIDTH = 178;
-        constexpr QSize THUMBNAIL_SIZE{ 216, 162 };
+        constexpr int DEFAULT_RENDER_WIDTH = 216;
     }
 
     class AssetGallery::CFiles final : public QSortFilterProxyModel
@@ -79,10 +79,47 @@ namespace pble
         void ResetOrbit()
         {
             m_OrbitTile = QPersistentModelIndex{};
-            m_pActiveModel.reset();
+            m_ActiveModel = {};
+            m_SpriteFrame = {};
             m_ActiveImage = {};
             m_Orbit = {};
             ++m_iOrbitVersion;
+        }
+
+        void SetModelFrame( const QString &strFile, const PointStudioView_t &Model, double dblSeconds )
+        {
+            const auto Tile = m_Gallery.currentIndex();
+
+            if ( !Tile.isValid() || Tile.data( FILE_PATH_ROLE ).toString() != strFile )
+                return;
+
+            if ( m_OrbitTile == Tile && m_ActiveModel.pPreview == Model.pPreview && m_ActiveModel.iSequence == Model.iSequence &&
+                 m_ActiveModel.iSkin == Model.iSkin && m_dblSeconds == dblSeconds )
+                return;
+
+            m_OrbitTile = Tile;
+            m_ActiveModel = Model;
+            m_dblSeconds = dblSeconds;
+            ++m_iOrbitVersion;
+
+            if ( m_Gallery.isVisible() && m_Gallery.viewport()->rect().intersects( m_Gallery.visualRect( Tile ) ) )
+                RenderOrbit();
+        }
+
+        void SetSpriteFrame( const QString &strFile, const QImage &Frame, QRect Canvas, bool bAdditive )
+        {
+            const auto Tile = m_Gallery.currentIndex();
+
+            if ( !Tile.isValid() || Tile.data( FILE_PATH_ROLE ).toString() != strFile ||
+                 ( Tile == m_OrbitTile && m_SpriteFrame.cacheKey() == Frame.cacheKey() && m_SpriteCanvas == Canvas ) )
+                return;
+
+            m_OrbitTile = Tile;
+            m_SpriteFrame = Frame;
+            m_SpriteCanvas = Canvas;
+            m_bAdditive = bAdditive;
+            m_ActiveImage = {};
+            m_Gallery.viewport()->update( m_Gallery.visualRect( Tile ) );
         }
 
         void AdjustOrbit( const QModelIndex &Tile, QPoint Delta, double dblZoomFactor )
@@ -126,16 +163,30 @@ namespace pble
                 return nullptr;
 
             const double dblRatio = m_Gallery.devicePixelRatioF();
-            const auto Size = THUMBNAIL_SIZE * dblRatio;
+            const int iWidth = m_Gallery.gridSize().width() > DEFAULT_RENDER_WIDTH ? MAX_TILE_WIDTH : DEFAULT_RENDER_WIDTH;
+            const auto Size = QSize( iWidth, iWidth * 3 / 4 ) * dblRatio;
 
             if ( Size != m_ImageSize )
             {
                 m_ImageSize = Size;
-                ClearThumbnails();
+                ++m_iGeneration;
+                m_Cache.clear();
+                ++m_iOrbitVersion;
+                m_ActiveImage = {};
+                RenderOrbit();
             }
 
-            if ( IndexValue == m_OrbitTile && !m_ActiveImage.isNull() )
-                return &m_ActiveImage;
+            if ( IndexValue == m_OrbitTile )
+            {
+                if ( !m_SpriteFrame.isNull() && m_ActiveImage.isNull() )
+                    m_ActiveImage = RenderSpriteThumbnail( m_SpriteFrame, m_SpriteCanvas, Size, m_bAdditive );
+
+                if ( m_ActiveModel.pPreview && m_iRenderedVersion != m_iOrbitVersion )
+                    RenderOrbit();
+
+                if ( !m_ActiveImage.isNull() )
+                    return &m_ActiveImage;
+            }
 
             if ( const auto *pReady = m_Cache.object( strKey ) )
                 return pReady;
@@ -169,33 +220,28 @@ namespace pble
     private:
         void RenderOrbit()
         {
-            if ( m_bRenderingOrbit || !m_OrbitTile.isValid() )
+            if ( m_bRenderingOrbit || !m_OrbitTile.isValid() || !m_ActiveModel.pPreview || m_ImageSize.isEmpty() )
                 return;
 
             m_bRenderingOrbit = true;
             const auto Tile = m_OrbitTile;
-            const auto strPath = Tile.data( FILE_PATH_ROLE ).toString();
-            const auto strRelative = Tile.data( GAME_PATH_ROLE ).toString();
             auto Future = QtFuture::makeReadyVoidFuture().then( &ThumbnailWorkers(),
-                                                                [pModel = m_pActiveModel, pProfile = m_pProfile, strPath, strRelative, Size = m_ImageSize, Orbit = m_Orbit]
+                                                                [Model = m_ActiveModel, Size = m_ImageSize, Orbit = m_Orbit, dblSeconds = m_dblSeconds]
                                                                 {
-                                                                    const auto pLoaded = pModel ? pModel : ThumbnailModel( strPath, pProfile.get(), strRelative );
-
-                                                                    return std::pair{ pLoaded, RenderModelThumbnail( pLoaded, Size, Orbit ) };
+                                                                    return RenderModelThumbnail( Model, Size, Orbit, dblSeconds );
                                                                 } );
-            Future.then( this, [this, Tile, iVersion = m_iOrbitVersion]( const std::pair<std::shared_ptr<const StudioPreview_t>, QImage> &Frame )
+            Future.then( this, [this, Tile, iVersion = m_iOrbitVersion]( QImage Frame )
                          {
                              m_bRenderingOrbit = false;
 
                              if ( Tile.isValid() && Tile == m_OrbitTile )
                              {
-                                 m_pActiveModel = Frame.first;
-                                 m_ActiveImage = Frame.second;
-                                 m_Gallery.viewport()->update( m_Gallery.visualRect( Tile ) );
+                                 m_iRenderedVersion = iVersion;
+                                 m_ActiveImage = std::move( Frame );
                              }
 
-                             if ( iVersion != m_iOrbitVersion )
-                                 RenderOrbit();
+                             if ( m_OrbitTile.isValid() )
+                                 m_Gallery.viewport()->update( m_Gallery.visualRect( m_OrbitTile ) );
                          } );
         }
 
@@ -214,7 +260,12 @@ namespace pble
         quint64 m_iGeneration{};
         QPersistentModelIndex m_OrbitTile;
         ThumbnailOrbit_t m_Orbit;
-        std::shared_ptr<const StudioPreview_t> m_pActiveModel;
+        PointStudioView_t m_ActiveModel;
+        double m_dblSeconds{};
+        quint64 m_iRenderedVersion{};
+        QImage m_SpriteFrame;
+        QRect m_SpriteCanvas;
+        bool m_bAdditive{};
         QImage m_ActiveImage;
         quint64 m_iOrbitVersion{};
         bool m_bRenderingOrbit{};
@@ -291,11 +342,11 @@ namespace pble
         setMovement( QListView::Static );
         setResizeMode( QListView::Adjust );
         setUniformItemSizes( true );
-        setGridSize( { PREFERRED_CELL_WIDTH, PREFERRED_CELL_WIDTH * 3 / 4 + fontMetrics().height() + 7 } );
+        SetTileWidth( DEFAULT_TILE_WIDTH );
         setSelectionMode( QAbstractItemView::SingleSelection );
         setEditTriggers( QAbstractItemView::NoEditTriggers );
         setVerticalScrollMode( QAbstractItemView::ScrollPerPixel );
-        setHorizontalScrollBarPolicy( Qt::ScrollBarAlwaysOff );
+        setHorizontalScrollMode( QAbstractItemView::ScrollPerPixel );
         m_pFiles->setSourceModel( pFiles );
         setModel( m_pFiles );
         setItemDelegate( new CTiles( *m_pFiles, *this ) );
@@ -384,12 +435,19 @@ namespace pble
         QListView::wheelEvent( pEvent );
     }
 
-    void AssetGallery::resizeEvent( QResizeEvent *pEvent )
+    void AssetGallery::SetModelFrame( const QString &strFile, const PointStudioView_t &Model, double dblSeconds )
     {
-        QListView::resizeEvent( pEvent );
-        const int nWidth = std::max( 1, viewport()->width() );
-        const int nColumns = std::max( 1, qRound( double( nWidth ) / PREFERRED_CELL_WIDTH ) );
-        const int nCellWidth = std::max( 1, ( nWidth - 1 ) / nColumns );
+        m_pFiles->SetModelFrame( strFile, Model, dblSeconds );
+    }
+
+    void AssetGallery::SetSpriteFrame( const QString &strFile, const QImage &Frame, QRect Canvas, bool bAdditive )
+    {
+        m_pFiles->SetSpriteFrame( strFile, Frame, Canvas, bAdditive );
+    }
+
+    void AssetGallery::SetTileWidth( int iWidth )
+    {
+        const int nCellWidth = std::clamp( iWidth, MIN_TILE_WIDTH, MAX_TILE_WIDTH );
         const int nPictureHeight = std::max( 1, ( nCellWidth - 10 ) * 3 / 4 );
         const QSize CellValue( nCellWidth, nPictureHeight + fontMetrics().height() + 13 );
 

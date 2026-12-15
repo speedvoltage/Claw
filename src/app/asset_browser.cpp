@@ -190,7 +190,7 @@ namespace pble
                 setObjectName( KindValue == AssetKind::Model ? "ModelBrowser" : KindValue == AssetKind::Sprite ? "SpriteBrowser"
                                                                                                                : "SoundBrowser" );
                 setWindowTitle( Title( KindValue ) );
-                resize( ( KindValue == AssetKind::Sound ? QSize( 850, 580 ) : QSize( 1120, 700 ) ).boundedTo( screen()->availableSize() ) );
+                resize( ( KindValue == AssetKind::Sound ? QSize( 850, 580 ) : ( KindValue == AssetKind::Model ? QSize( 1530, 740 ) : QSize( 1120, 700 ) ) ).boundedTo( screen()->availableSize() ) );
 
                 auto *pLayout = new QVBoxLayout( this );
                 auto *pSplit = new QSplitter( Qt::Horizontal );
@@ -273,15 +273,35 @@ namespace pble
                 }
                 else
                 {
-                    auto *pRight = new QSplitter( Qt::Vertical );
+                    const bool bModel = KindValue == AssetKind::Model;
+                    auto *pRight = new QSplitter( bModel ? Qt::Horizontal : Qt::Vertical );
                     pRight->setChildrenCollapsible( false );
                     m_pGallery = new AssetGallery( KindValue, m_Profile, m_pFiles->model() );
                     pRight->addWidget( m_pGallery );
-                    m_pPreview = new CAssetPreview( nullptr, Qt::Horizontal );
+
+                    auto *pSizeRow = new QHBoxLayout;
+                    auto *pSizeLabel = new QLabel( tr( "Thumbnail size" ) );
+                    auto *pSize = new QSlider( Qt::Horizontal );
+                    pSize->setObjectName( "AssetThumbnailSize" );
+                    pSize->setAccessibleName( pSizeLabel->text() );
+                    pSizeLabel->setBuddy( pSize );
+                    pSize->setRange( AssetGallery::MIN_TILE_WIDTH, AssetGallery::MAX_TILE_WIDTH );
+                    pSize->setPageStep( 24 );
+                    pSize->setValue( OpenEditorSettings().value( m_strPrefix + "tileWidth", AssetGallery::DEFAULT_TILE_WIDTH ).toInt() );
+                    m_pGallery->SetTileWidth( pSize->value() );
+                    connect( pSize, &QSlider::valueChanged, m_pGallery, &AssetGallery::SetTileWidth );
+                    pSizeRow->addWidget( pSizeLabel );
+                    pSizeRow->addWidget( pSize, 1 );
+                    pLeft->addLayout( pSizeRow );
+                    m_pThumbnailSize = pSize;
+
+                    m_pPreview = new CAssetPreview( nullptr, bModel ? Qt::Vertical : Qt::Horizontal );
                     m_pPreview->setObjectName( "BrowserAssetPreview" );
                     pRight->addWidget( m_pPreview );
                     pRight->setStretchFactor( 0, 1 );
-                    pRight->setSizes( { 455, 135 } );
+                    pRight->setSizes( bModel ? QList<int>{ 780, 445 } : QList<int>{ 455, 135 } );
+                    connect( m_pPreview, &CAssetPreview::modelFrameChanged, m_pGallery, &AssetGallery::SetModelFrame );
+                    connect( m_pPreview, &CAssetPreview::spriteFrameChanged, m_pGallery, &AssetGallery::SetSpriteFrame );
                     pSplit->addWidget( pRight );
 
                     auto *pFull = new QHBoxLayout;
@@ -303,7 +323,7 @@ namespace pble
                              } );
                 }
 
-                pSplit->setSizes( KindValue == AssetKind::Sound ? QList<int>{ 500, 300 } : QList<int>{ 270, 810 } );
+                pSplit->setSizes( KindValue == AssetKind::Sound ? QList<int>{ 500, 300 } : ( KindValue == AssetKind::Model ? QList<int>{ 270, 1225 } : QList<int>{ 270, 810 } ) );
 
                 auto *pFooter = new QHBoxLayout;
                 pFooter->addWidget( new QLabel( tr( "Selected asset" ) ) );
@@ -330,7 +350,7 @@ namespace pble
 
                 auto *pCurrentItem = ReplaceEntries( Scan( Profile, KindValue, BindingValue ), QDir::fromNativeSeparators( strCurrent.trimmed() ) );
                 auto Prefs = OpenEditorSettings();
-                restoreGeometry( Prefs.value( m_strPrefix + "geometry" ).toByteArray() );
+                restoreGeometry( Prefs.value( m_strPrefix + ( m_Kind == AssetKind::Model ? "wideGeometry" : "geometry" ) ).toByteArray() );
                 m_pRecursive->setChecked( Prefs.value( m_strPrefix + "recursive", true ).toBool() );
                 const auto strPreviousFolder = Prefs.value( m_strPrefix + "folder" ).toString();
 
@@ -379,11 +399,14 @@ namespace pble
                 m_Audition.m_fnStatusChanged = {};
 
                 auto Prefs = OpenEditorSettings();
-                Prefs.setValue( m_strPrefix + "geometry", saveGeometry() );
+                Prefs.setValue( m_strPrefix + ( m_Kind == AssetKind::Model ? "wideGeometry" : "geometry" ), saveGeometry() );
                 Prefs.setValue( m_strPrefix + "filter", m_pFilter->text() );
                 Prefs.setValue( m_strPrefix + "folder", m_pFolders->currentItem()->data( 0, Qt::UserRole ).toString() );
                 Prefs.setValue( m_strPrefix + "root", m_pSources->currentData() );
                 Prefs.setValue( m_strPrefix + "recursive", m_pRecursive->isChecked() );
+
+                if ( m_pThumbnailSize )
+                    Prefs.setValue( m_strPrefix + "tileWidth", m_pThumbnailSize->value() );
             }
 
             const Entry_t *Chosen() const
@@ -699,6 +722,7 @@ namespace pble
             QLineEdit *m_pFullPath{};
             QCheckBox *m_pRecursive{};
             QDialogButtonBox *m_pButtons{};
+            QSlider *m_pThumbnailSize{};
             CAssetPreview *m_pPreview{};
             AssetGallery *m_pGallery{};
             QPushButton *m_pRescan{};

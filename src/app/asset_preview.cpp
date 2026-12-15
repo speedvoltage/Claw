@@ -362,6 +362,9 @@ namespace pble
             {
                 pSpriteCanvas->m_iFrame = int( dblIndex );
                 pSpriteCanvas->update();
+                const auto &Entry = pSpriteCanvas->m_pSprite->FramesValue[int( dblIndex )];
+                const auto Canvas = pSpriteCanvas->m_Extent.translated( -Entry.Origin.x(), Entry.Origin.y() );
+                emit Host.spriteFrameChanged( strFile, Entry.Image, Canvas, pSpriteCanvas->m_pSprite->Format == SpriteTextureFormat::Additive );
                 const auto Size = pSpriteCanvas->m_pSprite->FramesValue[int( dblIndex )].Image.size();
                 pDetail->setText( QObject::tr( "%1 × %2 pixels    Frame %3 of %4" )
                                       .arg( Size.width() )
@@ -384,6 +387,7 @@ namespace pble
                 }
 
                 pViewport->RequestFrame();
+                emit Host.modelFrameChanged( strFile, Model, dblFPS > 0 ? dblIndex / dblFPS : 0 );
                 const auto &Seqs = Model.pPreview->Sequences;
 
                 if ( std::size_t( Model.iSequence ) < Seqs.size() )

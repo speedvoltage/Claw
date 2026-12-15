@@ -9,6 +9,7 @@
 namespace pble
 {
     struct StudioPreview_t;
+    struct PointStudioView_t;
 
     struct ThumbnailOrbit_t
     {
@@ -17,9 +18,8 @@ namespace pble
         double dblZoom = 1;
     };
 
-    std::shared_ptr<const StudioPreview_t> ThumbnailModel( const QString &strPath, const GameProfile_t *pProfile,
-                                                           const QString &strGameRelativePath );
-    QImage RenderModelThumbnail( const std::shared_ptr<const StudioPreview_t> &pModel, QSize Size, ThumbnailOrbit_t Orbit );
+    QImage RenderModelThumbnail( const PointStudioView_t &Model, QSize Size, ThumbnailOrbit_t Orbit, double dblSeconds );
+    QImage RenderSpriteThumbnail( const QImage &Frame, QRect Canvas, QSize Size, bool bAdditive );
 
     QImage RenderAssetThumbnail( AssetKind KindValue, const QString &strAbsoluteFile, QSize Size,
                                  const GameProfile_t *pProfile = nullptr, const QString &strGameRelativePath = {} );

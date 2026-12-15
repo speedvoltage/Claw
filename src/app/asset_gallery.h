@@ -7,6 +7,7 @@ namespace pble
 {
     enum class AssetKind;
     struct GameProfile_t;
+    struct PointStudioView_t;
 
     class AssetGallery final : public QListView
     {
@@ -20,6 +21,13 @@ namespace pble
         AssetGallery( AssetKind KindValue, const GameProfile_t &Profile, QAbstractItemModel *pFiles, QWidget *pParent = nullptr );
         ~AssetGallery() override;
 
+        static constexpr int DEFAULT_TILE_WIDTH = 178;
+        static constexpr int MIN_TILE_WIDTH = 96;
+        static constexpr int MAX_TILE_WIDTH = 320;
+
+        void SetModelFrame( const QString &strFile, const PointStudioView_t &Model, double dblSeconds );
+        void SetSpriteFrame( const QString &strFile, const QImage &Frame, QRect Canvas, bool bAdditive );
+        void SetTileWidth( int iWidth );
         void SetVisibleFiles( QBitArray Visible );
         void SetSelectedFile( const QModelIndex &SourceValue );
         void ClearThumbnails();
@@ -29,7 +37,6 @@ namespace pble
         void fileActivated();
 
     protected:
-        void resizeEvent( QResizeEvent *pEvent ) override;
         void mousePressEvent( QMouseEvent *pEvent ) override;
         void mouseMoveEvent( QMouseEvent *pEvent ) override;
         void mouseReleaseEvent( QMouseEvent *pEvent ) override;

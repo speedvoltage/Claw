@@ -13,6 +13,8 @@ namespace pble
 
     class CAssetPreview final : public QWidget
     {
+        Q_OBJECT
+
     public:
         explicit CAssetPreview( QWidget *pParent = nullptr, Qt::Orientation Orientation = Qt::Vertical );
         ~CAssetPreview() override;
@@ -21,6 +23,10 @@ namespace pble
         void ShowSprite( const QString &strPath );
         void StopPlayback();
         void Clear( const QString &strMessage = {} );
+
+    signals:
+        void modelFrameChanged( const QString &strFile, const PointStudioView_t &Model, double dblSeconds );
+        void spriteFrameChanged( const QString &strFile, const QImage &Frame, QRect Canvas, bool bAdditive );
 
     protected:
         bool eventFilter( QObject *pObject, QEvent *pEvent ) override;

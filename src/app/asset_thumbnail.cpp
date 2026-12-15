@@ -133,15 +133,13 @@ namespace pble
             }
         }
 
-        QImage ModelThumbnail( const std::shared_ptr<const StudioPreview_t> &pPreview, QSize Size, ThumbnailOrbit_t Orbit )
+        QImage ModelThumbnail( const PointStudioView_t &Model, QSize Size, ThumbnailOrbit_t Orbit, double dblSeconds )
         {
-            PointStudioView_t Model{ pPreview, {} };
-
             if ( !Model.pPreview )
                 return {};
 
             ThumbnailCamera_t Camera( Orbit );
-            const auto Pose = Model.Pose( 0 );
+            const auto ReferencePose = Model.Pose( 0 );
             Interval_t Horizontal;
             Interval_t Vertical;
             double dblFloor = std::numeric_limits<double>::infinity();
@@ -150,7 +148,7 @@ namespace pble
                                    for ( const auto &Vertex : Mesh.Triangles )
                                    {
                                        const auto vecV = Vertex.vecPosition;
-                                       const auto vecWorld = Pose[Vertex.iBone].Apply( { vecV.x(), vecV.y(), vecV.z() } );
+                                       const auto vecWorld = ReferencePose[Vertex.iBone].Apply( { vecV.x(), vecV.y(), vecV.z() } );
                                        const auto vecProjected = Camera.Project( vecWorld );
                                        Horizontal.Include( vecProjected.dblX );
                                        Vertical.Include( vecProjected.dblY );
@@ -170,8 +168,10 @@ namespace pble
 
             QImage Image( Size, QImage::Format_RGB32 );
             Image.fill( QColor( 54, 57, 48 ) );
-            const auto Bounds = Model.PosedBounds( Pose, {} );
+            const auto Bounds = Model.PosedBounds( ReferencePose, {} );
             DrawFloor( Image, Camera, { ( Bounds.vecMins.dblX + Bounds.vecMaxs.dblX ) / 2, ( Bounds.vecMins.dblY + Bounds.vecMaxs.dblY ) / 2, dblFloor } );
+            const auto AnimatedPose = dblSeconds != 0 ? Model.Pose( dblSeconds ) : std::vector<BrushTransform_t>{};
+            const auto &Pose = dblSeconds != 0 ? AnimatedPose : ReferencePose;
             std::vector<double> Depth( Size.width() * Size.height(), -std::numeric_limits<double>::infinity() );
             Model.VisitMeshes( [&]( const StudioMesh_t &Mesh, const StudioTexture_t *pTexture )
                                {
@@ -245,30 +245,37 @@ namespace pble
                 return {};
 
             const auto &Frame = SpriteThumbnailFrame( *pSprite );
-            QImage Image( Size, QImage::Format_RGB32 );
-            Image.fill( QColor( 47, 53, 38 ) );
-            QPainter Painter( &Image );
-            constexpr int SQUARE = 10;
 
-            for ( int iY = 0; iY < Size.height(); iY += SQUARE )
-                for ( int iX = ( iY / SQUARE % 2 ) * SQUARE; iX < Size.width(); iX += 2 * SQUARE )
-                    Painter.fillRect( iX, iY, SQUARE, SQUARE, QColor( 57, 62, 47 ) );
-
-            const auto Fitted = QSizeF( Frame.size() ).scaled( QSizeF( Size ) * 0.88, Qt::KeepAspectRatio );
-            const QRectF Target( ( Size.width() - Fitted.width() ) / 2, ( Size.height() - Fitted.height() ) / 2,
-                                 Fitted.width(), Fitted.height() );
-
-            if ( pSprite->Format == SpriteTextureFormat::Additive )
-                Painter.setCompositionMode( QPainter::CompositionMode_Plus );
-
-            Painter.setRenderHint( QPainter::SmoothPixmapTransform, Fitted.width() < Frame.width() );
-            Painter.drawImage( Target, Frame );
-
-            return Image;
+            return RenderSpriteThumbnail( Frame, Frame.rect(), Size, pSprite->Format == SpriteTextureFormat::Additive );
         }
     }
 
-    std::shared_ptr<const StudioPreview_t> ThumbnailModel( const QString &strPath, const GameProfile_t *pProfile, const QString &strRelative )
+    QImage RenderSpriteThumbnail( const QImage &Frame, QRect Canvas, QSize Size, bool bAdditive )
+    {
+        QImage Image( Size, QImage::Format_RGB32 );
+        Image.fill( QColor( 47, 53, 38 ) );
+        QPainter Painter( &Image );
+        constexpr int SQUARE = 10;
+
+        for ( int iY = 0; iY < Size.height(); iY += SQUARE )
+            for ( int iX = ( iY / SQUARE % 2 ) * SQUARE; iX < Size.width(); iX += 2 * SQUARE )
+                Painter.fillRect( iX, iY, SQUARE, SQUARE, QColor( 57, 62, 47 ) );
+
+        const double dblScale = 0.88 * std::min( double( Size.width() ) / Canvas.width(), double( Size.height() ) / Canvas.height() );
+        Painter.translate( QRectF( Image.rect() ).center() );
+        Painter.scale( dblScale, dblScale );
+        Painter.translate( -QRectF( Canvas ).center() );
+
+        if ( bAdditive )
+            Painter.setCompositionMode( QPainter::CompositionMode_Plus );
+
+        Painter.setRenderHint( QPainter::SmoothPixmapTransform, dblScale < 1 );
+        Painter.drawImage( QPointF{}, Frame );
+
+        return Image;
+    }
+
+    static std::shared_ptr<const StudioPreview_t> ThumbnailModel( const QString &strPath, const GameProfile_t *pProfile, const QString &strRelative )
     {
         PointEntityAsset_t Asset;
         Asset.strPath = strRelative;
@@ -276,19 +283,19 @@ namespace pble
         return pProfile && !strRelative.isEmpty() ? ReadEntityStudioPreview( *pProfile, Asset ) : ReadStudioPreviewFile( strPath );
     }
 
-    QImage RenderModelThumbnail( const std::shared_ptr<const StudioPreview_t> &pModel, QSize Size, ThumbnailOrbit_t Orbit )
+    QImage RenderModelThumbnail( const PointStudioView_t &Model, QSize Size, ThumbnailOrbit_t Orbit, double dblSeconds )
     {
         if ( Size.isEmpty() )
             return {};
 
         if ( std::max( Size.width(), Size.height() ) <= 256 )
         {
-            const auto Sampled = ModelThumbnail( pModel, Size * 2, Orbit );
+            const auto Sampled = ModelThumbnail( Model, Size * 2, Orbit, dblSeconds );
 
             return Sampled.isNull() ? Sampled : Sampled.scaled( Size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation );
         }
 
-        return ModelThumbnail( pModel, Size, Orbit );
+        return ModelThumbnail( Model, Size, Orbit, dblSeconds );
     }
 
     QImage RenderAssetThumbnail( AssetKind KindValue, const QString &strAbsoluteFile, QSize Size,
@@ -301,7 +308,7 @@ namespace pble
             return {};
 
         if ( KindValue == AssetKind::Model )
-            return RenderModelThumbnail( ThumbnailModel( strAbsoluteFile, pProfile, strGameRelativePath ), Size, {} );
+            return RenderModelThumbnail( { ThumbnailModel( strAbsoluteFile, pProfile, strGameRelativePath ), {} }, Size, {}, 0 );
 
         if ( KindValue == AssetKind::Sprite )
             return SpriteThumbnail( strAbsoluteFile, Size );
