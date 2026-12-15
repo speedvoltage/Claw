@@ -1002,15 +1002,7 @@ namespace pble
                 m_pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
 
                 if ( pOptions )
-                {
                     m_pButtons->addButton( QDialogButtonBox::Apply );
-                    m_pButtons->addButton( QDialogButtonBox::Help );
-                    connect( m_pButtons, &QDialogButtonBox::helpRequested, this, [this]
-                             {
-                                 QMessageBox::information( this, tr( "%1 Help" ).arg( m_pTabs->tabText( m_pTabs->currentIndex() ) ),
-                                                           m_pTabs->currentWidget()->whatsThis() );
-                             } );
-                }
 
                 pLayout->addWidget( m_pButtons );
                 connect( m_pButtons, &QDialogButtonBox::accepted, this, &CGameProfileDialog::accept );
