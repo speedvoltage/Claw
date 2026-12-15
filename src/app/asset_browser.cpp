@@ -179,6 +179,26 @@ namespace pble
             return ResultValue;
         }
 
+        class CFileList final : public QTreeWidget
+        {
+        public:
+            bool MouseSelecting() const
+            {
+                return m_bMouseSelecting;
+            }
+
+        protected:
+            void mousePressEvent( QMouseEvent *pEvent ) override
+            {
+                m_bMouseSelecting = true;
+                QTreeWidget::mousePressEvent( pEvent );
+                m_bMouseSelecting = false;
+            }
+
+        private:
+            bool m_bMouseSelecting{};
+        };
+
         class CBrowser final : public QDialog
         {
         public:
@@ -247,7 +267,7 @@ namespace pble
                 m_pFolders->setHeaderHidden( true );
                 pTreeSplit->addWidget( m_pFolders );
 
-                m_pFiles = new QTreeWidget;
+                m_pFiles = new CFileList;
                 m_pFiles->setObjectName( "AssetFiles" );
                 m_pFiles->setRootIsDecorated( false );
                 m_pFiles->setUniformRowHeights( true );
@@ -345,7 +365,12 @@ namespace pble
                          } );
                 connect( m_pFiles, &QTreeWidget::currentItemChanged, this, [this]
                          {
-                             PreviewSelection();
+                             PreviewSelection( !m_pFiles->MouseSelecting() );
+                         } );
+                connect( m_pFiles, &QTreeWidget::itemClicked, this, [this]
+                         {
+                             if ( m_Kind == AssetKind::Sound && m_pAutoPlay->isChecked() && m_pSoundPlay->isEnabled() )
+                                 m_Audition.Play( Recordings() );
                          } );
 
                 auto *pCurrentItem = ReplaceEntries( Scan( Profile, KindValue, BindingValue ), QDir::fromNativeSeparators( strCurrent.trimmed() ) );
@@ -574,7 +599,7 @@ namespace pble
                 if ( m_pFiles->currentItem() )
                     m_pFiles->scrollToItem( m_pFiles->currentItem() );
 
-                PreviewSelection();
+                PreviewSelection( false );
             }
 
             QWidget *CreateSoundControls()
@@ -663,7 +688,7 @@ namespace pble
                 return {};
             }
 
-            void PreviewSelection()
+            void PreviewSelection( bool bUserSelection )
             {
                 const auto *pEntry = Chosen();
 
@@ -689,7 +714,7 @@ namespace pble
                     m_pSoundPlay->setEnabled( !strInformation.isEmpty() );
                     m_pSoundStop->setEnabled( false );
 
-                    if ( m_pAutoPlay->isChecked() && m_pSoundPlay->isEnabled() )
+                    if ( bUserSelection && m_pAutoPlay->isChecked() && m_pSoundPlay->isEnabled() )
                         m_Audition.Play( List );
                 }
                 else if ( !pEntry )
@@ -715,7 +740,7 @@ namespace pble
             CSoundAudition m_Audition;
             QMap<QString, QTreeWidgetItem *> m_Directories;
             QTreeWidget *m_pFolders{};
-            QTreeWidget *m_pFiles{};
+            CFileList *m_pFiles{};
             QComboBox *m_pSources{};
             QLineEdit *m_pFilter{};
             QLineEdit *m_pPath{};
