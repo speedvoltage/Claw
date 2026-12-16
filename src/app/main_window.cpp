@@ -1014,7 +1014,7 @@ namespace pble
         InitializeFileCommands( pFile );
         InitializeCompileCommands( pFile );
         InitializeRecoveryCommands( pFile );
-        MapAction( pFile, "&Close", {}, []( CMapWindow &Window )
+        MapAction( pFile, "&Close", QKeySequence( "Shift+Esc" ), []( CMapWindow &Window )
                    {
                        Window.close();
                    } );

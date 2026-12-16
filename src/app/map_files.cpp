@@ -247,7 +247,7 @@ namespace pble
                                         {
                                             ExportMapFile( Window.Map(), true );
                                         } );
-        MapAction( pMenu, "Export DXF...", {}, [this]( CMapWindow &Window )
+        MapAction( pMenu, "Export DXF...", QKeySequence( "Ctrl+Shift+D" ), [this]( CMapWindow &Window )
                    {
                        ExportDxfFile( Window.Map() );
                    } );
