@@ -2916,19 +2916,31 @@ namespace pble
             }
 
             bool bMissedPoint = false;
+            const bool bToggle = pMouse->modifiers().testFlag( Qt::ControlModifier );
 
             if ( pMouse->button() == Qt::LeftButton && m_Tool == ViewTool::Selection && Pane.State.pPointEntities &&
-                 ( pMouse->modifiers().testFlag( Qt::ControlModifier ) ||
-                   !m_Editing.SelectionHasPriorityAt( Pane.State, Pane.pViewport->size(), *Pane.Cursor ) ) )
+                 ( bToggle || !Pane.State.EditHandleAt( *Pane.Cursor, Pane.pViewport->size() ) ) )
             {
-                if ( const auto Point = Pane.State.PickPointEntity( m_Document, *Pane.Cursor, Pane.pViewport->size(),
-                                                                    Pane.pViewport->SpriteSeconds(), !pMouse->modifiers().testFlag( Qt::ControlModifier ) ) )
+                const auto Size = Pane.pViewport->size();
+                const auto Point = Pane.State.PickPointEntity( m_Document, *Pane.Cursor, Size, Pane.pViewport->SpriteSeconds(), !bToggle );
+                const bool bSelected = Point && m_Editing.SelectedPoints().contains( *Point );
+
+                if ( Point && ( bSelected || bToggle || !m_Editing.SelectionHasPriorityAt( Pane.State, Size, *Pane.Cursor ) ) )
                 {
-                    m_bCyclePointHandles = !bCamera && m_Editing.SelectedPoints().contains( *Point ) && pMouse->modifiers() == Qt::NoModifier;
+                    if ( !bSelected || bToggle )
+                        emit pointEntityClicked( *Point, pMouse->modifiers() );
 
-                    emit pointEntityClicked( *Point, pMouse->modifiers() );
+                    const bool bMultiple = m_Editing.GetSelection().size() + m_Editing.SelectedPoints().size() > 1;
+                    m_bCyclePointHandles = !bCamera && !bMultiple && bSelected && pMouse->modifiers() == Qt::NoModifier;
 
-                    if ( !bCamera && !pMouse->modifiers().testFlag( Qt::ControlModifier ) )
+                    if ( ( bCamera || ( bSelected && bMultiple ) ) && !bToggle )
+                    {
+                        m_Editing.BeginPointDrag( *Point, Pane.State, Size, *Pane.Cursor, pMouse->modifiers() );
+
+                        if ( m_Editing.PointerDown() )
+                            m_iGesturePane = iIndex;
+                    }
+                    else if ( !bCamera && !pMouse->modifiers().testFlag( Qt::ControlModifier ) )
                     {
                         m_iAnnotationPane = iIndex;
                         m_AnnotationOrigin = *Pane.Cursor;
@@ -2995,7 +3007,7 @@ namespace pble
                 ShowCreateContext( iIndex, pMouse->globalPosition().toPoint() );
             }
 
-            if ( bMissedPoint && !m_Editing.SelectedPoints().empty() )
+            if ( bMissedPoint && !m_Editing.SelectedPoints().empty() && !m_Editing.PreservingSelection() )
                 emit pointEntityClickMissed( pMouse->modifiers() );
 
             emit statusChanged();

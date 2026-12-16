@@ -589,7 +589,7 @@ namespace pble
     {
         RestoreSelectionOverlay( m_Overlay.Handles );
 
-        if ( Delta && !m_Selection.empty() )
+        if ( Delta && HasObjectSelection() )
         {
             m_Overlay.Transform = BrushTransform_t::Translation( *Delta );
             m_Overlay.Bounds = ObjectBounds( true, &*m_Overlay.Transform );
@@ -951,7 +951,7 @@ namespace pble
 
     bool BrushEditing::CyclingHits() const
     {
-        return m_Gesture && m_Gesture->ActionValue == Action::CameraPick && m_Hits.size() > 1;
+        return m_Gesture && !m_Gesture->PressedMember && m_Gesture->ActionValue == Action::CameraPick && m_Hits.size() > 1;
     }
 
     bool BrushEditing::ContextPick( const ViewState_t &View, QSize Size, QPointF Pixel )
@@ -1003,8 +1003,13 @@ namespace pble
                 Hits.emplace( Brushes.front() );
         }
 
-        auto Selected = m_Selection;
-        auto Entities = m_PointSelection;
+        SelectMembers( View, Hits, true );
+    }
+
+    void BrushEditing::SelectMembers( const ViewState_t &View, const std::set<MapMemberID> &Hits, bool bAdditive )
+    {
+        auto Selected = bAdditive ? m_Selection : std::set<ObjectID_t>{};
+        auto Entities = bAdditive ? m_PointSelection : std::set<EntityId>{};
 
         for ( const auto &HitValue : Hits )
         {
@@ -1042,7 +1047,7 @@ namespace pble
             }
         }
 
-        SetSelection( std::move( Selected ), true, std::move( Entities ) );
+        SetSelection( std::move( Selected ), bAdditive, std::move( Entities ) );
     }
 
     std::vector<ObjectID_t> BrushEditing::SelectionHits( const ViewState_t &View, QSize Size, QPointF Pixel, bool bIncludeInteriors ) const
@@ -1151,6 +1156,13 @@ namespace pble
     bool BrushEditing::GroupBoundsHavePriority() const
     {
         return m_SelectionLevel == SelectionLevel::Groups && m_Selection.size() + m_PointSelection.size() > 1;
+    }
+
+    bool BrushEditing::PreservingSelection() const
+    {
+        return m_Gesture && m_Gesture->Target == OverlayKind::Selection &&
+               ( m_Gesture->bCycleHandles || m_Gesture->PressedMember || m_Gesture->ActionValue == Action::Resize ||
+                 m_Gesture->ActionValue == Action::Rotate || m_Gesture->ActionValue == Action::Shear );
     }
 
     bool BrushEditing::SelectionHasPriorityAt( const ViewState_t &View, QSize Size, QPointF Pixel ) const
@@ -1354,6 +1366,34 @@ namespace pble
         emit changed();
     }
 
+    void BrushEditing::BeginPointDrag( EntityId ID, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+    {
+        if ( m_PointSelection.empty() || PointerDown() )
+            return;
+
+        ClearHitCycle();
+        Gesture_t Gesture;
+        Gesture.pView = &View;
+        Gesture.PressPixel = Pixel;
+        Gesture.PreviousOverlay = m_Overlay;
+        Gesture.PreviousSelection = m_Selection;
+        Gesture.PreviousBlockReference = m_BlockReference;
+        Gesture.Modifiers = Modifiers;
+        Gesture.ActionValue = View.ProjectionValue == Projection::Camera ? Action::CameraPick : Action::Move;
+        Gesture.Target = OverlayKind::Selection;
+
+        if ( m_Selection.size() + m_PointSelection.size() > 1 )
+            Gesture.PressedMember = ID;
+
+        if ( Gesture.ActionValue == Action::Move )
+        {
+            Gesture.vecPressWorld = PointAt( View, Size, Pixel );
+            Gesture.Bounds = SelectionGridBounds( View ).value_or( Bounds_t{} );
+        }
+
+        m_Gesture = std::move( Gesture );
+    }
+
     bool BrushEditing::Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
     {
         const bool bCamera = View.ProjectionValue == Projection::Camera;
@@ -1479,13 +1519,17 @@ namespace pble
                                                                               : Action::Move;
                 const bool bHitMember = !m_Hits.empty() && m_Selection.contains( m_Hits.front() );
 
-                if ( ( bInsideSelection && ( GroupBoundsHavePriority() || m_Hits.empty() ) ) ||
-                     ( !bControl && !bCamera && bHitMember && !HasDraft() && ( m_SelectionLevel == SelectionLevel::Groups || m_Selection.size() == 1 ) ) )
+                if ( bHitMember && !bControl && !HasDraft() )
+                {
+                    RememberBlockReference( m_Hits.front() );
+                    Gesture.bCycleHandles = !bCamera;
+
+                    if ( m_Selection.size() + m_PointSelection.size() > 1 )
+                        Gesture.PressedMember = m_Hits.front();
+                }
+                else if ( bInsideSelection && ( GroupBoundsHavePriority() || m_Hits.empty() ) )
                 {
                     Gesture.bCycleHandles = true;
-
-                    if ( bHitMember )
-                        RememberBlockReference( m_Hits.front() );
                 }
                 else if ( !m_Hits.empty() )
                 {
@@ -1549,7 +1593,7 @@ namespace pble
             return;
         }
 
-        if ( !m_Gesture || m_Gesture->ActionValue == Action::CameraPick || m_Gesture->ActionValue == Action::Toggle )
+        if ( !m_Gesture || m_Gesture->ActionValue == Action::Toggle )
             return;
 
         auto &Gesture = *m_Gesture;
@@ -1557,10 +1601,40 @@ namespace pble
         if ( !Gesture.bMoved && ( Pixel - Gesture.PressPixel ).manhattanLength() < 3 )
             return;
 
+        if ( Gesture.ActionValue == Action::CameraPick )
+        {
+            if ( Gesture.Target != OverlayKind::Selection || Gesture.Modifiers.testFlag( Qt::ControlModifier ) )
+                return;
+
+            const auto Bounds = SelectionBounds();
+
+            if ( !Bounds )
+                return;
+
+            ClearHitCycle();
+            Gesture.Bounds = *Bounds;
+            Gesture.ActionValue = Action::Move;
+        }
+
         if ( !Gesture.bMoved && Gesture.Target == OverlayKind::Block && Gesture.ActionValue == Action::Draw )
             m_nRockSeed = QRandomGenerator::global()->generate();
 
         Gesture.bMoved = true;
+
+        if ( View.ProjectionValue == Projection::Camera && Gesture.ActionValue == Action::Move )
+        {
+            const auto vecAnchor = ( Gesture.Bounds.vecMins + Gesture.Bounds.vecMaxs ) * 0.5;
+            auto vecDelta = View.PointOnHandlePlane( Pixel, Size, vecAnchor ) - View.PointOnHandlePlane( Gesture.PressPixel, Size, vecAnchor );
+
+            for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+                vecDelta.*pAxis = Aligned( vecDelta.*pAxis, View, Modifiers );
+
+            Gesture.Modifiers |= Modifiers & Qt::ShiftModifier;
+            PreviewGroupTranslation( vecDelta );
+
+            return;
+        }
+
         auto vecStart = View.GridCoordinates( Gesture.vecPressWorld );
         auto vecEnd = View.GridCoordinates( PointAt( View, Size, Pixel ) );
         const auto Frame = Axes( View.ProjectionValue );
@@ -1736,6 +1810,24 @@ namespace pble
                 PickVertexBrush( View, Size, Pixel, Modifiers.testFlag( Qt::ControlModifier ) );
 
             return;
+        }
+
+        if ( !Gesture.bMoved && Gesture.PressedMember && Gesture.Modifiers == Qt::NoModifier )
+        {
+            const auto nPreviousPoints = m_PointSelection.size();
+            const auto pBrush = std::get_if<ObjectID_t>( &*Gesture.PressedMember );
+
+            if ( pBrush && m_PointSelection.empty() )
+                ChooseHit( *pBrush );
+            else
+                SelectMembers( View, { *Gesture.PressedMember }, false );
+
+            if ( m_Selection != Gesture.PreviousSelection || m_PointSelection.size() != nPreviousPoints || !Gesture.bCycleHandles )
+            {
+                emit changed();
+
+                return;
+            }
         }
 
         if ( Gesture.bMoved && Gesture.Target == OverlayKind::Selection && m_Overlay.Transform )

@@ -183,6 +183,8 @@ namespace pble
         bool DrawingPolygon() const;
         bool ClosePolygon( const ViewState_t &View );
         void RemovePolygonNode();
+        void BeginPointDrag( EntityId ID, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        bool PreservingSelection() const;
         bool Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         bool SelectionHasPriorityAt( const ViewState_t &View, QSize Size, QPointF Pixel ) const;
         void Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
@@ -365,6 +367,7 @@ namespace pble
             BlockReference_t PreviousBlockReference;
             bool bMoved{};
             bool bCycleHandles{};
+            std::optional<MapMemberID> PressedMember;
             Qt::KeyboardModifiers Modifiers{};
         };
 
@@ -471,6 +474,7 @@ namespace pble
         std::optional<Bounds_t> ObjectBounds( bool bVisibleOnly, const BrushTransform_t *pTransform = nullptr ) const;
         void ClearHitCycle();
         void ChooseHit( ObjectID_t ID );
+        void SelectMembers( const ViewState_t &View, const std::set<MapMemberID> &Hits, bool bAdditive );
         std::set<ObjectID_t> VisibleGroup( ObjectID_t ID, const std::set<ObjectID_t> &Hidden ) const;
         void FinishCommit( const EditResult &ResultValue, bool bSelectAdded );
         void PublishGeometryCommit( const EditResult &ResultValue );
