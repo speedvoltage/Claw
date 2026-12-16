@@ -81,6 +81,7 @@ namespace pble
         bool CanClose( CMapWindow &Window );
         bool ConfirmMapClose( std::shared_ptr<OpenMap_t> pMap );
         void InitializeMenus();
+        void FindAction( QAction *pFind );
         void InitializeFileCommands( QMenu *pMenu );
         void InitializeCompileCommands( QMenu *pMenu );
         CBuildOutputDialog *m_pCompileOutput{};

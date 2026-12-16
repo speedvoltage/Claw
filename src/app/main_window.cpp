@@ -45,6 +45,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QLineEdit>
+#include <QHeaderView>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRhiWidget>
@@ -1232,6 +1233,123 @@ namespace pble
         pMenu->popup( Position );
     }
 
+    void CMainWindow::FindAction( QAction *pFind )
+    {
+        UpdateActions();
+        const QPointer<CMapWindow> pWindow = CurrentMapWindow();
+        const auto pMap = pWindow ? pWindow->Map() : nullptr;
+        const auto pView = pWindow ? &pWindow->Views()->ActiveState() : nullptr;
+
+        QDialog Dialog( this );
+        Dialog.setWindowTitle( tr( "Find Action" ) );
+        Dialog.resize( 620, 420 );
+        QVBoxLayout Layout( &Dialog );
+        QLineEdit Search;
+        Search.setPlaceholderText( tr( "Search actions, menus and shortcuts" ) );
+        Layout.addWidget( &Search );
+        QTreeWidget Results;
+        Results.setRootIsDecorated( false );
+        Results.setHeaderLabels( { tr( "Action" ), tr( "Menu" ), tr( "Shortcut" ) } );
+        Results.header()->setStretchLastSection( false );
+        Results.header()->setSectionResizeMode( 0, QHeaderView::Stretch );
+        Results.header()->setSectionResizeMode( 1, QHeaderView::ResizeToContents );
+        Results.header()->setSectionResizeMode( 2, QHeaderView::ResizeToContents );
+        Layout.addWidget( &Results );
+        QDialogButtonBox Buttons( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
+        auto pRun = Buttons.button( QDialogButtonBox::Ok );
+        pRun->setText( tr( "Run" ) );
+        pRun->setDefault( true );
+        Layout.addWidget( &Buttons );
+
+        QSet<QAction *> Seen;
+        QHash<QTreeWidgetItem *, QPointer<QAction>> Commands;
+        const auto fnEnabled = []( QTreeWidgetItem *pItem )
+        {
+            return pItem && !pItem->isDisabled() && !pItem->isHidden();
+        };
+
+        std::function<void( const QList<QAction *> &, QString )> fnCollect;
+        fnCollect = [&]( const QList<QAction *> &Actions, QString strPath )
+        {
+            for ( auto pAction : Actions )
+            {
+                if ( pAction == pFind || pAction->isSeparator() || Seen.contains( pAction ) || !pAction->isVisible() )
+                    continue;
+
+                Seen.insert( pAction );
+                const auto strLabel = pAction->text().remove( '&' ).trimmed();
+
+                if ( strLabel.isEmpty() )
+                    continue;
+
+                if ( auto pMenu = pAction->menu() )
+                {
+                    fnCollect( pMenu->actions(), strPath.isEmpty() ? strLabel : strPath + " > " + strLabel );
+                    continue;
+                }
+
+                const auto strKeys = QKeySequence::listToString( pAction->shortcuts(), QKeySequence::NativeText );
+                auto pRow = new QTreeWidgetItem( &Results, { strLabel, strPath, strKeys } );
+                Commands.insert( pRow, pAction );
+                pRow->setDisabled( !pAction->isEnabled() );
+
+                if ( pAction->isCheckable() )
+                {
+                    pRow->setCheckState( 0, pAction->isChecked() ? Qt::Checked : Qt::Unchecked );
+                    pRow->setFlags( pRow->flags() & ~Qt::ItemIsUserCheckable );
+                }
+            }
+        };
+
+        fnCollect( menuBar()->actions(), {} );
+        fnCollect( actions(), {} );
+
+        for ( auto pBar : findChildren<QToolBar *>() )
+            fnCollect( pBar->actions(), pBar->windowTitle() );
+
+        const auto fnFilter = [&]
+        {
+            const auto Words = Search.text().simplified().split( ' ', Qt::SkipEmptyParts );
+            QTreeWidgetItem *pFirst = nullptr;
+
+            for ( int iRow = 0; iRow < Results.topLevelItemCount(); ++iRow )
+            {
+                auto pItem = Results.topLevelItem( iRow );
+                const auto strText = pItem->text( 0 ) + ' ' + pItem->text( 1 ) + ' ' + pItem->text( 2 );
+                const bool bMatch = std::all_of( Words.begin(), Words.end(), [&]( const QString &strWord )
+                                                 {
+                                                     return strText.contains( strWord, Qt::CaseInsensitive );
+                                                 } );
+                pItem->setHidden( !bMatch );
+
+                if ( !pFirst && fnEnabled( pItem ) )
+                    pFirst = pItem;
+            }
+
+            Results.setCurrentItem( pFirst );
+            pRun->setEnabled( pFirst != nullptr );
+        };
+
+        connect( &Search, &QLineEdit::textChanged, &Dialog, fnFilter );
+        connect( &Results, &QTreeWidget::itemActivated, &Dialog, &QDialog::accept );
+        connect( &Buttons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );
+        connect( &Buttons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
+        fnFilter();
+        Search.setFocus();
+
+        if ( Dialog.exec() != QDialog::Accepted || !fnEnabled( Results.currentItem() ) )
+            return;
+
+        UpdateActions();
+        const auto pCommand = Commands.value( Results.currentItem() );
+
+        if ( CurrentMapWindow() != pWindow || ( pMap && ( !pWindow || pWindow->Map() != pMap || &pWindow->Views()->ActiveState() != pView ) ) )
+            return;
+
+        if ( pCommand && pCommand->isEnabled() && pCommand->isVisible() )
+            pCommand->trigger();
+    }
+
     void CMainWindow::InitializeMenus()
     {
         RegisterToolbarIcons();
@@ -1683,6 +1801,12 @@ namespace pble
 
         auto pHelp = menuBar()->addMenu( "&Help" );
         m_DocumentMenus = { pEdit->menuAction(), pMap->menuAction(), pView->menuAction(), m_pWindowMenu->menuAction() };
+
+        auto pFind = pHelp->addAction( tr( "Find Action..." ) );
+        connect( pFind, &QAction::triggered, this, [this, pFind]
+                 {
+                     FindAction( pFind );
+                 } );
 
         auto pTopics = pHelp->addAction( "Help Topics" );
         pTopics->setShortcut( QKeySequence( "F1" ) );
