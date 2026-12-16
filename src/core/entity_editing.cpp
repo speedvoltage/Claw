@@ -813,10 +813,10 @@ namespace pble
 
     std::optional<EditResult> ApplySharedEntityProperties( CDocument &Document, const std::set<EntityId> &Entities,
                                                            const MapProperties &Changes, const VISGroupChoice_t &Group,
-                                                           const std::map<EntityId, std::string> &NameTargets,
+                                                           const std::map<EntityId, std::string> &NameTargets, std::uint32_t iClearFlags,
                                                            const std::map<EntityId, std::pair<std::string, std::string>> &Angles )
     {
-        if ( Entities.empty() || ( Changes.empty() && !Group.ID && NameTargets.empty() && Angles.empty() ) )
+        if ( Entities.empty() || ( Changes.empty() && !Group.ID && NameTargets.empty() && !iClearFlags && Angles.empty() ) )
             return {};
 
         for ( const auto &Entry : Changes )
@@ -847,6 +847,17 @@ namespace pble
 
             auto &Properties = Entity.Properties;
             const auto nBefore = Properties.size();
+
+            if ( iClearFlags )
+            {
+                const auto Flags = EntitySpawnFlags( Entity );
+
+                if ( !Flags )
+                    return false;
+
+                if ( *Flags & iClearFlags )
+                    SetEntitySpawnFlags( Entity, *Flags & ~iClearFlags );
+            }
 
             const auto Angle = Angles.find( Entity.ID );
 

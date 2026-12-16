@@ -892,7 +892,7 @@ namespace pble
                                                      : m_pClass->text() != Text( Base.strClassName ) || m_pModel->Properties() != Base.Properties ||
                                                            m_Original.RMFSpawnFlags != Base.Flags;
 
-                return bChangedFields || m_SharedAngles != std::array<QString, 3>{} ||
+                return bChangedFields || m_iFlagsToClear || m_SharedAngles != std::array<QString, 3>{} ||
                        m_AngleFields[0]->isModified() || m_AngleFields[2]->isModified() || ( m_pComments && m_pComments->toPlainText() != Text( Base.strComments ) ) ||
                        !m_PendingTargetNames.empty() || ( m_pAngle && m_pAngle->lineEdit()->isModified() ) ||
                        ( m_pOwner && m_pOwner->currentIndex() > 0 ) || m_pKeys->findChild<QLineEdit *>() ||
@@ -1086,6 +1086,7 @@ namespace pble
                     for ( auto ID : m_Target.Entities )
                         Stored.push_back( Document.FindEntity( ID ) );
 
+                    m_iFlagsToClear = 0;
                     m_SharedAngles = {};
                     *m_Shared = GatherSharedProperties( Stored );
                     m_Original.Properties.clear();
@@ -1167,7 +1168,7 @@ namespace pble
                     if ( m_SharedAngles != std::array<QString, 3>{} && !PrepareSharedAngles( Angles ) )
                         return false;
 
-                    if ( Changes.empty() && !Group.ID && Names.empty() && Angles.empty() )
+                    if ( Changes.empty() && !Group.ID && Names.empty() && !m_iFlagsToClear && Angles.empty() )
                         return true;
 
                     for ( const auto ID : m_Target.Entities )
@@ -1181,7 +1182,7 @@ namespace pble
                         }
                     }
 
-                    ResultValue = ApplySharedEntityProperties( Document, m_Target.Entities, Changes, Group, Names, Angles );
+                    ResultValue = ApplySharedEntityProperties( Document, m_Target.Entities, Changes, Group, Names, m_iFlagsToClear, Angles );
                 }
                 else
                 {
@@ -2158,6 +2159,30 @@ namespace pble
                 m_pFlagStatus->setObjectName( "EntityFlagStatus" );
                 m_pFlagStatus->setWordWrap( true );
                 pLayout->addWidget( m_pFlagStatus );
+                m_pClearFlags = new QPushButton( tr( "Clear All Flags" ) );
+                m_pClearFlags->setObjectName( "ClearAllFlags" );
+                m_pClearFlags->setToolTip( tr( "Clear flags defined by the active FGD. Unlisted bits are preserved." ) );
+                pLayout->addWidget( m_pClearFlags, 0, Qt::AlignLeft );
+                connect( m_pClearFlags, &QPushButton::clicked, this, [this]
+                         {
+                             std::uint32_t iKnown = 0;
+
+                             for ( const auto &Entry : m_FlagEditors )
+                                 iKnown |= Entry.first->iBit;
+
+                             if ( m_Shared )
+                             {
+                                 m_iFlagsToClear = iKnown;
+                                 RefreshValues();
+                             }
+                             else if ( const auto Mask = DisplayedFlags() )
+                             {
+                                 MapEntity_t Value;
+                                 Value.Properties.emplace_back( "spawnflags", "" );
+                                 SetEntitySpawnFlags( Value, *Mask & ~iKnown );
+                                 Write( "spawnflags", Value.Properties.front().second, true );
+                             }
+                         } );
 
                 auto pScroll = new QScrollArea;
                 pScroll->setWidgetResizable( true );
@@ -3270,22 +3295,28 @@ namespace pble
                 m_pRawColorButton->setVisible( RawColorField().has_value() );
                 RefreshSoundControls();
                 RefreshDefinedField();
-                const auto Flags = m_Shared ? m_Shared->FlagsInAll : DisplayedFlags();
+                auto Flags = m_Shared ? m_Shared->FlagsInAll : DisplayedFlags();
+                const auto iAny = m_Shared ? m_Shared->iFlagsInAny & ~m_iFlagsToClear : Flags.value_or( 0 );
+
+                if ( Flags )
+                    *Flags &= ~m_iFlagsToClear;
+
                 std::uint32_t iNamed{};
 
                 for ( const auto &[pFlag, pToggle] : m_FlagEditors )
                 {
                     const QSignalBlocker Quiet( pToggle );
-                    const bool bMixed = m_Shared && ( !Flags || ( ( *Flags ^ m_Shared->iFlagsInAny ) & pFlag->iBit ) );
+                    const bool bMixed = m_Shared && ( !Flags || ( ( *Flags ^ iAny ) & pFlag->iBit ) );
                     pToggle->setEnabled( !m_Shared && Flags.has_value() );
                     pToggle->setCheckState( bMixed ? Qt::PartiallyChecked : Flags && ( *Flags & pFlag->iBit ) ? Qt::Checked
                                                                                                               : Qt::Unchecked );
                     iNamed |= pFlag->iBit;
                 }
 
+                m_pClearFlags->setEnabled( m_bDefinitionActive && Flags && ( iAny & iNamed ) );
                 if ( !m_bDefinitionActive || m_FlagEditors.empty() )
                     m_pFlagStatus->setText( m_Shared ? tr( "No flags are defined for this class." ) : tr( "No flags are defined for this class. Use the raw keys to edit spawnflags." ) );
-                else if ( m_Shared && ( !Flags || *Flags != m_Shared->iFlagsInAny ) )
+                else if ( m_Shared && ( !Flags || *Flags != iAny ) )
                     m_pFlagStatus->setText( tr( "Multiple values" ) );
                 else if ( !Flags )
                     m_pFlagStatus->setText( tr( "Fix the spawnflags value in the raw keys." ) );
@@ -3526,6 +3557,8 @@ namespace pble
             QLabel *m_pDescription{};
             QLabel *m_pDefault{};
             QLabel *m_pFlagStatus{};
+            QPushButton *m_pClearFlags{};
+            std::uint32_t m_iFlagsToClear{};
             QLabel *m_pError{};
         };
     }

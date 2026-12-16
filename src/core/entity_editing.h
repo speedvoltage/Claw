@@ -56,6 +56,7 @@ namespace pble
     std::optional<EditResult> ApplySharedEntityProperties( CDocument &Document, const std::set<EntityId> &Entities,
                                                            const MapProperties &Changes, const VISGroupChoice_t &Group = {},
                                                            const std::map<EntityId, std::string> &NameTargets = {},
+                                                           std::uint32_t iClearFlags = 0,
                                                            const std::map<EntityId, std::pair<std::string, std::string>> &Angles = {} );
     std::optional<EditResult> RemovePointEntity( CDocument &Document, EntityId ID );
     std::optional<EditResult> RemoveMapObjects( CDocument &Document, std::span<const ObjectID_t> Brushes,
