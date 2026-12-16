@@ -299,6 +299,7 @@ namespace pble
         bool bGridVisible = true;
         bool bSnapEnabled = true;
         bool bCameraGridVisible = false;
+        bool bShowWorldAxes = false;
         ViewPreferences_t Preferences;
         QColor CameraBackground{ Qt::black };
 

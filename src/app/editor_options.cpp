@@ -374,6 +374,7 @@ namespace pble
         bIndependentWindows = Settings.value( "independentWindows", bIndependentWindows ).toBool();
         bLoadWindowPositions = Settings.value( "loadWindowPositions", bLoadWindowPositions ).toBool();
         bMultipleObjectProperties = Settings.value( "multipleObjectProperties", bMultipleObjectProperties ).toBool();
+        bShowRoomDialog = Settings.value( "showRoomDialog", bShowRoomDialog ).toBool();
         bModernEntityProperties = Settings.value( "modernEntityProperties", bModernEntityProperties ).toBool();
 
         bStretchArches = Settings.value( "stretchArches", bStretchArches ).toBool();
@@ -454,6 +455,7 @@ namespace pble
         Settings.setValue( "independentWindows", bIndependentWindows );
         Settings.setValue( "loadWindowPositions", bLoadWindowPositions );
         Settings.setValue( "multipleObjectProperties", bMultipleObjectProperties );
+        Settings.setValue( "showRoomDialog", bShowRoomDialog );
         Settings.setValue( "modernEntityProperties", bModernEntityProperties );
 
         Settings.setValue( "stretchArches", bStretchArches );
@@ -607,6 +609,7 @@ namespace pble
         QObject::connect( pIndependent, &QCheckBox::toggled, pLoad, &QWidget::setEnabled );
         auto pMisc = fnGroup( pGeneral, "Miscellaneous" );
         fnAddSwitch( pMisc, "Allow multiple Object Properties windows", bMultipleObjectProperties )->setObjectName( "MultipleObjectProperties" );
+        fnAddSwitch( pMisc, "Show Default Room Properties for new maps", bShowRoomDialog )->setObjectName( "ShowRoomDialog" );
         auto pModern = fnAddSwitch( pMisc, "Use modern Entity Properties dialogs", bModernEntityProperties );
         pModern->setObjectName( "ModernEntityProperties" );
         pModern->setToolTip( "Use the two-column property list and field help the next time you open Entity Properties." );

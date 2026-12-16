@@ -26,6 +26,7 @@ namespace pble
         EditorTheme Theme = EditorTheme::Light;
         bool bIndependentWindows = false;
         bool bMultipleObjectProperties = false;
+        bool bShowRoomDialog = true;
         bool bModernEntityProperties = false;
         bool bLoadWindowPositions = true;
         bool bStretchArches = true;

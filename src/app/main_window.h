@@ -75,6 +75,7 @@ namespace pble
                                   std::optional<Projection> Independent );
         bool ShowMap( const std::shared_ptr<OpenMap_t> &pMap );
         void NewMap();
+        bool PrepareNewRoom( CDocument &Document, MapCamera_t &Camera );
         void NewView();
         Projection NextIndependentProjection();
         bool CanClose( CMapWindow &Window );

@@ -9,6 +9,7 @@
 #include "map_views.h"
 #include "terrain_edit.h"
 #include "script_preview.h"
+#include "core/entity_editing.h"
 #include "core/map_organization.h"
 #include "texture_library.h"
 #include "skybox_preview.h"
@@ -24,6 +25,9 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDir>
+#include <QDialogButtonBox>
+#include <QGroupBox>
+#include <QSpinBox>
 #include <QDockWidget>
 #include <QEnterEvent>
 #include <QFileInfo>
@@ -880,9 +884,214 @@ namespace pble
         return true;
     }
 
+    static bool BuildRoom( CDocument &Document, int nWidth, int nLength, int nHeight, const QString &strWall,
+                           const QString &strCeiling, const QString &strFloor, bool bNull )
+    {
+        const double dblX = nWidth * 0.5;
+        const double dblY = nLength * 0.5;
+        const auto Interior = CBrush::FromBox( { -dblX, -dblY, 0 }, { dblX, dblY, double( nHeight ) } );
+
+        if ( !Interior )
+            return false;
+
+        auto Walls = HollowBrush( *Interior, -16, strWall.toStdString() );
+
+        if ( !Walls || Walls->size() != 6 )
+            return false;
+
+        auto Edit = Document.BeginEdit();
+        auto Metadata = Document.Metadata();
+        MapEntity_t Light;
+        Light.strClassName = "light";
+        Light.Properties.emplace_back( "_light", MissingLightBrightness( Light ) );
+
+        MapEntity_t Start;
+        Start.strClassName = "info_player_start";
+        Start.Properties.emplace_back( "angle", "135" );
+
+        if ( !SetEntityOrigin( Light, { 0, 0, double( nHeight - 32 ) } ) ||
+             !SetEntityOrigin( Start, { std::min( dblX * 0.5, dblX - 17 ), -std::min( dblY * 0.5, dblY - 17 ), 37 } ) )
+            return false;
+
+        Metadata.Objects.push_back( { std::move( Light ) } );
+        Metadata.Objects.push_back( { std::move( Start ) } );
+        Edit.SetMetadata( std::move( Metadata ) );
+
+        for ( const auto &Part : *Walls )
+        {
+            std::vector<FaceTextureChange_t> Textures;
+            const auto &Faces = Part.Brush.Faces();
+
+            for ( std::size_t i = 0; i < Faces.size(); ++i )
+            {
+                const auto &Face = Faces[i];
+                auto Texture = Face.Texture;
+                const double dblZ = Face.Plane.vecNormal.dblZ;
+
+                // Peter: Hollow also makes diagonal joints. Only the axial face facing the room is exposed.
+                const bool bAxial = std::abs( Face.Plane.vecNormal.dblX ) == 1 || std::abs( Face.Plane.vecNormal.dblY ) == 1 || std::abs( dblZ ) == 1;
+
+                if ( bAxial && Face.Plane.dblDistance <= 0 )
+                {
+                    Texture = TextureProjection_t::ForNormal( Face.Plane.vecNormal );
+                    Texture.strName = ( dblZ > 0 ? strFloor : dblZ < 0 ? strCeiling
+                                                                       : strWall )
+                                          .toStdString();
+
+                    // Peter: Start each wall at its left edge and put the bottom of the texture against the floor.
+                    if ( dblZ == 0 )
+                        Texture.vecUAxis = Cross( { 0, 0, 1 }, Face.Plane.vecNormal );
+
+                    const double dblLeft = Texture.vecUAxis.dblX < 0 ? dblX : -dblX;
+                    const double dblBack = Texture.vecUAxis.dblY > 0 ? -dblY : dblY;
+                    const auto Anchor = Texture.Texels( { dblLeft, dblBack, 0 } );
+                    Texture.vecOffset = { -Anchor.dblX, -Anchor.dblY };
+                }
+                else
+                {
+                    Texture.strName = bNull ? "NULL" : strWall.toStdString();
+                }
+
+                Textures.push_back( { i, std::move( Texture ) } );
+            }
+
+            auto Brush = Part.Brush.WithFaceTextures( Textures );
+
+            if ( !Brush )
+                return false;
+
+            Edit.Add( std::move( *Brush ) );
+        }
+
+        return Document.Commit( Edit ).has_value();
+    }
+
+    bool CMainWindow::PrepareNewRoom( CDocument &Document, MapCamera_t &Camera )
+    {
+        if ( !m_Options.bShowRoomDialog && !m_Settings.value( "Room/create", false ).toBool() )
+            return true;
+
+        QDialog Dialog( this );
+        Dialog.setWindowTitle( tr( "Default Room Properties" ) );
+        auto pLayout = new QVBoxLayout( &Dialog );
+        auto pGroups = new QHBoxLayout;
+        pLayout->addLayout( pGroups );
+        auto pSize = new QGroupBox( tr( "Room Size" ) );
+        auto pTextures = new QGroupBox( tr( "Textures" ) );
+        pGroups->addWidget( pSize );
+        pGroups->addWidget( pTextures, 1 );
+        auto pAxes = new QFormLayout( pSize );
+        auto pMaterials = new QFormLayout( pTextures );
+
+        const auto fnSize = [&]( const QString &strAxis, int nDefault )
+        {
+            auto pValue = new QSpinBox;
+            pValue->setObjectName( "Room" + strAxis );
+            pValue->setRange( strAxis == "Z" ? 74 : 34, 8160 );
+            pValue->setValue( m_Settings.value( "Room/" + strAxis, nDefault ).toInt() );
+            pValue->setToolTip( tr( "Inside dimension in map units. The minimum leaves room for a standing player. Walls are 16 units thick." ) );
+            pAxes->addRow( strAxis + ":", pValue );
+
+            return pValue;
+        };
+
+        const auto fnTexture = [&]( const QString &strName, const QString &strDefault )
+        {
+            auto pName = new QLineEdit( m_Settings.value( "Room/" + strName, strDefault ).toString() );
+            pName->setObjectName( "Room" + strName );
+            pName->setMinimumWidth( 165 );
+            pMaterials->addRow( strName + ":", pName );
+
+            return pName;
+        };
+
+        auto pX = fnSize( "X", 512 );
+        auto pY = fnSize( "Y", 512 );
+        auto pZ = fnSize( "Z", 160 );
+        auto pWall = fnTexture( "Wall", "C1A0_WX" );
+        auto pCeiling = fnTexture( "Ceiling", "C2A4E_W1" );
+        auto pFloor = fnTexture( "Floor", "C1A0_LABFLRC" );
+        auto pNull = new QCheckBox( tr( "Apply NULL to backfaces" ) );
+        pNull->setChecked( m_Settings.value( "Room/null", true ).toBool() );
+        pMaterials->addRow( pNull );
+        auto pSkip = new QCheckBox( tr( "Don't show this dialog again" ) );
+        pSkip->setToolTip( tr( "Repeat this choice on new maps. Restore the prompt in Options > General." ) );
+        pSkip->setChecked( !m_Options.bShowRoomDialog );
+        pLayout->addWidget( pSkip );
+        auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
+        auto pEmpty = pButtons->addButton( tr( "Empty map" ), QDialogButtonBox::ActionRole );
+        pLayout->addWidget( pButtons );
+        connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
+        connect( pEmpty, &QPushButton::clicked, &Dialog, [&Dialog]
+                 {
+                     Dialog.done( 2 );
+                 } );
+        const auto fnBuild = [&]
+        {
+            for ( auto pField : { pWall, pCeiling, pFloor } )
+            {
+                const auto strName = pField->text().trimmed();
+
+                if ( strName.isEmpty() || strName.toUtf8().size() > 15 || strName.contains( '"' ) || strName.contains( ' ' ) )
+                {
+                    QMessageBox::warning( &Dialog, tr( "Room texture" ), tr( "Enter a texture name of up to 15 bytes without spaces or quotes." ) );
+                    pField->setFocus();
+                    pField->selectAll();
+
+                    return;
+                }
+            }
+
+            if ( !BuildRoom( Document, pX->value(), pY->value(), pZ->value(), pWall->text().trimmed(), pCeiling->text().trimmed(), pFloor->text().trimmed(), pNull->isChecked() ) )
+            {
+                QMessageBox::warning( &Dialog, tr( "Room size" ), tr( "The room could not be built. Check its dimensions and textures." ) );
+
+                return;
+            }
+
+            Dialog.accept();
+        };
+
+        connect( pButtons, &QDialogButtonBox::accepted, &Dialog, fnBuild );
+        pX->selectAll();
+
+        if ( !m_Options.bShowRoomDialog )
+            fnBuild();
+
+        if ( Dialog.result() != QDialog::Accepted && Dialog.exec() == QDialog::Rejected )
+            return false;
+
+        const bool bCreate = Dialog.result() == QDialog::Accepted;
+        m_Settings.setValue( "Room/create", bCreate );
+        m_Options.bShowRoomDialog = !pSkip->isChecked();
+        m_Settings.setValue( "Options/showRoomDialog", m_Options.bShowRoomDialog );
+
+        if ( bCreate )
+        {
+            for ( auto pAxis : { pX, pY, pZ } )
+                m_Settings.setValue( "Room/" + pAxis->objectName().mid( 4 ), pAxis->value() );
+
+            for ( auto pField : { pWall, pCeiling, pFloor } )
+                m_Settings.setValue( "Room/" + pField->objectName().mid( 4 ), pField->text().trimmed() );
+
+            m_Settings.setValue( "Room/null", pNull->isChecked() );
+
+            const double dblEye = std::min( 64.0, pZ->value() * 0.5 );
+            Camera = { { -pX->value() * 0.4, -pY->value() * 0.4, dblEye }, { 0, 0, dblEye } };
+        }
+
+        return true;
+    }
+
     void CMainWindow::NewMap()
     {
         auto pMap = std::make_shared<OpenMap_t>();
+
+        MapCamera_t Camera{};
+
+        if ( !PrepareNewRoom( pMap->Document, Camera ) )
+            return;
+
         pMap->strTitle = QString( "Map%1" ).arg( m_iNextMap );
         InitializeMapProfile( *pMap );
 
@@ -894,6 +1103,9 @@ namespace pble
         for ( auto pWindow : Windows( pMap.get() ) )
         {
             auto pViews = pWindow->Views();
+
+            if ( !pMap->Document.Brushes().empty() )
+                pViews->ShowSavedCamera( Camera );
 
             for ( int iLoopIndex = 0; iLoopIndex < pViews->PaneCount(); ++iLoopIndex )
             {

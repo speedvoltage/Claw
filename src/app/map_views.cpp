@@ -510,6 +510,7 @@ namespace pble
         auto pLayout = new QGridLayout( Pane.pPanel );
         pLayout->setContentsMargins( 0, 0, 0, 0 );
         pLayout->setSpacing( 0 );
+        Pane.State.bShowWorldAxes = true;
         Pane.pViewport = new CBrushViewport( m_Document, Pane.State, Pane.pPanel );
         Pane.pViewport->setObjectName( QStringLiteral( "viewport%1" ).arg( iIndex ) );
         Pane.pViewport->setFocusPolicy( Qt::StrongFocus );
@@ -682,6 +683,7 @@ namespace pble
             m_Editing.ReconcileVisibility( State.HiddenBrushes );
 
         auto Updated = State;
+        Updated.bShowWorldAxes = Previous.bShowWorldAxes;
         Updated.pTerrainOverlay.reset();
         Updated.pTerrainGrid = Previous.pTerrainGrid;
         Updated.bTerrainMaskHidden = Previous.bTerrainMaskHidden;

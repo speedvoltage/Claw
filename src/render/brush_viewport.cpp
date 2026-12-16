@@ -1851,6 +1851,7 @@ namespace pble
         std::array<std::unique_ptr<QRhiGraphicsPipeline>, 3> SpritePipelines;
         std::array<std::unique_ptr<QRhiGraphicsPipeline>, 3> SolidPointPipelines;
         Stream_t GridMesh;
+        Stream_t OriginAxes;
         std::vector<Vertex_t> LastGrid;
         Stream_t EditLines;
         Stream_t Connections;
@@ -2917,6 +2918,25 @@ namespace pble
 
                 for ( const auto &pNeighbor : pTerrain->Adjoining )
                     fnDrawPatch( *pNeighbor );
+            }
+
+            if ( bCamera && m_State.bShowWorldAxes )
+            {
+                if ( !Res.OriginAxes.nCount )
+                {
+                    std::vector<Vertex_t> Axes;
+
+                    for ( Vec3 vecAxis : { Vec3{ 1, 0, 0 }, Vec3{ 0, 1, 0 }, Vec3{ 0, 0, 1 } } )
+                    {
+                        Axes.push_back( Vertex( {}, {}, vecAxis ) );
+                        Axes.push_back( Vertex( vecAxis * 96, {}, vecAxis ) );
+                    }
+
+                    Upload( *Res.pDevice, *pUpdates, Res.OriginAxes, Axes );
+                }
+
+                // Peter: Draw before vertex grips so the origin never obscures a handle.
+                SelectedEdges.push_back( { &Res.OriginAxes, Res.pOverlayBindings.get(), 0, Res.OriginAxes.nCount } );
             }
 
             if ( !bVertexCamera )
