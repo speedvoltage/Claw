@@ -6,6 +6,7 @@
 
 #include <QPainter>
 #include <QPainterPath>
+#include <QRandomGenerator>
 
 #include <algorithm>
 #include <array>
@@ -1182,6 +1183,7 @@ namespace pble
         Gesture.vecPressWorld = PointAt( View, Size, Pixel );
         Gesture.PreviousOverlay = m_Overlay;
         Gesture.PreviousPrimitiveProjection = m_PrimitiveProjection;
+        Gesture.nPreviousRockSeed = m_nRockSeed;
         Gesture.PreviousSelection = m_Selection;
         Gesture.PreviousBlockReference = m_BlockReference;
         Gesture.Modifiers = Modifiers;
@@ -1348,6 +1350,9 @@ namespace pble
 
         if ( !Gesture.bMoved && ( Pixel - Gesture.PressPixel ).manhattanLength() < 3 )
             return;
+
+        if ( !Gesture.bMoved && Gesture.Target == OverlayKind::Block && Gesture.ActionValue == Action::Draw )
+            m_nRockSeed = QRandomGenerator::global()->generate();
 
         Gesture.bMoved = true;
         auto vecStart = View.GridCoordinates( Gesture.vecPressWorld );

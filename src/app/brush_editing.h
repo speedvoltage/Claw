@@ -26,7 +26,8 @@ namespace pble
         Sphere,
         Arch,
         Torus,
-        Prefab
+        Prefab,
+        Rock
     };
     enum class SphereDetail
     {
@@ -355,6 +356,7 @@ namespace pble
             std::optional<Qt::CursorShape> ResizeCursor;
             EditOverlay_t PreviousOverlay;
             Projection PreviousPrimitiveProjection{};
+            std::uint32_t nPreviousRockSeed{};
             std::set<ObjectID_t> PreviousSelection;
             BlockReference_t PreviousBlockReference;
             bool bMoved{};
@@ -498,6 +500,7 @@ namespace pble
         bool m_bSelectionWasAdditive{};
         BlockShape m_BlockShape = BlockShape::Block;
         std::size_t m_nPrimitiveSides = 8;
+        std::uint32_t m_nRockSeed{};
         std::size_t m_nSphereSubdivisions = 2;
         std::optional<std::size_t> m_SphereFaceCount;
         std::size_t m_nSphereSides = 8;

@@ -7,6 +7,7 @@
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <random>
 #include <tuple>
 #include <utility>
 
@@ -380,6 +381,88 @@ namespace pble
         return CBrush::FromHull( Vertices, Faces );
     }
 
+    namespace
+    {
+        std::optional<CBrush> FacetedHull( Bounds_t Bounds, std::size_t nFaceCount, std::string_view strMaterial, std::optional<std::uint32_t> Seed )
+        {
+            const auto vecLo = Bounds.vecMins;
+            const auto vecHi = Bounds.vecMaxs;
+            const bool bSquareCap = nFaceCount % 2 != 0;
+            const auto nVertexCount = ( nFaceCount + 4 + std::size_t( bSquareCap ) ) / 2;
+            const double dblGoldenAngle = std::numbers::pi * ( 3 - std::sqrt( 5.0 ) );
+            std::vector<Vec3> Points( nVertexCount );
+            std::minstd_rand Random( Seed.value_or( 1 ) );
+            const auto fnJitter = [&Random]
+            {
+                return double( Random() ) / Random.max() - 0.5;
+            };
+
+            for ( int iAttempt = 0; iAttempt < 12; ++iAttempt )
+            {
+                Bounds_t Extent;
+                const double dblPhase = Seed ? fnJitter() * 2.0 * std::numbers::pi : 0.0;
+                const double dblScatter = ( iAttempt < 6 ? 1.15 : 0.6 ) / std::sqrt( double( nVertexCount ) );
+
+                for ( std::size_t iLoopIndex = 0; iLoopIndex < nVertexCount; ++iLoopIndex )
+                {
+                    const bool bCapCorner = bSquareCap && iLoopIndex < 4;
+                    const double dblLevel = bCapCorner ? 4.0 : 2.0 * iLoopIndex + 1.0;
+                    const double dblZ = iLoopIndex + 1 == nVertexCount ? -1.0 : 1.0 - dblLevel / nVertexCount;
+                    const double dblAzimuth = ( bCapCorner ? 0.5 * std::numbers::pi * iLoopIndex : dblGoldenAngle * iLoopIndex ) + iAttempt * dblGoldenAngle + dblPhase;
+                    const double dblRadial = std::sqrt( 1.0 - dblZ * dblZ );
+                    Points[iLoopIndex] = { dblRadial * std::cos( dblAzimuth ), dblRadial * std::sin( dblAzimuth ), dblZ };
+
+                    if ( Seed )
+                    {
+                        // Peter: Keep four vertices coplanar for odd face counts. Other facets are triangles.
+                        auto &Point = Points[iLoopIndex];
+                        Point.dblX += dblScatter * fnJitter();
+                        Point.dblY += dblScatter * fnJitter();
+
+                        if ( !bCapCorner )
+                            Point.dblZ += dblScatter * fnJitter();
+                    }
+
+                    if ( iLoopIndex == 0 )
+                        Extent = { Points[iLoopIndex], Points[iLoopIndex] };
+
+                    for ( auto pComponent : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+                    {
+                        Extent.vecMins.*pComponent = std::min( Extent.vecMins.*pComponent, Points[iLoopIndex].*pComponent );
+                        Extent.vecMaxs.*pComponent = std::max( Extent.vecMaxs.*pComponent, Points[iLoopIndex].*pComponent );
+                    }
+                }
+
+                for ( auto &vecPoint : Points )
+                {
+                    for ( auto pComponent : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+                        vecPoint.*pComponent = std::lerp( vecLo.*pComponent, vecHi.*pComponent,
+                                                          ( vecPoint.*pComponent - Extent.vecMins.*pComponent ) / ( Extent.vecMaxs.*pComponent - Extent.vecMins.*pComponent ) );
+
+                    vecPoint = SnapPrimitivePoint( vecPoint );
+                }
+
+                auto Brush = ConvexBrushFromPoints( Points, strMaterial );
+
+                if ( Brush && Brush->Faces().size() == nFaceCount )
+                    return Brush;
+            }
+
+            return {};
+        }
+
+    }
+
+    std::optional<CBrush> MakeRock( Bounds_t Bounds, std::size_t nFaces, std::uint32_t nSeed, std::string_view strMaterial )
+    {
+        Bounds = { SnapPrimitivePoint( Bounds.vecMins ), SnapPrimitivePoint( Bounds.vecMaxs ) };
+
+        if ( !ValidBounds( Bounds ) || nFaces < 4 || nFaces > 64 )
+            return {};
+
+        return FacetedHull( Bounds, nFaces, strMaterial, nSeed );
+    }
+
     std::optional<CBrush> MakeSphereWithFaceCount( Bounds_t Bounds, std::size_t nFaceCount, std::string_view strMaterial )
     {
         Bounds = { SnapPrimitivePoint( Bounds.vecMins ), SnapPrimitivePoint( Bounds.vecMaxs ) };
@@ -409,50 +492,7 @@ namespace pble
         if ( nFaceCount == 6 )
             return MakePrimitive( Bounds, PrimitiveKind::Block, 0, BuildAxis::Z, strMaterial );
 
-        const bool bSquareCap = nFaceCount % 2 != 0;
-        const auto nVertexCount = ( nFaceCount + 4 + std::size_t( bSquareCap ) ) / 2;
-        const double dblGoldenAngle = std::numbers::pi * ( 3 - std::sqrt( 5.0 ) );
-        std::vector<Vec3> Points( nVertexCount );
-
-        for ( int iAttempt = 0; iAttempt < 12; ++iAttempt )
-        {
-            Bounds_t Extent;
-
-            for ( std::size_t iLoopIndex = 0; iLoopIndex < nVertexCount; ++iLoopIndex )
-            {
-                const bool bCapCorner = bSquareCap && iLoopIndex < 4;
-                const double dblLevel = bCapCorner ? 4.0 : 2.0 * iLoopIndex + 1.0;
-                const double dblZ = iLoopIndex + 1 == nVertexCount ? -1.0 : 1.0 - dblLevel / nVertexCount;
-                const double dblAzimuth = ( bCapCorner ? 0.5 * std::numbers::pi * iLoopIndex : dblGoldenAngle * iLoopIndex ) + iAttempt * dblGoldenAngle;
-                const double dblRadial = std::sqrt( 1.0 - dblZ * dblZ );
-                Points[iLoopIndex] = { dblRadial * std::cos( dblAzimuth ), dblRadial * std::sin( dblAzimuth ), dblZ };
-
-                if ( iLoopIndex == 0 )
-                    Extent = { Points[iLoopIndex], Points[iLoopIndex] };
-
-                for ( auto pComponent : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-                {
-                    Extent.vecMins.*pComponent = std::min( Extent.vecMins.*pComponent, Points[iLoopIndex].*pComponent );
-                    Extent.vecMaxs.*pComponent = std::max( Extent.vecMaxs.*pComponent, Points[iLoopIndex].*pComponent );
-                }
-            }
-
-            for ( auto &vecPoint : Points )
-            {
-                for ( auto pComponent : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-                    vecPoint.*pComponent = std::lerp( vecLo.*pComponent, vecHi.*pComponent,
-                                                      ( vecPoint.*pComponent - Extent.vecMins.*pComponent ) / ( Extent.vecMaxs.*pComponent - Extent.vecMins.*pComponent ) );
-
-                vecPoint = SnapPrimitivePoint( vecPoint );
-            }
-
-            auto Brush = ConvexBrushFromPoints( Points, strMaterial );
-
-            if ( Brush && Brush->Faces().size() == nFaceCount )
-                return Brush;
-        }
-
-        return {};
+        return FacetedHull( Bounds, nFaceCount, strMaterial, std::nullopt );
     }
 
     std::optional<std::vector<CBrush>> MakeArch( Bounds_t Bounds, BuildAxis AxisValue, const ArchParameters_t &Parameters,

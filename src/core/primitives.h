@@ -3,6 +3,7 @@
 #include "geometry.h"
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -56,6 +57,7 @@ namespace pble
 
     std::optional<CBrush> MakePrimitive( Bounds_t Bounds, PrimitiveKind KindValue, std::size_t nSides, BuildAxis AxisValue,
                                          std::string_view strMaterial = {} );
+    std::optional<CBrush> MakeRock( Bounds_t Bounds, std::size_t nFaces, std::uint32_t nSeed, std::string_view strMaterial = {} );
     std::optional<CBrush> MakeSphereWithFaceCount( Bounds_t Bounds, std::size_t nFaceCount, std::string_view strMaterial = {} );
     std::optional<std::vector<CBrush>> MakeArch( Bounds_t Bounds, BuildAxis AxisValue, const ArchParameters_t &Parameters,
                                                  std::string_view strMaterial = {} );

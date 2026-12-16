@@ -469,6 +469,7 @@ namespace pble
             m_pObjectTypes->addItem( "sphere", int( BlockShape::Sphere ) );
             m_pObjectTypes->addItem( "arch", int( BlockShape::Arch ) );
             m_pObjectTypes->addItem( "torus", int( BlockShape::Torus ) );
+            m_pObjectTypes->addItem( "rock", int( BlockShape::Rock ) );
             m_pObjectTypes->setCurrentIndex( m_pObjectTypes->findData( int( pMap->Editing.GetBlockShape() ) ) );
 
             return;

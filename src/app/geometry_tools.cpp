@@ -108,12 +108,15 @@ namespace pble
 
         m_BlockShape = Shape;
 
+        if ( Shape == BlockShape::Rock && m_nPrimitiveSides < 4 )
+            m_nPrimitiveSides = 4;
+
         emit changed();
     }
 
     void BrushEditing::SetPrimitiveSides( std::size_t nSides )
     {
-        nSides = std::clamp<std::size_t>( nSides, 3, 64 );
+        nSides = std::clamp<std::size_t>( nSides, m_BlockShape == BlockShape::Rock ? 4 : 3, 64 );
 
         if ( m_nPrimitiveSides == nSides )
             return;
@@ -218,6 +221,15 @@ namespace pble
 
             ResultValue = std::move( *Parts );
         }
+        else if ( m_BlockShape == BlockShape::Rock )
+        {
+            auto Rock = MakeRock( Bounds, m_nPrimitiveSides, m_nRockSeed, m_strCurrentTexture );
+
+            if ( !Rock )
+                return {};
+
+            ResultValue.push_back( std::move( *Rock ) );
+        }
         else
         {
             constexpr std::array KINDS{ PrimitiveKind::Block, PrimitiveKind::Wedge, PrimitiveKind::Cylinder, PrimitiveKind::Spike, PrimitiveKind::Sphere };
@@ -238,7 +250,7 @@ namespace pble
             ResultValue.push_back( std::move( *Brush ) );
         }
 
-        if ( m_BlockShape != BlockShape::Block && m_BlockShape != BlockShape::Sphere && m_BlockShape != BlockShape::Torus )
+        if ( m_BlockShape == BlockShape::Cylinder || m_BlockShape == BlockShape::Spike || m_BlockShape == BlockShape::Wedge || m_BlockShape == BlockShape::Arch )
             for ( auto &Brush : ResultValue )
             {
                 auto Snapped = SnapPrimitiveVertices( Brush );
@@ -1569,6 +1581,7 @@ namespace pble
         {
             m_Overlay = std::move( m_Gesture->PreviousOverlay );
             m_PrimitiveProjection = m_Gesture->PreviousPrimitiveProjection;
+            m_nRockSeed = m_Gesture->nPreviousRockSeed;
             m_BlockReference = m_Gesture->PreviousBlockReference;
             m_Gesture.reset();
 

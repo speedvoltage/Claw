@@ -558,7 +558,7 @@ namespace pble
         const auto Shape = bBuilding ? pMap->Editing.GetBlockShape() : BlockShape::Block;
         const bool bSphere = Shape == BlockShape::Sphere;
         const auto Detail = bSphere ? pMap->Editing.GetSphereDetail() : SphereDetail::Sides;
-        const bool bShowSides = Shape == BlockShape::Cylinder || Shape == BlockShape::Spike || bSphere;
+        const bool bShowSides = Shape == BlockShape::Cylinder || Shape == BlockShape::Spike || Shape == BlockShape::Rock || bSphere;
         m_pObjectForm->setRowVisible( m_pSphereCountMode, bSphere );
 
         if ( bSphere )
@@ -583,11 +583,14 @@ namespace pble
             }
             else
             {
-                m_pPrimitiveSides->setRange( bSphere ? 1 : 3, bSphere ? 4 : 64 );
+                const int nMinimum = Shape == BlockShape::Rock ? 4 : 3;
+                m_pPrimitiveSides->setRange( bSphere ? 1 : nMinimum, bSphere ? 4 : 64 );
                 m_pPrimitiveSides->setValue( int( bSphere ? pMap->Editing.SphereSubdivisions() : pMap->Editing.PrimitiveSides() ) );
             }
 
-            m_pPrimitiveSides->setAccessibleName( bSphere ? m_pSphereCountMode->currentText() : tr( "Sides" ) );
+            const auto strLabel = Shape == BlockShape::Rock ? tr( "Faces" ) : tr( "Sides" );
+            static_cast<QLabel *>( m_pObjectForm->labelForField( m_pPrimitiveSides ) )->setText( strLabel );
+            m_pPrimitiveSides->setAccessibleName( bSphere ? m_pSphereCountMode->currentText() : strLabel );
         }
 
         m_pObjectForm->setRowVisible( m_pPrimitiveSides, bShowSides );
