@@ -12,6 +12,7 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QMenu>
+#include <QPointer>
 #include <QSpinBox>
 #include <QStatusBar>
 
@@ -81,9 +82,66 @@ namespace pble
     void CMainWindow::RunEntityReport( CMapWindow &Window )
     {
         const auto pMap = Window.Map();
-        const auto ActionValue = ShowEntityReport( *this, pMap->Document, pMap->Hidden, pMap->HiddenPoints );
+        const QPointer<CMapWindow> pWindow = &Window;
+        const auto Version = pMap->Document.Version();
+        const auto fnCurrent = [&]
+        {
+            return pWindow && CurrentMapWindow() == pWindow && pWindow->Map() == pMap && pMap->Document.Version() == Version;
+        };
 
-        if ( !ActionValue || Windows( pMap.get() ).isEmpty() )
+        std::set<ObjectID_t> Solids;
+        std::set<EntityId> Points;
+        const auto fnResolve = [&]( const std::vector<EntityId> &IDs )
+        {
+            Solids.clear();
+            Points.clear();
+
+            for ( const auto ID : IDs )
+            {
+                const auto pEntity = pMap->Document.FindEntity( ID );
+
+                if ( !pEntity )
+                    return false;
+
+                if ( pEntity->IsPoint() )
+                    Points.insert( ID );
+                else
+                    for ( const auto &Solid : pEntity->Solids )
+                        Solids.insert( std::get<ObjectID_t>( Solid.Geometry ) );
+            }
+
+            return true;
+        };
+
+        const auto fnQuickHide = [&]( const std::vector<EntityId> &IDs, bool bHide )
+        {
+            if ( !fnCurrent() || !fnResolve( IDs ) )
+                return false;
+
+            if ( bHide )
+            {
+                pMap->QuickHidden.insert( Solids.begin(), Solids.end() );
+                pMap->QuickHiddenPoints.insert( Points.begin(), Points.end() );
+            }
+            else
+            {
+                for ( const auto ID : Solids )
+                    pMap->QuickHidden.erase( ID );
+
+                for ( const auto ID : Points )
+                    pMap->QuickHiddenPoints.erase( ID );
+            }
+
+            SetVisibility( *pMap );
+            UpdatePointEntities( *pMap );
+            UpdateActions();
+
+            return true;
+        };
+
+        const auto ActionValue = ShowEntityReport( *this, pMap->Document, pMap->Hidden, pMap->HiddenPoints, fnQuickHide, &pMap->Annotations );
+
+        if ( !ActionValue || !fnCurrent() || !fnResolve( ActionValue->Entities ) )
             return;
 
         if ( ActionValue->Command == EntityReportCommand::Delete )
@@ -100,21 +158,6 @@ namespace pble
                 EditEntityByID( Window, ActionValue->Entities.front() );
 
             return;
-        }
-
-        std::set<ObjectID_t> Solids;
-        std::set<EntityId> Points;
-
-        for ( const auto ID : ActionValue->Entities )
-        {
-            if ( const auto *pEntity = pMap->Document.FindEntity( ID ) )
-            {
-                if ( pEntity->IsPoint() )
-                    Points.insert( ID );
-                else
-                    for ( const auto &Solid : pEntity->Solids )
-                        Solids.insert( std::get<ObjectID_t>( Solid.Geometry ) );
-            }
         }
 
         SetMapSelection( *pMap, std::move( Solids ), std::move( Points ), true );

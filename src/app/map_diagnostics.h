@@ -17,6 +17,7 @@ class QWidget;
 namespace pble
 {
     struct FGDCatalog_t;
+    struct MapAnnotations_t;
     class CTextureCatalog;
 
     enum class EntityReportType
@@ -72,9 +73,11 @@ namespace pble
     };
 
     EntityReportResults_t ReportEntities( const CDocument &Document, const std::set<ObjectID_t> &HiddenBrushes,
-                                          const std::set<EntityId> &HiddenPoints, const EntityReportFilter_t &Filter );
+                                          const std::set<EntityId> &HiddenPoints, const EntityReportFilter_t &Filter, const MapAnnotations_t *pAnnotations = nullptr );
     std::optional<EntityReportAction_t> ShowEntityReport( QWidget &Parent, const CDocument &Document,
-                                                          const std::set<ObjectID_t> &HiddenBrushes, const std::set<EntityId> &HiddenPoints );
+                                                          const std::set<ObjectID_t> &HiddenBrushes, const std::set<EntityId> &HiddenPoints,
+                                                          const std::function<bool( const std::vector<EntityId> &, bool )> &fnQuickHide = {},
+                                                          const MapAnnotations_t *pAnnotations = nullptr );
 
     enum class MapIssueKind
     {

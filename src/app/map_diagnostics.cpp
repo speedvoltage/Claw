@@ -1,5 +1,6 @@
 #include "entity_class_search.h"
 #include "map_diagnostics.h"
+#include "map_annotations.h"
 
 #include "assets/fgd.h"
 #include "core/entity_editing.h"
@@ -360,7 +361,7 @@ namespace pble
     }
 
     EntityReportResults_t ReportEntities( const CDocument &Document, const std::set<ObjectID_t> &HiddenBrushes,
-                                          const std::set<EntityId> &HiddenPoints, const EntityReportFilter_t &Filter )
+                                          const std::set<EntityId> &HiddenPoints, const EntityReportFilter_t &Filter, const MapAnnotations_t *pAnnotations )
     {
         EntityReportResults_t Results;
         Results.Rows.reserve( std::min( ROW_LIMIT, Document.Entities().size() ) );
@@ -377,7 +378,7 @@ namespace pble
             if ( Filter.Type != EntityReportType::Any && Filter.Type != Type )
                 continue;
 
-            const auto bHidden = IsHidden( Document, *pEntity, HiddenBrushes, HiddenPoints );
+            const auto bHidden = ( pAnnotations && pEntity->IsPoint() && !pAnnotations->ShowsPoint( *pEntity ) ) || IsHidden( Document, *pEntity, HiddenBrushes, HiddenPoints );
 
             if ( ( Filter.Visibility == EntityReportVisibility::Visible && bHidden ) ||
                  ( Filter.Visibility == EntityReportVisibility::Hidden && !bHidden ) )
@@ -589,7 +590,9 @@ namespace pble
     }
 
     std::optional<EntityReportAction_t> ShowEntityReport( QWidget &Parent, const CDocument &Document,
-                                                          const std::set<ObjectID_t> &HiddenBrushes, const std::set<EntityId> &HiddenPoints )
+                                                          const std::set<ObjectID_t> &HiddenBrushes, const std::set<EntityId> &HiddenPoints,
+                                                          const std::function<bool( const std::vector<EntityId> &, bool )> &fnQuickHide,
+                                                          const MapAnnotations_t *pAnnotations )
     {
         QDialog Dialog( &Parent );
         Dialog.setObjectName( "EntityReport" );
@@ -666,6 +669,11 @@ namespace pble
         auto pMark = AddAction( *pButtons, QObject::tr( "Mark" ), "EntityReportMark" );
         auto pCenter = AddAction( *pButtons, QObject::tr( "Center" ), "EntityReportCenter" );
         auto pProperties = AddAction( *pButtons, QObject::tr( "Properties…" ), "EntityReportProperties" );
+        auto pHide = AddAction( *pButtons, QObject::tr( "Hide" ), "EntityReportHide" );
+        auto pRestore = AddAction( *pButtons, QObject::tr( "Restore" ), "EntityReportRestore" );
+        pHide->setVisible( bool( fnQuickHide ) );
+        pRestore->setVisible( bool( fnQuickHide ) );
+        pRestore->setToolTip( QObject::tr( "Remove temporary hides only. VisGroups, filters and the cordon still apply." ) );
         auto pRemove = AddAction( *pButtons, QObject::tr( "Delete" ), "EntityReportDelete" );
         pLayout->addWidget( pButtons );
         QObject::connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
@@ -681,6 +689,8 @@ namespace pble
             pMark->setEnabled( nCount > 0 );
             pCenter->setEnabled( nCount > 0 );
             pProperties->setEnabled( nCount == 1 );
+            pHide->setEnabled( nCount > 0 );
+            pRestore->setEnabled( nCount > 0 );
             pRemove->setEnabled( nCount > 0 );
         };
 
@@ -731,7 +741,7 @@ namespace pble
             const EntityReportFilter_t Filter{ static_cast<EntityReportType>( pType->currentIndex() ),
                                                static_cast<EntityReportVisibility>( pVisibility->currentIndex() ), pClassName->text(), pKey->text(),
                                                pValue->text(), pExact->isChecked() };
-            Matches = ReportEntities( Document, HiddenBrushes, HiddenPoints, Filter );
+            Matches = ReportEntities( Document, HiddenBrushes, HiddenPoints, Filter, pAnnotations );
             pTable->clearSelection();
             pTable->setRowCount( static_cast<int>( Matches.Rows.size() ) );
 
@@ -751,6 +761,43 @@ namespace pble
             fnUpdateButtons();
         };
 
+        const auto fnVisibility = [&]( bool bHide )
+        {
+            if ( !fnQuickHide || TypingDelay.isActive() )
+                return;
+
+            std::vector<EntityId> IDs;
+
+            for ( const auto &Index : pTable->selectionModel()->selectedRows() )
+                IDs.push_back( Matches.Rows[static_cast<std::size_t>( Index.row() )].ID );
+
+            if ( !fnQuickHide( IDs, bHide ) )
+            {
+                Dialog.reject();
+                return;
+            }
+
+            fnRefresh();
+            const std::set<EntityId> Selected( IDs.begin(), IDs.end() );
+
+            for ( int iRow = 0; iRow < pTable->rowCount(); ++iRow )
+            {
+                if ( Selected.contains( Matches.Rows[static_cast<std::size_t>( iRow )].ID ) )
+                    pTable->selectionModel()->select( pTable->model()->index( iRow, 0 ), QItemSelectionModel::Select | QItemSelectionModel::Rows );
+            }
+
+            if ( !bHide )
+                pSummary->setText( pSummary->text() + " - " + pRestore->toolTip() );
+        };
+
+        QObject::connect( pHide, &QPushButton::clicked, &Dialog, [&]
+                          {
+                              fnVisibility( true );
+                          } );
+        QObject::connect( pRestore, &QPushButton::clicked, &Dialog, [&]
+                          {
+                              fnVisibility( false );
+                          } );
         QObject::connect( &TypingDelay, &QTimer::timeout, &Dialog, fnRefresh );
 
         for ( auto pField : { pClassName, pKey, pValue } )
