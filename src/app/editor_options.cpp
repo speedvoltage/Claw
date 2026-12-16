@@ -48,7 +48,7 @@ namespace pble
 {
     namespace
     {
-        constexpr std::array NEW_MAP_GRID_SIZES{ 4, 8, 16, 32, 64, 128, 256 };
+        constexpr std::array NEW_MAP_GRID_SIZES{ 1, 2, 4, 8, 16, 32, 64, 128, 256 };
 
         class CDarkEditorStyle final : public QProxyStyle
         {
@@ -397,6 +397,8 @@ namespace pble
         if ( !Views.CameraColor.isValid() )
             Views.CameraColor = ViewPreferences_t{}.CameraColor;
 
+        const int nExtent = Settings.value( "gridExtent", 4096 ).toInt();
+        Views.nGridExtent = nExtent > 0 ? nExtent : 4096;
         Views.bShowModels2D = Settings.value( "showModels2D", true ).toBool();
 
         Views.bTransparentToolTextures = Settings.value( "transparentToolTextures", Views.bTransparentToolTextures ).toBool();
@@ -472,6 +474,7 @@ namespace pble
         Settings.setValue( "showUV", Views.bShowUV );
         Settings.setValue( "vertexUVLock", Views.bVertexUVLock );
         Settings.setValue( "cameraBackground", Views.CameraColor.name() );
+        Settings.setValue( "gridExtent", Views.nGridExtent );
         Settings.setValue( "showModels2D", Views.bShowModels2D );
 
         Settings.setValue( "transparentToolTextures", Views.bTransparentToolTextures );
@@ -737,6 +740,16 @@ namespace pble
             }
         }
 
+        auto pExtent = new IntegerField;
+        pExtent->setObjectName( "GridExtent" );
+        pExtent->setRange( 1, std::numeric_limits<int>::max() );
+        pExtent->setValue( Views.nGridExtent );
+        pExtent->setToolTip( "Display only. Your game and compiler determine map limits." );
+        QObject::connect( pExtent, &QSpinBox::valueChanged, pExtent, [this]( int nExtent )
+                          {
+                              Views.nGridExtent = nExtent;
+                          } );
+        pGrid->addRow( "Grid extent", pExtent );
         pPlanar->addStretch();
 
         auto pCamera = fnPage( "3D Views", "The back clipping plane sets the camera’s drawing distance. Texture filtering "
@@ -752,6 +765,7 @@ namespace pble
         pBackground->setAccessibleName( "Camera background" );
         pBackground->setToolTip( "Choose the 3D camera background colour" );
         pBackground->setSizePolicy( QSizePolicy::Expanding, QSizePolicy::Fixed );
+        pBackground->setMinimumHeight( pExtent->sizeHint().height() );
 
         const auto fnUpdateSwatch = [this, pBackground]
         {

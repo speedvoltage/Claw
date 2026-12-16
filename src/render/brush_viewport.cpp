@@ -1761,13 +1761,13 @@ namespace pble
 
         std::vector<Vertex_t> GridVertices( const ViewState_t &State )
         {
-            constexpr float HALF_EXTENT = 4096;
+            const float flHalfExtent = float( State.Preferences.nGridExtent );
             const auto vecRight = State.RightAxis();
             const auto vecUp = State.UpAxis();
             const auto fnCorner = [&]( int iX, int iY )
             {
                 const auto vecAnchor = State.OrthoWorkplane ? State.OrthoWorkplane->vecOffset : Vec3{};
-                const auto vecPoint = ( vecRight * iX + vecUp * iY ) * HALF_EXTENT + QVector3D( float( vecAnchor.dblX ), float( vecAnchor.dblY ), float( vecAnchor.dblZ ) );
+                const auto vecPoint = ( vecRight * iX + vecUp * iY ) * flHalfExtent + QVector3D( float( vecAnchor.dblX ), float( vecAnchor.dblY ), float( vecAnchor.dblZ ) );
 
                 return Vertex( { vecPoint.x(), vecPoint.y(), vecPoint.z() }, {}, {} );
             };
