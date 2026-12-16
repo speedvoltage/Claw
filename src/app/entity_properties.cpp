@@ -20,6 +20,7 @@
 #include <QAbstractTableModel>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QCompleter>
 #include <QStringListModel>
@@ -36,6 +37,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMouseEvent>
+#include <QPlainTextEdit>
 #include <QPainter>
 #include <QPointer>
 #include <QPersistentModelIndex>
@@ -47,6 +49,9 @@
 #include <QStyledItemDelegate>
 #include <QTabWidget>
 #include <QTableView>
+#include <QToolButton>
+#include <QTreeWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -497,6 +502,25 @@ namespace pble
             std::map<std::string, std::string, std::less<>> m_Changes;
         };
 
+        class CPropertyGridDelegate final : public QStyledItemDelegate
+        {
+        public:
+            using QStyledItemDelegate::QStyledItemDelegate;
+
+            void paint( QPainter *pPainter, const QStyleOptionViewItem &Option, const QModelIndex &Index ) const override
+            {
+                QStyledItemDelegate::paint( pPainter, Option, Index );
+
+                auto Color = Option.palette.color( QPalette::Text );
+                Color.setAlpha( 46 );
+                pPainter->save();
+                pPainter->setPen( Color );
+                pPainter->drawLine( Option.rect.bottomLeft(), Option.rect.bottomRight() );
+                pPainter->drawLine( Option.rect.topRight(), Option.rect.bottomRight() );
+                pPainter->restore();
+            }
+        };
+
         class CRawPropertyEditor final : public QStyledItemDelegate
         {
         public:
@@ -649,12 +673,15 @@ namespace pble
                 : CObjectPropertiesInspector( Parent, Target.Document, { Target.Entities.begin(), Target.Entities.end() } ),
                   m_Original( std::move( Entity ) ), m_Target( Target ), m_Version( Target.Document.Version() ),
                   m_pCatalog( std::move( pCatalog ) ), m_pDefinition( m_pCatalog ? m_pCatalog->Find( m_Original.strClassName ) : nullptr ),
-                  m_Profile( pProfile ? std::optional{ *pProfile } : std::nullopt ), m_bWorld( Target.Entities.empty() ),
+                  m_Profile( pProfile ? std::optional{ *pProfile } : std::nullopt ), m_bWorld( Target.Entities.empty() ), m_bModern( Target.bModern && !m_bWorld ),
                   m_Shared( std::move( Shared ) ), m_Brush( pBrush ? std::optional{ *pBrush } : std::nullopt ), m_Audition( this )
             {
                 setObjectName( "EntityProperties" );
                 setWindowTitle( m_bWorld ? tr( "Map Properties" ) : tr( "Entity Properties" ) );
-                resize( 820, 530 );
+                resize( m_bModern ? QSize( 680, 500 ) : QSize( 820, 530 ) );
+
+                if ( m_bModern && !Parent.isVisible() && dynamic_cast<CObjectInspectorHost *>( &Parent ) )
+                    Parent.resize( size() );
 
                 auto pLayout = new QVBoxLayout( this );
                 m_pTabs = new QTabWidget;
@@ -1394,6 +1421,211 @@ namespace pble
                 return Replacement;
             }
 
+            QVBoxLayout *AddModernProperties( QVBoxLayout &Page, QHBoxLayout &Fields )
+            {
+                auto pKeyRow = new QHBoxLayout;
+                auto pKeys = new QLabel( tr( "Keyvalues:" ) );
+                pKeyRow->addWidget( pKeys );
+
+                m_pCopy = new QToolButton;
+                m_pCopy->setText( tr( "Copy" ) );
+                m_pCopy->setObjectName( "EntityCopyValue" );
+                m_pCopy->setToolTip( tr( "Copy the selected property's value" ) );
+                pKeyRow->addWidget( m_pCopy );
+
+                m_pPaste = new QToolButton;
+                m_pPaste->setText( tr( "Paste" ) );
+                m_pPaste->setObjectName( "EntityPasteValue" );
+                m_pPaste->setToolTip( tr( "Paste a value into the selected property" ) );
+                pKeyRow->addWidget( m_pPaste );
+                pKeyRow->addStretch();
+                Page.addLayout( pKeyRow );
+
+                connect( m_pCopy, &QToolButton::clicked, this, [this]
+                         {
+                             if ( const auto pField = SelectedField() )
+                             {
+                                 QApplication::clipboard()->setText( DisplayedFieldValue( *pField, ReferenceKey( pField->strKey ) ) );
+                             }
+                         } );
+
+                connect( m_pPaste, &QToolButton::clicked, this, [this]
+                         {
+                             const auto pField = SelectedField();
+                             const auto strValue = QApplication::clipboard()->text();
+
+                             if ( !pField || strValue.isNull() )
+                                 return;
+
+                             if ( std::any_of( strValue.cbegin(), strValue.cend(), []( QChar Ch )
+                                               {
+                                                   return ( Ch.unicode() < 32 && Ch != '\t' ) || Ch.unicode() == 127 || Ch == '"';
+                                               } ) )
+                             {
+                                 ShowError( tr( "Paste a single property value without quotation marks." ) );
+                                 return;
+                             }
+
+                             Write( pField->strKey, strValue.toStdString() );
+                         } );
+
+                m_pFieldTable = new QTreeWidget;
+                m_pFieldTable->setObjectName( "EntityDefinedFields" );
+                m_pFieldTable->setAccessibleName( tr( "Class-defined fields" ) );
+                m_pFieldTable->setHeaderLabels( { tr( "Property Name" ), tr( "Value" ) } );
+                m_pFieldTable->setRootIsDecorated( false );
+                m_pFieldTable->setUniformRowHeights( true );
+                m_pFieldTable->setItemDelegate( new CPropertyGridDelegate( m_pFieldTable ) );
+                m_pFieldTable->setColumnWidth( 0, 196 );
+                m_pFieldTable->setIconSize( QSize( 36, 12 ) );
+                m_pFieldTable->header()->setSectionsMovable( false );
+                pKeys->setBuddy( m_pFieldTable );
+                Fields.setContentsMargins( 0, 0, 0, 0 );
+                Fields.addWidget( m_pFieldTable );
+
+                auto pColumns = new QHBoxLayout;
+                pColumns->addWidget( m_pPropertyPages, 3 );
+                auto pDetails = new QVBoxLayout;
+                pColumns->addLayout( pDetails, 2 );
+                Page.addLayout( pColumns, 1 );
+
+                m_pFieldEditor = new QWidget;
+                auto pEditor = new QVBoxLayout( m_pFieldEditor );
+                pEditor->setContentsMargins( 0, 0, 0, 0 );
+                pDetails->addWidget( m_pFieldEditor );
+
+                m_pHelp = new QPlainTextEdit;
+                m_pHelp->setObjectName( "EntityFieldHelp" );
+                m_pHelp->setReadOnly( true );
+                m_pHelp->setAccessibleName( tr( "Help" ) );
+                pDetails->addWidget( new QLabel( tr( "Help" ) ) );
+                pDetails->addWidget( m_pHelp, 3 );
+
+                return pEditor;
+            }
+
+            QString ClassHelp() const
+            {
+                if ( !m_bDefinitionActive )
+                    return tr( "No class definition is available. Use the raw keyvalues to edit this entity." );
+
+                QStringList Lines;
+
+                if ( !m_pDefinition->strTitle.empty() )
+                    Lines.append( Text( m_pDefinition->strTitle ) );
+
+                if ( !m_pDefinition->strDescription.empty() )
+                    Lines.append( Text( m_pDefinition->strDescription ) );
+
+                return Lines.isEmpty() ? tr( "No help is defined for this class." ) : Lines.join( "\n\n" );
+            }
+
+            int CurrentFieldRow() const
+            {
+                return m_bModern ? m_pFieldTable->currentIndex().row() : m_pFields->currentRow();
+            }
+
+            void AddFieldRow( const QString &strLabel )
+            {
+                if ( m_bModern )
+                    new QTreeWidgetItem( m_pFieldTable, { strLabel } );
+                else
+                    m_pFields->addItem( strLabel );
+            }
+
+            void RefreshFieldHelp( const FGDProperty_t *pField, bool bSchedule )
+            {
+                const bool bSmart = m_pSmart->isChecked();
+                m_pFieldEditor->setVisible( bSmart );
+                m_pCopy->setVisible( bSmart );
+                m_pPaste->setVisible( bSmart );
+                m_pCopy->setEnabled( pField && !m_pModel->IsMixed( ReferenceKey( pField->strKey ) ) );
+                m_pPaste->setEnabled( pField && ( !m_Shared || SharedEntityKeyEditable( pField->strKey ) ) );
+
+                QStringList Lines;
+
+                if ( bSmart && pField )
+                {
+                    Lines.append( tr( "%1 (%2)" ).arg( Text( pField->strKey ), Text( pField->strType ) ) );
+
+                    if ( !pField->strDescription.empty() )
+                        Lines.append( Text( pField->strDescription ) );
+
+                    if ( pField->DefaultValue )
+                        Lines.append( tr( "Default value - %1" ).arg( Text( *pField->DefaultValue ) ) );
+                }
+                else if ( bSmart && bSchedule )
+                {
+                    Lines.append( tr( "Add each target and the delay in seconds before it fires." ) );
+                }
+                else
+                {
+                    Lines.append( ClassHelp() );
+                }
+
+                const auto strHelp = Lines.join( "\n\n" );
+
+                if ( m_pHelp->toPlainText() != strHelp )
+                    m_pHelp->setPlainText( strHelp );
+            }
+
+            void RefreshModernValues()
+            {
+                for ( int iRow = 0; iRow < int( m_Defined.size() ); ++iRow )
+                {
+                    auto pRow = m_pFieldTable->topLevelItem( iRow );
+                    const auto &Field = *m_Defined[iRow];
+                    const auto strKey = ReferenceKey( Field.strKey );
+                    const bool bMixed = m_pModel->IsMixed( strKey );
+                    const auto strValue = DisplayedFieldValue( Field, strKey );
+                    const auto strDefault = Field.DefaultValue ? Text( *Field.DefaultValue ) : QString{};
+                    const bool bChanged = !bMixed && strValue != strDefault;
+                    const QBrush Background = bChanged ? QBrush( QColor( 55, 110, 255, 34 ) ) : QBrush{};
+                    pRow->setBackground( 0, Background );
+                    pRow->setBackground( 1, Background );
+                    pRow->setToolTip( 0, Text( Field.strKey ) );
+
+                    if ( bMixed )
+                    {
+                        pRow->setText( 1, tr( "Multiple values" ) );
+                        pRow->setIcon( 1, {} );
+                        pRow->setToolTip( 1, {} );
+                        continue;
+                    }
+
+                    auto strLabel = strValue;
+
+                    for ( const auto &Choice : Field.Choices )
+                    {
+                        if ( Text( Choice.strValue ) == strValue )
+                        {
+                            strLabel = Text( Choice.strLabel );
+                            break;
+                        }
+                    }
+
+                    pRow->setText( 1, strLabel );
+                    pRow->setToolTip( 1, strValue );
+
+                    if ( IsEntityColor( Field ) )
+                    {
+                        if ( strValue.isEmpty() )
+                        {
+                            pRow->setIcon( 1, {} );
+                            continue;
+                        }
+
+                        QPixmap Swatch( m_pFieldTable->iconSize() );
+                        Swatch.fill( FieldColor( Field, strValue ) );
+                        QPainter Painter( &Swatch );
+                        Painter.setPen( m_pFieldTable->palette().color( QPalette::Text ) );
+                        Painter.drawRect( Swatch.rect().adjusted( 0, 0, -1, -1 ) );
+                        Painter.end();
+                        pRow->setIcon( 1, Swatch );
+                    }
+                }
+            }
+
             void AddPropertiesTab()
             {
                 auto pPage = new QWidget;
@@ -1449,15 +1681,32 @@ namespace pble
                 m_pClass->setObjectName( "EntityClass" );
                 m_pClass->setReadOnly( m_bWorld || m_Shared );
 
-                auto pClassLabel = new QLabel( tr( "Class" ) );
+                auto pClassLabel = new QLabel( m_bModern ? tr( "Class:" ) : tr( "Class" ) );
                 pClassLabel->setBuddy( m_pClass );
                 pHeading->addWidget( pClassLabel, 0, 0 );
                 pHeading->addWidget( pClassControl, 1, 0 );
-                pHeading->setColumnStretch( 0, 1 );
+                pHeading->setColumnStretch( m_bModern ? 1 : 0, 1 );
 
-                m_pSmart = new QCheckBox( tr( "SmartEdit" ) );
+                if ( m_bModern )
+                {
+                    pClassControl->setFixedWidth( 196 );
+                    auto pSwitch = new QPushButton( tr( "SmartEdit" ) );
+                    pSwitch->setCheckable( true );
+                    pSwitch->setAutoDefault( false );
+                    m_pSmart = pSwitch;
+
+                    auto pTools = new QHBoxLayout;
+                    pTools->addStretch();
+                    pTools->addWidget( pSwitch );
+                    pHeading->addLayout( pTools, 1, 1 );
+                }
+                else
+                {
+                    m_pSmart = new QCheckBox( tr( "SmartEdit" ) );
+                    pHeading->addWidget( m_pSmart, 1, 1 );
+                }
+
                 m_pSmart->setObjectName( "EntitySmartEdit" );
-                pHeading->addWidget( m_pSmart, 1, 1 );
 
                 if ( !m_Shared )
                     AddAngleControls( *pHeading );
@@ -1465,21 +1714,31 @@ namespace pble
                 pLayout->addLayout( pHeading );
 
                 m_pPropertyPages = new QStackedWidget;
-                pLayout->addWidget( m_pPropertyPages, 1 );
                 m_pTabs->addTab( pPage, tr( "Class Info" ) );
 
                 auto pDefined = new QWidget;
                 auto pDefinedLayout = new QHBoxLayout( pDefined );
-                m_pFields = new QListWidget;
-                m_pFields->setObjectName( "EntityDefinedFields" );
-                m_pFields->setAccessibleName( tr( "Class-defined fields" ) );
-                pDefinedLayout->addWidget( m_pFields, 1 );
+                QVBoxLayout *pValueLayout{};
 
-                auto pValueLayout = new QVBoxLayout;
-                m_pDescription = new QLabel;
-                m_pDescription->setTextFormat( Qt::PlainText );
-                m_pDescription->setWordWrap( true );
-                pValueLayout->addWidget( m_pDescription );
+                if ( m_bModern )
+                {
+                    pValueLayout = AddModernProperties( *pLayout, *pDefinedLayout );
+                }
+                else
+                {
+                    pLayout->addWidget( m_pPropertyPages, 1 );
+                    m_pFields = new QListWidget;
+                    m_pFields->setObjectName( "EntityDefinedFields" );
+                    m_pFields->setAccessibleName( tr( "Class-defined fields" ) );
+                    pDefinedLayout->addWidget( m_pFields, 1 );
+
+                    pValueLayout = new QVBoxLayout;
+                    pDefinedLayout->addLayout( pValueLayout, 2 );
+                    m_pDescription = new QLabel;
+                    m_pDescription->setTextFormat( Qt::PlainText );
+                    m_pDescription->setWordWrap( true );
+                    pValueLayout->addWidget( m_pDescription );
+                }
 
                 auto pValueRow = new QHBoxLayout;
                 m_pValuePages = new QStackedWidget;
@@ -1532,13 +1791,18 @@ namespace pble
                 m_pBrowse = new QPushButton( tr( "Browse…" ) );
                 m_pBrowse->setObjectName( "EntityBrowseAsset" );
                 m_pBrowse->setAutoDefault( false );
-                pValueRow->addWidget( m_pBrowse );
 
-                m_pColorButton = new QPushButton( tr( "Choose color…" ) );
+                m_pColorButton = new QPushButton( m_bModern ? tr( "Pick color" ) : tr( "Choose color…" ) );
                 m_pColorButton->setObjectName( "EntityChooseColor" );
                 m_pColorButton->setAutoDefault( false );
                 m_pColorButton->hide();
-                pValueRow->addWidget( m_pColorButton );
+
+                if ( !m_bModern )
+                {
+                    pValueRow->addWidget( m_pBrowse );
+                    pValueRow->addWidget( m_pColorButton );
+                }
+
                 connect( m_pColorButton, &QPushButton::clicked, this, [this]
                          {
                              if ( const auto *pField = SelectedField() )
@@ -1546,6 +1810,13 @@ namespace pble
                          } );
 
                 pValueLayout->addLayout( pValueRow );
+
+                if ( m_bModern )
+                {
+                    pValueLayout->addWidget( m_pBrowse, 0, Qt::AlignLeft );
+                    pValueLayout->addWidget( m_pColorButton, 0, Qt::AlignLeft );
+                }
+
                 m_pInlineSound = new QVBoxLayout;
                 pValueLayout->addLayout( m_pInlineSound );
 
@@ -1662,17 +1933,24 @@ namespace pble
                 m_pSoundStatus->setWordWrap( true );
                 pSoundRow->addWidget( m_pSoundStatus, 1 );
 
-                m_pDefault = new QLabel;
-                m_pDefault->setObjectName( "EntityFieldDefault" );
-                m_pDefault->setTextFormat( Qt::PlainText );
-                m_pDefault->setWordWrap( true );
-                pValueLayout->addWidget( m_pDefault );
-                pValueLayout->addStretch();
-                pDefinedLayout->addLayout( pValueLayout, 2 );
+                if ( !m_bModern )
+                {
+                    m_pDefault = new QLabel;
+                    m_pDefault->setObjectName( "EntityFieldDefault" );
+                    m_pDefault->setTextFormat( Qt::PlainText );
+                    m_pDefault->setWordWrap( true );
+                    pValueLayout->addWidget( m_pDefault );
+                    pValueLayout->addStretch();
+                }
+
                 m_pPropertyPages->addWidget( pDefined );
 
                 auto pRaw = new QWidget;
                 auto pRawLayout = new QVBoxLayout( pRaw );
+
+                if ( m_bModern )
+                    pRawLayout->setContentsMargins( 0, 0, 0, 0 );
+
                 m_pKeys = new QTableView;
                 m_pKeys->setObjectName( "EntityKeys" );
                 m_pKeys->setModel( m_pModel );
@@ -1721,19 +1999,53 @@ namespace pble
                 pRawLayout->addLayout( m_pRawSound );
                 m_pPropertyPages->addWidget( pRaw );
 
-                connect( m_pSmart, &QCheckBox::toggled, this, [this]( bool bTyped )
+                connect( m_pSmart, &QAbstractButton::toggled, this, [this]( bool bTyped )
                          {
                              m_pPropertyPages->setCurrentIndex( bTyped ? 0 : 1 );
                              m_Audition.Stop();
                              m_pSoundStatus->clear();
 
                              RefreshSoundControls();
+
+                             if ( m_bModern )
+                                 RefreshDefinedField();
                          } );
-                connect( m_pFields, &QListWidget::currentRowChanged, this, [this]
-                         {
-                             RefreshSoundControls();
-                             RefreshDefinedField();
-                         } );
+
+                const auto fnFieldChanged = [this]
+                {
+                    RefreshSoundControls();
+                    RefreshDefinedField();
+                };
+
+                if ( m_bModern )
+                {
+                    connect( m_pFieldTable, &QTreeWidget::currentItemChanged, this, fnFieldChanged );
+                    connect( m_pFieldTable, &QTreeWidget::itemDoubleClicked, this, [this]
+                             {
+                                 auto pEditor = m_pValuePages->currentWidget();
+
+                                 if ( !pEditor->isVisible() || !pEditor->isEnabled() )
+                                     return;
+
+                                 pEditor->setFocus( Qt::MouseFocusReason );
+
+                                 if ( auto pCombo = qobject_cast<QComboBox *>( pEditor ) )
+                                 {
+                                     QTimer::singleShot( 0, pCombo, [pCombo]
+                                                         {
+                                                             if ( pCombo->isVisible() && pCombo->isEnabled() )
+                                                                 pCombo->showPopup();
+                                                         } );
+                                 }
+                                 else
+                                 {
+                                     m_pValue->selectAll();
+                                 }
+                             } );
+                }
+                else
+                    connect( m_pFields, &QListWidget::currentRowChanged, this, fnFieldChanged );
+
                 connect( m_pValue, &QLineEdit::textChanged, this, [this]( const QString &strValue )
                          {
                              if ( const auto *pField = SelectedField() )
@@ -1753,7 +2065,7 @@ namespace pble
                 connect( m_pSoundPlay, &QPushButton::clicked, this, [this]
                          {
                              if ( const auto *pField = AuditionField(); pField && m_Profile )
-                                 m_Audition.Play( SoundFilesForKey( *m_Profile, DisplayedAsset( *pField ), SoundBinding( *pField ) ) );
+                                 m_Audition.Play( SoundFilesForKey( *m_Profile, DisplayedFieldValue( *pField ), SoundBinding( *pField ) ) );
                          } );
                 connect( m_pSoundStop, &QPushButton::clicked, this, [this]
                          {
@@ -1913,7 +2225,7 @@ namespace pble
                 m_pAngle->setCompleter( nullptr );
                 m_pAngle->setObjectName( "EntityAngle" );
                 m_pAngle->setAccessibleName( tr( "Yaw in degrees" ) );
-                m_pAngle->setMinimumContentsLength( 8 );
+                m_pAngle->setMinimumContentsLength( m_bModern ? 5 : 8 );
 
                 for ( int iYaw = 0; iYaw < 360; iYaw += 45 )
                     m_pAngle->addItem( QString::number( iYaw ) );
@@ -2106,12 +2418,25 @@ namespace pble
 
             void UpdateClass()
             {
+                if ( m_bModern )
+                {
+                    setWindowTitle( tr( "Object Properties: %1" ).arg( m_pClass->text().trimmed() ) );
+
+                    if ( isVisible() && !isWindow() )
+                        window()->setWindowTitle( windowTitle() );
+                }
+
                 const bool bAvailable = m_pDefinition && m_pClass->text().trimmed().compare( Text( m_pDefinition->strName ), Qt::CaseInsensitive ) == 0;
 
                 if ( !m_bClassInitialized || m_bDefinitionActive != bAvailable )
                 {
-                    const QSignalBlocker Quiet( m_pFields );
-                    m_pFields->clear();
+                    const QSignalBlocker Quiet( m_bModern ? static_cast<QObject *>( m_pFieldTable ) : m_pFields );
+
+                    if ( m_bModern )
+                        m_pFieldTable->clear();
+                    else
+                        m_pFields->clear();
+
                     m_Defined.clear();
                     m_bDefinitionActive = bAvailable;
                     m_bClassInitialized = true;
@@ -2126,7 +2451,7 @@ namespace pble
 
                             m_Defined.push_back( &Field );
                             const QString strLabel = Text( Field.strLabel.empty() ? Field.strKey : Field.strLabel );
-                            m_pFields->addItem( strLabel );
+                            AddFieldRow( strLabel );
                         }
 
                     if ( m_pSkyChoices && !std::ranges::any_of( m_Defined, []( const FGDProperty_t *pField )
@@ -2135,18 +2460,25 @@ namespace pble
                                                                 } ) )
                     {
                         m_Defined.push_back( &m_SkyField );
-                        m_pFields->addItem( Text( m_SkyField.strLabel ) );
+                        AddFieldRow( Text( m_SkyField.strLabel ) );
                     }
 
-                    if ( !m_Shared && FoldedEntityName( m_pClass->text().trimmed().toStdString() ) == "multi_manager" )
-                        m_pFields->addItem( tr( "Scheduled targets" ) );
+                    const bool bSchedule = !m_Shared && FoldedEntityName( m_pClass->text().trimmed().toStdString() ) == "multi_manager";
+
+                    if ( bSchedule )
+                        AddFieldRow( tr( "Scheduled targets" ) );
 
                     const QSignalBlocker QuietSmart( m_pSmart );
-                    const bool bCanEdit = m_pFields->count() > 0;
+                    const bool bCanEdit = !m_Defined.empty() || bSchedule;
                     m_pSmart->setEnabled( bCanEdit );
                     m_pSmart->setChecked( bCanEdit );
                     m_pPropertyPages->setCurrentIndex( bCanEdit ? 0 : 1 );
-                    m_pFields->setCurrentRow( 0 );
+
+                    if ( m_bModern )
+                        m_pFieldTable->setCurrentItem( m_pFieldTable->topLevelItem( 0 ) );
+                    else
+                        m_pFields->setCurrentRow( 0 );
+
                     m_Audition.Stop();
                     m_pSoundStatus->clear();
                     m_pFlagPanel->setVisible( bAvailable && !m_FlagEditors.empty() );
@@ -2180,7 +2512,7 @@ namespace pble
 
             const FGDProperty_t *SelectedField() const
             {
-                const int iRow = m_pFields->currentRow();
+                const int iRow = CurrentFieldRow();
 
                 return iRow >= 0 && iRow < int( m_Defined.size() ) ? m_Defined[iRow] : nullptr;
             }
@@ -2502,7 +2834,11 @@ namespace pble
                 const QSignalBlocker QuietValue( m_pValue );
                 const QSignalBlocker QuietChoices( m_pChoices );
                 const auto *pField = SelectedField();
-                const bool bSchedulePage = m_pFields->currentRow() >= int( m_Defined.size() ) && m_pFields->currentRow() >= 0;
+                const bool bSchedulePage = CurrentFieldRow() >= int( m_Defined.size() );
+
+                if ( m_bModern )
+                    RefreshFieldHelp( pField, bSchedulePage );
+
                 m_pSchedulePanel->setVisible( bSchedulePage );
                 m_pValuePages->setVisible( pField != nullptr );
 
@@ -2523,8 +2859,12 @@ namespace pble
 
                 if ( !pField )
                 {
-                    m_pDescription->clear();
-                    m_pDefault->clear();
+                    if ( !m_bModern )
+                    {
+                        m_pDescription->clear();
+                        m_pDefault->clear();
+                    }
+
                     m_pBrowse->hide();
 
                     return;
@@ -2540,9 +2880,14 @@ namespace pble
                 ValueFont.setBold( bReference && Stored && !bMixed && AmbiguousName( *Stored ) );
                 m_pValue->setFont( ValueFont );
                 m_pChoices->setFont( ValueFont );
-                m_pDescription->setText( Text( pField->strDescription ) );
-                m_pDefault->setText( pField->DefaultValue ? tr( "Default value · %1" ).arg( Text( *pField->DefaultValue ) ) : QString{} );
-                const auto strAsset = DisplayedAsset( *pField );
+
+                if ( !m_bModern )
+                {
+                    m_pDescription->setText( Text( pField->strDescription ) );
+                    m_pDefault->setText( pField->DefaultValue ? tr( "Default value · %1" ).arg( Text( *pField->DefaultValue ) ) : QString{} );
+                }
+
+                const auto strAsset = DisplayedFieldValue( *pField );
                 const auto BindingValue = SoundBinding( *pField );
                 const auto KindValue = BindingValue.KindValue != SoundKind::Files ? AssetKind::Sound : GetAssetKind( *pField, m_pDefinition, strAsset );
                 m_pBrowse->setVisible( bEditable && KindValue != AssetKind::None && !( BindingValue.KindValue == SoundKind::Presets && !pField->Choices.empty() ) );
@@ -2633,6 +2978,9 @@ namespace pble
 
             void RefreshValues()
             {
+                if ( m_bModern )
+                    RefreshModernValues();
+
                 RefreshNameCounts();
                 m_pRawColorButton->setVisible( RawColorField().has_value() );
                 RefreshSoundControls();
@@ -2665,9 +3013,9 @@ namespace pble
                 RefreshAnimationPreview();
             }
 
-            QString DisplayedAsset( const FGDProperty_t &Field ) const
+            QString DisplayedFieldValue( const FGDProperty_t &Field, std::string_view strKey = {} ) const
             {
-                if ( const auto Value = m_pModel->Value( Field.strKey ) )
+                if ( const auto Value = m_pModel->Value( strKey.empty() ? std::string_view( Field.strKey ) : strKey ) )
                     return Text( *Value );
 
                 return Field.DefaultValue ? Text( *Field.DefaultValue ) : QString{};
@@ -2696,7 +3044,7 @@ namespace pble
                 }
 
                 if ( !pField || ( SoundBinding( *pField ).KindValue == SoundKind::Files &&
-                                  GetAssetKind( *pField, m_pDefinition, DisplayedAsset( *pField ) ) != AssetKind::Sound ) )
+                                  GetAssetKind( *pField, m_pDefinition, DisplayedFieldValue( *pField ) ) != AssetKind::Sound ) )
                     return nullptr;
 
                 return pField;
@@ -2724,7 +3072,7 @@ namespace pble
 
                 m_pSoundPanel->setVisible( pField != nullptr );
                 m_pSoundPlay->setEnabled( m_Profile && pField && !m_pModel->IsMixed( pField->strKey ) &&
-                                          HasAuditionValue( SoundBinding( *pField ), DisplayedAsset( *pField ) ) );
+                                          HasAuditionValue( SoundBinding( *pField ), DisplayedFieldValue( *pField ) ) );
                 m_pSoundStop->setEnabled( m_Audition.Playing() );
             }
 
@@ -2779,7 +3127,7 @@ namespace pble
                 if ( !pField || !m_Profile )
                     return;
 
-                const auto strCurrent = DisplayedAsset( *pField );
+                const auto strCurrent = DisplayedFieldValue( *pField );
                 m_Audition.Stop();
                 const auto BindingValue = SoundBinding( *pField );
                 const auto KindValue = BindingValue.KindValue == SoundKind::Files ? GetAssetKind( *pField, m_pDefinition, strCurrent ) : AssetKind::Sound;
@@ -2826,6 +3174,7 @@ namespace pble
             const FGDClass_t *m_pDefinition;
             std::optional<GameProfile_t> m_Profile;
             bool m_bWorld;
+            bool m_bModern;
             std::optional<SharedProperties_t> m_Shared;
             std::optional<BrushEntityOptions_t> m_Brush;
             CSoundAudition m_Audition;
@@ -2841,7 +3190,12 @@ namespace pble
             std::vector<std::pair<const FGDFlag_t *, QCheckBox *>> m_FlagEditors;
             CPropertyModel *m_pModel{};
             QLineEdit *m_pClass{};
-            QCheckBox *m_pSmart{};
+            QAbstractButton *m_pSmart{};
+            QTreeWidget *m_pFieldTable{};
+            QWidget *m_pFieldEditor{};
+            QPlainTextEdit *m_pHelp{};
+            QToolButton *m_pCopy{};
+            QToolButton *m_pPaste{};
             QTabWidget *m_pTabs{};
             QStackedWidget *m_pPropertyPages{};
             QStackedWidget *m_pValuePages{};

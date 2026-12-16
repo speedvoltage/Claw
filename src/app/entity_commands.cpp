@@ -1136,7 +1136,8 @@ namespace pble
                                                  const auto Group = Targets.find( strName );
 
                                                  return Group == Targets.end() ? 0 : Group->second.size();
-                                             } };
+                                             },
+                                             m_Options.bModernEntityProperties };
 
         EditMapEntityProperties( InspectorOwner( bActivate ), Target, pMap->pClassCatalog, m_GameProfiles.Find( pMap->strProfileID ), pBrush );
     }

@@ -24,6 +24,7 @@ namespace pble
         std::function<void( const std::set<EntityId> &, bool )> fnMarkEntities{};
         std::function<void( QWidget &, std::function<void( EntityId )> )> fnPickEntity{};
         std::function<std::size_t( const std::string & )> fnNamedEntityCount{};
+        bool bModern{};
     };
 
     struct BrushEntityOptions_t
