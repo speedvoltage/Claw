@@ -184,7 +184,7 @@ namespace pble
             UpdatePanels();
     }
 
-    QStringList CMainWindow::LoadReferencedWads( OpenMap_t &Map, const std::optional<QString> &SourceOverride )
+    QStringList CMainWindow::LoadReferencedWads( OpenMap_t &Map, const std::optional<QString> &SourceOverride, QStringList *pMissing )
     {
         const auto strKey = TextureMountKey( Map.strFilePath );
         QStringList Problems;
@@ -229,6 +229,13 @@ namespace pble
             const auto strBesideMap = Root.filePath( Info.fileName() );
             const auto strSubdirectory = bRelative ? Root.filePath( strReference ) : QString();
             const auto &strLocalPath = QFileInfo( strSubdirectory ).isFile() ? strSubdirectory : strBesideMap;
+
+            if ( pMissing && !QFileInfo::exists( strLocalPath ) )
+            {
+                pMissing->append( Info.fileName() );
+                continue;
+            }
+
             const auto strError = Map.TextureCatalog.AddWAD( strLocalPath );
 
             if ( !strError.isEmpty() )

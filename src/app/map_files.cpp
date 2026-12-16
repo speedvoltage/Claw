@@ -131,8 +131,9 @@ namespace pble
             return {};
         }
 
-        void FileError( QWidget &Parent, const QString &strTitle, const QString &strPath, const QString &strDetail )
+        void FileError( CMainWindow &Parent, const QString &strTitle, const QString &strPath, const QString &strDetail )
         {
+            Parent.LogMessage( strTitle + " - " + strPath + " - " + strDetail, QtCriticalMsg );
             QMessageBox Dialog( QMessageBox::Warning, strTitle, {}, QMessageBox::Ok, &Parent );
             Dialog.setTextFormat( Qt::PlainText );
             Dialog.setText( QDir::toNativeSeparators( strPath ) );
@@ -140,7 +141,7 @@ namespace pble
             Dialog.exec();
         }
 
-        bool WriteFile( QWidget &Parent, const QString &strPath, const MapWriteResult &ResultValue )
+        bool WriteFile( CMainWindow &Parent, const QString &strPath, const MapWriteResult &ResultValue )
         {
             if ( const auto *pError = std::get_if<MapFileError_t>( &ResultValue ) )
             {
@@ -260,6 +261,7 @@ namespace pble
             return;
 
         const auto strFilePath = AbsoluteMapPath( strPath );
+        LogMessage( tr( "Loading %1" ).arg( strFilePath ) );
 
         for ( auto pWindow : Windows() )
         {
@@ -335,8 +337,19 @@ namespace pble
         pMap->Hidden = std::move( Visibility.Hidden );
         pMap->HiddenPoints = HiddenPointEntities( pMap->Document );
         pMap->pFilterColors = std::make_shared<const std::map<ObjectID_t, Vec3>>( std::move( Visibility.Colors ) );
-        const auto WADProblems = LoadReferencedWads( *pMap );
+        QStringList Missing;
+        auto WADProblems = LoadReferencedWads( *pMap, {}, &Missing );
         InitializeMapProfile( *pMap );
+
+        // Peter: The game profile may already supply a WAD that was not beside the map.
+        QStringList Mounted;
+
+        for ( const auto &strArchive : pMap->TextureCatalog.ArchivePaths() )
+            Mounted << QFileInfo( strArchive ).fileName();
+
+        for ( const auto &strName : Missing )
+            if ( !Mounted.contains( strName, Qt::CaseInsensitive ) )
+                WADProblems << tr( "%1 - WAD not found beside the map or in the active configuration." ).arg( strName );
 
         if ( !ShowMap( pMap ) )
             return;
@@ -353,11 +366,13 @@ namespace pble
         else if ( !SourceBrushes.empty() )
             Notices << tr( "%1 source brushes enclose no volume. See Map > Check for Problems." ).arg( SourceBrushes.size() );
 
-        if ( !WADProblems.isEmpty() )
-            Notices << WADProblems.front();
+        Notices << WADProblems;
+
+        for ( const auto &strNotice : Notices )
+            LogMessage( strNotice, QtWarningMsg );
 
         if ( !Notices.isEmpty() )
-            statusBar()->showMessage( Notices.join( QStringLiteral( "  " ) ), SourceBrushes.empty() ? 8000 : 15000 );
+            statusBar()->showMessage( Notices.first(), SourceBrushes.empty() ? 8000 : 15000 );
     }
 
     void CMainWindow::RememberCamera( const OpenMap_t &Map )
@@ -496,6 +511,7 @@ namespace pble
         if ( bNewDestination )
             RememberCamera( *pMap );
 
+        LogMessage( tr( "Saved %1" ).arg( strPath ) );
         pMap->strFilePath = strPath;
         RememberCamera( *pMap );
 

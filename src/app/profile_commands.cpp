@@ -132,6 +132,11 @@ namespace pble
         Map.nSpriteBytes = 0;
         Map.StudioPreviews.clear();
         Map.nStudioBytes = 0;
+        LogMessage( tr( "Game configuration - %1" ).arg( Profile.strName ) );
+
+        for ( const auto &strPath : Profile.FGDFiles )
+            LogMessage( tr( "Reading FGD - %1" ).arg( strPath ) );
+
         auto ClassResult = LoadProfileClasses( Profile );
 
         if ( auto pClasses = std::get_if<FGDCatalog_t>( &ClassResult ) )
@@ -148,7 +153,7 @@ namespace pble
         }
         else
         {
-            Map.ProfileDiagnostics.push_back( Diagnostic( std::get<FGDDiagnostic_t>( ClassResult ) ) );
+            Map.ProfileDiagnostics.push_back( tr( "FGD error - %1" ).arg( Diagnostic( std::get<FGDDiagnostic_t>( ClassResult ) ) ) );
 
             if ( Map.pClassCatalog )
                 Map.ProfileDiagnostics.push_back( "This map is using the last successfully loaded definitions for the profile." );

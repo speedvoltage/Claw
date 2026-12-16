@@ -57,6 +57,8 @@
 #include <QTreeWidget>
 #include <QDesktopServices>
 #include <QUrl>
+#include <QTextCursor>
+#include <QScrollBar>
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -2110,9 +2112,13 @@ namespace pble
         m_pMessages = new QPlainTextEdit( m_pMessagesDock );
         m_pMessages->setObjectName( "ProfileDiagnosticMessages" );
         m_pMessages->setReadOnly( true );
+        m_pMessages->setMaximumBlockCount( 2500 );
+        m_pMessages->setMinimumHeight( 60 );
+        m_pMessages->setLineWrapMode( QPlainTextEdit::NoWrap );
         m_pMessagesDock->setWidget( m_pMessages );
         addDockWidget( Qt::BottomDockWidgetArea, m_pMessagesDock );
-        m_pMessagesDock->hide();
+        resizeDocks( { m_pMessagesDock }, { 96 }, Qt::Vertical );
+        setCorner( Qt::BottomRightCorner, Qt::RightDockWidgetArea );
         m_pWindowMenu->addAction( m_pMessagesDock->toggleViewAction() );
         m_pWindowMenu->addSeparator();
         connect( m_pMessagesDock, &QDockWidget::visibilityChanged, this, [this]( bool bVisible )
@@ -2186,22 +2192,56 @@ namespace pble
             m_pMapTabs->setCurrentIndex( ( m_pMapTabs->currentIndex() + nCount + iStep ) % nCount );
     }
 
-    void CMainWindow::UpdateMessages()
+    void CMainWindow::LogMessage( const QString &strText, QtMsgType Severity )
     {
-        if ( !m_pMessagesDock || !m_pMessagesDock->isVisible() )
+        if ( !m_pMessages || strText.isEmpty() )
             return;
 
-        QString strDisplay = "No map open";
+        auto pScroll = m_pMessages->verticalScrollBar();
+        const bool bFollow = pScroll->value() == pScroll->maximum();
+        QTextCursor Cursor( m_pMessages->document() );
+        Cursor.movePosition( QTextCursor::End );
 
-        if ( const auto *pActive = CurrentMapWindow() )
-        {
-            const auto &Diagnostics = pActive->Map()->ProfileDiagnostics;
-            strDisplay = Diagnostics.isEmpty() ? QString( "The active profile has no resource diagnostics." )
-                                               : Diagnostics.join( '\n' );
-        }
+        if ( !m_pMessages->document()->isEmpty() )
+            Cursor.insertBlock();
 
-        if ( m_pMessages->toPlainText() != strDisplay )
-            m_pMessages->setPlainText( strDisplay );
+        QTextCharFormat Format;
+
+        if ( Severity == QtWarningMsg )
+            Format.setForeground( QColor( "#e68018" ) );
+        else if ( Severity == QtCriticalMsg )
+            Format.setForeground( QColor( "#ef3838" ) );
+
+        Cursor.insertText( strText, Format );
+
+        if ( bFollow )
+            pScroll->setValue( pScroll->maximum() );
+    }
+
+    void CMainWindow::UpdateMessages()
+    {
+        const auto pActive = CurrentMapWindow();
+
+        if ( !pActive || !m_pMessages )
+            return;
+
+        const auto &Map = *pActive->Map();
+        const auto iDocument = Map.Document.Version().iDocumentID;
+        const auto &Entries = Map.ProfileDiagnostics;
+        const bool bNew = iDocument != m_iLastMessageDocument;
+
+        if ( !bNew && m_LastDiagnostics == Entries )
+            return;
+
+        if ( bNew )
+            LogMessage( tr( "Active map - %1" ).arg( Map.strTitle ) );
+
+        for ( const auto &strEntry : Entries )
+            if ( bNew || !m_LastDiagnostics.contains( strEntry ) )
+                LogMessage( strEntry, strEntry.startsWith( "FGD error" ) ? QtCriticalMsg : QtWarningMsg );
+
+        m_iLastMessageDocument = iDocument;
+        m_LastDiagnostics = Entries;
     }
 
     bool CMainWindow::eventFilter( QObject *pObject, QEvent *pEvent )

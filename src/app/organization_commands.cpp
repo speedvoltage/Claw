@@ -118,6 +118,7 @@ namespace pble
         m_pRestoreHidden = MapAction( pViewMenu, tr( "Restore Hidden" ), QKeySequence( "U" ), [this]( CMapWindow &Window )
                                       {
                                           auto &M = *Window.Map();
+                                          LogMessage( tr( "Restoring hidden objects (%1 brushes and %2 points quick-hidden)" ).arg( M.QuickHidden.size() ).arg( M.QuickHiddenPoints.size() ) );
                                           M.QuickHidden.clear();
                                           M.QuickHiddenPoints.clear();
                                           M.HiddenAutoGroups.clear();

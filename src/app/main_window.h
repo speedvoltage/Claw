@@ -53,6 +53,8 @@ namespace pble
     {
     public:
         void CycleMap( int iStep );
+        void LogMessage( const QString &strText, QtMsgType Severity = QtInfoMsg );
+
         CMainWindow();
         ~CMainWindow() override;
 
@@ -213,7 +215,7 @@ namespace pble
         void SetCurrentTexture( OpenMap_t &Map, const QString &strName, bool bExplicitChoice = false );
         void UpdateTexturePreview( const OpenMap_t *pMap );
         void UpdateMaterialImages( OpenMap_t &Map, bool bCurrentWasLoaded );
-        QStringList LoadReferencedWads( OpenMap_t &Map, const std::optional<QString> &SourceOverride = {} );
+        QStringList LoadReferencedWads( OpenMap_t &Map, const std::optional<QString> &SourceOverride = {}, QStringList *pMissing = nullptr );
         void RememberTextureMounts( const QString &strPath, const OpenMap_t &Map );
         void UpdateFaceViews( OpenMap_t &Map );
         void UpdateFaceInspector( const OpenMap_t *pMap, bool bResetValues = true );
@@ -378,6 +380,8 @@ namespace pble
         FaceInspector *m_pFaceInspector{};
         QDockWidget *m_pMessagesDock{};
         QPlainTextEdit *m_pMessages{};
+        QStringList m_LastDiagnostics;
+        std::uint64_t m_iLastMessageDocument{};
         QLabel *m_pCoordinates{};
         QLabel *m_pZoom{};
         QLabel *m_pGridStatus{};
