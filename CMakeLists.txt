@@ -200,7 +200,7 @@ set(toolbar_icons
     grid.png 3d-grid.png grid-smaller.png
     grid-larger.png save-views.png load-views.png cordon-toggle.png cordon-bounds.png
     selection.png magnify.png camera.png entity.png block.png face.png apply-texture.png
-    decal.png clip.png vertex.png
+    decal.png clip.png vertex.png terrain.png
 )
 set(toolbar_icon_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/app/icons/toolbar")
 list(TRANSFORM toolbar_icons PREPEND "${toolbar_icon_dir}/")

@@ -1721,7 +1721,6 @@ namespace pble
         fnTool( "Clip", "Shift+X", ViewTool::Clip );
         fnTool( "Vertex", "Shift+V", ViewTool::Vertex );
         fnTool( "Terrain", "", ViewTool::Terrain );
-        m_Tools.at( static_cast<std::size_t>( ViewTool::Terrain ) )->setToolTip( tr( "Sculpt the selected terrain patches or rectangular world brushes" ) );
         fnTool( "Decal", "Shift+D", ViewTool::Decal );
         fnTool( "Cordon Bounds", "", ViewTool::Cordon );
         m_pApplyTexture = MapAction( nullptr, "Apply Current Texture", QKeySequence( "Shift+T" ),
@@ -1965,11 +1964,8 @@ namespace pble
         fnAddTool( ViewTool::Clip, "clip" );
         fnAddTool( ViewTool::Vertex, "vertex" );
         m_pToolPalette->addSeparator();
-        auto pTerrainTool = m_Tools.at( static_cast<std::size_t>( ViewTool::Terrain ) );
-        m_pToolPalette->addAction( pTerrainTool );
-        auto pTerrainButton = qobject_cast<QToolButton *>( m_pToolPalette->widgetForAction( pTerrainTool ) );
-        auto pAxes = new QMenu( tr( "Terrain axis" ), pTerrainButton );
-        auto pAxisGroup = new QActionGroup( pAxes );
+        fnAddTool( ViewTool::Terrain, "terrain" );
+        m_Tools.at( static_cast<std::size_t>( ViewTool::Terrain ) )->setToolTip( tr( "Sculpt the selected terrain patches or rectangular world brushes" ) );
 
         m_pTerrainPanel = new QDialog( this, Qt::Tool );
         m_pTerrainPanel->setObjectName( "TerrainPanel" );
@@ -1993,11 +1989,11 @@ namespace pble
             pAxisRow->addWidget( pButton );
         };
 
-        m_pTerrainFaceAxis = pAxes->addAction( tr( "Face axis" ) );
+        auto pAxisGroup = new QActionGroup( m_pTerrainPanel );
+        m_pTerrainFaceAxis = pAxisGroup->addAction( tr( "Face axis" ) );
         m_pTerrainFaceAxis->setCheckable( true );
         m_pTerrainFaceAxis->setChecked( true );
         m_pTerrainFaceAxis->setToolTip( tr( "Push or pull perpendicular to the original brush face" ) );
-        pAxisGroup->addAction( m_pTerrainFaceAxis );
         fnPanelButton( m_pTerrainFaceAxis, "Face", tr( "Face" ) );
         connect( m_pTerrainFaceAxis, &QAction::triggered, this, [this]
                  {
@@ -2013,9 +2009,8 @@ namespace pble
         for ( const auto &[AxisValue, strLabel] : { std::pair{ BuildAxis::X, tr( "X axis" ) }, std::pair{ BuildAxis::Y, tr( "Y axis" ) },
                                                     std::pair{ BuildAxis::Z, tr( "Z axis" ) } } )
         {
-            auto pAction = pAxes->addAction( strLabel );
+            auto pAction = pAxisGroup->addAction( strLabel );
             pAction->setCheckable( true );
-            pAxisGroup->addAction( pAction );
             const QString strLetter = QStringLiteral( "XYZ" ).at( static_cast<int>( AxisValue ) );
             pAction->setIconText( strLetter );
             fnPanelButton( pAction, strLetter, strLetter );
@@ -2032,8 +2027,6 @@ namespace pble
                      } );
         }
 
-        pTerrainButton->setMenu( pAxes );
-        pTerrainButton->setPopupMode( QToolButton::MenuButtonPopup );
         m_pTerrainFaceAxis->setIconText( tr( "Face" ) );
         InitializeTerrainBrushControls( pPanelLayout );
         connect( m_pTerrainPanel, &QDialog::rejected, this, [this]

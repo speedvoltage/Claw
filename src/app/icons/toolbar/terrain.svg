@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 128 128">
+    <title>Terrain</title>
+    <path fill="#69533c" stroke="#584631" stroke-width="2" stroke-linejoin="round"
+          d="M5 60 32 22 60 32 89 16 123 55V87L66 114 5 85Z"/>
+    <path fill="#ac8961" d="M5 59 66 83V113L5 84Z"/>
+    <path fill="#d2ad7c" d="M5 61 66 85V91L5 67Z"/>
+    <path fill="#876843" d="M5 77 7 73 35 83 66 98V103Z"/>
+    <path fill="#785e42" d="M66 83 123 51V87L66 113Z"/>
+    <path fill="#a08159" d="M66 85 97 64 123 53V60L97 71 66 92Z"/>
+    <path fill="#594630" d="M66 98 123 71V76L66 103Z"/>
+    <path fill="#836a4d" d="M65 83H68V112L66 113 65 112Z"/>
+    <path fill="#506438" stroke="#506438" stroke-width="2" stroke-linejoin="round"
+          d="M5 61 32 22 60 32 89 16 123 55 96 66 66 88 35 70 5 63Z"/>
+    <path fill="#7e9450" d="M5 61 32 22 60 32 89 16 123 53 96 64 66 85 35 69Z"/>
+    <path fill="#98a961" d="M5 61 32 22 35 69Z"/>
+    <path fill="#748a4b" d="M32 22 65 44 35 69Z"/>
+    <path fill="#b3bf7e" d="M32 22 60 32 65 44Z"/>
+    <path fill="#a3b46b" d="M35 69 65 44 66 85Z"/>
+    <path fill="#677f43" d="M65 44 96 64 66 85Z"/>
+    <path fill="#a4b575" d="M60 32 89 16 65 44Z"/>
+    <path fill="#879c55" d="M65 44 89 16 96 64Z"/>
+    <path fill="#627842" d="M89 16 123 53 96 64Z"/>
+    <path fill="none" stroke="#b3c185" stroke-width="3" stroke-linejoin="round"
+          d="M5 61 32 22 60 32 89 16 123 53"/>
+</svg>
