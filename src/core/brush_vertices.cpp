@@ -724,7 +724,7 @@ namespace pble
         }
     }
 
-    std::optional<BrushFragment_t> ReshapeBrush( const CBrush &Brush, std::span<const MappedVertex_t> Vertices )
+    static std::optional<BrushFragment_t> ReshapeHull( const CBrush &Brush, std::span<const MappedVertex_t> Vertices )
     {
         if ( Vertices.size() > MAX_STAGED_VERTICES )
             return {};
@@ -772,6 +772,113 @@ namespace pble
         }
 
         return ConvexHull( &Brush, Vertices );
+    }
+
+    std::optional<BrushFragment_t> ReshapeBrush( const CBrush &Brush, std::span<const MappedVertex_t> Vertices, bool bLockUV )
+    {
+        auto Result = ReshapeHull( Brush, Vertices );
+
+        if ( !Result || !bLockUV )
+            return Result;
+
+        std::vector<FaceTextureChange_t> Changes;
+        std::vector<std::optional<Vec3>> Moved( Brush.Vertices().size() );
+
+        for ( const auto &Vertex : Vertices )
+            if ( Vertex.SourceValue && *Vertex.SourceValue < Moved.size() )
+                Moved[*Vertex.SourceValue] = Vertex.vecPosition;
+
+        for ( std::size_t iFace = 0; iFace < Result->SourceFaces.size(); ++iFace )
+        {
+            if ( !Result->SourceFaces[iFace] )
+                continue;
+
+            const auto &Source = Brush.Faces()[*Result->SourceFaces[iFace]];
+            const auto &Face = Result->Brush.Faces()[iFace];
+            const auto vecNormal = Face.Plane.vecNormal;
+            std::vector<std::size_t> Shared;
+            Vec3 vecOldCenter{}, vecNewCenter{};
+            bool bChanged = false;
+
+            for ( auto iVertex : Source.Winding )
+            {
+                if ( !Moved[iVertex] )
+                    continue;
+
+                const auto vecNew = *Moved[iVertex];
+
+                if ( std::none_of( Face.Winding.begin(), Face.Winding.end(), [&]( auto iIndex )
+                                   {
+                                       return Result->Brush.Vertices()[iIndex] == vecNew;
+                                   } ) )
+                    continue;
+
+                Shared.push_back( iVertex );
+                vecNewCenter = vecNewCenter + vecNew;
+                vecOldCenter = vecOldCenter + Brush.Vertices()[iVertex];
+                bChanged |= vecNew != Brush.Vertices()[iVertex];
+            }
+
+            if ( !bChanged || Shared.size() < 3 )
+                continue;
+
+            // Peter: One affine map fits triangles exactly. Minimize the texel error on non-affine edits to larger faces.
+            vecOldCenter = vecOldCenter * ( 1.0 / double( Shared.size() ) );
+            vecNewCenter = vecNewCenter * ( 1.0 / double( Shared.size() ) );
+            const auto vecX = *Moved[Shared.front()] - vecNewCenter;
+            const auto vecY = Cross( vecNormal, vecX );
+            const auto vecUV = Source.Texture.Texels( vecOldCenter );
+            double dblXX = 0, dblXY = 0, dblYY = 0;
+            Vec2_t vecU{}, vecV{};
+
+            for ( auto iVertex : Shared )
+            {
+                const auto vecDelta = *Moved[iVertex] - vecNewCenter;
+                const auto dblX = Dot( vecDelta, vecX );
+                const auto dblY = Dot( vecDelta, vecY );
+                const auto vecOriginal = Source.Texture.Texels( Brush.Vertices()[iVertex] );
+                dblXX += dblX * dblX;
+                dblXY += dblX * dblY;
+                dblYY += dblY * dblY;
+                vecU.dblX += dblX * ( vecOriginal.dblX - vecUV.dblX );
+                vecU.dblY += dblY * ( vecOriginal.dblX - vecUV.dblX );
+                vecV.dblX += dblX * ( vecOriginal.dblY - vecUV.dblY );
+                vecV.dblY += dblY * ( vecOriginal.dblY - vecUV.dblY );
+            }
+
+            const auto dblDet = dblXX * dblYY - dblXY * dblXY;
+
+            if ( dblDet <= 1e-12 * dblXX * dblYY )
+                continue;
+
+            auto Texture = Source.Texture;
+            const auto fnGradient = [&]( Vec2_t vecValues )
+            {
+                return ( vecX * ( dblYY * vecValues.dblX - dblXY * vecValues.dblY ) +
+                         vecY * ( dblXX * vecValues.dblY - dblXY * vecValues.dblX ) ) *
+                       ( 1.0 / dblDet );
+            };
+
+            Texture.vecUAxis = fnGradient( vecU ) * Texture.vecScale.dblX;
+            Texture.vecVAxis = fnGradient( vecV ) * Texture.vecScale.dblY;
+            Texture.vecOffset = { vecUV.dblX - Dot( Texture.vecUAxis, vecNewCenter ) / Texture.vecScale.dblX,
+                                  vecUV.dblY - Dot( Texture.vecVAxis, vecNewCenter ) / Texture.vecScale.dblY };
+
+            if ( Texture.ValidForNormal( vecNormal ) )
+                Changes.push_back( { iFace, std::move( Texture ) } );
+        }
+
+        if ( !Changes.empty() )
+        {
+            auto Locked = Result->Brush.WithFaceTextures( Changes );
+
+            if ( !Locked )
+                return {};
+
+            Result->Brush = std::move( *Locked );
+        }
+
+        return Result;
     }
 
     std::optional<CBrush> ConvexBrushFromPoints( std::span<const Vec3> Vertices, std::string_view strMaterial )

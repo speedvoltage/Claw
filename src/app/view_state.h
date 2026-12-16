@@ -205,6 +205,7 @@ namespace pble
         bool bShowEntitySprites = true;
         bool bShowBeams = true;
         bool bShowModels2D = true;
+        bool bVertexUVLock = false;
         bool bTransparentToolTextures = false;
         bool bBrushEntityOpacity = true;
         bool bShowHintSkip = true;

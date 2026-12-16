@@ -10,7 +10,7 @@ namespace pble
         std::optional<std::size_t> SourceValue;
     };
 
-    std::optional<BrushFragment_t> ReshapeBrush( const CBrush &Brush, std::span<const MappedVertex_t> Vertices );
+    std::optional<BrushFragment_t> ReshapeBrush( const CBrush &Brush, std::span<const MappedVertex_t> Vertices, bool bLockUV = false );
     std::optional<BrushFragment_t> MergeBrushes( std::span<const CBrush *const> Brushes );
     std::optional<CBrush> SnapPrimitiveVertices( const CBrush &Brush );
     Vec3 SnapPrimitivePoint( Vec3 vecPoint );

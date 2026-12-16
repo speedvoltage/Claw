@@ -622,6 +622,7 @@ namespace pble
 
             pMap->Document.SetHistoryLimit( m_Options.nHistoryLength );
             pMap->Editing.SetTextureLock( m_Options.Views.bTextureLock );
+            pMap->Editing.SetVertexUVLock( m_Options.Views.bVertexUVLock );
             pMap->Editing.SetScaleTextureLock( m_Options.Views.bScaleTextureLock );
             pMap->Editing.SetFaceAlignmentForNewTextures( m_Options.bFaceAlignedNewTextures );
             connect( &pMap->Editing, &BrushEditing::committed, this, [this, pOwner = pMap.get()]( const EditResult &ResultValue )
@@ -1106,6 +1107,22 @@ namespace pble
                                             } ) );
         m_pGrid->setCheckable( true );
         m_pSnap->setCheckable( true );
+
+        auto fnViewToggle = [this]( QMenu *pMenu, const QString &strLabel, const char *pszName, bool ViewPreferences_t::*pMember )
+        {
+            auto pAction = pMenu->addAction( strLabel );
+            pAction->setObjectName( pszName );
+            pAction->setCheckable( true );
+            pAction->setChecked( m_Options.Views.*pMember );
+            connect( pAction, &QAction::toggled, this, [this, pMember]( bool bChecked )
+                     {
+                         m_Options.Views.*pMember = bChecked;
+                         m_Options.Save( m_Settings );
+                         SetPreferences();
+                     } );
+
+            return pAction;
+        };
         auto pGridMenu = pMap->addMenu( "Grid Settings" );
         auto pSmaller = MapAction( pGridMenu, "Smaller Grid", QKeySequence( "[" ),
                                    fnGridCommand( []( MapViews &Views )
@@ -1206,31 +1223,15 @@ namespace pble
                    } );
 
         pView->addSeparator();
-        auto fnPreviewToggle = [this, pView]( const QString &strLabel, const char *pszName, bool ViewPreferences_t::*pMember )
-        {
-            auto pAction = pView->addAction( strLabel );
-            pAction->setObjectName( pszName );
-            pAction->setCheckable( true );
-            pAction->setChecked( m_Options.Views.*pMember );
-            connect( pAction, &QAction::toggled, this, [this, pMember]( bool bChecked )
-                     {
-                         m_Options.Views.*pMember = bChecked;
-                         m_Options.Save( m_Settings );
-                         SetPreferences();
-                     } );
-
-            return pAction;
-        };
-
-        auto pEntityPreview = fnPreviewToggle( tr( "Entity Preview" ), "LiveEntityPreview", &ViewPreferences_t::bLiveEntityPreview );
+        auto pEntityPreview = fnViewToggle( pView, tr( "Entity Preview" ), "LiveEntityPreview", &ViewPreferences_t::bLiveEntityPreview );
         SetToolbarIcon( pEntityPreview, "entity-preview" );
         pEntityPreview->setToolTip( tr( "Entity Preview" ) );
-        auto pShowSprites = fnPreviewToggle( tr( "Show Sprites" ), "ShowEntitySprites", &ViewPreferences_t::bShowEntitySprites );
+        auto pShowSprites = fnViewToggle( pView, tr( "Show Sprites" ), "ShowEntitySprites", &ViewPreferences_t::bShowEntitySprites );
         SetToolbarIcon( pShowSprites, "show-sprites" );
         pShowSprites->setToolTip( tr( "Render Sprites in 3D View." ) );
-        auto pShowBeams = fnPreviewToggle( tr( "Show Beams and Lasers" ), "ShowBeams", &ViewPreferences_t::bShowBeams );
+        auto pShowBeams = fnViewToggle( pView, tr( "Show Beams and Lasers" ), "ShowBeams", &ViewPreferences_t::bShowBeams );
         SetToolbarIcon( pShowBeams, "show-beams" );
-        auto pModels2D = fnPreviewToggle( tr( "2D Models" ), "ShowModels2D", &ViewPreferences_t::bShowModels2D );
+        auto pModels2D = fnViewToggle( pView, tr( "2D Models" ), "ShowModels2D", &ViewPreferences_t::bShowModels2D );
         SetToolbarIcon( pModels2D, "models-2d" );
         pModels2D->setToolTip( tr( "Display models in 2D views." ) );
         m_pPreviewMotion = MapAction( pView, tr( "Preview Entity Motion" ), {}, [this]( CMapWindow &Window )
@@ -1267,7 +1268,7 @@ namespace pble
         pMaterialBar->setObjectName( "Camera Materials" );
         const auto fnCameraSwitch = [&]( const char *pszTitle, const char *pszName, const char *pszIcon, bool ViewPreferences_t::*pMember )
         {
-            auto pAction = fnPreviewToggle( tr( pszTitle ), pszName, pMember );
+            auto pAction = fnViewToggle( pView, tr( pszTitle ), pszName, pMember );
             SetToolbarIcon( pAction, pszIcon );
             pMaterialBar->addAction( pAction );
 
@@ -1287,7 +1288,7 @@ namespace pble
         fnCameraSwitch( "Show Selection Outline Through Walls", "SelectionOutline", "selection-outline", &ViewPreferences_t::bSelectionOutline );
         m_pElements->addAction( pMaterialBar->toggleViewAction() );
 
-        auto pScaleLock = fnPreviewToggle( tr( "Scaling Texture Lock" ), "ScaleTextureLock", &ViewPreferences_t::bScaleTextureLock );
+        auto pScaleLock = fnViewToggle( pView, tr( "Scaling Texture Lock" ), "ScaleTextureLock", &ViewPreferences_t::bScaleTextureLock );
         pScaleLock->setIconText( "<tl>" );
         pScaleLock->setToolTip( tr( "Scaling Texture Lock" ) );
         pView->addSeparator();
@@ -1521,6 +1522,10 @@ namespace pble
         m_pTextureLock->setIconText( tr( "tl" ) );
         m_pOperations->addAction( m_pTextureLock );
         m_pOperations->addAction( pScaleLock );
+        auto pUVLock = fnViewToggle( pView, tr( "Lock UV coordinates during vertex manipulation" ), "VertexUVLock", &ViewPreferences_t::bVertexUVLock );
+        pUVLock->setIconText( "UV Lock" );
+        pUVLock->setShortcut( QKeySequence( "Ctrl+Alt+L" ) );
+        m_pOperations->addAction( pUVLock );
         m_pOperations->addAction( m_pDefaultTextureAlignment );
 
         if ( auto pPivot = findChild<QAction *>( "EditPivot" ) )
@@ -2931,6 +2936,7 @@ namespace pble
                 BeamChanges.insert( &M );
 
             M.Editing.SetTextureLock( m_Options.Views.bTextureLock );
+            M.Editing.SetVertexUVLock( m_Options.Views.bVertexUVLock );
             M.Editing.SetScaleTextureLock( m_Options.Views.bScaleTextureLock );
             M.Document.SetHistoryLimit( M.bHistoryDisabled ? 0 : m_Options.nHistoryLength );
             pWindow->Views()->SetPreferences( m_Options.Views );

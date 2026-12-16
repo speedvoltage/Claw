@@ -1263,7 +1263,7 @@ namespace pble
             }
 
             const auto &Brush = pScale ? pScale->Baseline.Sources.at( ID ).Brush : *m_Document.FindBrush( ID );
-            auto Edited = ReshapeBrush( Brush, Points );
+            auto Edited = ReshapeBrush( Brush, Points, m_bVertexUVLock );
 
             if ( !Edited )
                 return {};

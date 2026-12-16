@@ -150,6 +150,11 @@ namespace pble
             m_bTextureLock = bEnabled;
         }
 
+        void SetVertexUVLock( bool bEnabled )
+        {
+            m_bVertexUVLock = bEnabled;
+        }
+
         void SetScaleTextureLock( bool bEnabled )
         {
             m_bScaleTextureLock = bEnabled;
@@ -485,6 +490,7 @@ namespace pble
         std::string m_strCurrentTexture;
         bool m_bTextureLock{};
         bool m_bScaleTextureLock{};
+        bool m_bVertexUVLock{};
         bool m_bFaceAlignedNewTextures{};
         SelectionLevel m_SelectionLevel = SelectionLevel::Groups;
         bool m_bPivotEditing{};
