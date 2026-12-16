@@ -119,6 +119,7 @@ namespace pble
         void RememberOpenedMap( const QString &strPath );
         void AddRecentMap( const QString &strPath );
         void UpdateRecentMaps();
+        static void SetToolbarIcon( QAction *pAction, const char *pszName );
         void InitializeBars();
         void SeparateDockTools();
         void InitializeEditCommands( QMenu *pMenu );

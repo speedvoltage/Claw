@@ -194,7 +194,10 @@ set(toolbar_icons
     connections.png transparent-tools.png brush-entity-opacity.png hint-skip.png trigger-brushes.png clip-brushes.png null-faces.png
     sky-preview.png animate-textures.png selection-outline.png
     cut.png copy.png paste.png undo.png redo.png hide.png handles.png auto-select.png
-    texture-lock.png world-align.png face-align.png grid.png 3d-grid.png grid-smaller.png
+    texture-lock.png uv-lock.png snap-to-vertex.png world-align.png face-align.png
+    transform.png align-left.png align-right.png align-top.png align-bottom.png
+    flip-h.png flip-v.png rotate-ccw.png rotate-cw.png merge.png
+    grid.png 3d-grid.png grid-smaller.png
     grid-larger.png save-views.png load-views.png cordon-toggle.png cordon-bounds.png
     selection.png magnify.png camera.png entity.png block.png face.png apply-texture.png
     decal.png clip.png vertex.png

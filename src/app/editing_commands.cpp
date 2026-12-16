@@ -491,18 +491,21 @@ namespace pble
                                   } );
 
         auto pAlign = pMenu->addMenu( "Align Objects" );
-        auto fnAddAlign = [this, pAlign]( const char *pszName, bool bHorizontal, bool bMaximum )
+        auto fnAddAlign = [this, pAlign]( const char *pszName, const char *pszIcon, bool bHorizontal, bool bMaximum )
         {
-            m_AlignmentActions.append( MapAction( pAlign, pszName, {}, [this, bHorizontal, bMaximum]( CMapWindow &W )
-                                                  {
-                                                      AlignSelection( W, bHorizontal, bMaximum );
-                                                  } ) );
+            auto pAction = MapAction( pAlign, pszName, {}, [this, bHorizontal, bMaximum]( CMapWindow &W )
+                                      {
+                                          AlignSelection( W, bHorizontal, bMaximum );
+                                      } );
+            SetToolbarIcon( pAction, pszIcon );
+            m_AlignmentActions.append( pAction );
         };
 
-        fnAddAlign( "Left", true, false );
-        fnAddAlign( "Right", true, true );
-        fnAddAlign( "Top", false, true );
-        fnAddAlign( "Bottom", false, false );
+        fnAddAlign( "Left", "align-left", true, false );
+        fnAddAlign( "Right", "align-right", true, true );
+        fnAddAlign( "Top", "align-top", false, true );
+        fnAddAlign( "Bottom", "align-bottom", false, false );
+
         auto pFlips = pMenu->addMenu( "Flip Objects" );
         auto fnFlip = [this]( CMapWindow &W, bool bHorizontal )
         {
@@ -528,8 +531,8 @@ namespace pble
                                     {
                                         fnFlip( W, false );
                                     } );
-        pHorizontal->setIconText( "Flip H" );
-        pVertical->setIconText( "Flip V" );
+        SetToolbarIcon( pHorizontal, "flip-h" );
+        SetToolbarIcon( pVertical, "flip-v" );
         m_PlanarActions.append( { pHorizontal, pVertical } );
 
         for ( int iSign : { 1, -1 } )
@@ -546,7 +549,7 @@ namespace pble
                                           const auto vecPivot = Editing.CustomPivot().value_or( ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5 );
                                           Editing.TransformSelection( SelectionQuarterTurn( View, iSign, vecPivot, *Bounds, !Editing.CustomPivot() ), false, true, HandleMode::Rotate );
                                       } );
-            pRotate->setIconText( iSign > 0 ? "CCW" : "CW" );
+            SetToolbarIcon( pRotate, iSign > 0 ? "rotate-ccw" : "rotate-cw" );
             m_PlanarActions.append( pRotate );
         }
     }

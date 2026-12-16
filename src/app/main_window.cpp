@@ -214,16 +214,6 @@ namespace pble
             QSize m_SourceSize;
         };
 
-        void SetToolbarIcon( QAction *pAction, const char *pszName )
-        {
-            const QPixmap Pixels( QStringLiteral( ":/toolbar/" ) + QLatin1String( pszName ) + QStringLiteral( ".png" ) );
-            pAction->setIcon( Pixels.isNull() ? QIcon{} : QIcon( new CToolbarIconEngine( Pixels ) ) );
-            pAction->setIconVisibleInMenu( false );
-            const auto strLabel = pAction->text().remove( '&' );
-            const auto strShortcut = pAction->shortcut().toString( QKeySequence::NativeText );
-            pAction->setToolTip( strShortcut.isEmpty() ? strLabel : QStringLiteral( "%1 (%2)" ).arg( strLabel, strShortcut ) );
-        }
-
         QIcon VisibilityIcon( int iIndex, bool bDark )
         {
             QPixmap Icon( 16, 16 );
@@ -269,6 +259,16 @@ namespace pble
                 Editing.SetArchParameters( Parameters );
             }
         }
+    }
+
+    void CMainWindow::SetToolbarIcon( QAction *pAction, const char *pszName )
+    {
+        const QPixmap Pixels( QStringLiteral( ":/toolbar/" ) + QLatin1String( pszName ) + QStringLiteral( ".png" ) );
+        pAction->setIcon( Pixels.isNull() ? QIcon{} : QIcon( new CToolbarIconEngine( Pixels ) ) );
+        pAction->setIconVisibleInMenu( false );
+        const auto strLabel = pAction->text().remove( '&' );
+        const auto strShortcut = pAction->shortcut().toString( QKeySequence::NativeText );
+        pAction->setToolTip( strShortcut.isEmpty() ? strLabel : QStringLiteral( "%1 (%2)" ).arg( strLabel, strShortcut ) );
     }
 
     CMainWindow::CMainWindow()
@@ -1477,6 +1477,7 @@ namespace pble
         };
 
         auto pSnapToVertex = fnViewToggle( pMap, tr( "Snap to Vertex" ), "SnapToVertex", &ViewPreferences_t::bSnapToVertex );
+        SetToolbarIcon( pSnapToVertex, "snap-to-vertex" );
         pSnapToVertex->setToolTip( tr( "Snap new geometry and moving handles to nearby brush vertices. Hold Alt to bypass snapping." ) );
         auto pGridMenu = pMap->addMenu( "Grid Settings" );
         auto pSmaller = MapAction( pGridMenu, "Smaller Grid", QKeySequence( "[" ),
@@ -1886,9 +1887,8 @@ namespace pble
         m_pOperations->addAction( m_pTextureLock );
         m_pOperations->addAction( pScaleLock );
         auto pUVLock = fnViewToggle( pView, tr( "Lock UV coordinates during vertex manipulation" ), "VertexUVLock", &ViewPreferences_t::bVertexUVLock );
-        pUVLock->setIconText( "UV Lock" );
         pUVLock->setShortcut( QKeySequence( "Ctrl+Alt+L" ) );
-        m_pOperations->addAction( pUVLock );
+        fnAddIcon( m_pOperations, pUVLock, "uv-lock" );
         m_pOperations->addAction( pSnapToVertex );
         m_pOperations->addAction( m_pDefaultTextureAlignment );
 
@@ -1928,8 +1928,7 @@ namespace pble
 
         auto pTransforms = addToolBar( tr( "Transform Objects" ) );
 
-        m_pTransform->setIconText( "Transform" );
-        pTransforms->addAction( m_pTransform );
+        fnAddIcon( pTransforms, m_pTransform, "transform" );
         pTransforms->addSeparator();
 
         for ( auto pAction : m_AlignmentActions )
@@ -1941,8 +1940,7 @@ namespace pble
         pTransforms->addSeparator();
         pTransforms->addActions( m_PlanarActions );
         pTransforms->addSeparator();
-        m_pMerge->setIconText( "Merge" );
-        pTransforms->addAction( m_pMerge );
+        fnAddIcon( pTransforms, m_pMerge, "merge" );
 
         m_pToolPalette = new QToolBar( "Map Tools", this );
         addToolBar( Qt::LeftToolBarArea, m_pToolPalette );
