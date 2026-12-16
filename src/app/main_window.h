@@ -100,7 +100,16 @@ namespace pble
         void RememberCamera( const OpenMap_t &Map );
         void RestoreCamera( OpenMap_t &Map );
         static QString WithExtension( QWidget &Parent, QString strPath, const char *pszExtension );
-        bool SaveMapFile( std::shared_ptr<OpenMap_t> pMap, bool bChoosePath );
+
+        enum class SaveMode
+        {
+            Save,
+            SaveAs,
+            Incremental
+        };
+
+        bool SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode );
+        bool WriteCheckpoint( const QString &strBasePath, const MapWriteResult &Result );
         void ExportMapFile( std::shared_ptr<OpenMap_t> pMap, bool bRepeat );
         MapWriteResult WriteCompileMap( const OpenMap_t &Map, bool bVisibleOnly ) const;
         MapReadResult CompileMapSnapshot( const OpenMap_t &Map, bool bVisibleOnly, bool bIncludeBrushSources = false ) const;

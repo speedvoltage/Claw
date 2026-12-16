@@ -17,12 +17,15 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QRegularExpression>
+#include <QTemporaryFile>
 #include <QStatusBar>
 #include <QStringList>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <limits>
 #include <numeric>
 
@@ -225,12 +228,17 @@ namespace pble
 
         MapAction( pMenu, "&Save", QKeySequence::Save, [this]( CMapWindow &Window )
                    {
-                       SaveMapFile( Window.Map(), false );
+                       SaveMapFile( Window.Map(), SaveMode::Save );
                    } );
 
         MapAction( pMenu, "Save &As...", QKeySequence::SaveAs, [this]( CMapWindow &Window )
                    {
-                       SaveMapFile( Window.Map(), true );
+                       SaveMapFile( Window.Map(), SaveMode::SaveAs );
+                   } );
+
+        MapAction( pMenu, tr( "Save Incremental" ), {}, [this]( CMapWindow &Window )
+                   {
+                       SaveMapFile( Window.Map(), SaveMode::Incremental );
                    } );
 
         m_pRecentMaps = pMenu->addMenu( "Open Recent" );
@@ -430,11 +438,94 @@ namespace pble
         return true;
     }
 
-    bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, bool bChoosePath )
+    bool CMainWindow::WriteCheckpoint( const QString &strBasePath, const MapWriteResult &Result )
+    {
+        if ( const auto pError = std::get_if<MapFileError_t>( &Result ) )
+        {
+            FileError( *this, tr( "Cannot save checkpoint" ), strBasePath, QString::fromStdString( pError->strMessage ) );
+            return false;
+        }
+
+        const QFileInfo Base( strBasePath );
+        const auto Directory = Base.dir();
+        auto strStem = Base.completeBaseName();
+        const auto Suffix = QRegularExpression( "_([0-9]+)$" ).match( strStem );
+        int nWidth = 3;
+        qulonglong iLast = 0;
+
+        if ( Suffix.hasMatch() )
+        {
+            nWidth = std::max( nWidth, int( Suffix.capturedLength( 1 ) ) );
+            iLast = Suffix.captured( 1 ).toULongLong();
+            strStem.truncate( Suffix.capturedStart() );
+        }
+
+        const auto strPrefix = strStem + "_";
+        const auto strExtension = "." + Base.suffix();
+        const QRegularExpression Pattern( "^" + QRegularExpression::escape( strPrefix ) + "([0-9]+)" + QRegularExpression::escape( strExtension ) + "$",
+                                          QRegularExpression::CaseInsensitiveOption );
+
+        for ( const auto &strName : Directory.entryList( QDir::Files | QDir::Hidden, QDir::NoSort ) )
+        {
+            const auto Match = Pattern.match( strName );
+
+            if ( Match.hasMatch() )
+                iLast = std::max( iLast, Match.captured( 1 ).toULongLong() );
+        }
+
+        QTemporaryFile Temp( Directory.filePath( ".pble-XXXXXX.tmp" ) );
+        const auto &Data = std::get<std::string>( Result );
+        const auto nSize = static_cast<qint64>( Data.size() );
+
+        if ( !Temp.open() || Temp.write( Data.data(), nSize ) != nSize || !Temp.flush() )
+        {
+            FileError( *this, tr( "Cannot save checkpoint" ), strBasePath, Temp.errorString() );
+            return false;
+        }
+
+        const auto Source = Temp.filesystemFileName();
+        Temp.close();
+
+        while ( iLast < std::numeric_limits<qulonglong>::max() )
+        {
+            const auto strName = strPrefix + QString::number( ++iLast ).rightJustified( nWidth, '0' ) + strExtension;
+            const auto strPath = Directory.filePath( strName );
+
+            if ( !CanWriteMapPath( strPath, nullptr ) )
+                return false;
+
+            // Peter: Linking the completed sibling publishes all bytes at once and cannot replace a competing save.
+            std::error_code Error;
+            std::filesystem::create_hard_link( Source, QFileInfo( strPath ).filesystemFilePath(), Error );
+
+            if ( Error == std::errc::file_exists )
+                continue;
+
+            if ( Error )
+            {
+                FileError( *this, tr( "Cannot save checkpoint" ), strPath, QString::fromStdString( Error.message() ) );
+                return false;
+            }
+
+            const auto strMessage = tr( "Saved checkpoint %1" ).arg( strPath );
+            LogMessage( strMessage );
+            statusBar()->showMessage( strMessage, 5000 );
+
+            return true;
+        }
+
+        FileError( *this, tr( "Cannot save checkpoint" ), strBasePath, tr( "No further checkpoint numbers are available." ) );
+
+        return false;
+    }
+
+    bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
     {
         auto strPath = pMap->strFilePath;
 
-        if ( bChoosePath || strPath.isEmpty() )
+        const bool bCheckpoint = Mode == SaveMode::Incremental;
+
+        if ( Mode == SaveMode::SaveAs || strPath.isEmpty() )
         {
             auto strFilter = QString( GetMapFormat( strPath ) == MapFormat::Map ? MAP_FILTER : RMF_FILTER );
             auto strSuggestion = strPath.isEmpty() ? SuggestedPath( *pMap, ".rmf" ) : strPath;
@@ -447,9 +538,15 @@ namespace pble
                     strSuggestion = QDir( strDirectory ).filePath( strSuggestion );
             }
 
-            strPath = QFileDialog::getSaveFileName( this, "Save Map As", strSuggestion,
-                                                    QString( RMF_FILTER ) + ";;" + MAP_FILTER, &strFilter );
-            strPath = WithExtension( *this, std::move( strPath ), strFilter == MAP_FILTER ? ".map" : ".rmf" );
+            strPath = QFileDialog::getSaveFileName( this, bCheckpoint ? tr( "Choose checkpoint base name" ) : tr( "Save Map As" ), strSuggestion,
+                                                    QString( RMF_FILTER ) + ";;" + MAP_FILTER, &strFilter,
+                                                    bCheckpoint ? QFileDialog::DontConfirmOverwrite : QFileDialog::Options{} );
+            const auto pszExtension = strFilter == MAP_FILTER ? ".map" : ".rmf";
+
+            if ( bCheckpoint && !strPath.isEmpty() && QFileInfo( strPath ).suffix().isEmpty() )
+                strPath += pszExtension;
+            else
+                strPath = WithExtension( *this, std::move( strPath ), pszExtension );
 
             if ( strPath.isEmpty() )
                 return false;
@@ -466,7 +563,7 @@ namespace pble
             return false;
         }
 
-        if ( !CanWriteMapPath( strPath, pMap.get() ) )
+        if ( !bCheckpoint && !CanWriteMapPath( strPath, pMap.get() ) )
             return false;
 
         const auto WrittenVersion = pMap->Document.Version();
@@ -499,6 +596,9 @@ namespace pble
         }
 
         const auto ResultValue = *Format == MapFormat::RMF ? WriteRMF( Snapshot ) : WriteMap( Snapshot, MapTextPurpose::Editable );
+
+        if ( bCheckpoint )
+            return WriteCheckpoint( strPath, ResultValue );
 
         if ( !WriteFile( *this, strPath, ResultValue ) )
             return false;
@@ -671,7 +771,7 @@ namespace pble
         Dialog.setDefaultButton( QMessageBox::Cancel );
         const auto iChoice = Dialog.exec();
 
-        return iChoice == QMessageBox::Discard || ( iChoice == QMessageBox::Save && SaveMapFile( std::move( pMap ), false ) );
+        return iChoice == QMessageBox::Discard || ( iChoice == QMessageBox::Save && SaveMapFile( std::move( pMap ), SaveMode::Save ) );
     }
 
     void CMainWindow::RememberOpenedMap( const QString &strPath )
