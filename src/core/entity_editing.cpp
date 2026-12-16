@@ -813,9 +813,10 @@ namespace pble
 
     std::optional<EditResult> ApplySharedEntityProperties( CDocument &Document, const std::set<EntityId> &Entities,
                                                            const MapProperties &Changes, const VISGroupChoice_t &Group,
-                                                           const std::map<EntityId, std::string> &NameTargets )
+                                                           const std::map<EntityId, std::string> &NameTargets,
+                                                           const std::map<EntityId, std::pair<std::string, std::string>> &Angles )
     {
-        if ( Entities.empty() || ( Changes.empty() && !Group.ID && NameTargets.empty() ) )
+        if ( Entities.empty() || ( Changes.empty() && !Group.ID && NameTargets.empty() && Angles.empty() ) )
             return {};
 
         for ( const auto &Entry : Changes )
@@ -845,6 +846,33 @@ namespace pble
             }
 
             auto &Properties = Entity.Properties;
+            const auto nBefore = Properties.size();
+
+            const auto Angle = Angles.find( Entity.ID );
+
+            if ( Angle != Angles.end() )
+            {
+                const auto &[strKey, strValue] = Angle->second;
+                const auto strName = FoldedEntityName( strKey );
+
+                if ( strName != "angle" && strName != "angles" )
+                    return false;
+
+                const auto Property = std::find_if( Properties.rbegin(), Properties.rend(), [&]( const auto &Entry )
+                                                    {
+                                                        return Entry.first == strKey;
+                                                    } );
+
+                if ( Property == Properties.rend() )
+                    Properties.emplace_back( strKey, strValue );
+                else
+                    Property->second = strValue;
+            }
+
+            nPropertyCount += Properties.size() - nBefore;
+
+            if ( nPropertyCount > MAX_MAP_PROPERTIES )
+                return false;
 
             for ( const auto &[strKey, strValue] : Changes )
             {

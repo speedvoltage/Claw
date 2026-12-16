@@ -892,7 +892,9 @@ namespace pble
                                                      : m_pClass->text() != Text( Base.strClassName ) || m_pModel->Properties() != Base.Properties ||
                                                            m_Original.RMFSpawnFlags != Base.Flags;
 
-                return bChangedFields || ( m_pComments && m_pComments->toPlainText() != Text( Base.strComments ) ) || !m_PendingTargetNames.empty() || ( m_pAngle && m_pAngle->lineEdit()->isModified() ) ||
+                return bChangedFields || m_SharedAngles != std::array<QString, 3>{} ||
+                       m_AngleFields[0]->isModified() || m_AngleFields[2]->isModified() || ( m_pComments && m_pComments->toPlainText() != Text( Base.strComments ) ) ||
+                       !m_PendingTargetNames.empty() || ( m_pAngle && m_pAngle->lineEdit()->isModified() ) ||
                        ( m_pOwner && m_pOwner->currentIndex() > 0 ) || m_pKeys->findChild<QLineEdit *>() ||
                        ( m_pGroupPage && m_pGroupPage->HasDraft() );
             }
@@ -1084,6 +1086,7 @@ namespace pble
                     for ( auto ID : m_Target.Entities )
                         Stored.push_back( Document.FindEntity( ID ) );
 
+                    m_SharedAngles = {};
                     *m_Shared = GatherSharedProperties( Stored );
                     m_Original.Properties.clear();
 
@@ -1155,9 +1158,16 @@ namespace pble
 
                 if ( m_Shared )
                 {
-                    const auto Changes = m_pModel->SharedChanges();
+                    if ( !CommitAngle() || !CommitComponent( 0 ) || !CommitComponent( 2 ) )
+                        return false;
 
-                    if ( Changes.empty() && !Group.ID && Names.empty() )
+                    const auto Changes = m_pModel->SharedChanges();
+                    std::map<EntityId, std::pair<std::string, std::string>> Angles;
+
+                    if ( m_SharedAngles != std::array<QString, 3>{} && !PrepareSharedAngles( Angles ) )
+                        return false;
+
+                    if ( Changes.empty() && !Group.ID && Names.empty() && Angles.empty() )
                         return true;
 
                     for ( const auto ID : m_Target.Entities )
@@ -1171,7 +1181,7 @@ namespace pble
                         }
                     }
 
-                    ResultValue = ApplySharedEntityProperties( Document, m_Target.Entities, Changes, Group, Names );
+                    ResultValue = ApplySharedEntityProperties( Document, m_Target.Entities, Changes, Group, Names, Angles );
                 }
                 else
                 {
@@ -1310,7 +1320,7 @@ namespace pble
                     ChangeBrushClass();
                 }
 
-                if ( !CommitAngle() )
+                if ( !CommitAngle() || !CommitComponent( 0 ) || !CommitComponent( 2 ) )
                     return {};
 
                 const auto strInputClass = m_pClass->text();
@@ -1744,8 +1754,7 @@ namespace pble
 
                 m_pSmart->setObjectName( "EntitySmartEdit" );
 
-                if ( !m_Shared )
-                    AddAngleControls( *pHeading );
+                AddAngleControls( *pHeading );
 
                 pLayout->addLayout( pHeading );
 
@@ -2266,12 +2275,49 @@ namespace pble
                 for ( int iYaw = 0; iYaw < 360; iYaw += 45 )
                     m_pAngle->addItem( QString::number( iYaw ) );
 
-                auto pLabel = new QLabel( tr( "Angles" ) );
+                auto pLabel = new QLabel( tr( "Yaw" ) );
                 pLabel->setBuddy( m_pAngle );
                 m_pDial = new CYawDial;
                 Heading.addWidget( pLabel, 0, 2 );
                 Heading.addWidget( m_pAngle, 1, 2 );
                 Heading.addWidget( m_pDial, 0, 3, 2, 1 );
+
+                for ( int iComponent : { 0, 2 } )
+                {
+                    const QString strName = iComponent ? "Roll" : "Pitch";
+                    const int iColumn = iComponent ? 6 : 4;
+                    auto pNumber = new QLineEdit;
+                    pNumber->setMaximumWidth( 76 );
+                    pNumber->setObjectName( "Entity" + strName );
+                    pNumber->setAccessibleName( strName );
+                    auto pCaption = new QLabel( strName );
+                    pCaption->setBuddy( pNumber );
+                    auto pDial = new CYawDial;
+                    pDial->setObjectName( "Entity" + strName + "Dial" );
+                    pDial->setAccessibleName( strName + " dial" );
+                    pDial->setToolTip( tr( "Set %1 in degrees" ).arg( strName.toLower() ) );
+                    Heading.addWidget( pCaption, 0, iColumn );
+                    Heading.addWidget( pNumber, 1, iColumn );
+                    Heading.addWidget( pDial, 0, iColumn + 1, 2, 1 );
+                    m_AngleLabels[iComponent] = pCaption;
+                    m_AngleFields[iComponent] = pNumber;
+                    m_AngleDials[iComponent] = pDial;
+                    connect( pNumber, &QLineEdit::editingFinished, this, [this, iComponent]
+                             {
+                                 CommitComponent( iComponent );
+                             } );
+                    connect( pDial, &QAbstractSlider::actionTriggered, this, [this, pNumber, pDial, iComponent]
+                             {
+                                 const int iDegrees = pDial->sliderPosition();
+                                 pNumber->setText( QString::number( iDegrees > 180 ? iDegrees - 360 : iDegrees ) );
+                                 pNumber->setModified( true );
+                                 CommitComponent( iComponent );
+                             } );
+                }
+
+                m_pAngle->setVisible( !m_bWorld );
+                m_pDial->setVisible( !m_bWorld );
+                pLabel->setVisible( !m_bWorld );
                 connect( m_pAngle, &QComboBox::activated, this, [this]
                          {
                              StoreAngle( m_pAngle->currentText() );
@@ -2333,7 +2379,12 @@ namespace pble
                 if ( const auto Value = m_pModel->Value( strKey ) )
                     return Text( *Value );
 
-                const auto *pField = AngleField( Text( strKey ) );
+                return AngleDefault( strKey, strFallback );
+            }
+
+            QString AngleDefault( const std::string &strKey, const QString &strFallback ) const
+            {
+                const auto pField = AngleField( Text( strKey ) );
 
                 return pField && pField->DefaultValue ? Text( *pField->DefaultValue ) : strFallback;
             }
@@ -2343,8 +2394,13 @@ namespace pble
                 const QString strRaw = OrientationValue( strKey, "0 0 0" );
                 const auto Parts = strRaw.simplified().split( ' ' );
 
+                return ValidAngleParts( Parts ) ? Parts : QStringList{};
+            }
+
+            static bool ValidAngleParts( const QStringList &Parts )
+            {
                 if ( Parts.size() != 3 )
-                    return {};
+                    return false;
 
                 for ( const auto &strPart : Parts )
                 {
@@ -2352,10 +2408,125 @@ namespace pble
                     const auto dblNumber = strPart.toDouble( &bOk );
 
                     if ( !bOk || !std::isfinite( dblNumber ) )
-                        return {};
+                        return false;
                 }
 
-                return Parts;
+                return true;
+            }
+
+            bool SeparatePitch() const
+            {
+                const auto strClass = FoldedEntityName( m_Original.strClassName );
+
+                return ( strClass == "light_spot" || strClass == "light_environment" || strClass == "light" ) &&
+                       ( AngleField( "pitch" ) || m_pModel->Value( "pitch" ) );
+            }
+
+            bool CommitComponent( int iComponent )
+            {
+                auto pField = m_AngleFields[iComponent];
+
+                if ( !pField->isModified() || pField->isHidden() )
+                    return true;
+
+                const auto strInput = pField->text().trimmed();
+                bool bOK;
+                const double dblAngle = strInput.toDouble( &bOK );
+
+                if ( !bOK || !std::isfinite( dblAngle ) || std::abs( dblAngle ) > 360 )
+                {
+                    ShowError( tr( "Enter a finite angle between -360 and 360 degrees." ) );
+
+                    return false;
+                }
+
+                const bool bPitchKey = !iComponent && SeparatePitch();
+                const auto strKey = bPitchKey ? std::string( "pitch" ) : OrientationKey();
+                QString strValue = strInput;
+
+                if ( !bPitchKey )
+                {
+                    if ( m_Shared )
+                    {
+                        m_SharedAngles[iComponent] = strInput;
+                        pField->setModified( false );
+                        RefreshAngle();
+
+                        return true;
+                    }
+
+                    auto Parts = AngleVector( strKey );
+
+                    if ( Parts.isEmpty() )
+                    {
+                        ShowError( tr( "Edit the angles property to supply a valid pitch, yaw and roll." ) );
+
+                        return false;
+                    }
+
+                    Parts[iComponent] = strInput;
+                    strValue = Parts.join( ' ' );
+                }
+
+                if ( !Write( strKey, strValue.toStdString() ) )
+                    return false;
+
+                pField->setModified( false );
+                RefreshAngle();
+
+                return true;
+            }
+
+            static const std::string &StoredAngleKey( const MapProperties &Properties, const std::string &strKey )
+            {
+                const auto strFolded = FoldedEntityName( strKey );
+
+                for ( auto It = Properties.rbegin(); It != Properties.rend(); ++It )
+                    if ( FoldedEntityName( It->first ) == strFolded )
+                        return It->first;
+
+                return strKey;
+            }
+
+            bool PrepareSharedAngles( std::map<EntityId, std::pair<std::string, std::string>> &Angles )
+            {
+                const auto strKey = OrientationKey();
+                const bool bVector = FoldedEntityName( strKey ) == "angles";
+
+                for ( auto ID : m_Target.Entities )
+                {
+                    const auto &Properties = m_Target.Document.FindEntity( ID )->Properties;
+                    const auto &strStoredKey = StoredAngleKey( Properties, strKey );
+                    const auto Values = KeyValues( Properties, strStoredKey );
+
+                    if ( Values != KeyValues( m_Baseline.at( ID ).Properties, strStoredKey ) )
+                        return Conflict();
+
+                    QString strValue = m_SharedAngles[1];
+
+                    if ( bVector )
+                    {
+                        const auto strSource = Values.empty() ? AngleDefault( strKey, "0 0 0" ) : Text( Values.back() );
+                        auto Parts = strSource.simplified().split( ' ' );
+
+                        if ( !ValidAngleParts( Parts ) )
+                        {
+                            ShowError( tr( "One selected entity has malformed angles. Edit it separately." ) );
+
+                            return false;
+                        }
+
+                        for ( int i = 0; i < 3; ++i )
+                            if ( !m_SharedAngles[i].isEmpty() )
+                                Parts[i] = m_SharedAngles[i];
+
+                        strValue = Parts.join( ' ' );
+                    }
+
+                    Angles.emplace( ID, std::make_pair( strStoredKey, strValue.toStdString() ) );
+                }
+
+                return true;
             }
 
             bool CommitAngle()
@@ -2388,6 +2559,15 @@ namespace pble
                     ShowError( tr( "Enter a yaw from 0 to 360 degrees or choose a direction from the list." ) );
 
                     return false;
+                }
+
+                if ( m_Shared )
+                {
+                    m_SharedAngles[1] = Text( strStored );
+                    m_pAngle->lineEdit()->setModified( false );
+                    RefreshAngle();
+
+                    return true;
                 }
 
                 if ( bVector )
@@ -2431,7 +2611,76 @@ namespace pble
                     m_pAngle->removeItem( iUpIndex );
                 }
 
-                QString strValue = bVector ? AngleVector( strKey ).value( 1 ) : OrientationValue( strKey, "0" );
+                auto Parts = bVector ? AngleVector( strKey ) : QStringList{ {}, OrientationValue( strKey, "0" ), {} };
+
+                if ( m_Shared )
+                {
+                    bool bFirst = true;
+                    bool bCompatible = true;
+
+                    for ( auto ID : m_Target.Entities )
+                    {
+                        const auto pEntity = m_InspectedDocument.FindEntity( ID );
+
+                        if ( !pEntity )
+                            continue;
+
+                        const auto Values = KeyValues( pEntity->Properties, StoredAngleKey( pEntity->Properties, strKey ) );
+                        const auto strRaw = Values.empty() ? AngleDefault( strKey, bVector ? "0 0 0" : "0" ) : Text( Values.back() );
+                        const auto Current = bVector ? strRaw.simplified().split( ' ' ) : QStringList{ {}, strRaw, {} };
+
+                        if ( ( bVector && !ValidAngleParts( Current ) ) ||
+                             !KeyValues( pEntity->Properties, StoredAngleKey( pEntity->Properties, bVector ? "angle" : "angles" ) ).empty() )
+                        {
+                            bCompatible = false;
+                            break;
+                        }
+
+                        if ( bFirst )
+                            Parts = Current;
+                        else
+                            for ( int i = 0; i < 3; ++i )
+                                if ( Parts[i] != Current[i] )
+                                    Parts[i].clear();
+
+                        bFirst = false;
+                    }
+
+                    m_pAngle->setEnabled( bCompatible );
+                    m_pDial->setEnabled( bCompatible );
+
+                    for ( int i = 0; i < 3; ++i )
+                        if ( !m_SharedAngles[i].isEmpty() && Parts.size() == 3 )
+                            Parts[i] = m_SharedAngles[i];
+                }
+
+                for ( int i : { 0, 2 } )
+                {
+                    const bool bSeparate = !i && SeparatePitch();
+                    const bool bShow = !m_bWorld && ( bVector || bSeparate );
+                    auto pField = m_AngleFields[i];
+                    m_AngleLabels[i]->setVisible( bShow );
+                    pField->setVisible( bShow );
+                    m_AngleDials[i]->setVisible( bShow );
+                    pField->setEnabled( bSeparate || m_pAngle->isEnabled() );
+                    m_AngleDials[i]->setEnabled( pField->isEnabled() );
+
+                    if ( !bShow || pField->isModified() )
+                        continue;
+
+                    const auto strAngle = !bSeparate ? Parts.value( i ) : m_pModel->IsMixed( "pitch" ) ? QString{}
+                                                                                                       : OrientationValue( "pitch", "0" );
+                    bool bValid;
+                    const auto dblAngle = strAngle.toDouble( &bValid );
+                    pField->setText( strAngle );
+                    pField->setPlaceholderText( m_Shared ? tr( "Mixed" ) : QString{} );
+                    m_AngleDials[i]->Display( bValid && std::isfinite( dblAngle ) ? std::optional{ dblAngle } : std::nullopt );
+                }
+
+                if ( m_pAngle->lineEdit()->isModified() && m_pAngle->lineEdit()->hasFocus() )
+                    return;
+
+                QString strValue = Parts.value( 1 );
                 bool bNumeric;
                 const auto dblYaw = strValue.toDouble( &bNumeric );
                 const bool bUp = !bVector && bNumeric && dblYaw == -1;
@@ -3043,8 +3292,7 @@ namespace pble
                 else
                     m_pFlagStatus->setText( tr( "Current mask %1 · Unnamed bits %2" ).arg( *Flags ).arg( *Flags & ~iNamed ) );
 
-                if ( !m_Shared )
-                    RefreshAngle();
+                RefreshAngle();
 
                 RefreshAnimationPreview();
             }
@@ -3271,6 +3519,10 @@ namespace pble
             QWidget *m_pFlagPanel{};
             QComboBox *m_pAngle{};
             CYawDial *m_pDial{};
+            std::array<QLabel *, 3> m_AngleLabels{};
+            std::array<QLineEdit *, 3> m_AngleFields{};
+            std::array<CYawDial *, 3> m_AngleDials{};
+            std::array<QString, 3> m_SharedAngles{};
             QLabel *m_pDescription{};
             QLabel *m_pDefault{};
             QLabel *m_pFlagStatus{};

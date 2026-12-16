@@ -55,7 +55,8 @@ namespace pble
     bool SharedEntityKeyEditable( std::string_view strKey );
     std::optional<EditResult> ApplySharedEntityProperties( CDocument &Document, const std::set<EntityId> &Entities,
                                                            const MapProperties &Changes, const VISGroupChoice_t &Group = {},
-                                                           const std::map<EntityId, std::string> &NameTargets = {} );
+                                                           const std::map<EntityId, std::string> &NameTargets = {},
+                                                           const std::map<EntityId, std::pair<std::string, std::string>> &Angles = {} );
     std::optional<EditResult> RemovePointEntity( CDocument &Document, EntityId ID );
     std::optional<EditResult> RemoveMapObjects( CDocument &Document, std::span<const ObjectID_t> Brushes,
                                                 std::span<const EntityId> Entities );
