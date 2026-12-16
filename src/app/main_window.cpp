@@ -83,10 +83,10 @@ namespace pble
         constexpr int CLASSIC_SIDEBAR_WIDTH = 152;
         constexpr int DOCK_STATE_VERSION = 2;
 
-        class CHoverCameraArrowKeys final : public QObject
+        class CEditorNavigationKeys final : public QObject
         {
         public:
-            explicit CHoverCameraArrowKeys( CMainWindow &Editor )
+            explicit CEditorNavigationKeys( CMainWindow &Editor )
                 : QObject( &Editor ), m_Editor( Editor )
             {
                 qApp->installEventFilter( this );
@@ -99,6 +99,22 @@ namespace pble
                     return false;
 
                 auto pKey = static_cast<QKeyEvent *>( pEvent );
+
+                if ( pEvent->type() != QEvent::KeyRelease && ( pKey->key() == Qt::Key_Tab || pKey->key() == Qt::Key_Backtab ) &&
+                     ( pKey->modifiers() & ~Qt::ShiftModifier ) == Qt::ControlModifier && !QApplication::activePopupWidget() && !QApplication::activeModalWidget() )
+                {
+                    const auto pWidget = qobject_cast<QWidget *>( pReceiver );
+
+                    if ( pWidget && pWidget->window() == &m_Editor )
+                    {
+                        if ( pEvent->type() == QEvent::KeyPress )
+                            m_Editor.CycleMap( pKey->key() == Qt::Key_Backtab || pKey->modifiers().testFlag( Qt::ShiftModifier ) ? -1 : 1 );
+
+                        pEvent->accept();
+
+                        return true;
+                    }
+                }
 
                 if ( pKey->key() != Qt::Key_Left && pKey->key() != Qt::Key_Right && pKey->key() != Qt::Key_Up && pKey->key() != Qt::Key_Down )
                     return false;
@@ -318,10 +334,7 @@ namespace pble
             pCycle->setShortcut( iStep < 0 ? QKeySequence( "Ctrl+PgUp" ) : QKeySequence( "Ctrl+PgDown" ) );
             connect( pCycle, &QAction::triggered, this, [this, iStep]
                      {
-                         const int nCount = m_pMapTabs->count();
-
-                         if ( nCount )
-                             m_pMapTabs->setCurrentIndex( ( m_pMapTabs->currentIndex() + nCount + iStep ) % nCount );
+                         CycleMap( iStep );
                      } );
         }
 
@@ -341,7 +354,7 @@ namespace pble
             m_pMapControlStyle->setParent( this );
 
         menuBar()->installEventFilter( this );
-        new CHoverCameraArrowKeys( *this );
+        new CEditorNavigationKeys( *this );
         connect( m_pArea, &QMdiArea::subWindowActivated, this, [this]( QMdiSubWindow *pActivated )
                  {
                      if ( auto pNextWindow = static_cast<CMapWindow *>( pActivated ); pNextWindow && !pNextWindow->Closing() )
@@ -2163,6 +2176,14 @@ namespace pble
             m_Settings.setValue( "Layout/faceProperties", m_pFaceSheet->saveGeometry() );
             m_pFaceSheet->hide();
         }
+    }
+
+    void CMainWindow::CycleMap( int iStep )
+    {
+        const int nCount = m_pMapTabs->count();
+
+        if ( nCount )
+            m_pMapTabs->setCurrentIndex( ( m_pMapTabs->currentIndex() + nCount + iStep ) % nCount );
     }
 
     void CMainWindow::UpdateMessages()

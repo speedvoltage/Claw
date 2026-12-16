@@ -52,6 +52,7 @@ namespace pble
     class CMainWindow final : public QMainWindow
     {
     public:
+        void CycleMap( int iStep );
         CMainWindow();
         ~CMainWindow() override;
 
