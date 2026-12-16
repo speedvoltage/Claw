@@ -150,6 +150,44 @@ namespace pble
             return { vecVector.x(), vecVector.y(), vecVector.z() };
         }
 
+        BrushTransform_t SelectionQuarterTurn( const ViewState_t &View, int iSign, Vec3 vecPivot, Bounds_t Bounds, bool bSnap )
+        {
+            // Peter: Use the double-precision workplane axes for oblique views.
+            auto vecAxis = Cross( Point( View.RightAxis() ), Point( View.UpAxis() ) );
+
+            if ( View.OrthoWorkplane )
+            {
+                const auto &Frame = *View.OrthoWorkplane;
+                vecAxis = Frame.vecZAxis;
+
+                if ( View.ProjectionValue == Projection::Front )
+                    vecAxis = Frame.vecXAxis;
+                else if ( View.ProjectionValue == Projection::Side )
+                    vecAxis = Frame.vecYAxis * -1;
+            }
+
+            const auto Axis = Plane_t{ vecAxis, 0 }.Unit();
+
+            if ( !Axis )
+                return {};
+
+            const auto vecNormal = Axis->vecNormal;
+            const bool bAxial = ( vecNormal.dblX == 0 && vecNormal.dblY == 0 ) ||
+                                ( vecNormal.dblY == 0 && vecNormal.dblZ == 0 ) ||
+                                ( vecNormal.dblZ == 0 && vecNormal.dblX == 0 );
+
+            if ( bAxial )
+                return View.SelectionRotation( vecNormal * ( iSign * 90.0 ), vecPivot, Bounds, bSnap );
+
+            // Peter: Preserve depth along the workplane normal and turn only the in-plane component.
+            const auto fnTurn = [vecNormal, iSign]( Vec3 vecDirection )
+            {
+                return vecNormal * Dot( vecNormal, vecDirection ) + Cross( vecNormal, vecDirection ) * iSign;
+            };
+
+            return BrushTransform_t{ fnTurn( { 1, 0, 0 } ), fnTurn( { 0, 1, 0 } ), fnTurn( { 0, 0, 1 } ), {} }.Around( vecPivot );
+        }
+
         QVector3D PasteCenter( const MapViews &Views )
         {
             const auto &Active = Views.ActiveState();
@@ -488,9 +526,8 @@ namespace pble
                                           if ( !Bounds )
                                               return;
 
-                                          const auto vecAxis = Cross( Point( View.RightAxis() ), Point( View.UpAxis() ) );
                                           const auto vecPivot = Editing.CustomPivot().value_or( ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5 );
-                                          Editing.TransformSelection( View.SelectionRotation( vecAxis * ( iSign * 90.0 ), vecPivot, *Bounds, !Editing.CustomPivot() ), false, true, HandleMode::Rotate );
+                                          Editing.TransformSelection( SelectionQuarterTurn( View, iSign, vecPivot, *Bounds, !Editing.CustomPivot() ), false, true, HandleMode::Rotate );
                                       } );
             pRotate->setIconText( iSign > 0 ? "CCW" : "CW" );
             m_PlanarActions.append( pRotate );
