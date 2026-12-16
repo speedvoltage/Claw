@@ -22,6 +22,8 @@
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPushButton>
+#include <QRegularExpression>
 #include <QMessageBox>
 #include <QSpinBox>
 #include <QStatusBar>
@@ -400,6 +402,72 @@ namespace pble
                                RefreshDocument( M.Document, *ResultValue );
                            }
                        }
+                   } );
+
+        MapAction( pViewMenu, tr( "Go to Coordinates..." ), {}, [this]( CMapWindow &Window )
+                   {
+                       const auto pMap = Window.Map();
+                       QDialog Dialog( this );
+                       Dialog.setWindowTitle( tr( "Go to Coordinates" ) );
+                       QFormLayout Layout( &Dialog );
+                       QLineEdit X, Y, Z;
+                       X.setPlaceholderText( tr( "X or paste X Y Z" ) );
+                       Layout.addRow( "X", &X );
+                       Layout.addRow( "Y", &Y );
+                       Layout.addRow( "Z", &Z );
+                       QDialogButtonBox Buttons( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
+                       Layout.addRow( &Buttons );
+                       connect( &Buttons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );
+                       connect( &Buttons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
+
+                       QVector3D vecPoint;
+                       const auto fnValidate = [&]
+                       {
+                           int iAxis = 0;
+
+                           for ( auto pField : { &X, &Y, &Z } )
+                           {
+                               bool bValid;
+                               const float flCoordinate = pField->text().toFloat( &bValid );
+
+                               if ( !bValid || !std::isfinite( flCoordinate ) )
+                                   return false;
+
+                               vecPoint[iAxis++] = flCoordinate;
+                           }
+
+                           return true;
+                       };
+
+                       Buttons.button( QDialogButtonBox::Ok )->setEnabled( false );
+
+                       for ( auto pField : { &X, &Y, &Z } )
+                       {
+                           connect( pField, &QLineEdit::textChanged, &Dialog, [&]
+                                    {
+                                        Buttons.button( QDialogButtonBox::Ok )->setEnabled( fnValidate() );
+                                    } );
+                           connect( pField, &QLineEdit::textEdited, &Dialog, [&]( QString strText )
+                                    {
+                                        strText = strText.trimmed();
+
+                                        if ( strText.startsWith( '(' ) && strText.endsWith( ')' ) )
+                                            strText = strText.mid( 1, strText.size() - 2 ).trimmed();
+
+                                        const auto Parts = strText.contains( ',' ) ? strText.split( ',' ) : strText.split( QRegularExpression( "\\s+" ) );
+
+                                        if ( Parts.size() != 3 )
+                                            return;
+
+                                        X.setText( Parts[0].trimmed() );
+                                        Y.setText( Parts[1].trimmed() );
+                                        Z.setText( Parts[2].trimmed() );
+                                    } );
+                       }
+
+                       if ( Dialog.exec() == QDialog::Accepted && fnValidate() )
+                           for ( auto pPeer : Windows( pMap.get() ) )
+                               pPeer->Views()->CenterOrthographic( vecPoint );
                    } );
 
         MapAction( pMapMenu, "Load Pointfile...", {}, [this]( CMapWindow &Window )
