@@ -2274,8 +2274,13 @@ namespace pble
                             auto pToggle = new QCheckBox( Text( Flag.strLabel ) );
                             pToggle->setObjectName( QStringLiteral( "EntityFlag%1" ).arg( Flag.iBit ) );
 
-                            if ( !Flag.strDescription.empty() )
-                                pToggle->setToolTip( QStringLiteral( "<qt>%1</qt>" ).arg( Text( Flag.strDescription ).toHtmlEscaped() ) );
+                            const auto strMask = QStringLiteral( "%1 (0x%2)" ).arg( Flag.iBit ).arg( Flag.iBit, 8, 16, QLatin1Char( '0' ) );
+                            auto strTip = Text( Flag.strDescription ).toHtmlEscaped();
+
+                            if ( !strTip.isEmpty() )
+                                strTip += "<br>";
+
+                            pToggle->setToolTip( "<qt>" + strTip + strMask + "</qt>" );
 
                             m_pFlags->addWidget( pToggle );
                             m_FlagEditors.push_back( { &Flag, pToggle } );
