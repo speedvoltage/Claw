@@ -119,6 +119,7 @@ namespace pble
         void ScaleSelectedVertices( CMapWindow &Window );
         void InitializeTextureCommands( QMenu *pMenu, QMenu *pAdditional );
         void InitializeGameCommands( QMenu *pMenu );
+        void ConnectEntities( CMapWindow &Window );
         void InitializeEntityCommands( QMenu *pEditMenu, QMenu *pToolsMenu );
         void InitializeOrganizationCommands( QMenu *pEditMenu, QMenu *pViewMenu, QMenu *pAdditional );
         void InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMenu, QMenu *pAdditional );

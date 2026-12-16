@@ -378,6 +378,29 @@ namespace pble
                                                                   } ) );
     }
 
+    std::set<EntityId> OpenMap_t::ConnectionPair( const std::set<ObjectID_t> &Brushes, const std::set<EntityId> &Points ) const
+    {
+        if ( Points.size() > 2 )
+            return {};
+
+        auto Owners = Points;
+
+        for ( auto ID : Brushes )
+        {
+            const auto Owner = Document.OwnerOf( ID );
+
+            if ( !Owner )
+                return {};
+
+            Owners.insert( *Owner );
+
+            if ( Owners.size() > 2 )
+                return {};
+        }
+
+        return Owners;
+    }
+
     void CMainWindow::SetMapSelection( OpenMap_t &Map, std::set<ObjectID_t> Brushes, std::set<EntityId> Points, bool bIncludeHidden )
     {
         std::erase_if( Brushes, [&]( ObjectID_t ID )
@@ -397,6 +420,20 @@ namespace pble
 
         if ( bChangedBrushes )
             Map.bNeedsFaceSeed = true;
+
+        if ( bSelectionChanged )
+        {
+            const auto Current = Map.ConnectionPair( Brushes, Points );
+            const auto Previous = Map.ConnectionPair( Map.LastBrushSelection, Map.PointSelection );
+
+            if ( Current != Previous )
+            {
+                Map.FirstConnectionEntity.reset();
+
+                if ( Current.size() == 2 && Previous.size() == 1 && Current.contains( *Previous.begin() ) )
+                    Map.FirstConnectionEntity = *Previous.begin();
+            }
+        }
 
         const QScopedValueRollback Selecting( Map.bUpdatingSelection, true );
         Map.Editing.SetObjectSelection( std::move( Brushes ), Points );

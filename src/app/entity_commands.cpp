@@ -14,6 +14,11 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QPointer>
+#include <QPushButton>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QCheckBox>
@@ -412,6 +417,237 @@ namespace pble
                                       {
                                           ReturnSelectedBrushesToWorld( Window );
                                       } );
+        MapAction( pToolsMenu, "Connect Entities...", {}, [this]( CMapWindow &Window )
+                   {
+                       ConnectEntities( Window );
+                   } );
+    }
+
+    void CMainWindow::ConnectEntities( CMapWindow &Window )
+    {
+        const auto pMap = Window.Map();
+        auto &Map = *pMap;
+        auto &Document = Map.Document;
+        const auto Brushes = Map.Editing.GetSelection();
+        const auto Points = Map.PointSelection;
+        const auto Pair = Map.ConnectionPair( Brushes, Points );
+
+        if ( Pair.size() != 2 )
+        {
+            statusBar()->showMessage( "Select exactly two different entities without world brushes.", 5000 );
+            return;
+        }
+
+        const auto Revision = Document.Version();
+        const auto pCatalog = Map.pClassCatalog;
+        const auto fnSchema = [&Map]( const MapEntity_t &Entity, std::string_view strKey )
+        {
+            return Map.FGDLinkRole( Entity, strKey );
+        };
+        const auto Reserved = ReservedLinkNames( Document, fnSchema, [pDefinition = EntityClass( Map, "multi_manager" )]( const MapEntity_t &Entity, std::string_view strKey )
+                                                 {
+                                                     return ManagerTargetName( Entity, strKey, pDefinition );
+                                                 } );
+
+        struct Endpoint_t
+        {
+            EntityId ID;
+            QString strLabel;
+            QStringList Fields;
+            std::string strName;
+            bool bNewName{};
+            bool bShared{};
+        };
+
+        std::array<Endpoint_t, 2> Endpoints;
+        int iIndex = 0;
+
+        for ( auto ID : Pair )
+        {
+            const auto pEntity = Document.FindEntity( ID );
+
+            if ( !pEntity || pEntity->IsPoint() != Points.contains( ID ) )
+                return;
+
+            auto &Endpoint = Endpoints[iIndex++];
+            Endpoint.ID = ID;
+            Endpoint.strLabel = QString( "%1 (#%2)" ).arg( QString::fromStdString( pEntity->strClassName ) ).arg( ID.nNumber );
+            Endpoint.strName = EntityProperty( *pEntity, "targetname" );
+            Endpoint.bNewName = Endpoint.strName.empty();
+
+            if ( Endpoint.bNewName )
+            {
+                Endpoint.strName = CEntityNameAllocator( Reserved ).Next( pEntity->strClassName );
+            }
+            else
+            {
+                const auto &Named = Map.CurrentEntityTargets().Named;
+                const auto Found = Named.find( FoldedEntityName( Endpoint.strName ) );
+                Endpoint.bShared = Found == Named.end() || Found->second.size() != 1;
+                Endpoint.strLabel += "  " + QString::fromStdString( Endpoint.strName );
+            }
+
+            const auto strClass = FoldedEntityName( pEntity->strClassName );
+
+            if ( strClass == "multi_manager" )
+                continue;
+
+            if ( const auto pClass = EntityClass( Map, strClass ) )
+            {
+                for ( const auto &Field : pClass->Properties )
+                {
+                    const auto strKey = FoldedEntityName( Field.strKey );
+
+                    if ( strKey == "master" || strKey == "killtarget" || Map.FGDLinkRole( *pEntity, Field.strKey ) != EntityLinkRole::Target )
+                        continue;
+
+                    if ( strKey == "target" )
+                        Endpoint.Fields.prepend( QString::fromStdString( Field.strKey ) );
+                    else
+                        Endpoint.Fields.append( QString::fromStdString( Field.strKey ) );
+                }
+            }
+            else
+            {
+                static const std::set<std::string> Sources{ "func_button", "func_rot_button", "func_door", "func_door_rotating", "trigger_once",
+                                                            "trigger_multiple", "trigger_relay", "trigger_auto" };
+
+                if ( Sources.contains( strClass ) )
+                    Endpoint.Fields.append( "target" );
+                else if ( const auto Key = PathLinkKey( *pEntity ); !Key.empty() )
+                    Endpoint.Fields.append( QString::fromUtf8( Key.data(), qsizetype( Key.size() ) ) );
+            }
+        }
+
+        if ( Endpoints[0].Fields.isEmpty() && Endpoints[1].Fields.isEmpty() )
+        {
+            statusBar()->showMessage( "Neither selected class has a supported target field. Check the active FGD.", 6000 );
+            return;
+        }
+
+        auto pSource = &Endpoints[0];
+        auto pDestination = &Endpoints[1];
+
+        if ( Map.FirstConnectionEntity == pDestination->ID || ( !Map.FirstConnectionEntity &&
+                                                                ( pSource->Fields.isEmpty() || ( !pDestination->Fields.isEmpty() && !pSource->bNewName && pDestination->bNewName ) ) ) )
+            std::swap( pSource, pDestination );
+
+        QPointer<CMapWindow> pGuard( &Window );
+        QDialog Dialog( this );
+        Dialog.setWindowTitle( "Connect Entities" );
+        QFormLayout Layout( &Dialog );
+        QLabel Source;
+        QComboBox Fields;
+        QLabel Destination;
+        QLabel Name;
+        QLabel Notice;
+        QCheckBox Overwrite( "Replace the existing link" );
+        QPushButton Swap( "Swap" );
+        QDialogButtonBox Buttons( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
+
+        for ( auto pLabel : { &Source, &Destination, &Name, &Notice } )
+            pLabel->setTextFormat( Qt::PlainText );
+
+        Notice.setWordWrap( true );
+        Swap.setAutoDefault( false );
+        Layout.addRow( "Source", &Source );
+        Layout.addRow( "Target field", &Fields );
+        Layout.addRow( "Destination", &Destination );
+        Layout.addRow( "Target name", &Name );
+        Layout.addRow( &Notice );
+        Layout.addRow( &Overwrite );
+        Layout.addRow( &Swap, &Buttons );
+
+        const auto fnCurrent = [&]
+        {
+            return pGuard && ActiveViews() == pGuard->Views() && pGuard->Map() == pMap && Map.pClassCatalog == pCatalog &&
+                   Document.Version() == Revision && Brushes == Map.Editing.GetSelection() && Points == Map.PointSelection &&
+                   Document.FindEntity( pSource->ID ) && Document.FindEntity( pDestination->ID );
+        };
+
+        const auto fnUpdate = [&]
+        {
+            auto pOk = Buttons.button( QDialogButtonBox::Ok );
+            pOk->setEnabled( false );
+            Overwrite.hide();
+
+            if ( !fnCurrent() )
+            {
+                Notice.setText( "The selection or map changed. Reopen Connect Entities." );
+                return;
+            }
+
+            if ( Fields.currentIndex() < 0 )
+                Notice.setText( "This source has no supported target field. Swap the entities." );
+            else if ( pDestination->bShared )
+                Notice.setText( "This name would activate several entities. Give the destination a unique name first." );
+            else if ( !IsLiteralEntityName( pDestination->strName ) || pDestination->strName.size() > 254 )
+                Notice.setText( "Assign a valid, literal target name in Object Properties first." );
+            else
+            {
+                const auto Previous = EntityProperty( *Document.FindEntity( pSource->ID ), Fields.currentText().toStdString() );
+
+                if ( Previous == pDestination->strName )
+                {
+                    Notice.setText( "These entities are already connected." );
+                    return;
+                }
+
+                Overwrite.setVisible( !Previous.empty() );
+                Notice.setText( Previous.empty() ? QString{} : QString( "The source will stop targeting '%1'." ).arg( QString::fromStdString( std::string( Previous ) ) ) );
+                pOk->setEnabled( Previous.empty() || Overwrite.isChecked() );
+            }
+        };
+        const auto fnShowPair = [&]
+        {
+            Source.setText( pSource->strLabel );
+            Destination.setText( pDestination->strLabel );
+            Name.setText( QString::fromStdString( pDestination->strName ) + ( pDestination->bNewName ? " (new)" : "" ) );
+            Fields.clear();
+            Fields.addItems( pSource->Fields );
+            fnUpdate();
+        };
+
+        connect( &Swap, &QPushButton::clicked, &Dialog, [&]
+                 {
+                     std::swap( pSource, pDestination );
+                     fnShowPair();
+                 } );
+        connect( &Fields, &QComboBox::currentIndexChanged, &Dialog, [&]
+                 {
+                     Overwrite.setChecked( false );
+                     fnUpdate();
+                 } );
+        connect( &Overwrite, &QCheckBox::toggled, &Dialog, fnUpdate );
+        connect( &Buttons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );
+        connect( &Buttons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
+        fnShowPair();
+
+        if ( Dialog.exec() != QDialog::Accepted )
+            return;
+
+        if ( !fnCurrent() )
+        {
+            statusBar()->showMessage( "The map or selection changed. Reopen Connect Entities.", 5000 );
+            return;
+        }
+
+        fnUpdate();
+
+        if ( !Buttons.button( QDialogButtonBox::Ok )->isEnabled() )
+            return;
+
+        auto Replacement = *Document.FindEntity( pSource->ID );
+        AssignEntityProperty( Replacement, Fields.currentText().toStdString(), pDestination->strName );
+        std::map<EntityId, std::string> Names;
+
+        if ( pDestination->bNewName )
+            Names.emplace( pDestination->ID, pDestination->strName );
+
+        if ( const auto Result = ReplaceEntity( Document, pSource->ID, std::move( Replacement ), {}, Names ) )
+            RefreshDocument( Document, *Result );
+        else
+            statusBar()->showMessage( "Could not connect the entities. No changes were made.", 5000 );
     }
 
     Bounds_t OpenMap_t::PointEntityBounds( const MapEntity_t &Entity ) const

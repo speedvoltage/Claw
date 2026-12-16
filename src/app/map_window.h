@@ -74,6 +74,8 @@ namespace pble
         QString strPointClass;
         bool bPointClassEntered = false;
         std::optional<EntityId> SelectedEntity;
+        std::optional<EntityId> FirstConnectionEntity;
+        std::set<EntityId> ConnectionPair( const std::set<ObjectID_t> &Brushes, const std::set<EntityId> &Points ) const;
         std::set<EntityId> PointSelection;
         std::set<ObjectID_t> LastBrushSelection;
         bool bUpdatingSelection{};
