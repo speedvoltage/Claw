@@ -182,13 +182,14 @@ namespace pble
             MapProperties Properties;
             std::optional<Vec3> Origin;
             std::optional<std::int32_t> Flags;
+            std::string strComments;
 
             bool operator==( const EntityFields_t & ) const = default;
         };
 
         EntityFields_t FieldsOf( const MapEntity_t &Entity )
         {
-            return { Entity.strClassName, Entity.Properties, Entity.RMFOrigin, Entity.RMFSpawnFlags };
+            return { Entity.strClassName, Entity.Properties, Entity.RMFOrigin, Entity.RMFSpawnFlags, Entity.strEditorComments };
         }
 
         template <typename T>
@@ -891,7 +892,7 @@ namespace pble
                                                      : m_pClass->text() != Text( Base.strClassName ) || m_pModel->Properties() != Base.Properties ||
                                                            m_Original.RMFSpawnFlags != Base.Flags;
 
-                return bChangedFields || !m_PendingTargetNames.empty() || ( m_pAngle && m_pAngle->lineEdit()->isModified() ) ||
+                return bChangedFields || ( m_pComments && m_pComments->toPlainText() != Text( Base.strComments ) ) || !m_PendingTargetNames.empty() || ( m_pAngle && m_pAngle->lineEdit()->isModified() ) ||
                        ( m_pOwner && m_pOwner->currentIndex() > 0 ) || m_pKeys->findChild<QLineEdit *>() ||
                        ( m_pGroupPage && m_pGroupPage->HasDraft() );
             }
@@ -1183,6 +1184,7 @@ namespace pble
                     const auto &Base = m_Baseline.begin()->second;
 
                     if ( !MergeField( Base.strClassName, Replacement->strClassName, Current.strClassName ) ||
+                         !MergeField( Base.strComments, Replacement->strEditorComments, Current.strEditorComments ) ||
                          !MergeField( Base.Origin, Replacement->RMFOrigin, Current.RMFOrigin ) ||
                          !MergeField( Base.Flags, Replacement->RMFSpawnFlags, Current.RMFSpawnFlags ) ||
                          !MergePropertyKeys( Base.Properties, Replacement->Properties, Current.Properties ) )
@@ -1231,8 +1233,11 @@ namespace pble
                 return true;
             }
 
-            void LoadEntity( MapEntity_t Entity )
+            void LoadEntity( MapEntity_t Entity, bool bKeepCommentDraft = false )
             {
+                if ( m_pComments && !bKeepCommentDraft && ( Entity.ID != m_Original.ID || m_pComments->toPlainText() != Text( Entity.strEditorComments ) ) )
+                    m_pComments->setPlainText( Text( Entity.strEditorComments ) );
+
                 m_Original = std::move( Entity );
 
                 if ( m_pModel->Properties() != m_Original.Properties )
@@ -1392,6 +1397,25 @@ namespace pble
 
                 auto Replacement = m_Original;
 
+                if ( m_pComments && m_pComments->toPlainText() != Text( m_Original.strEditorComments ) )
+                {
+                    Replacement.strEditorComments = m_pComments->toPlainText().toStdString();
+                    const auto &strNotes = Replacement.strEditorComments;
+                    const bool bInvalid = std::any_of( strNotes.begin(), strNotes.end(), []( unsigned char iCh )
+                                                       {
+                                                           return ( iCh < 32 && iCh != '\n' && iCh != '\t' ) || iCh == 127;
+                                                       } );
+
+                    if ( bInvalid || strNotes.size() > MAX_ENTITY_COMMENT_BYTES )
+                    {
+                        ShowError( bInvalid ? tr( "Remove control characters from the comment." ) : tr( "Shorten the comment to %1 UTF-8 bytes for RMF compatibility." ).arg( MAX_ENTITY_COMMENT_BYTES ) );
+                        m_pTabs->setCurrentIndex( 0 );
+                        m_pComments->setFocus();
+
+                        return {};
+                    }
+                }
+
                 if ( bRemoveOrigin )
                     Replacement.RMFOrigin.reset();
                 else if ( Numeric.RMFOrigin )
@@ -1500,6 +1524,18 @@ namespace pble
                 m_pHelp->setAccessibleName( tr( "Help" ) );
                 pDetails->addWidget( new QLabel( tr( "Help" ) ) );
                 pDetails->addWidget( m_pHelp, 3 );
+
+                if ( !m_Shared )
+                {
+                    m_pComments = new QPlainTextEdit;
+                    m_pComments->setObjectName( "EntityComments" );
+                    m_pComments->setAccessibleName( tr( "Comments" ) );
+                    m_pComments->setToolTip( tr( "Saved with the map, omitted from game exports. Up to %1 UTF-8 bytes." ).arg( MAX_ENTITY_COMMENT_BYTES ) );
+                    m_pComments->setTabChangesFocus( true );
+                    pDetails->addWidget( new QLabel( tr( "Comments" ) ) );
+                    pDetails->addWidget( m_pComments, 2 );
+                    m_pComments->setPlainText( Text( m_Original.strEditorComments ) );
+                }
 
                 return pEditor;
             }
@@ -2181,7 +2217,7 @@ namespace pble
 
                 if ( pStored && strName.compare( Text( pStored->strClassName ), Qt::CaseInsensitive ) == 0 )
                 {
-                    LoadEntity( *pStored );
+                    LoadEntity( *pStored, true );
 
                     return;
                 }
@@ -3194,6 +3230,7 @@ namespace pble
             QTreeWidget *m_pFieldTable{};
             QWidget *m_pFieldEditor{};
             QPlainTextEdit *m_pHelp{};
+            QPlainTextEdit *m_pComments{};
             QToolButton *m_pCopy{};
             QToolButton *m_pPaste{};
             QTabWidget *m_pTabs{};

@@ -1148,6 +1148,7 @@ namespace pble
                 ResultValue.RMFClassFields = Raw<4>();
                 ResultValue.RMFSpawnFlags = Integer();
                 ResultValue.Properties = Properties();
+                ReadEntityComments( ResultValue );
 
                 if ( m_flVersion == 0.9f )
                 {
@@ -1667,7 +1668,12 @@ namespace pble
                 Prefixed( Value.strClassName );
                 Raw( Value.RMFClassFields );
                 Integer( Value.RMFSpawnFlags ? *Value.RMFSpawnFlags : DerivedFlags( Value.Properties ) );
-                Properties( Value.Properties );
+
+                if ( Value.strEditorComments.empty() )
+                    Properties( Value.Properties );
+                else
+                    Properties( PropertiesWithComments( Value ) );
+
                 Raw( Value.RMFPointFields );
                 Position( Value.RMFOrigin ? *Value.RMFOrigin : DeriveProperty<Vec3>( Value.Properties, "origin", ParseOrigin ) );
                 Raw( Value.RMFTrailingFields );

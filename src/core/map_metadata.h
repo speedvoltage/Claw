@@ -18,6 +18,8 @@ namespace pble
     inline constexpr std::size_t MAX_MAP_GROUP_DEPTH = 32;
     inline constexpr std::size_t MAX_MAP_PROPERTIES = 16384;
 
+    inline constexpr std::size_t MAX_ENTITY_COMMENT_BYTES = 250;
+
     struct ObjectID_t
     {
         std::uint64_t iDocumentID{};
@@ -104,6 +106,7 @@ namespace pble
         std::array<std::uint8_t, 4> RMFTrailingFields{};
         EntityId ID{};
         std::vector<MapRetainedBrush_t> RetainedBrushes{};
+        std::string strEditorComments{};
 
         bool IsPoint() const
         {

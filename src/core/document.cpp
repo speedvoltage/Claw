@@ -810,12 +810,14 @@ namespace pble
 
                 if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
                 {
-                    if ( pEntity->strClassName.empty() || pEntity->strClassName == "worldspawn" || ( pEntity->RMFOrigin && !IsFinite( *pEntity->RMFOrigin ) ) || pEntity->RetainedBrushes.size() > MAX_MAP_OBJECTS - nObjectCount || pEntity->Properties.size() > MAX_MAP_PROPERTIES - nPropertyCount )
+                    const auto nEntityProperties = pEntity->Properties.size() + ( pEntity->strEditorComments.empty() ? 0 : 1 );
+
+                    if ( pEntity->strClassName.empty() || pEntity->strClassName == "worldspawn" || ( pEntity->RMFOrigin && !IsFinite( *pEntity->RMFOrigin ) ) || pEntity->RetainedBrushes.size() > MAX_MAP_OBJECTS - nObjectCount || nEntityProperties > MAX_MAP_PROPERTIES - nPropertyCount )
                     {
                         return false;
                     }
 
-                    nPropertyCount += pEntity->Properties.size();
+                    nPropertyCount += nEntityProperties;
                     nObjectCount += pEntity->RetainedBrushes.size();
 
                     if ( pEntity->ID == EntityId{} )

@@ -12,6 +12,10 @@ namespace pble
     {
         constexpr std::array<std::uint8_t, 3> MEMBERSHIP_TAG{ 'P', 'W', 1 };
         constexpr std::string_view MEMBERSHIP_PREFIX = "Project-W membership ";
+        constexpr std::string_view COMMENT_KEY = "_pble_editor_comments";
+        constexpr std::string_view COMMENT_TAG = "PBL\1";
+        static_assert( MAX_ENTITY_COMMENT_BYTES + COMMENT_TAG.size() <= 254 );
+
         constexpr std::string_view PALETTE_KEY = "_projectw_editor_palette";
 
         template <typename Objects, typename F>
@@ -43,6 +47,29 @@ namespace pble
             fnVisit( MapValue.WorldHeader );
             ObjectHeaders( MapValue.Objects, fnVisit );
         }
+    }
+
+    // Peter: RMF and recovery keep editor notes in a tagged trailing record, outside the live keyvalues.
+    MapProperties PropertiesWithComments( const MapEntity_t &Entity )
+    {
+        auto Values = Entity.Properties;
+        Values.emplace_back( COMMENT_KEY, std::string( COMMENT_TAG ) + Entity.strEditorComments );
+
+        return Values;
+    }
+
+    void ReadEntityComments( MapEntity_t &Entity )
+    {
+        if ( Entity.Properties.empty() )
+            return;
+
+        const auto &[strKey, strValue] = Entity.Properties.back();
+
+        if ( strKey != COMMENT_KEY || !strValue.starts_with( COMMENT_TAG ) )
+            return;
+
+        Entity.strEditorComments = strValue.substr( COMMENT_TAG.size() );
+        Entity.Properties.pop_back();
     }
 
     std::string EncodePalette( const std::vector<MapColor> &Colors )

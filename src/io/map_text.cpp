@@ -23,6 +23,7 @@ namespace pble
         };
 
         constexpr std::string_view WORLD_CLASS_NAME = "worldspawn";
+        constexpr std::string_view ENTITY_COMMENT = "// PBLE note ";
         constexpr std::string_view PALETTE_COMMENT = "// Project-W color palette ";
         constexpr std::string_view FACET_COMMENT = "// Project-W facet ";
         constexpr std::string_view TERRAIN_COMMENT = "// Project-W terrain v1 ";
@@ -208,6 +209,13 @@ namespace pble
                             const auto strPrefix = bShell ? TERRAIN_SURFACE_COMMENT : strLine.starts_with( TERRAIN_COMMENT ) ? TERRAIN_COMMENT
                                                                                                                              : SCULPTED_GRID_COMMENT;
                             ReadTerrainRange( m_TerrainRanges, Trim( strLine.substr( strPrefix.size() ) ), bShell );
+                        }
+
+                        if ( !m_bInsideSolid && m_strInput.starts_with( ENTITY_COMMENT ) )
+                        {
+                            const auto strLine = m_strInput.substr( 0, m_strInput.find_first_of( "\r\n" ) );
+                            m_strNotes.append( strLine.substr( ENTITY_COMMENT.size() ) );
+                            m_strNotes += '\n';
                         }
 
                         if ( m_bInsideSolid && m_strInput.starts_with( FACET_COMMENT ) && m_FacetRecords.size() <= CBrush::MAX_FACES )
@@ -545,6 +553,7 @@ namespace pble
             {
                 Expect( '{' );
                 CountObject();
+                m_strNotes.clear();
                 MapEntity_t ResultValue;
                 std::optional<MapDialect> DeclaredVersion;
 
@@ -614,10 +623,17 @@ namespace pble
                 if ( !bWorld && ResultValue.strClassName == WORLD_CLASS_NAME )
                     Fail( "A MAP file must contain only one worldspawn entity." );
 
+                if ( !bWorld && !m_strNotes.empty() )
+                {
+                    m_strNotes.pop_back();
+                    ResultValue.strEditorComments = std::move( m_strNotes );
+                }
+
                 return ResultValue;
             }
 
             std::string_view m_strInput;
+            std::string m_strNotes;
             TerrainGroupRanges m_TerrainRanges;
             bool m_bInsideSolid{};
             std::vector<std::string_view> m_FacetRecords;
@@ -762,6 +778,29 @@ namespace pble
 
                 if ( !Entity.IsPoint() && Origin == Vec3{} )
                     Origin.reset();
+
+                if ( m_Purpose == MapTextPurpose::Editable && !Entity.strEditorComments.empty() )
+                {
+                    std::string_view strNotes = Entity.strEditorComments;
+
+                    for ( ;; )
+                    {
+                        const auto iEnd = strNotes.find( '\n' );
+                        const auto strLine = strNotes.substr( 0, iEnd );
+
+                        if ( std::any_of( strLine.begin(), strLine.end(), Control ) )
+                            throw CMapTextError( "An entity comment contains an invalid control character." );
+
+                        Append( ENTITY_COMMENT );
+                        Append( strLine );
+                        Append( "\n" );
+
+                        if ( iEnd == std::string_view::npos )
+                            break;
+
+                        strNotes.remove_prefix( iEnd + 1 );
+                    }
+                }
 
                 Properties( Entity.Properties, Entity.strClassName, Origin, Entity.RMFSpawnFlags );
 

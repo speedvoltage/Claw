@@ -375,7 +375,12 @@ namespace pble
 
                 Header( Value.Header );
                 Text( Value.strClassName );
-                Properties( Value.Properties );
+
+                if ( Value.strEditorComments.empty() )
+                    Properties( Value.Properties );
+                else
+                    Properties( PropertiesWithComments( Value ) );
+
                 Count( Value.Solids.size(), m_iObjectsLeft, "Map object count exceeds the limit." );
                 m_iObjectsLeft -= Value.Solids.size();
 
@@ -816,6 +821,7 @@ namespace pble
                     Fail( "Invalid entity class." );
 
                 ResultValue.Properties = Properties();
+                ReadEntityComments( ResultValue );
                 const auto nSize = Count( m_iObjectsLeft, MIN_SOLID_BYTES, "Invalid or truncated entity brush count." );
                 m_iObjectsLeft -= nSize;
                 ResultValue.Solids = Items( nSize, [&]
