@@ -172,6 +172,7 @@ namespace pble
         };
 
         constexpr DecimalOption_t CAMERA_OPTIONS[] = {
+            { "modelDistance", "Model distance (0 = far clip)", &ViewPreferences_t::dblModelDistance, 0, 65536 },
             { "farClip", "Back clipping plane (units)", &ViewPreferences_t::dblFarClip, 128, 65536 },
             { "horizontalFov", "Horizontal FOV (degrees)", &ViewPreferences_t::dblHorizontalFov, 30, 150 },
             { "mouseSensitivity", "Mouse sensitivity (multiplier)", &ViewPreferences_t::dblMouseSensitivity, 0.05, 10, 100 },
@@ -388,6 +389,7 @@ namespace pble
         Views.bLiveEntityPreview = Settings.value( "liveEntityPreview", true ).toBool();
         Views.bShowEntitySprites = Settings.value( "showEntitySprites", true ).toBool();
         Views.bShowBeams = Settings.value( "showBeams", true ).toBool();
+        Views.bAnimateModels = Settings.value( "animateModels", true ).toBool();
         Views.bShowUV = Settings.value( "showUV", false ).toBool();
         Views.bVertexUVLock = Settings.value( "vertexUVLock", false ).toBool();
         Views.CameraColor = QColor( Settings.value( "cameraBackground", Views.CameraColor.name() ).toString() );
@@ -466,6 +468,7 @@ namespace pble
         Settings.setValue( "liveEntityPreview", Views.bLiveEntityPreview );
         Settings.setValue( "showEntitySprites", Views.bShowEntitySprites );
         Settings.setValue( "showBeams", Views.bShowBeams );
+        Settings.setValue( "animateModels", Views.bAnimateModels );
         Settings.setValue( "showUV", Views.bShowUV );
         Settings.setValue( "vertexUVLock", Views.bVertexUVLock );
         Settings.setValue( "cameraBackground", Views.CameraColor.name() );
@@ -823,7 +826,7 @@ namespace pble
 
             auto pLabel = new QLabel( Option.pszLabel );
             pLabel->setBuddy( pSlider );
-            ( Option.pMember == &ViewPreferences_t::dblFarClip ? pPerformance : pNavigation )->addRow( pLabel, pRow );
+            ( Option.pMember == &ViewPreferences_t::dblFarClip || Option.pMember == &ViewPreferences_t::dblModelDistance ? pPerformance : pNavigation )->addRow( pLabel, pRow );
             CameraRows.append( { pLabel, pControl } );
             nLabelWidth = std::max( nLabelWidth, pLabel->sizeHint().width() );
             nValueWidth = std::max( nValueWidth, pControl->sizeHint().width() );

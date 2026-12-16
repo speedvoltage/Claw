@@ -181,7 +181,28 @@ namespace pble
             }
         }
 
+        void SetModelsPlaying( bool bPlaying )
+        {
+            if ( bPlaying == m_bModelsPlaying )
+                return;
+
+            if ( bPlaying )
+                m_dblModelOffset += Seconds() - m_dblModelPause;
+            else
+                m_dblModelPause = Seconds();
+
+            m_bModelsPlaying = bPlaying;
+        }
+
+        double ModelSeconds( double dblNow ) const
+        {
+            return ( m_bModelsPlaying ? dblNow : m_dblModelPause ) - m_dblModelOffset;
+        }
+
     private:
+        bool m_bModelsPlaying = true;
+        double m_dblModelPause{};
+        double m_dblModelOffset{};
         QElapsedTimer m_Timer;
         double m_dblOffset{};
         bool m_bPlaying = true;
@@ -205,9 +226,11 @@ namespace pble
         bool bShowEntitySprites = true;
         bool bShowBeams = true;
         bool bShowModels2D = true;
+        bool bAnimateModels = true;
         bool bVertexUVLock = false;
         bool bShowUV = false;
         QColor CameraColor{ 100, 100, 100 };
+        double dblModelDistance{};
         bool bTransparentToolTextures = false;
         bool bBrushEntityOpacity = true;
         bool bShowHintSkip = true;
@@ -277,6 +300,8 @@ namespace pble
         bool bCameraGridVisible = false;
         ViewPreferences_t Preferences;
         QColor CameraBackground{ Qt::black };
+
+        bool ModelInRange( Vec3 vecOrigin ) const;
         std::shared_ptr<CEntityPreviewClock> pPreviewClock = std::make_shared<CEntityPreviewClock>();
         std::set<ObjectID_t> SelectionValue;
         EditOverlay_t Overlay;

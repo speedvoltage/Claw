@@ -1705,12 +1705,13 @@ namespace pble
 
             if ( State.Preferences.bSelectByHandles != Preferences.bSelectByHandles ||
                  State.Preferences.bReverseSelection != Preferences.bReverseSelection ||
-                 ( State.ProjectionValue == Projection::Camera && ( State.Preferences.dblFarClip != Preferences.dblFarClip ||
+                 ( State.ProjectionValue == Projection::Camera && ( State.Preferences.dblFarClip != Preferences.dblFarClip || State.Preferences.dblModelDistance != Preferences.dblModelDistance ||
                                                                     State.Preferences.dblHorizontalFov != Preferences.dblHorizontalFov ) ) )
                 m_Editing.InvalidateHitCycle( State );
 
             State.Preferences = Preferences;
             State.CameraBackground = Preferences.CameraColor;
+            State.pPreviewClock->SetModelsPlaying( Preferences.bAnimateModels );
             State.pPreviewClock->SetPlaying( Preferences.bLiveEntityPreview );
             Refresh( iLoopIndex );
         }

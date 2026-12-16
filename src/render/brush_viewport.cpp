@@ -1846,8 +1846,10 @@ namespace pble
         bool bPointsLit{};
         bool bSpritesShown{};
         double dblPointSeconds{};
+        double dblModelDistance{};
         QMatrix4x4 PointProjection;
         std::vector<std::size_t> VisibleModels;
+        std::vector<std::size_t> DistantModels;
         std::vector<std::size_t> VisibleVolumes;
         bool bHighlightPointSurfaces{};
         bool bPointEffects{};
@@ -3058,15 +3060,17 @@ namespace pble
             const bool bOrthoModels = !bCamera && Prefs.bShowModels2D;
             const auto Transform = m_State.Overlay.bDragging ? m_State.Overlay.Transform : std::nullopt;
             const double dblNow = m_State.pPreviewClock->Seconds();
+            const double dblModelTime = m_State.pPreviewClock->ModelSeconds( dblNow );
             double dblNextSpriteFrame = std::numeric_limits<double>::infinity();
             const bool bSceneChanged = pDisplay != Res.pPointDisplay || Transform != Res.PointTransform ||
-                                       bFilled != Res.bPointsFilled || bOrthoModels != Res.bOrthoModelsShown;
+                                       bFilled != Res.bPointsFilled || bOrthoModels != Res.bOrthoModelsShown || Prefs.dblModelDistance != Res.dblModelDistance;
             bool bModelsChanged = false;
 
             if ( bSceneChanged || ViewProjection != Res.PointProjection )
             {
                 Res.PointProjection = ViewProjection;
                 std::vector<std::size_t> Visible;
+                std::vector<std::size_t> Distant;
                 std::vector<std::size_t> Volumes;
 
                 if ( pDisplay )
@@ -3090,6 +3094,12 @@ namespace pble
                                 Volumes.push_back( iLoopIndex );
                         }
 
+                        if ( !m_State.ModelInRange( vecOrigin ) )
+                        {
+                            Distant.push_back( iLoopIndex );
+                            continue;
+                        }
+
                         const auto Bounds = Point.Studio->AnimationBounds( vecOrigin );
                         const double dblMargin = std::max( 1.0, Point.Studio->dblScale );
                         const Vec3 vecPadding{ dblMargin, dblMargin, dblMargin };
@@ -3099,7 +3109,8 @@ namespace pble
                     }
                 }
 
-                bModelsChanged = Visible != Res.VisibleModels || Volumes != Res.VisibleVolumes;
+                bModelsChanged = Visible != Res.VisibleModels || Distant != Res.DistantModels || Volumes != Res.VisibleVolumes;
+                Res.DistantModels = std::move( Distant );
                 Res.VisibleModels = std::move( Visible );
                 Res.VisibleVolumes = std::move( Volumes );
             }
@@ -3109,9 +3120,9 @@ namespace pble
             for ( auto iLoopIndex : Res.VisibleModels )
             {
                 const auto &Studio = *pDisplay->Points[iLoopIndex].Studio;
-                bPoseChanged |= Studio.SequenceFrame( dblNow ) != Studio.SequenceFrame( Res.dblPointSeconds );
+                bPoseChanged |= Studio.SequenceFrame( dblModelTime ) != Studio.SequenceFrame( Res.dblPointSeconds );
 
-                if ( Studio.AnimatesAfter( dblNow ) )
+                if ( Prefs.bAnimateModels && Studio.AnimatesAfter( dblModelTime ) )
                     dblNextSpriteFrame = std::min( dblNextSpriteFrame, 1.0 / 30 );
             }
 
@@ -3131,7 +3142,8 @@ namespace pble
                 Res.bPointsTextured = bTextured;
                 Res.bPointsLit = bLit;
                 Res.bSpritesShown = Prefs.bShowEntitySprites;
-                Res.dblPointSeconds = dblNow;
+                Res.dblPointSeconds = dblModelTime;
+                Res.dblModelDistance = Prefs.dblModelDistance;
                 Res.bHighlightPointSurfaces = bFillSelection;
                 Res.PointDraws.clear();
             }
@@ -3170,6 +3182,14 @@ namespace pble
                             Preview->pDecal.reset();
                     }
 
+                    if ( Original.Studio && bFilled && std::binary_search( Res.DistantModels.begin(), Res.DistantModels.end(), iLoopIndex ) )
+                    {
+                        if ( !Preview )
+                            Preview = Original;
+
+                        Preview->Studio.reset();
+                    }
+
                     const auto &Point = Preview ? *Preview : Original;
                     const bool bSelected = bFillSelection && Point.bSelected;
                     const double dblDepth = fnDepthAt( Point.vecOrigin );
@@ -3195,7 +3215,7 @@ namespace pble
 
                         if ( bOrthoModels && bVisibleModel && !Point.SpotLight )
                         {
-                            AppendStudioWireframe( Point, Point.bSelected ? vecSelectionEdges : Point.vecColor, dblNow, StudioEdges );
+                            AppendStudioWireframe( Point, Point.bSelected ? vecSelectionEdges : Point.vecColor, dblModelTime, StudioEdges );
                         }
                         else if ( ( bFilled || ( bOrthoModels && Point.SpotLight ) ) && !Point.pDecal &&
                                   ( !Point.Sprite || !Prefs.bShowEntitySprites ) && ( !Point.Studio || bVisibleModel ) )
@@ -3220,7 +3240,7 @@ namespace pble
                                 }
                             }
 
-                            AppendPointSurfaces( Point, bTextured || !bCamera, bSelected && !Point.Studio, dblNow,
+                            AppendPointSurfaces( Point, bTextured || !bCamera, bSelected && !Point.Studio, dblModelTime,
                                                  Point.Studio ? Appearance : EntityAppearance_t{}, dblDepth,
                                                  Res.White, vecIrradiance, PointVertices, Res.PointDraws );
                         }
@@ -3229,7 +3249,7 @@ namespace pble
                     DrawEntityDirection( Point, PointLines );
 
                     if ( Point.bSelected || ( !bCamera ? !( bOrthoModels && Point.Studio ) : !Point.pDecal && ( !Point.Sprite || !Prefs.bShowEntitySprites ) && !( bFilled && Point.Studio ) ) )
-                        PointBounds( Point, vecSelectionEdges, PointLines, bCamera && bFilled && !Point.bSelected ? &m_State : nullptr, dblNow );
+                        PointBounds( Point, vecSelectionEdges, PointLines, bCamera && bFilled && !Point.bSelected ? &m_State : nullptr, dblModelTime );
                 }
             }
 

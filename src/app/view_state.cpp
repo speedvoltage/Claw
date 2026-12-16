@@ -1106,6 +1106,17 @@ namespace pble
         return SpriteViewportFrame_t{ &pFrame->Image, { vecTopLeft, vecTopRight, vecTopRight + vecDrop, vecTopLeft + vecDrop }, dblDelay };
     }
 
+    bool ViewState_t::ModelInRange( Vec3 vecOrigin ) const
+    {
+        if ( ProjectionValue != Projection::Camera || Preferences.dblModelDistance <= 0 )
+            return true;
+
+        const auto vecDelta = vecOrigin - Vec3{ vecCameraPosition.x(), vecCameraPosition.y(), vecCameraPosition.z() };
+        const double dblRange = std::min( Preferences.dblModelDistance, Preferences.dblFarClip );
+
+        return Dot( vecDelta, vecDelta ) <= dblRange * dblRange;
+    }
+
     std::optional<EntityId> ViewState_t::PickPointEntity( const CDocument &Document, QPointF Pixel, QSize Size,
                                                           double dblSpriteSeconds, bool bPreferSelected, double *pHitDepth ) const
     {
@@ -1135,8 +1146,8 @@ namespace pble
                     if ( const auto Frame = SpriteViewportFrame( Point, *this, dblSpriteSeconds ) )
                         Candidate = SpriteDepth( *Frame, *Point.Sprite, Ray, Preferences.bFilterTextures );
                 }
-                else if ( Point.Studio && FilledCamera() )
-                    Candidate = StudioDepth( Point, Ray, TexturedCamera(), Preferences.bFilterTextures, dblSpriteSeconds, true );
+                else if ( Point.Studio && FilledCamera() && ModelInRange( Point.vecOrigin ) )
+                    Candidate = StudioDepth( Point, Ray, TexturedCamera(), Preferences.bFilterTextures, pPreviewClock->ModelSeconds( dblSpriteSeconds ), true );
                 else
                     Candidate = BoundsDepth( Point.Bounds, Ray, FilledCamera() );
             }
@@ -1155,7 +1166,7 @@ namespace pble
                         const auto Bounds = Point.Studio->AnimationBounds( Point.vecOrigin );
 
                         if ( ( !Bounds || InOrthoPickBounds( *Bounds, Pixel, Size ) ) &&
-                             StudioDepth( Point, Ray, false, false, dblSpriteSeconds, false ) )
+                             StudioDepth( Point, Ray, false, false, pPreviewClock->ModelSeconds( dblSpriteSeconds ), false ) )
                             Candidate = dblDistance;
                     }
                 }

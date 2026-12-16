@@ -1232,6 +1232,8 @@ namespace pble
         auto pEntityPreview = fnViewToggle( pView, tr( "Entity Preview" ), "LiveEntityPreview", &ViewPreferences_t::bLiveEntityPreview );
         SetToolbarIcon( pEntityPreview, "entity-preview" );
         pEntityPreview->setToolTip( tr( "Entity Preview" ) );
+        fnViewToggle( pView, tr( "Animate Models" ), "AnimateModels", &ViewPreferences_t::bAnimateModels );
+
         auto pShowSprites = fnViewToggle( pView, tr( "Show Sprites" ), "ShowEntitySprites", &ViewPreferences_t::bShowEntitySprites );
         SetToolbarIcon( pShowSprites, "show-sprites" );
         pShowSprites->setToolTip( tr( "Render Sprites in 3D View." ) );
