@@ -367,6 +367,7 @@ namespace pble
             BlockReference_t PreviousBlockReference;
             bool bMoved{};
             bool bCycleHandles{};
+            bool bSnappedStart{};
             std::optional<MapMemberID> PressedMember;
             Qt::KeyboardModifiers Modifiers{};
         };
@@ -389,8 +390,7 @@ namespace pble
         {
             First,
             Second,
-            Third,
-            Both
+            Third
         };
 
         struct ClipDrag_t
@@ -398,6 +398,7 @@ namespace pble
             ClipHandle Handle;
             Vec3 vecPressWorld;
             ClipDraft_t Initial;
+            bool bMoveAll{};
         };
         enum class VertexMode
         {
@@ -445,6 +446,7 @@ namespace pble
         std::optional<Bounds_t> BlockReferenceGridBounds( const ViewState_t &View ) const;
         bool PickVertexBrush( const ViewState_t &View, QSize Size, QPointF Pixel, bool bAdditive );
         bool PressVertexHandle( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        std::optional<Vec3> SnapTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, const Plane_t *pPlane = nullptr ) const;
         void GeometryMove( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         void GeometryRelease( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         bool PrepareGeometryTextures( std::vector<BrushGeometryReplacement_t> &Replacements ) const;

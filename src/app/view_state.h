@@ -236,6 +236,7 @@ namespace pble
         bool bShowModels2D = true;
         bool bAnimateModels = true;
         bool bVertexUVLock = false;
+        bool bSnapToVertex = false;
         bool bShowUV = false;
         int nGridExtent = 4096;
         QColor CameraColor{ 100, 100, 100 };

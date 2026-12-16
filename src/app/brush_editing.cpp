@@ -1244,7 +1244,7 @@ namespace pble
             return;
         }
 
-        const std::optional<Vec3> Target;
+        const auto Target = SnapTarget( View, Size, Pixel, Modifiers, bCamera ? &Footprint : nullptr );
         auto vecPoint = Plane.GridCoordinates( Target.value_or( *Hit ) );
         vecPoint.*Frame.pDepth = dblDepth;
 
@@ -1559,6 +1559,12 @@ namespace pble
                 return false;
 
             Gesture.Bounds = BlockDepth( View, Gesture.vecPressWorld, Modifiers );
+
+            if ( const auto Target = SnapTarget( View, Size, Pixel, Modifiers ) )
+            {
+                Gesture.vecPressWorld = *Target;
+                Gesture.bSnappedStart = true;
+            }
         }
 
         if ( Gesture.Target == OverlayKind::Marquee )
@@ -1636,7 +1642,10 @@ namespace pble
         }
 
         auto vecStart = View.GridCoordinates( Gesture.vecPressWorld );
-        auto vecEnd = View.GridCoordinates( PointAt( View, Size, Pixel ) );
+        const auto Target = Gesture.Target == OverlayKind::Block && ( Gesture.ActionValue == Action::Draw || Gesture.ActionValue == Action::Resize )
+                                ? SnapTarget( View, Size, Pixel, Modifiers )
+                                : std::nullopt;
+        auto vecEnd = View.GridCoordinates( Target.value_or( PointAt( View, Size, Pixel ) ) );
         const auto Frame = Axes( View.ProjectionValue );
         const auto fnAlign = [&]( double dblValue )
         {
@@ -1666,8 +1675,11 @@ namespace pble
 
             for ( auto pAxis : { Frame.pRight, Frame.pUp } )
             {
-                vecStart.*pAxis = fnAlign( vecStart.*pAxis );
-                vecEnd.*pAxis = fnAlign( vecEnd.*pAxis );
+                if ( !Gesture.bSnappedStart )
+                    vecStart.*pAxis = fnAlign( vecStart.*pAxis );
+
+                if ( !Target )
+                    vecEnd.*pAxis = fnAlign( vecEnd.*pAxis );
             }
 
             if ( Gesture.Target == OverlayKind::Block )
@@ -1752,7 +1764,14 @@ namespace pble
                 }
                 else
                 {
-                    const double dblTarget = fnAlign( dblEdge + vecDelta.*pAxis );
+                    double dblTarget = Target ? vecEnd.*pAxis : fnAlign( dblEdge + vecDelta.*pAxis );
+
+                    if ( Gesture.Target == OverlayKind::Block && m_BlockShape == BlockShape::Polygon && dblTarget == vecPivot.*pAxis )
+                    {
+                        const double dblStep = Modifiers.testFlag( Qt::AltModifier ) ? 1 : View.SnapStep();
+                        dblTarget += std::copysign( std::min( dblStep, std::abs( dblSpan ) ), dblSpan );
+                    }
+
                     Basis( Transform, pAxis ).*pAxis = ( dblTarget - vecPivot.*pAxis ) / dblSpan;
                 }
             }

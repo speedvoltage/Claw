@@ -1357,6 +1357,9 @@ namespace pble
 
             return pAction;
         };
+
+        auto pSnapToVertex = fnViewToggle( pMap, tr( "Snap to Vertex" ), "SnapToVertex", &ViewPreferences_t::bSnapToVertex );
+        pSnapToVertex->setToolTip( tr( "Snap new geometry and moving handles to nearby brush vertices. Hold Alt to bypass snapping." ) );
         auto pGridMenu = pMap->addMenu( "Grid Settings" );
         auto pSmaller = MapAction( pGridMenu, "Smaller Grid", QKeySequence( "[" ),
                                    fnGridCommand( []( MapViews &Views )
@@ -1762,6 +1765,7 @@ namespace pble
         pUVLock->setIconText( "UV Lock" );
         pUVLock->setShortcut( QKeySequence( "Ctrl+Alt+L" ) );
         m_pOperations->addAction( pUVLock );
+        m_pOperations->addAction( pSnapToVertex );
         m_pOperations->addAction( m_pDefaultTextureAlignment );
 
         if ( auto pPivot = findChild<QAction *>( "EditPivot" ) )

@@ -1,4 +1,5 @@
 #include "brush_editing.h"
+#include "camera_material.h"
 #include "face_texture.h"
 
 #include <QLineF>
@@ -536,14 +537,12 @@ namespace pble
                 {
                     ClipHandle Handle;
 
-                    if ( Modifiers.testFlag( Qt::ControlModifier ) )
-                        Handle = ClipHandle::Both;
-                    else if ( dblC < dblA && dblC < dblB )
+                    if ( dblC < dblA && dblC < dblB )
                         Handle = ClipHandle::Third;
                     else
                         Handle = dblA <= dblB ? ClipHandle::First : ClipHandle::Second;
 
-                    m_ClipDrag = ClipDrag_t{ Handle, World( View.WorldAt( Pixel, Size ) ), *m_ClipDraft };
+                    m_ClipDrag = ClipDrag_t{ Handle, World( View.WorldAt( Pixel, Size ) ), *m_ClipDraft, Modifiers.testFlag( Qt::ControlModifier ) };
 
                     emit changed();
 
@@ -558,7 +557,8 @@ namespace pble
 
             const auto vecDepth = World( QVector3D::crossProduct( View.RightAxis(), View.UpAxis() ) );
             const auto Bounds = SelectionBounds();
-            const auto vecAt = World( vecPoint ) + vecDepth * Dot( vecDepth, ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5 - World( vecPoint ) );
+            const auto vecStart = SnapTarget( View, Size, Pixel, Modifiers ).value_or( World( vecPoint ) );
+            const auto vecAt = vecStart + vecDepth * Dot( vecDepth, ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5 - vecStart );
 
             if ( m_ClipDraft && !Modifiers.testFlag( Qt::ShiftModifier ) )
             {
@@ -720,36 +720,113 @@ namespace pble
         return true;
     }
 
+    std::optional<Vec3> BrushEditing::SnapTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, const Plane_t *pPlane ) const
+    {
+        if ( !View.Preferences.bSnapToVertex || Modifiers.testFlag( Qt::AltModifier ) )
+            return {};
+
+        const bool bCamera = View.ProjectionValue == Projection::Camera;
+        const auto vecForward = World( View.CameraForward() );
+        std::map<ObjectID_t, std::set<std::size_t>> Moving;
+
+        if ( m_VertexDrag && !m_VertexDrag->bScaleOrigin )
+            Moving = SelectedVertexIndices( m_VerticesSelected );
+
+        constexpr double RADIUS = 7;
+        double dblBest = RADIUS * RADIUS;
+        std::optional<Vec3> Target;
+
+        for ( const auto &[ID, Brush] : m_Document.Brushes() )
+        {
+            if ( !bCamera && !View.GridRect( View.GridBounds( Brush.Bounds() ), Size ).adjusted( -RADIUS, -RADIUS, RADIUS, RADIUS ).contains( Pixel ) )
+                continue;
+
+            if ( !VisibleViewportBrush( View, ID, Brush ) )
+                continue;
+
+            const auto Skip = Moving.find( ID );
+
+            for ( std::size_t i = 0; i < Brush.Vertices().size(); ++i )
+            {
+                if ( Skip != Moving.end() && Skip->second.contains( i ) )
+                    continue;
+
+                const auto vecPoint = Brush.Vertices()[i];
+
+                if ( pPlane && std::abs( Dot( vecPoint, pPlane->vecNormal ) - pPlane->dblDistance ) > 1e-5 )
+                    continue;
+
+                const auto Screen = View.HandleScreenPosition( vecPoint, Size );
+
+                if ( !Screen )
+                    continue;
+
+                const auto Offset = *Screen - Pixel;
+                const auto dblDistance = QPointF::dotProduct( Offset, Offset );
+
+                if ( dblDistance < dblBest || ( bCamera && dblDistance == dblBest && Target && Dot( vecPoint - *Target, vecForward ) < 0 ) )
+                {
+                    if ( View.FilledCamera() )
+                    {
+                        const auto Obstruction = View.PickFace( m_Document, *Screen, Size, m_VertexDrag.has_value() );
+
+                        if ( Obstruction && Dot( vecPoint - Obstruction->vecPoint, vecForward ) > 1e-4 )
+                            continue;
+                    }
+
+                    dblBest = dblDistance;
+                    Target = vecPoint;
+                }
+            }
+        }
+
+        return Target;
+    }
+
     void BrushEditing::GeometryMove( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
     {
         if ( m_ClipDrag )
         {
-            const auto &[Handle, vecPressWorld, Initial] = *m_ClipDrag;
+            const auto &[Handle, vecPressWorld, Initial, bMoveAll] = *m_ClipDrag;
             const auto vecAnchor = Handle == ClipHandle::Third ? *Initial.Third : Handle == ClipHandle::Second ? Initial.vecSecond
                                                                                                                : Initial.vecFirst;
-            const auto vecDelta = View.PlanarTranslation( World( View.WorldAt( Pixel, Size ) ) - vecPressWorld, vecAnchor,
-                                                          !Modifiers.testFlag( Qt::AltModifier ) );
+            const auto vecMotion = World( View.WorldAt( Pixel, Size ) ) - vecPressWorld;
             m_ClipDraft = Initial;
 
-            if ( Handle == ClipHandle::First || Handle == ClipHandle::Both )
+            if ( vecMotion == Vec3{} )
+            {
+                emit changed();
+                return;
+            }
+
+            const auto Target = SnapTarget( View, Size, Pixel, Modifiers );
+            const auto vecDelta = Target ? View.PlanarTranslation( *Target - vecAnchor, vecAnchor, false ) : View.PlanarTranslation( vecMotion, vecAnchor, !Modifiers.testFlag( Qt::AltModifier ) );
+
+            if ( Handle == ClipHandle::First || bMoveAll )
                 m_ClipDraft->vecFirst = Initial.vecFirst + vecDelta;
 
-            if ( Handle == ClipHandle::Second || Handle == ClipHandle::Both )
+            if ( Handle == ClipHandle::Second || bMoveAll )
                 m_ClipDraft->vecSecond = Initial.vecSecond + vecDelta;
 
-            if ( Initial.Third && ( Handle == ClipHandle::Third || Handle == ClipHandle::Both ) )
+            if ( Initial.Third && ( Handle == ClipHandle::Third || bMoveAll ) )
                 m_ClipDraft->Third = *Initial.Third + vecDelta;
         }
         else if ( m_VertexDrag )
         {
-            if ( ( Pixel - m_VertexDrag->ClickPixel ).manhattanLength() >= 3 )
+            const bool bDragging = ( Pixel - m_VertexDrag->ClickPixel ).manhattanLength() >= 3;
+
+            if ( bDragging )
                 m_VertexDrag->IsolateOnClick.reset();
 
             const auto vecAnchor = m_VertexDrag->vecAnchor;
             auto vecDelta = View.PointOnHandlePlane( Pixel, Size, vecAnchor ) - m_VertexDrag->vecStart;
             m_VertexDrag->vecRawDelta = vecDelta;
 
-            if ( View.OrthoWorkplane )
+            const auto Target = bDragging ? SnapTarget( View, Size, Pixel, Modifiers ) : std::nullopt;
+
+            if ( Target )
+                vecDelta = View.ProjectionValue == Projection::Camera ? *Target - vecAnchor : View.PlanarTranslation( *Target - vecAnchor, vecAnchor, false );
+            else if ( View.OrthoWorkplane )
                 vecDelta = View.PlanarTranslation( vecDelta, vecAnchor, !Modifiers.testFlag( Qt::AltModifier ) );
             else if ( !Modifiers.testFlag( Qt::AltModifier ) )
             {
