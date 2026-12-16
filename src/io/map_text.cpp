@@ -161,7 +161,6 @@ namespace pble
                 for ( auto &Brush : World.Solids )
                     Map.Objects.push_back( { std::move( Brush ) } );
 
-                GroupTerrainMapSolids( Map, m_TerrainRanges );
                 SkipTrivia();
 
                 while ( !m_strInput.empty() )
@@ -169,6 +168,8 @@ namespace pble
                     Map.Objects.push_back( { Entity( false ) } );
                     SkipTrivia();
                 }
+
+                GroupTerrainMapSolids( Map, m_TerrainRanges );
 
                 return Map;
             }

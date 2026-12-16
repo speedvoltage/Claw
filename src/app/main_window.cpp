@@ -1965,7 +1965,7 @@ namespace pble
         fnAddTool( ViewTool::Vertex, "vertex" );
         m_pToolPalette->addSeparator();
         fnAddTool( ViewTool::Terrain, "terrain" );
-        m_Tools.at( static_cast<std::size_t>( ViewTool::Terrain ) )->setToolTip( tr( "Sculpt the selected terrain patches or rectangular world brushes" ) );
+        m_Tools.at( static_cast<std::size_t>( ViewTool::Terrain ) )->setToolTip( tr( "Sculpt selected terrain patches or brushes with exactly six faces" ) );
 
         m_pTerrainPanel = new QDialog( this, Qt::Tool );
         m_pTerrainPanel->setObjectName( "TerrainPanel" );

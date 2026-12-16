@@ -343,8 +343,9 @@ namespace pble
             if ( Brush.iRadius == 0 )
                 return;
 
-            const auto vecNormal = TerrainFaceNormal( Stroke.Face );
-            const auto vecU = vecNormal.dblZ == 0 ? Vec3{ 0, 0, 1 } : Vec3{ 1, 0, 0 };
+            const auto vecNormal = Stroke.Domain.vecNormal;
+            const auto vecReference = std::abs( vecNormal.dblZ ) < 0.9 ? Vec3{ 0, 0, 1 } : Vec3{ 1, 0, 0 };
+            const auto vecU = Unit( vecReference - vecNormal * Dot( vecReference, vecNormal ) );
             const auto vecV = Cross( vecNormal, vecU );
             const auto vecCenter = Stroke.Layers.front().Vertices[Stroke.iVertex];
             const auto Mode = Stroke.bShiftFlatten ? TerrainBrushMode::Flatten : Brush.Mode;
@@ -464,7 +465,7 @@ namespace pble
         const auto strAxis = m_bTerrainNormalAxis ? tr( "Face axis" ) : QString( AxisLetter( m_TerrainAxis ) );
 
         if ( !m_pTerrain )
-            return tr( "Terrain · %1 · Select world blocks or complete terrain patches, then point at a face." ).arg( strAxis );
+            return tr( "Terrain · %1 · Select six-face brushes or complete terrain patches, then point at a face." ).arg( strAxis );
 
         if ( !m_pTerrain->strIssue.isEmpty() )
             return m_pTerrain->strIssue;
@@ -475,7 +476,7 @@ namespace pble
         if ( m_TerrainBrush.Mode == TerrainBrushMode::Flatten )
             return tr( "Terrain · %1 · Click to level toward the surface under the cursor. Drag to move the plane." ).arg( strAxis );
 
-        if ( !m_pTerrain->Layers.front().Target.Group && m_iTerrainDragPane < 0 )
+        if ( !m_pTerrain->Layers.front().Target.Enrolled() && m_iTerrainDragPane < 0 )
             return tr( "Terrain · %1 · Click to create a patch, or drag a grid vertex." ).arg( strAxis );
 
         std::size_t nCount = 0;
@@ -608,7 +609,7 @@ namespace pble
         auto pOverlay = std::make_shared<TerrainOverlay_t>();
         pOverlay->vecHandle = Vertices[Terrain.iVertex];
         pOverlay->vecHandleNormal = Terrain.vecNormal;
-        const auto vecNormalAxis = TerrainFaceNormal( Terrain.Face );
+        const auto vecNormalAxis = Terrain.Domain.vecNormal;
         const auto fnBrushEdges = [&]( const CBrush &Brush )
         {
             std::map<std::pair<std::size_t, std::size_t>, Vec3> Rim;
@@ -801,7 +802,7 @@ namespace pble
         const auto vecB = Pane.State.PointOnHandlePlane( Pixel + QPointF{ 0, 1 }, Pane.pViewport->size(), vecVertex );
         m_pTerrain->dblUnitsPerPixel = std::sqrt( Dot( vecB - vecA, vecB - vecA ) );
         m_pTerrain->Press = Pixel;
-        const auto vecDirection = m_bTerrainNormalAxis ? TerrainFaceNormal( m_pTerrain->Face ) : AxisDirection( m_TerrainAxis );
+        const auto vecDirection = m_bTerrainNormalAxis ? m_pTerrain->Domain.vecNormal : AxisDirection( m_TerrainAxis );
 
         if ( vecDirection.dblZ != 1 )
         {
@@ -824,7 +825,7 @@ namespace pble
 
         m_iTerrainDragPane = iIndex;
         m_pTerrain->bShiftFlatten = Modifiers.testFlag( Qt::ShiftModifier );
-        m_pTerrain->bEnrollOnClick = !m_pTerrain->Layers.front().Target.Group && Modifiers == Qt::NoModifier &&
+        m_pTerrain->bEnrollOnClick = !m_pTerrain->Layers.front().Target.Enrolled() && Modifiers == Qt::NoModifier &&
                                      m_TerrainBrush.Mode == TerrainBrushMode::Sculpt;
 
         if ( m_pTerrain->bShiftFlatten || m_TerrainBrush.Mode != TerrainBrushMode::Sculpt )
@@ -857,7 +858,7 @@ namespace pble
                                                                                                 : 0;
         const auto vecStart = Primary.Vertices[m_pTerrain->iVertex];
         const bool bWholeFace = m_pTerrain->bShiftFlatten && m_TerrainBrush.iRadius == 0;
-        const auto vecAxis = m_bTerrainNormalAxis || bWholeFace ? TerrainFaceNormal( m_pTerrain->Face ) : AxisDirection( m_TerrainAxis );
+        const auto vecAxis = m_bTerrainNormalAxis || bWholeFace ? m_pTerrain->Domain.vecNormal : AxisDirection( m_TerrainAxis );
         double dblDelta = ( m_pTerrain->Press.y() - Pixel.y() ) * m_pTerrain->dblUnitsPerPixel;
 
         if ( bWholeFace || Pixel == m_pTerrain->Press )

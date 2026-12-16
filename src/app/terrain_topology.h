@@ -43,7 +43,7 @@ namespace pble
         if ( Patch.iCells < 1 || Patch.iCells > MAX_TERRAIN_CELLS )
             return {};
 
-        std::vector<bool> Used( 6 * Patch.iCells * Patch.iCells + 2 );
+        std::vector<bool> Used( Patch.Surface.empty() ? 6 * Patch.iCells * Patch.iCells + 2 : Patch.Surface.size() );
 
         for ( const auto &Tri : TerrainSurfaceTriangles( Patch, Face ) )
             for ( auto iLoopIndex : Tri )

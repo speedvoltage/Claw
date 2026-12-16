@@ -56,6 +56,10 @@ namespace pble
             const Index iSideB = iSideA ^ 1;
             const auto &IDsA = Grids[iA].Faces[iSideA];
             const auto &IDsB = Grids[iB].Faces[iSideB];
+
+            if ( IDsA.size() != IDsB.size() || IDsA.empty() )
+                return {};
+
             Index iFirst = 0;
 
             if ( iAxis != 2 && Targets[iA].Patch.Surface.empty() && Targets[iB].Patch.Surface.empty() &&
@@ -127,7 +131,7 @@ namespace pble
     TerrainManualSewResult_t SewSelectedTerrain( CDocument &Document, const std::vector<TerrainTarget_t> &Targets )
     {
         if ( Targets.size() < 2 )
-            return { {}, QObject::tr( "Select at least two complete terrain patches or rectangular world brushes to sew." ) };
+            return { {}, QObject::tr( "Select at least two complete terrain patches or six-face brushes to sew." ) };
 
         std::vector<Grid_t> Grids;
         Index nVertexCount = 0;

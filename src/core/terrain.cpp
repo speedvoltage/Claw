@@ -587,7 +587,7 @@ namespace pble
         return Texture;
     }
 
-    std::optional<TextureProjection_t> TerrainSourceProjection( Vec3 vecLogicalNormal, std::span<const BrushFace_t *const> Faces )
+    std::optional<TextureProjection_t> TerrainSourceProjection( Vec3 vecLogicalNormal, std::span<const BrushFace_t *const> Faces, bool bSurface )
     {
         if ( Faces.empty() )
             return {};
@@ -621,10 +621,10 @@ namespace pble
 
         for ( const TextureProjection_t *pTexture : Candidates )
         {
-            if ( pTexture->ValidForNormal( vecLogicalNormal ) && std::ranges::all_of( Faces, [&]( const BrushFace_t *pFace )
-                                                                                      {
-                                                                                          return ProjectTexture( *pTexture, pFace->Plane.vecNormal ) == pFace->Texture;
-                                                                                      } ) )
+            if ( ( bSurface || pTexture->ValidForNormal( vecLogicalNormal ) ) && std::ranges::all_of( Faces, [&]( const BrushFace_t *pFace )
+                                                                                                      {
+                                                                                                          return ProjectTexture( *pTexture, pFace->Plane.vecNormal ) == pFace->Texture;
+                                                                                                      } ) )
                 return *pTexture;
         }
 

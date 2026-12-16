@@ -13,6 +13,12 @@ namespace pble
         std::vector<ObjectID_t> Members;
         std::optional<ObjectID_t> Group;
         std::vector<MapFaceFields_t> SourceFields;
+        bool bEntityPatch{};
+
+        bool Enrolled() const
+        {
+            return Group.has_value() || bEntityPatch;
+        }
     };
 
     std::optional<TerrainTarget_t> TerrainTarget( const CDocument &Document, FaceID_t HitValue );

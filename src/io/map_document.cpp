@@ -70,6 +70,8 @@ namespace pble
             const auto ID = std::get<ObjectID_t>( SourceValue.Geometry );
             MapSolid_t Copy{ Brush, SourceValue.Header, {}, bIncludeBrushSource ? std::optional{ ID } : std::nullopt };
 
+            Copy.pEntityTerrain = SourceValue.pEntityTerrain;
+
             if ( SourceValue.SourcePlanePoints.size() == Brush.Faces().size() )
                 Copy.SourcePlanePoints = SourceValue.SourcePlanePoints;
 
@@ -162,7 +164,7 @@ namespace pble
                         if ( !pExcluded || !Children.empty() )
                         {
                             const int iCells = Children.size() == Group.Objects.size() ? Group.iTerrainCells : 0;
-                            ResultValue.push_back( { MapGroup_t{ Group.Header, std::move( Children ), {}, iCells, iCells ? Group.TerrainLayout : std::vector<Vec2_t>{}, iCells ? Group.TerrainSurface : std::vector<Vec3>{} } } );
+                            ResultValue.push_back( { MapGroup_t{ Group.Header, std::move( Children ), {}, iCells, iCells ? Group.TerrainLayout : std::vector<Vec2_t>{}, iCells ? Group.TerrainSurface : std::vector<Vec3>{}, iCells ? Group.TerrainBorders : std::vector<std::vector<std::size_t>>{} } } );
                         }
                     }
                 }

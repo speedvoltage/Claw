@@ -115,9 +115,85 @@ namespace pble
         class CSolidGrid
         {
         public:
-            CSolidGrid( int iCells, const std::vector<Vec3> &Shell, const CBrush &SourceValue )
-                : m_nCount( iCells ), m_Source( SourceValue ), m_Points( ( iCells + 1 ) * ( iCells + 1 ) * ( iCells + 1 ) )
+            CSolidGrid( const TerrainPatch_t &Patch, const std::vector<Vec3> &Shell, const CBrush &SourceValue )
+                : m_nCount( Patch.iCells ), m_Patch( Patch )
             {
+                if ( !Patch.Borders.empty() )
+                    m_Points = Shell;
+                else
+                    FillGrid( Shell );
+
+                for ( const Vec3 vecP : m_Points )
+                    m_dblTolerance = std::max( m_dblTolerance, 128 * std::numeric_limits<double>::epsilon() *
+                                                                   std::max( { std::abs( vecP.dblX ), std::abs( vecP.dblY ), std::abs( vecP.dblZ ) } ) );
+
+                for ( const auto Side : SIDES )
+                {
+                    const auto iSide = static_cast<std::size_t>( Side );
+
+                    if ( Patch.SurfaceTextures.size() == SIDES.size() )
+                    {
+                        m_Materials[iSide] = &Patch.SurfaceTextures[iSide];
+
+                        continue;
+                    }
+
+                    const auto Face = std::ranges::max_element( SourceValue.Faces(), {}, [&]( const BrushFace_t &Candidate )
+                                                                {
+                                                                    return Dot( TerrainFaceNormal( Side ), Candidate.Plane.vecNormal );
+                                                                } );
+                    m_Materials[iSide] = &Face->Texture;
+                }
+            }
+
+            std::optional<std::vector<CBrush>> Brushes()
+            {
+                if ( !std::ranges::all_of( m_Points, IsFinite ) )
+                    return {};
+
+                const Cell Lo{};
+                const Cell Hi{ m_nCount, m_nCount, m_nCount };
+                std::vector<Tile_t> Shell;
+
+                if ( m_Patch.Borders.empty() )
+                    Shell = BoxTiles( Lo, Hi );
+                else
+                    for ( auto Side : SIDES )
+                        for ( const auto &Tri : TerrainSurfaceTriangles( m_Patch, Side ) )
+                            Shell.push_back( { { int( Tri[0] ), int( Tri[1] ), int( Tri[2] ) }, int( Side ) } );
+
+                if ( !EmbeddedSurface( Shell ) )
+                    return {};
+
+                // Peter: A sculpted surface can still enclose a single convex brush. Try that before introducing any internal faces.
+                if ( auto Whole = ConvexBrush( Shell ) )
+                    return std::vector<CBrush>{ std::move( *Whole ) };
+
+                if ( !m_Patch.Borders.empty() )
+                    return Fan( Shell );
+
+                for ( auto SideValue : SIDES )
+                    if ( auto Columns = Extrude( SideValue ) )
+                        return Columns;
+
+                for ( int iZ = 0; iZ < m_nCount; ++iZ )
+                    for ( int iY = 0; iY < m_nCount; ++iY )
+                        for ( int iX = 0; iX < m_nCount; ++iX )
+                            if ( !NeedsCenter( { iX, iY, iZ } ) )
+                                for ( const auto &T : Tetrahedra( { iX, iY, iZ } ) )
+                                    if ( Determinant( T ) <= 0 )
+                                        return Fan( Shell );
+
+                if ( !Partition( Lo, Hi, Shell ) )
+                    return Fan( Shell );
+
+                return MergedBrushes();
+            }
+
+        private:
+            void FillGrid( const std::vector<Vec3> &Shell )
+            {
+                m_Points.resize( ( m_nCount + 1 ) * ( m_nCount + 1 ) * ( m_nCount + 1 ) );
                 const auto fnBoundary = [&]( int iX, int iY, int iZ )
                 {
                     return Shell[ShellIndex( { iX, iY, iZ }, m_nCount )];
@@ -159,55 +235,8 @@ namespace pble
                         }
                     }
                 }
-
-                for ( const Vec3 vecP : m_Points )
-                    m_dblTolerance = std::max( m_dblTolerance, 128 * std::numeric_limits<double>::epsilon() *
-                                                                   std::max( { std::abs( vecP.dblX ), std::abs( vecP.dblY ), std::abs( vecP.dblZ ) } ) );
-
-                for ( const auto SideValue : SIDES )
-                {
-                    m_Materials[static_cast<int>( SideValue )] = &*std::ranges::max_element( m_Source.Faces(), {}, [&]( const BrushFace_t &Face )
-                                                                                             {
-                                                                                                 return Dot( TerrainFaceNormal( SideValue ), Face.Plane.vecNormal );
-                                                                                             } );
-                }
             }
 
-            std::optional<std::vector<CBrush>> Brushes()
-            {
-                if ( !std::ranges::all_of( m_Points, IsFinite ) )
-                    return {};
-
-                const Cell Lo{};
-                const Cell Hi{ m_nCount, m_nCount, m_nCount };
-                const auto Shell = BoxTiles( Lo, Hi );
-
-                if ( !EmbeddedSurface( Shell ) )
-                    return {};
-
-                // Peter: A sculpted surface can still enclose a single convex brush. Try that before introducing any internal faces.
-                if ( auto Whole = ConvexBrush( Shell ) )
-                    return std::vector<CBrush>{ std::move( *Whole ) };
-
-                for ( auto SideValue : SIDES )
-                    if ( auto Columns = Extrude( SideValue ) )
-                        return Columns;
-
-                for ( int iZ = 0; iZ < m_nCount; ++iZ )
-                    for ( int iY = 0; iY < m_nCount; ++iY )
-                        for ( int iX = 0; iX < m_nCount; ++iX )
-                            if ( !NeedsCenter( { iX, iY, iZ } ) )
-                                for ( const auto &T : Tetrahedra( { iX, iY, iZ } ) )
-                                    if ( Determinant( T ) <= 0 )
-                                        return Fan( Shell );
-
-                if ( !Partition( Lo, Hi, Shell ) )
-                    return Fan( Shell );
-
-                return MergedBrushes();
-            }
-
-        private:
             std::vector<CBrush> MergedBrushes()
             {
                 while ( MergePass() )
@@ -321,12 +350,12 @@ namespace pble
                         }
 
                         const auto vecLogical = Face.Plane.vecNormal.dblZ != 0 ? vecAxis * ( Face.Plane.vecNormal.dblZ > 0 ? 1 : -1 ) : fnWorld( TerrainBoundaryDirection( Cap, Column, Face ).value_or( Face.Plane.vecNormal ) );
-                        const auto &Original = *std::ranges::max_element( m_Source.Faces(), {}, [&]( const BrushFace_t &F )
-                                                                          {
-                                                                              return Dot( vecLogical, F.Plane.vecNormal );
-                                                                          } );
+                        const auto Side = std::ranges::find( SIDES, vecLogical, TerrainFaceNormal );
 
-                        Planes.push_back( { { vecNormal, Face.Plane.dblDistance }, Project( Original.Texture, vecNormal ) } );
+                        if ( Side == SIDES.end() )
+                            return {};
+
+                        Planes.push_back( { { vecNormal, Face.Plane.dblDistance }, Project( *m_Materials[Side - SIDES.begin()], vecNormal ) } );
                     }
 
                     auto Brush = CBrush::FromPlanes( Planes );
@@ -432,7 +461,7 @@ namespace pble
                             if ( Dot( P.vecNormal, m_Points[iLoopIndex] ) - P.dblDistance > m_dblTolerance )
                                 return {};
 
-                    Planes.push_back( { P, Support.iMaterial >= 0 ? Project( m_Materials[Support.iMaterial]->Texture, P.vecNormal )
+                    Planes.push_back( { P, Support.iMaterial >= 0 ? Project( *m_Materials[Support.iMaterial], P.vecNormal )
                                                                   : TerrainSplitTexture( P.vecNormal ) } );
                 }
 
@@ -681,9 +710,9 @@ namespace pble
             bool EmbeddedSurface( const std::vector<Tile_t> &Shell ) const;
 
             int m_nCount;
-            const CBrush &m_Source;
+            const TerrainPatch_t &m_Patch;
             std::vector<Vec3> m_Points;
-            std::array<const BrushFace_t *, 6> m_Materials;
+            std::array<const TextureProjection_t *, 6> m_Materials;
             std::vector<Part_t> m_Parts;
             double m_dblTolerance = 1e-10;
         };
@@ -871,6 +900,185 @@ namespace pble
         return {};
     }
 
+    std::size_t TerrainSurfaceSize( int iCells, const std::vector<std::vector<std::size_t>> &Borders )
+    {
+        if ( iCells < 1 || iCells > MAX_TERRAIN_CELLS )
+            return 0;
+
+        if ( Borders.empty() )
+            return 6 * iCells * iCells + 2;
+
+        if ( Borders.size() != SIDES.size() || iCells != 4 )
+            return 0;
+
+        // Peter: Each pair of perimeter segments has one inner vertex. Every boundary edge must have an opposite winding.
+        std::size_t nSegments = 0;
+
+        for ( const auto &Border : Borders )
+        {
+            if ( Border.size() < 12 || Border.size() > 20 || Border.size() % 4 )
+                return 0;
+
+            nSegments += Border.size();
+        }
+
+        const auto iFirstBoundary = SIDES.size() + nSegments / 2;
+        const auto nSize = nSegments + 2;
+        std::set<std::pair<std::size_t, std::size_t>> Edges;
+        std::set<std::size_t> Points;
+
+        for ( const auto &Border : Borders )
+        {
+            for ( std::size_t i = 0; i < Border.size(); ++i )
+            {
+                const auto iA = Border[i];
+                const auto iB = Border[( i + 1 ) % Border.size()];
+
+                if ( iA < iFirstBoundary || iA >= nSize || iA == iB || !Edges.emplace( iA, iB ).second )
+                    return 0;
+
+                Points.insert( iA );
+            }
+        }
+
+        for ( const auto &[iA, iB] : Edges )
+            if ( !Edges.contains( { iB, iA } ) )
+                return 0;
+
+        return Points.size() + iFirstBoundary == nSize ? nSize : 0;
+    }
+
+    std::array<std::size_t, 6> InitializeTerrainSurface( TerrainPatch_t &Patch, const CBrush &Brush )
+    {
+        const auto &Faces = Brush.Faces();
+        const auto &Vertices = Brush.Vertices();
+        std::array<std::size_t, 6> Order{ 0, 1, 2, 3, 4, 5 };
+
+        if ( Faces.size() != SIDES.size() || Vertices.size() > 8 || Patch.iCells != 4 )
+            return {};
+
+        const bool bQuads = std::ranges::all_of( Faces, []( const BrushFace_t &Face )
+                                                 {
+                                                     return Face.Winding.size() == 4;
+                                                 } );
+
+        // Peter: Assign the six logical sides together. Independent normal tests can pick the same face twice on rotated solids.
+        std::array<unsigned, 6> Masks{};
+
+        for ( std::size_t i = 0; i < Faces.size(); ++i )
+            for ( auto iVertex : Faces[i].Winding )
+                Masks[i] |= 1U << iVertex;
+
+        auto Candidate = Order;
+        double dblBest = -7;
+
+        do
+        {
+            const auto fnNormal = [&]( int iSide )
+            {
+                return Faces[Candidate[iSide]].Plane.vecNormal;
+            };
+
+            if ( bQuads && ( ( Masks[Candidate[0]] & Masks[Candidate[1]] ) || ( Masks[Candidate[2]] & Masks[Candidate[3]] ) ||
+                             ( Masks[Candidate[4]] & Masks[Candidate[5]] ) ||
+                             Dot( Cross( fnNormal( 3 ), fnNormal( 5 ) ), fnNormal( 0 ) ) <= 0 ) )
+                continue;
+
+            double dblScore = 0;
+
+            for ( std::size_t i = 0; i < SIDES.size(); ++i )
+                dblScore += Dot( TerrainFaceNormal( SIDES[i] ), Faces[Candidate[i]].Plane.vecNormal );
+
+            if ( dblScore > dblBest )
+            {
+                dblBest = dblScore;
+                Order = Candidate;
+            }
+        } while ( std::next_permutation( Candidate.begin(), Candidate.end() ) );
+
+        for ( auto iFace : Order )
+            Patch.SurfaceTextures.push_back( Faces[iFace].Texture );
+
+        if ( bQuads )
+        {
+            std::array<Vec3, 8> Corners{};
+
+            for ( std::size_t i = 0; i < Vertices.size(); ++i )
+            {
+                const auto iBit = 1U << i;
+                const int iCorner = ( Masks[Order[3]] & iBit ? 1 : 0 ) + ( Masks[Order[5]] & iBit ? 2 : 0 ) + ( Masks[Order[0]] & iBit ? 4 : 0 );
+                Corners[iCorner] = Vertices[i];
+            }
+
+            const int n = Patch.iCells;
+            Patch.Surface.resize( 6 * n * n + 2 );
+
+            for ( int z = 0; z <= n; ++z )
+            {
+                for ( int y = 0; y <= n; ++y )
+                {
+                    for ( int x = 0; x <= n; ++x )
+                    {
+                        if ( x && x < n && y && y < n && z && z < n )
+                            continue;
+
+                        const double u = double( x ) / n;
+                        const double v = double( y ) / n;
+                        const auto vecBase = Mix( Mix( Corners[0], Corners[1], u ), Mix( Corners[2], Corners[3], u ), v );
+                        const auto vecTop = Mix( Mix( Corners[4], Corners[5], u ), Mix( Corners[6], Corners[7], u ), v );
+                        Patch.Surface[ShellIndex( { x, y, z }, n )] = Mix( vecBase, vecTop, double( z ) / n );
+                    }
+                }
+            }
+
+            return Order;
+        }
+
+        // Peter: A six-face solid can have triangles and pentagons. Give each face a center and an inner ring, sharing the perimeter samples.
+        std::size_t nInterior = SIDES.size();
+
+        for ( const auto &Face : Faces )
+            nInterior += Face.Winding.size() * 2;
+
+        Patch.Surface.resize( nInterior );
+        Patch.Surface.insert( Patch.Surface.end(), Vertices.begin(), Vertices.end() );
+        std::map<std::pair<std::size_t, std::size_t>, std::size_t> Edges;
+        std::size_t iInner = 0;
+
+        for ( auto iFace : Order )
+        {
+            const auto &Winding = Faces[iFace].Winding;
+            auto &Border = Patch.Borders.emplace_back();
+            Vec3 vecCenter{};
+
+            for ( std::size_t i = 0; i < Winding.size(); ++i )
+            {
+                const auto iA = Winding[i];
+                const auto iB = Winding[( i + 1 ) % Winding.size()];
+                vecCenter = vecCenter + Vertices[iA];
+                const auto Edge = std::minmax( iA, iB );
+                const auto [It, bNew] = Edges.emplace( Edge, Patch.Surface.size() );
+
+                if ( bNew )
+                    for ( int j = 1; j < 4; ++j )
+                        Patch.Surface.push_back( Mix( Vertices[Edge.first], Vertices[Edge.second], j / 4.0 ) );
+
+                Border.push_back( nInterior + iA );
+
+                for ( int j = 0; j < 3; ++j )
+                    Border.push_back( It->second + ( iA < iB ? j : 2 - j ) );
+            }
+
+            vecCenter = vecCenter * ( 1.0 / Winding.size() );
+            Patch.Surface[iInner++] = vecCenter;
+
+            for ( std::size_t i = 0; i < Border.size(); i += 2 )
+                Patch.Surface[iInner++] = Mix( vecCenter, Patch.Surface[Border[i]], 0.5 );
+        }
+
+        return Order;
+    }
+
     std::vector<Vec3> TerrainSurfaceVertices( const TerrainPatch_t &Patch )
     {
         const int nCount = Patch.iCells;
@@ -878,7 +1086,10 @@ namespace pble
         if ( nCount < 1 || nCount > MAX_TERRAIN_CELLS )
             return {};
 
-        const std::size_t nSize = 6 * nCount * nCount + 2;
+        const auto nSize = TerrainSurfaceSize( nCount, Patch.Borders );
+
+        if ( !nSize || ( !Patch.Borders.empty() && Patch.Surface.empty() ) )
+            return {};
 
         if ( !Patch.Surface.empty() )
             return Patch.Surface.size() == nSize && std::ranges::all_of( Patch.Surface, IsFinite ) ? Patch.Surface : std::vector<Vec3>{};
@@ -914,6 +1125,35 @@ namespace pble
             return {};
 
         std::vector<TerrainTriangle> ResultValue;
+
+        if ( !Patch.Borders.empty() )
+        {
+            const auto iSide = static_cast<std::size_t>( Face );
+
+            if ( iSide >= Patch.Borders.size() )
+                return {};
+
+            std::size_t iCenter = 0;
+
+            for ( std::size_t i = 0; i < iSide; ++i )
+                iCenter += 1 + Patch.Borders[i].size() / 2;
+
+            const auto &Border = Patch.Borders[iSide];
+
+            for ( std::size_t i = 0; i + 1 < Border.size(); i += 2 )
+            {
+                const auto iNext = ( i + 2 ) % Border.size();
+                const auto iA = iCenter + 1 + i / 2;
+                const auto iB = iCenter + 1 + iNext / 2;
+                ResultValue.push_back( { iCenter, iA, iB } );
+                ResultValue.push_back( { iA, Border[i], Border[i + 1] } );
+                ResultValue.push_back( { iA, Border[i + 1], iB } );
+                ResultValue.push_back( { iB, Border[i + 1], Border[iNext] } );
+            }
+
+            return ResultValue;
+        }
+
         ResultValue.reserve( 2 * nCount * nCount );
         FaceGrid( { 0, 0, 0 }, { nCount, nCount, nCount }, Face, nCount, [&]( Cell A, Cell B, Cell C )
                   {
@@ -930,6 +1170,6 @@ namespace pble
         if ( Points.empty() || SourceValue.Faces().empty() )
             return {};
 
-        return CSolidGrid( Patch.iCells, Points, SourceValue ).Brushes();
+        return CSolidGrid( Patch, Points, SourceValue ).Brushes();
     }
 }

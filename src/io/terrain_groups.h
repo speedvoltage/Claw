@@ -6,14 +6,6 @@
 
 namespace pble
 {
-    struct TerrainGroupRange_t
-    {
-        std::size_t nCount;
-        int iCells;
-        std::vector<Vec2_t> Layout{};
-        std::vector<Vec3> Surface{};
-    };
-
     using TerrainGroupRanges = std::map<std::size_t, TerrainGroupRange_t>;
     TerrainGroupRanges GetTerrainGroupRanges( const MapFile_t &Map );
     std::string TerrainRangeText( std::size_t iFirst, const TerrainGroupRange_t &Range );

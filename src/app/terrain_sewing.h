@@ -15,6 +15,7 @@ namespace pble
     struct TerrainBrushDomain_t
     {
         TerrainFace Face = TerrainFace::Top;
+        Vec3 vecNormal{ 0, 0, 1 };
         std::vector<Vec3> Points;
         std::vector<std::vector<std::size_t>> Nodes;
         std::vector<std::vector<std::size_t>> Neighbors;

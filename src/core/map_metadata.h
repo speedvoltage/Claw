@@ -6,6 +6,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -75,6 +76,18 @@ namespace pble
         bool operator==( const MapRetainedBrush_t & ) const = default;
     };
 
+    struct TerrainGroupRange_t
+    {
+        std::size_t nCount;
+        int iCells;
+        std::vector<Vec2_t> Layout{};
+        std::vector<Vec3> Surface{};
+        std::vector<std::vector<std::size_t>> Borders{};
+        bool bEntity{};
+
+        bool operator==( const TerrainGroupRange_t & ) const = default;
+    };
+
     struct MapSolid_t
     {
         std::variant<CBrush, ObjectID_t> Geometry;
@@ -84,8 +97,14 @@ namespace pble
         std::vector<MapSourceFace_t> RedundantPlanes{};
         std::vector<std::array<Vec3, 3>> SourcePlanePoints{};
 
+        // Peter: Entity solids cannot contain groups. Their pieces share one immutable patch until the next stroke.
+        std::shared_ptr<const TerrainGroupRange_t> pEntityTerrain{};
+
         bool operator==( const MapSolid_t &Other ) const
         {
+            if ( pEntityTerrain != Other.pEntityTerrain && ( !pEntityTerrain || !Other.pEntityTerrain || *pEntityTerrain != *Other.pEntityTerrain ) )
+                return false;
+
             return Geometry == Other.Geometry && Header == Other.Header && FaceFields == Other.FaceFields && RedundantPlanes == Other.RedundantPlanes && SourcePlanePoints == Other.SourcePlanePoints;
         }
     };
@@ -126,6 +145,7 @@ namespace pble
         int iTerrainCells{};
         std::vector<Vec2_t> TerrainLayout{};
         std::vector<Vec3> TerrainSurface{};
+        std::vector<std::vector<std::size_t>> TerrainBorders{};
 
         bool operator==( const MapGroup_t & ) const = default;
     };

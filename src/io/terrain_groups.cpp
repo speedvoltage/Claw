@@ -62,6 +62,42 @@ namespace pble
                 }
             }
         }
+
+        // Peter: Number entity solids after world brushes so existing world patch indices stay unchanged.
+        std::vector<std::size_t> RestoreEntityPatches( MapFile_t &Map, std::size_t iNext, const TerrainGroupRanges &Ranges, bool bText )
+        {
+            std::vector<std::size_t> Applied;
+            VisitMapEntities( Map.Objects, [&]( MapEntity_t &Entity )
+                              {
+                                  for ( std::size_t i = 0; i < Entity.Solids.size(); ++i )
+                                  {
+                                      const auto It = Ranges.find( iNext + i );
+
+                                      if ( It == Ranges.end() || !It->second.bEntity || !It->second.nCount || It->second.nCount > Entity.Solids.size() - i )
+                                          continue;
+
+                                      const auto pPatch = std::make_shared<const TerrainGroupRange_t>( It->second );
+
+                                      for ( std::size_t j = 0; j < pPatch->nCount; ++j )
+                                      {
+                                          auto &Solid = Entity.Solids[i + j];
+                                          Solid.pEntityTerrain = pPatch;
+
+                                          if ( bText )
+                                              Solid.Header.Color = Entity.Solids[i].Header.Color;
+                                      }
+
+                                      Applied.push_back( It->first );
+                                      i += pPatch->nCount - 1;
+                                  }
+
+                                  iNext += Entity.Solids.size();
+
+                                  return true;
+                              } );
+
+            return Applied;
+        }
     }
 
     TerrainGroupRanges GetTerrainGroupRanges( const MapFile_t &Map )
@@ -71,8 +107,34 @@ namespace pble
         VisitGroups( Map.Objects, iNext, [&]( const MapGroup_t &Group, std::size_t iFirst, std::size_t nCount )
                      {
                          if ( Group.iTerrainCells > 0 && Group.iTerrainCells <= MAX_TERRAIN_CELLS )
-                             Ranges.emplace( iFirst, TerrainGroupRange_t{ nCount, Group.iTerrainCells, Group.TerrainLayout, Group.TerrainSurface } );
+                             Ranges.emplace( iFirst, TerrainGroupRange_t{ nCount, Group.iTerrainCells, Group.TerrainLayout, Group.TerrainSurface, Group.TerrainBorders } );
                      } );
+
+        VisitMapEntities( Map.Objects, [&]( const MapEntity_t &Entity )
+                          {
+                              for ( std::size_t i = 0; i < Entity.Solids.size(); ++i )
+                              {
+                                  const auto &pPatch = Entity.Solids[i].pEntityTerrain;
+
+                                  if ( !pPatch || !pPatch->nCount || pPatch->nCount > Entity.Solids.size() - i )
+                                      continue;
+
+                                  const auto Parts = std::span( Entity.Solids ).subspan( i, pPatch->nCount );
+
+                                  if ( std::ranges::all_of( Parts, [&]( const auto &Part )
+                                                            {
+                                                                return Part.pEntityTerrain == pPatch;
+                                                            } ) )
+                                  {
+                                      Ranges.emplace( iNext + i, *pPatch );
+                                      i += pPatch->nCount - 1;
+                                  }
+                              }
+
+                              iNext += Entity.Solids.size();
+
+                              return true;
+                          } );
 
         return Ranges;
     }
@@ -87,6 +149,22 @@ namespace pble
             strText.push_back( ' ' );
             strText.append( Digits.data(), ResultValue.ptr );
         };
+
+        if ( Range.bEntity )
+            strText += " entity";
+
+        if ( !Range.Borders.empty() )
+        {
+            strText += " borders";
+
+            for ( const auto &Border : Range.Borders )
+            {
+                strText += " " + std::to_string( Border.size() );
+
+                for ( auto iVertex : Border )
+                    strText += " " + std::to_string( iVertex );
+            }
+        }
 
         for ( const Vec2_t vecUV : Range.Layout )
         {
@@ -116,6 +194,13 @@ namespace pble
             return false;
 
         TerrainGroupRange_t Range{ nCount, static_cast<int>( iCells ) };
+
+        if ( strText == "entity" || strText.starts_with( "entity " ) )
+        {
+            Range.bEntity = true;
+            strText.remove_prefix( strText.size() == 6 ? 6 : 7 );
+        }
+
         const auto fnCoordinate = [&]( double &dblValue )
         {
             return ReadNumber( strText, dblValue ) && std::isfinite( dblValue ) && dblValue >= 0 && dblValue <= 1;
@@ -123,7 +208,32 @@ namespace pble
 
         if ( bShell )
         {
-            for ( unsigned iLoopIndex = 0; iLoopIndex < 6 * iCells * iCells + 2; ++iLoopIndex )
+            if ( strText.starts_with( "borders " ) )
+            {
+                strText.remove_prefix( 8 );
+                Range.Borders.resize( 6 );
+
+                for ( auto &Border : Range.Borders )
+                {
+                    unsigned nVertices{};
+
+                    if ( !ReadNumber( strText, nVertices ) || nVertices > 5 * iCells )
+                        return false;
+
+                    Border.resize( nVertices );
+
+                    for ( auto &iVertex : Border )
+                        if ( !ReadNumber( strText, iVertex ) )
+                            return false;
+                }
+            }
+
+            const auto nPoints = TerrainSurfaceSize( Range.iCells, Range.Borders );
+
+            if ( !nPoints )
+                return false;
+
+            for ( std::size_t iLoopIndex = 0; iLoopIndex < nPoints; ++iLoopIndex )
             {
                 Vec3 vecP;
 
@@ -156,6 +266,13 @@ namespace pble
         if ( Ranges.empty() )
             return;
 
+        const std::size_t nWorld = std::ranges::count_if( Map.Objects, []( const auto &Object )
+                                                          {
+                                                              return std::holds_alternative<MapSolid_t>( Object.Data );
+                                                          } );
+
+        RestoreEntityPatches( Map, nWorld, Ranges, true );
+
         std::vector<MapObject_t> ObjectsValue;
         ObjectsValue.reserve( Map.Objects.size() );
 
@@ -163,14 +280,14 @@ namespace pble
         {
             const auto It = Ranges.find( iLoopIndex );
 
-            if ( It == Ranges.end() || It->second.nCount > Map.Objects.size() - iLoopIndex )
+            if ( iLoopIndex >= nWorld || It == Ranges.end() || It->second.bEntity || It->second.nCount > nWorld - iLoopIndex )
             {
                 ObjectsValue.push_back( std::move( Map.Objects[iLoopIndex++] ) );
 
                 continue;
             }
 
-            MapGroup_t Group{ MapObjectHeader_t::ForNewGroup( iLoopIndex + 1 ), {}, {}, It->second.iCells, It->second.Layout, It->second.Surface };
+            MapGroup_t Group{ MapObjectHeader_t::ForNewGroup( iLoopIndex + 1 ), {}, {}, It->second.iCells, It->second.Layout, It->second.Surface, It->second.Borders };
             const auto iEnd = iLoopIndex + It->second.nCount;
 
             while ( iLoopIndex < iEnd )
@@ -299,16 +416,28 @@ namespace pble
                      {
                          const auto Found = Markers.find( iFirst );
 
-                         if ( Found != Markers.end() && Found->second.Range.nCount == nCount )
+                         if ( Found != Markers.end() && !Found->second.Range.bEntity && Found->second.Range.nCount == nCount )
                          {
                              Group.iTerrainCells = Found->second.Range.iCells;
                              Group.TerrainLayout = Found->second.Range.Layout;
                              Group.TerrainSurface = Found->second.Range.Surface;
+                             Group.TerrainBorders = Found->second.Range.Borders;
 
                              for ( auto iIndex : Found->second.Properties )
                                  Used[iIndex] = true;
                          }
                      } );
+
+        TerrainGroupRanges EntityRanges;
+
+        for ( auto &[iFirst, Marker] : Markers )
+            if ( Marker.Range.bEntity )
+                EntityRanges.emplace( iFirst, std::move( Marker.Range ) );
+
+        if ( !EntityRanges.empty() )
+            for ( auto iFirst : RestoreEntityPatches( Map, iNext, EntityRanges, false ) )
+                for ( auto iIndex : Markers.at( iFirst ).Properties )
+                    Used[iIndex] = true;
 
         std::size_t iLoopIndex{};
         std::erase_if( Map.WorldProperties, [&]( const auto & )

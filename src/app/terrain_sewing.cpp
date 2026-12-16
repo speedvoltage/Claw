@@ -20,7 +20,7 @@ namespace pble
         struct Grid_t
         {
             Indices Vertices;
-            std::array<Indices, 4> Borders;
+            std::vector<Indices> Borders;
         };
 
         struct Lattice_t
@@ -57,6 +57,26 @@ namespace pble
             {
                 auto &Grid = Out.Grids[static_cast<Index>( Face )];
                 Grid.Vertices = TerrainFaceGridIndices( Patch, Face );
+
+                if ( !Patch.Borders.empty() )
+                {
+                    const auto &Border = Patch.Borders[static_cast<Index>( Face )];
+
+                    for ( Index i = 0; i < Border.size(); i += Patch.iCells )
+                    {
+                        auto &Edge = Grid.Borders.emplace_back();
+
+                        for ( Index j = 0; j < iStride; ++j )
+                            Edge.push_back( Border[( i + j ) % Border.size()] );
+
+                        if ( Edge.front() > Edge.back() )
+                            std::ranges::reverse( Edge );
+                    }
+
+                    continue;
+                }
+
+                Grid.Borders.resize( 4 );
 
                 for ( Index iThirdIndex = 0; iThirdIndex < iStride; ++iThirdIndex )
                 {
@@ -261,6 +281,7 @@ namespace pble
     {
         TerrainBrushDomain_t Domain;
         Domain.Face = Face;
+        Domain.vecNormal = TerrainFaceNormal( Face );
 
         if ( Patches.empty() )
             return Domain;
@@ -279,6 +300,18 @@ namespace pble
                 return {};
 
             nCount += Grid.Points.size();
+        }
+
+        if ( !Patches.front().pPatch->Surface.empty() )
+        {
+            const auto &Points = Grids.front().Points;
+            Vec3 vecArea{};
+
+            for ( const auto &[iA, iB, iC] : TerrainSurfaceTriangles( *Patches.front().pPatch, Face ) )
+                vecArea = vecArea + Cross( Points[iB] - Points[iA], Points[iC] - Points[iA] );
+
+            if ( const auto Normal = Plane_t{ vecArea, 0 }.Unit() )
+                Domain.vecNormal = Normal->vecNormal;
         }
 
         CTerrainComponents Seams( nCount );
@@ -370,7 +403,7 @@ namespace pble
         if ( dblRadius == 0 )
             return Affected;
 
-        const auto vecNormal = TerrainFaceNormal( Domain.Face );
+        const auto vecNormal = Domain.vecNormal;
         std::vector<bool> Visited( Domain.Points.size() );
         Visited[iCenter] = true;
 

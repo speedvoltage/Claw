@@ -58,9 +58,6 @@ namespace pble
 
         bool HasBoxShape( const CBrush &Brush )
         {
-            if ( Brush.Faces().size() != 6 )
-                return false;
-
             const auto Box = CBrush::FromBox( Brush.Bounds().vecMins, Brush.Bounds().vecMaxs );
 
             return Box && std::ranges::all_of( Box->Faces(), [&]( const BrushFace_t &SideValue )
@@ -119,7 +116,7 @@ namespace pble
 
         std::optional<SurfaceSides> MatchSurface( const TerrainPatch_t &Patch, const std::vector<const CBrush *> &PiecesValue )
         {
-            if ( Patch.iCells < 1 || Patch.iCells > MAX_TERRAIN_CELLS || Patch.Surface.size() != std::size_t( 6 * Patch.iCells * Patch.iCells + 2 ) )
+            if ( Patch.Surface.empty() || Patch.Surface.size() != TerrainSurfaceSize( Patch.iCells, Patch.Borders ) )
                 return {};
 
             SurfaceSides Sides;
@@ -256,7 +253,9 @@ namespace pble
 
             if ( bShell )
             {
-                if ( !Group.TerrainLayout.empty() || Group.TerrainSurface.size() != std::size_t( 6 * Patch.iCells * Patch.iCells + 2 ) )
+                Patch.Borders = Group.TerrainBorders;
+
+                if ( !Group.TerrainLayout.empty() || Group.TerrainSurface.size() != TerrainSurfaceSize( Patch.iCells, Patch.Borders ) )
                     return {};
 
                 for ( const auto vecUvw : Group.TerrainSurface )
@@ -288,10 +287,14 @@ namespace pble
             std::vector<FaceTextureChange_t> Textures;
             std::vector<MapFaceFields_t> Fields( SourceValue->Faces().size() );
 
+            if ( bShell )
+                Patch.SurfaceTextures.resize( 6 );
+
             for ( std::size_t iSide = 0; iSide < SourceValue->Faces().size(); ++iSide )
             {
                 const auto &Plane = SourceValue->Faces()[iSide].Plane;
                 std::vector<const BrushFace_t *> Samples;
+                const auto vecNormal = bShell ? TerrainFaceNormal( static_cast<TerrainFace>( iSide ) ) : Plane.vecNormal;
 
                 for ( std::size_t iLoopIndex = 0; iLoopIndex < PiecesValue.size(); ++iLoopIndex )
                 {
@@ -306,7 +309,7 @@ namespace pble
                         {
                             const auto LogicalFace = ( *SurfaceSidesValue )[iLoopIndex][iInnerIndex];
 
-                            if ( !LogicalFace || TerrainFaceNormal( *LogicalFace ) != Plane.vecNormal )
+                            if ( !LogicalFace || TerrainFaceNormal( *LogicalFace ) != vecNormal )
                                 continue;
                         }
                         else if ( Plane.vecNormal.dblZ > 0.99 )
@@ -335,21 +338,24 @@ namespace pble
                     }
                 }
 
-                const auto ProjectionValue = TerrainSourceProjection( Plane.vecNormal, Samples );
+                const auto ProjectionValue = TerrainSourceProjection( vecNormal, Samples, bShell );
 
                 if ( !ProjectionValue )
                     return {};
 
-                Textures.push_back( { iSide, *ProjectionValue } );
+                if ( bShell )
+                    Patch.SurfaceTextures[iSide] = *ProjectionValue;
+                else
+                    Textures.push_back( { iSide, *ProjectionValue } );
             }
+
+            if ( bShell )
+                return TerrainTarget_t{ Document.Version(), std::move( Patch ), std::move( *SourceValue ), std::move( IDs ), Group.ID, std::move( Fields ) };
 
             SourceValue = SourceValue->WithFaceTextures( Textures );
 
             if ( !SourceValue )
                 return {};
-
-            if ( bShell )
-                return TerrainTarget_t{ Document.Version(), std::move( Patch ), std::move( *SourceValue ), std::move( IDs ), Group.ID, std::move( Fields ) };
 
             for ( std::size_t iLoopIndex = 0; iLoopIndex < Vertices.size(); ++iLoopIndex )
             {
@@ -409,10 +415,33 @@ namespace pble
     {
         const auto *pBrush = Document.FindBrush( HitValue.Brush );
 
-        if ( !pBrush || HitValue.iFace >= pBrush->Faces().size() || Document.OwnerOf( HitValue.Brush ) )
+        if ( !pBrush || HitValue.iFace >= pBrush->Faces().size() )
             return {};
 
-        if ( const auto ID = Document.GroupOf( HitValue.Brush ) )
+        if ( const auto Owner = Document.OwnerOf( HitValue.Brush ) )
+        {
+            if ( const auto pPatch = Document.BrushRecord( HitValue.Brush ).pEntityTerrain )
+            {
+                const auto *pEntity = Document.FindEntity( *Owner );
+                MapGroup_t Group{ {}, {}, {}, pPatch->iCells, pPatch->Layout, pPatch->Surface, pPatch->Borders };
+
+                for ( const auto &Solid : pEntity->Solids )
+                    if ( Solid.pEntityTerrain == pPatch )
+                        Group.Objects.push_back( { Solid } );
+
+                if ( Group.Objects.size() == pPatch->nCount )
+                {
+                    if ( auto Target = ReadPatch( Document, Group, HitValue.Brush ) )
+                    {
+                        Target->Group.reset();
+                        Target->bEntityPatch = true;
+
+                        return Target;
+                    }
+                }
+            }
+        }
+        else if ( const auto ID = Document.GroupOf( HitValue.Brush ) )
         {
             const auto *pGroup = FindTerrainGroup( Document.Metadata().Objects, *ID );
 
@@ -420,13 +449,33 @@ namespace pble
                 return ReadPatch( Document, *pGroup, HitValue.Brush );
         }
 
-        if ( !HasBoxShape( *pBrush ) )
+        if ( pBrush->Faces().size() != 6 )
             return {};
 
         TerrainPatch_t Patch{ pBrush->Bounds(), 4 };
-        Patch.Heights.assign( ( Patch.iCells + 1 ) * ( Patch.iCells + 1 ), Patch.Bounds.vecMaxs.dblZ );
+        auto Fields = Document.BrushRecord( HitValue.Brush ).FaceFields;
 
-        return TerrainTarget_t{ Document.Version(), std::move( Patch ), *pBrush, { HitValue.Brush }, {}, Document.BrushRecord( HitValue.Brush ).FaceFields };
+        if ( HasBoxShape( *pBrush ) )
+        {
+            Patch.Heights.assign( ( Patch.iCells + 1 ) * ( Patch.iCells + 1 ), Patch.Bounds.vecMaxs.dblZ );
+        }
+        else
+        {
+            const auto Order = InitializeTerrainSurface( Patch, *pBrush );
+
+            if ( Patch.Surface.empty() )
+                return {};
+
+            if ( Fields.size() == Order.size() )
+            {
+                const auto Original = Fields;
+
+                for ( std::size_t i = 0; i < Order.size(); ++i )
+                    Fields[i] = Original[Order[i]];
+            }
+        }
+
+        return TerrainTarget_t{ Document.Version(), std::move( Patch ), *pBrush, { HitValue.Brush }, {}, std::move( Fields ) };
     }
 
     namespace
@@ -442,12 +491,21 @@ namespace pble
                                                                   } );
         }
 
-        MapGroup_t *PatchGroup( MapFile_t &Metadata, const CDocument &Document, const TerrainTarget_t &Target )
+        MapGroup_t *PatchGroup( MapFile_t &Metadata, const CDocument &Document, const TerrainTarget_t &Target, MapGroup_t &EntityPatch )
         {
             if ( Target.Group )
                 return FindTerrainGroup( Metadata.Objects, *Target.Group );
 
             const auto First = Target.Members.front();
+
+            if ( Document.OwnerOf( First ) )
+            {
+                EntityPatch.iTerrainCells = Target.Patch.iCells;
+                EntityPatch.Objects.push_back( { Document.BrushRecord( First ) } );
+
+                return &EntityPatch;
+            }
+
             auto pSlot = FindSolid( Metadata.Objects, First );
 
             if ( !pSlot )
@@ -459,6 +517,83 @@ namespace pble
             return &std::get<MapGroup_t>( pSlot->Data );
         }
 
+        bool StoreEntityPatch( MapFile_t &Metadata, const CDocument &Document, const TerrainTarget_t &Target, MapGroup_t &Patch )
+        {
+            const auto Owner = Document.OwnerOf( Target.Members.front() );
+
+            if ( !Owner )
+                return true;
+
+            MapEntity_t *pEntity = nullptr;
+            VisitMapEntities( Metadata.Objects, [&]( MapEntity_t &Entity )
+                              {
+                                  if ( Entity.ID != *Owner )
+                                      return true;
+
+                                  pEntity = &Entity;
+
+                                  return false;
+                              } );
+
+            if ( !pEntity || Patch.Objects.empty() )
+                return false;
+
+            auto &Solids = pEntity->Solids;
+            auto First = std::ranges::find_if( Solids, [&]( const auto &Solid )
+                                               {
+                                                   const auto *pID = std::get_if<ObjectID_t>( &Solid.Geometry );
+
+                                                   return pID && *pID == Target.Members.front();
+                                               } );
+            auto End = First;
+
+            for ( auto ID : Target.Members )
+            {
+                const auto *pID = End == Solids.end() ? nullptr : std::get_if<ObjectID_t>( &End->Geometry );
+
+                if ( !pID || *pID != ID )
+                    return false;
+
+                ++End;
+            }
+
+            const auto pPatch = std::make_shared<const TerrainGroupRange_t>( TerrainGroupRange_t{ Patch.Objects.size(), Patch.iTerrainCells,
+                                                                                                  std::move( Patch.TerrainLayout ), std::move( Patch.TerrainSurface ),
+                                                                                                  std::move( Patch.TerrainBorders ), true } );
+            std::vector<MapSolid_t> Parts;
+            Parts.reserve( Patch.Objects.size() );
+
+            for ( auto &Object : Patch.Objects )
+            {
+                auto &Solid = std::get<MapSolid_t>( Object.Data );
+                Solid.pEntityTerrain = pPatch;
+                Parts.push_back( std::move( Solid ) );
+            }
+
+            First = Solids.erase( First, End );
+            Solids.insert( First, std::make_move_iterator( Parts.begin() ), std::make_move_iterator( Parts.end() ) );
+
+            return true;
+        }
+
+        bool StoreSurface( MapGroup_t &Group, const TerrainPatch_t &Patch )
+        {
+            const auto [Xmin, Xmax] = std::ranges::minmax_element( Patch.Surface, {}, &Vec3::dblX );
+            const auto [Ymin, Ymax] = std::ranges::minmax_element( Patch.Surface, {}, &Vec3::dblY );
+            const auto [Zmin, Zmax] = std::ranges::minmax_element( Patch.Surface, {}, &Vec3::dblZ );
+            const Vec3 vecSize{ Xmax->dblX - Xmin->dblX, Ymax->dblY - Ymin->dblY, Zmax->dblZ - Zmin->dblZ };
+
+            if ( vecSize.dblX <= 0 || vecSize.dblY <= 0 || vecSize.dblZ <= 0 )
+                return false;
+
+            Group.TerrainBorders = Patch.Borders;
+
+            for ( const auto vecP : Patch.Surface )
+                Group.TerrainSurface.push_back( { ( vecP.dblX - Xmin->dblX ) / vecSize.dblX, ( vecP.dblY - Ymin->dblY ) / vecSize.dblY, ( vecP.dblZ - Zmin->dblZ ) / vecSize.dblZ } );
+
+            return true;
+        }
+
         bool StageStroke( const CDocument &Document, CBrushEdit &Edit, MapFile_t &Metadata, const TerrainStrokePart_t &Part )
         {
             const auto &[Target, Patch, Generated] = Part;
@@ -468,7 +603,8 @@ namespace pble
                 return false;
 
             const auto First = Target.Members.front();
-            auto pGroup = PatchGroup( Metadata, Document, Target );
+            MapGroup_t EntityPatch;
+            auto pGroup = PatchGroup( Metadata, Document, Target, EntityPatch );
 
             if ( !pGroup )
                 return false;
@@ -486,19 +622,8 @@ namespace pble
 
                 Sides = MatchSurface( Patch, PiecesValue );
 
-                if ( !Sides )
-                    return false;
-
-                const auto [Xmin, Xmax] = std::ranges::minmax_element( Patch.Surface, {}, &Vec3::dblX );
-                const auto [Ymin, Ymax] = std::ranges::minmax_element( Patch.Surface, {}, &Vec3::dblY );
-                const auto [Zmin, Zmax] = std::ranges::minmax_element( Patch.Surface, {}, &Vec3::dblZ );
-                const Vec3 vecSize{ Xmax->dblX - Xmin->dblX, Ymax->dblY - Ymin->dblY, Zmax->dblZ - Zmin->dblZ };
-
-                if ( vecSize.dblX <= 0 || vecSize.dblY <= 0 || vecSize.dblZ <= 0 )
-                    return false;
-
-                for ( const auto vecP : Patch.Surface )
-                    pGroup->TerrainSurface.push_back( { ( vecP.dblX - Xmin->dblX ) / vecSize.dblX, ( vecP.dblY - Ymin->dblY ) / vecSize.dblY, ( vecP.dblZ - Zmin->dblZ ) / vecSize.dblZ } );
+                if ( !Sides || !StoreSurface( *pGroup, Patch ) )
+                    return {};
             }
             else if ( !Patch.Positions.empty() )
             {
@@ -569,7 +694,16 @@ namespace pble
                         if ( Sides )
                         {
                             if ( const auto SideValue = ( *Sides )[iLoopIndex][iInnerIndex] )
+                            {
+                                if ( !Target.Patch.Surface.empty() )
+                                {
+                                    Record.FaceFields.push_back( Target.SourceFields[static_cast<std::size_t>( *SideValue )] );
+
+                                    continue;
+                                }
+
                                 vecDirection = TerrainFaceNormal( *SideValue );
+                            }
                         }
                         else if ( vecDirection.dblZ > 1e-8 )
                             vecDirection = { 0, 0, 1 };
@@ -599,7 +733,7 @@ namespace pble
             for ( const auto ID : Available )
                 Edit.Remove( ID );
 
-            return true;
+            return StoreEntityPatch( Metadata, Document, Target, EntityPatch );
         }
 
         void CollectTerrainPatches( const CDocument &Document, const std::vector<MapObject_t> &ObjectsValue,
@@ -670,8 +804,24 @@ namespace pble
                 }
             }
 
+            if ( Visited.contains( Brush ) )
+                continue;
+
             if ( auto Target = TerrainTarget( Document, { Brush, 0 } ) )
+            {
+                if ( Target->bEntityPatch )
+                {
+                    Visited.insert( Target->Members.begin(), Target->Members.end() );
+
+                    if ( !std::ranges::all_of( Target->Members, [&]( auto ID )
+                                               {
+                                                   return SelectionValue.contains( ID );
+                                               } ) )
+                        continue;
+                }
+
                 ResultValue.push_back( std::move( *Target ) );
+            }
         }
 
         return ResultValue;
@@ -684,9 +834,19 @@ namespace pble
 
         CollectTerrainPatches( Document, Document.Metadata().Objects, Remaining, ResultValue );
 
-        for ( const auto ID : Remaining )
+        while ( !Remaining.empty() )
+        {
+            const auto ID = *Remaining.begin();
+            Remaining.erase( Remaining.begin() );
+
             if ( auto Target = TerrainTarget( Document, { ID, 0 } ) )
+            {
+                for ( auto Member : Target->Members )
+                    Remaining.erase( Member );
+
                 ResultValue.push_back( std::move( *Target ) );
+            }
+        }
 
         return ResultValue;
     }
@@ -717,6 +877,7 @@ namespace pble
     {
         std::set<ObjectID_t> Added;
         std::set<ObjectID_t> Groups;
+        std::set<EntityId> Owners;
 
         for ( const auto &Change : Edit.Changes )
         {
@@ -728,9 +889,25 @@ namespace pble
             {
                 Added.insert( Change.ID );
 
-                if ( const auto Parent = Document.GroupOf( Change.ID ); Parent && !Partial.contains( *Parent ) )
+                if ( const auto Owner = Document.OwnerOf( Change.ID ) )
+                    Owners.insert( *Owner );
+                else if ( const auto Parent = Document.GroupOf( Change.ID ); Parent && !Partial.contains( *Parent ) )
                     Groups.insert( *Parent );
             }
+        }
+
+        for ( auto Owner : Owners )
+        {
+            const auto &Solids = Document.FindEntity( Owner )->Solids;
+            std::set<const TerrainGroupRange_t *> SelectedPatches;
+
+            for ( const auto &Solid : Solids )
+                if ( Solid.pEntityTerrain && SelectionValue.contains( std::get<ObjectID_t>( Solid.Geometry ) ) )
+                    SelectedPatches.insert( Solid.pEntityTerrain.get() );
+
+            for ( const auto &Solid : Solids )
+                if ( SelectedPatches.contains( Solid.pEntityTerrain.get() ) && Added.contains( std::get<ObjectID_t>( Solid.Geometry ) ) )
+                    SelectionValue.insert( std::get<ObjectID_t>( Solid.Geometry ) );
         }
 
         for ( const auto Parent : Groups )
@@ -764,12 +941,16 @@ namespace pble
 
     std::optional<EditResult> CreateTerrainPatch( CDocument &Document, const TerrainTarget_t &Target )
     {
-        if ( Target.Group || Target.Version != Document.Version() || Target.Members.size() != 1 )
+        if ( Target.Enrolled() || Target.Version != Document.Version() || Target.Members.size() != 1 )
             return {};
 
         auto Metadata = MetadataWithLooseBrushes( Document );
 
-        if ( !PatchGroup( Metadata, Document, Target ) )
+        MapGroup_t EntityPatch;
+        auto pGroup = PatchGroup( Metadata, Document, Target, EntityPatch );
+
+        if ( !pGroup || ( !Target.Patch.Surface.empty() && !StoreSurface( *pGroup, Target.Patch ) ) ||
+             !StoreEntityPatch( Metadata, Document, Target, EntityPatch ) )
             return {};
 
         auto Edit = Document.BeginEdit();
