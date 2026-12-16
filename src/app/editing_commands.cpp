@@ -419,24 +419,36 @@ namespace pble
 
         m_SelectionActions.append( { m_pCut, m_pCopy, m_pRemove } );
         pMenu->addSeparator();
-        MapAction( pMenu, "Select All", {}, [this]( CMapWindow &W )
+        const auto fnSelectVisible = [this]( CMapWindow &Window, bool bInvert )
+        {
+            auto &Map = *Window.Map();
+            std::set<ObjectID_t> Brushes;
+            std::set<EntityId> Points;
+
+            for ( const auto &[ID, Brush] : Map.Document.Brushes() )
+                if ( !Map.Hidden.contains( ID ) && ( !bInvert || !Map.Editing.GetSelection().contains( ID ) ) )
+                    Brushes.insert( ID );
+
+            for ( const auto &[ID, pEntity] : Map.Document.Entities() )
+            {
+                if ( !pEntity->IsPoint() || Map.HiddenPoints.contains( ID ) || !Map.Annotations.ShowsPoint( *pEntity ) )
+                    continue;
+
+                if ( !bInvert || !Map.PointSelection.contains( ID ) )
+                    Points.insert( ID );
+            }
+
+            SetMapSelection( Map, std::move( Brushes ), std::move( Points ) );
+        };
+
+        MapAction( pMenu, "Select All", {}, [fnSelectVisible]( CMapWindow &Window )
                    {
-                       auto &M = *W.Map();
-                       std::set<ObjectID_t> SelectionValue;
-
-                       for ( const auto &Entry : M.Document.Brushes() )
-                           if ( !M.Hidden.contains( Entry.first ) )
-                               SelectionValue.insert( Entry.first );
-
-                       std::set<EntityId> Points;
-
-                       if ( M.Annotations.bPointsVisible )
-                           for ( const auto &[ID, pEntity] : M.Document.Entities() )
-                               if ( pEntity->IsPoint() && !M.HiddenPoints.contains( ID ) )
-                                   Points.insert( ID );
-
-                       SetMapSelection( M, std::move( SelectionValue ), std::move( Points ) );
+                       fnSelectVisible( Window, false );
                    } );
+        m_pInvertVisible = MapAction( pMenu, tr( "Invert Visible Selection" ), {}, [fnSelectVisible]( CMapWindow &Window )
+                                      {
+                                          fnSelectVisible( Window, true );
+                                      } );
     }
 
     void CMainWindow::InitializeTransformCommands( QMenu *pMenu )

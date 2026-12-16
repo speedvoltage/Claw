@@ -293,6 +293,7 @@ namespace pble
         QAction *m_pCreatePrefabAction{};
         QAction *m_pSnapToGrid{};
         QAction *m_pSnapIndividually{};
+        QAction *m_pInvertVisible{};
         QAction *m_pMerge{};
         QAction *m_pTransform{};
         QAction *m_pDisableHistory{};
