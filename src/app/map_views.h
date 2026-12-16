@@ -54,6 +54,7 @@ namespace pble
         void ToggleGrid();
         void ToggleSnap();
         void ToggleCameraGrid();
+        void ToggleWorkplaneGrid();
         void SetGridSettings( int nSize, bool bVisible, bool bSnap );
         void CenterOrthographic( QVector3D vecPoint );
         void SetOrthographicZoom( double dblZoom );

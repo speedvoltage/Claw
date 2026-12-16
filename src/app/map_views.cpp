@@ -982,6 +982,19 @@ namespace pble
         }
     }
 
+    void MapViews::ToggleWorkplaneGrid()
+    {
+        auto &State = m_Panes[m_iActive].State;
+
+        if ( State.ProjectionValue != Projection::Camera )
+            return;
+
+        State.bWorkplaneGridVisible = !State.bWorkplaneGridVisible;
+        m_Panes[m_iActive].pViewport->RequestFrame();
+
+        emit statusChanged();
+    }
+
     void MapViews::SetGridSettings( int nSize, bool bVisible, bool bSnap )
     {
         if ( !ValidGrid( nSize ) )
@@ -1323,6 +1336,7 @@ namespace pble
             ClearTerrain();
 
         const int iPreviousGesturePane = m_iGesturePane;
+        const auto GridBasis = m_Editing.Workplane() ? m_Editing.Workplane()->Basis : BrushTransform_t{};
 
         if ( !m_Editing.PointerDown() )
         {
@@ -1345,6 +1359,8 @@ namespace pble
                     NextFrame = m_Editing.Workplane()->Basis;
             }
 
+            const bool bChangedGrid = Pane.State.ProjectionValue == Projection::Camera && Pane.State.WorkplaneGridBasis != GridBasis;
+            Pane.State.WorkplaneGridBasis = GridBasis;
             const bool bChangedFrame = Pane.State.OrthoWorkplane != NextFrame;
 
             if ( bChangedFrame )
@@ -1414,7 +1430,7 @@ namespace pble
             if ( NextFrame && Overlay.KindValue == OverlayKind::Selection )
                 Overlay.GridBounds = m_Editing.SelectionGridBounds( Pane.State );
 
-            if ( !bChangedFrame && Pane.State.Tool == m_Tool && Pane.State.SelectionValue == m_Editing.GetSelection() && Old.KindValue == Overlay.KindValue &&
+            if ( !bChangedFrame && !bChangedGrid && Pane.State.Tool == m_Tool && Pane.State.SelectionValue == m_Editing.GetSelection() && Old.KindValue == Overlay.KindValue &&
                  Old.Handles == Overlay.Handles && Old.GridBounds == Overlay.GridBounds && Old.Bounds == Overlay.Bounds && Old.Transform == Overlay.Transform && Old.bDragging == Overlay.bDragging && Old.DraftFrame == Overlay.DraftFrame && Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
             {
                 if ( iPreviousGesturePane == iLoopIndex || m_iHovered == iLoopIndex )

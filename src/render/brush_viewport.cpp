@@ -175,6 +175,7 @@ namespace pble
             Edges,
             OrthoEdges,
             Grid,
+            WorkplaneGrid,
             Handles,
             DepthHandles,
             SpriteOpaque,
@@ -1782,13 +1783,34 @@ namespace pble
                                        std::numeric_limits<double>::infinity(), Blend == SpriteBlend::Alpha ? std::optional{ DecalScissor( Decal, ProjectionValue, Pixels ) } : std::nullopt, bSelected };
         }
 
-        std::vector<Vertex_t> GridVertices( const ViewState_t &State )
+        std::vector<Vertex_t> GridVertices( const ViewState_t &State, const QMatrix4x4 &ViewProjection )
         {
-            const float flHalfExtent = float( State.Preferences.nGridExtent );
+            float flHalfExtent = float( State.Preferences.nGridExtent );
+            const bool bCamera = State.ProjectionValue == Projection::Camera;
+
+            if ( bCamera )
+            {
+                // Peter: Keep distant corners out of the rasterizer's precision limit without moving the grid origin.
+                const auto &vecOrigin = State.WorkplaneGridBasis.vecOffset;
+                const QVector3D vecAnchor( float( vecOrigin.dblX ), float( vecOrigin.dblY ), float( vecOrigin.dblZ ) );
+                const auto vecFarCorner = ViewProjection.inverted().map( QVector3D( 1, 1, 1 ) );
+                const float flReach = State.vecCameraPosition.distanceToPoint( vecAnchor ) + State.vecCameraPosition.distanceToPoint( vecFarCorner );
+
+                while ( flHalfExtent > 2.0f * std::max( 1.0f, flReach ) )
+                    flHalfExtent *= 0.5f;
+            }
+
             const auto vecRight = State.RightAxis();
             const auto vecUp = State.UpAxis();
             const auto fnCorner = [&]( int iX, int iY )
             {
+                if ( bCamera )
+                {
+                    const Vec2_t Local{ flHalfExtent * iX, flHalfExtent * iY };
+
+                    return Vertex( State.WorkplaneGridBasis.Apply( { Local.dblX, Local.dblY, 0 } ), Local, {} );
+                }
+
                 const auto vecAnchor = State.OrthoWorkplane ? State.OrthoWorkplane->vecOffset : Vec3{};
                 const auto vecPoint = ( vecRight * iX + vecUp * iY ) * flHalfExtent + QVector3D( float( vecAnchor.dblX ), float( vecAnchor.dblY ), float( vecAnchor.dblZ ) );
 
@@ -1851,6 +1873,7 @@ namespace pble
         std::unique_ptr<QRhiGraphicsPipeline> pHandles;
         std::unique_ptr<QRhiGraphicsPipeline> pDepthHandles;
         std::unique_ptr<QRhiGraphicsPipeline> pGridPipeline;
+        std::unique_ptr<QRhiGraphicsPipeline> pWorkplaneGridPipeline;
         std::array<std::unique_ptr<QRhiGraphicsPipeline>, 3> SpritePipelines;
         std::array<std::unique_ptr<QRhiGraphicsPipeline>, 3> SolidPointPipelines;
         Stream_t GridMesh;
@@ -1986,9 +2009,17 @@ namespace pble
             const bool bOverlay = bLine || KindValue == Pipeline::Handles || KindValue == Pipeline::DepthHandles;
             const bool bBlendedSprite = KindValue == Pipeline::SpriteAlpha || KindValue == Pipeline::SpriteAdditive;
             const bool bSprite = bBlendedSprite || KindValue == Pipeline::SpriteOpaque || KindValue == Pipeline::MaskPoint;
-            QString strSource = bOverlay ? QStringLiteral( "overlay" ) : KindValue == Pipeline::Grid ? QStringLiteral( "grid" )
-                                                                     : bSprite                       ? QStringLiteral( "sprite" )
-                                                                                                     : QStringLiteral( "surface" );
+            const bool bWorkplane = KindValue == Pipeline::WorkplaneGrid;
+            const bool bGrid = KindValue == Pipeline::Grid || bWorkplane;
+            QString strSource = QStringLiteral( "surface" );
+
+            if ( bOverlay )
+                strSource = QStringLiteral( "overlay" );
+            else if ( bGrid )
+                strSource = bWorkplane ? QStringLiteral( "workplane" ) : QStringLiteral( "grid" );
+            else if ( bSprite )
+                strSource = QStringLiteral( "sprite" );
+
             QRhiVertexInputLayout Layout;
             using Attribute = QRhiVertexInputAttribute;
             const Attribute PositionValue( 0, 0, Attribute::Float3, offsetof( Vertex_t, PositionValue ) );
@@ -2018,6 +2049,11 @@ namespace pble
                                         { 0, 3, Attribute::Float, offsetof( SpriteVertex_t, flAlphaTest ) },
                                         { 0, 4, Attribute::Float, offsetof( SpriteVertex_t, flSelected ) } } );
             }
+            else if ( bWorkplane )
+            {
+                Layout.setBindings( { { sizeof( Vertex_t ) } } );
+                Layout.setAttributes( { PositionValue, UV } );
+            }
             else if ( KindValue == Pipeline::Grid )
             {
                 Layout.setBindings( { { sizeof( Vertex_t ) } } );
@@ -2039,7 +2075,7 @@ namespace pble
             pPipeline->setCullMode( Cull );
             const bool bWritesDepth = ( bSurface && !bTranslucentSurface && KindValue != Pipeline::MaskSurface ) || KindValue == Pipeline::Edges ||
                                       KindValue == Pipeline::DepthHandles || KindValue == Pipeline::SpriteOpaque;
-            pPipeline->setDepthTest( bWritesDepth || bBlendedSprite || bTranslucentSurface );
+            pPipeline->setDepthTest( bWritesDepth || bBlendedSprite || bTranslucentSurface || bWorkplane );
             pPipeline->setDepthWrite( bWritesDepth );
             pPipeline->setDepthOp( QRhiGraphicsPipeline::LessOrEqual );
 
@@ -2052,7 +2088,37 @@ namespace pble
                 pPipeline->setSlopeScaledDepthBias( 1.0f );
             }
 
-            if ( bBlendedSprite || bTranslucentSurface )
+            // Peter: Vertex grips precede opaque walls. Mask them out of the grid unless a nearer face covers them.
+            if ( KindValue == Pipeline::DepthHandles || KindValue == Pipeline::Surface || bWorkplane )
+            {
+                QRhiGraphicsPipeline::StencilOpState Stencil;
+
+                if ( KindValue == Pipeline::DepthHandles )
+                {
+                    Stencil.passOp = QRhiGraphicsPipeline::IncrementAndClamp;
+                    Stencil.depthFailOp = QRhiGraphicsPipeline::IncrementAndClamp;
+                }
+                else if ( KindValue == Pipeline::Surface )
+                {
+                    Stencil.passOp = QRhiGraphicsPipeline::StencilZero;
+                }
+                else
+                {
+                    Stencil.compareOp = QRhiGraphicsPipeline::Equal;
+                }
+
+                pPipeline->setStencilTest( true );
+                pPipeline->setStencilFront( Stencil );
+                pPipeline->setStencilBack( Stencil );
+            }
+
+            if ( bWorkplane )
+            {
+                pPipeline->setDepthBias( -2 );
+                pPipeline->setSlopeScaledDepthBias( -1.0f );
+            }
+
+            if ( bBlendedSprite || bTranslucentSurface || bWorkplane )
             {
                 QRhiGraphicsPipeline::TargetBlend Blend;
                 Blend.enable = true;
@@ -2062,8 +2128,8 @@ namespace pble
             }
 
             pPipeline->setSampleCount( 1 );
-            pPipeline->setShaderResourceBindings( bOverlay ? pOverlayBindings.get() : KindValue == Pipeline::Grid ? pGridBindings.get()
-                                                                                                                  : Flat.Bindings[0].get() );
+            pPipeline->setShaderResourceBindings( bOverlay ? pOverlayBindings.get() : bGrid ? pGridBindings.get()
+                                                                                            : Flat.Bindings[0].get() );
             pPipeline->setRenderPassDescriptor( pPass );
             Require( pPipeline->create(), "Could not create a viewport graphics pipeline." );
 
@@ -2282,6 +2348,7 @@ namespace pble
                 Res.pHandles = Res.CreatePipeline( Pipeline::Handles, pPass );
                 Res.pDepthHandles.reset();
                 Res.pGridPipeline = Res.CreatePipeline( Pipeline::Grid, pPass );
+                Res.pWorkplaneGridPipeline.reset();
 
                 Res.SpritePipelines = {};
                 Res.SolidPointPipelines = {};
@@ -2550,6 +2617,7 @@ namespace pble
             const bool bFillSelection = bFilled && bObjectSelection;
             const bool bShowGrid = !bCamera && m_State.bGridVisible;
             const bool bSurfaceGrid = bCamera && m_State.bCameraGridVisible;
+            const bool bWorkplaneGrid = bCamera && m_State.bWorkplaneGridVisible;
             const float flBackground = bCamera || Prefs.bWhiteOnBlack ? 0.0f : 1.0f;
             CameraUniform_t Uniform{};
             Uniform.LightTransfer = { pLighting ? float( pLighting->dblTextureGamma ) : 1.0f,
@@ -2604,9 +2672,12 @@ namespace pble
                 }
             }
 
-            if ( bShowGrid )
+            if ( bWorkplaneGrid && !Res.pWorkplaneGridPipeline )
+                Res.pWorkplaneGridPipeline = Res.CreatePipeline( Pipeline::WorkplaneGrid, renderTarget()->renderPassDescriptor() );
+
+            if ( bShowGrid || bWorkplaneGrid )
             {
-                auto Grid = GridVertices( m_State );
+                auto Grid = GridVertices( m_State, ViewProjection );
 
                 if ( Grid != Res.LastGrid )
                 {
@@ -3477,14 +3548,17 @@ namespace pble
             pCommands->beginPass( renderTarget(), bCamera ? m_State.CameraBackground : QColor::fromRgbF( flBackground, flBackground, flBackground ), { 1.0f, 0 }, pUpdates );
             Release.dismiss();
 
-            if ( bShowGrid )
+            const auto fnDrawGrid = [&]( QRhiGraphicsPipeline *pPipeline )
             {
-                pCommands->setGraphicsPipeline( Res.pGridPipeline.get() );
+                pCommands->setGraphicsPipeline( pPipeline );
                 pCommands->setViewport( Viewport );
                 pCommands->setShaderResources( Res.pGridBindings.get() );
                 BindVertices( *pCommands, Res.GridMesh );
                 pCommands->draw( Res.GridMesh.nCount );
-            }
+            };
+
+            if ( bShowGrid )
+                fnDrawGrid( Res.pGridPipeline.get() );
 
             auto pSurfacePipeline = bFilled ? Res.pSurfaces.get() : Res.pWireframeContours.get();
             const bool bScaleReference = bVertexCamera && m_State.pGeometryOverlay && m_State.pGeometryOverlay->VertexScaleOrigin;
@@ -3507,6 +3581,10 @@ namespace pble
             }
 
             fnDrawList( pSurfacePipeline, Faces );
+
+            if ( bWorkplaneGrid )
+                fnDrawGrid( Res.pWorkplaneGridPipeline.get() );
+
             fnDrawList( bCamera ? Res.pEdges.get() : Res.pOrthoEdges.get(), Edges );
 
             if ( Res.TerrainGridLines.nCount )

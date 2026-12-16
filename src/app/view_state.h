@@ -308,6 +308,8 @@ namespace pble
         bool bGridVisible = true;
         bool bSnapEnabled = true;
         bool bCameraGridVisible = false;
+        bool bWorkplaneGridVisible = false;
+        BrushTransform_t WorkplaneGridBasis;
         bool bShowWorldAxes = false;
         ViewPreferences_t Preferences;
         QColor CameraBackground{ Qt::black };

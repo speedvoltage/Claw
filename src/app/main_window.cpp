@@ -1529,6 +1529,12 @@ namespace pble
                        Window.Map()->Editing.ClearWorkplane();
                    } );
 
+        m_pWorkplaneGrid = MapAction( pPlaneMenu, tr( "Show Workplane Grid" ), {}, []( CMapWindow &Window )
+                                      {
+                                          Window.Views()->ToggleWorkplaneGrid();
+                                      } );
+        m_pWorkplaneGrid->setCheckable( true );
+
         auto pViewOptions = new QMenu( tr( "More View Options" ), pView );
         m_pElements = pView->addMenu( "Screen Elements" );
         pView->addSeparator();
@@ -2763,6 +2769,7 @@ namespace pble
 
         const bool bPlanar = pW->Views()->ActiveState().ProjectionValue != Projection::Camera;
         m_pCameraGrid->setEnabled( !bPlanar );
+        m_pWorkplaneGrid->setEnabled( !bPlanar );
 
         for ( auto pAction : m_PlanarActions )
             pAction->setEnabled( M.Editing.HasObjectSelection() );
@@ -2784,6 +2791,7 @@ namespace pble
 
         if ( !pW )
         {
+            m_pWorkplaneGrid->setChecked( false );
             m_pCoordinates->clear();
             m_pZoom->clear();
             m_pGridStatus->clear();
@@ -2806,6 +2814,8 @@ namespace pble
 
         m_pCameraGrid->setEnabled( bPerspective );
         m_pCameraGrid->setChecked( bPerspective && State.bCameraGridVisible );
+        m_pWorkplaneGrid->setEnabled( bPerspective );
+        m_pWorkplaneGrid->setChecked( bPerspective && State.bWorkplaneGridVisible );
         m_pCoordinates->setText( pW->Views()->CoordinateText() );
         m_pZoom->setText( pW->Views()->ZoomText() );
         m_pGridStatus->setText( tr( "Grid %1   Snap %2" ).arg( State.nGridSize ).arg( State.bSnapEnabled ? tr( "On" ) : tr( "Off (1 unit)" ) ) );

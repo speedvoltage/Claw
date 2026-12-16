@@ -171,7 +171,7 @@ endif()
 set(viewport_shaders)
 
 foreach(shader IN ITEMS surface.vert surface.frag overlay.vert overlay.frag grid.vert grid.frag sprite.vert sprite.frag
-                        brushmask.frag pointmask.frag outline.vert outline.frag)
+                        workplane.vert workplane.frag brushmask.frag pointmask.frag outline.vert outline.frag)
     set(input "${CMAKE_CURRENT_SOURCE_DIR}/resources/shaders/${shader}")
     set(output "${CMAKE_CURRENT_BINARY_DIR}/${shader}.qsb")
     set(dependencies "${input}")
