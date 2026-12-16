@@ -527,7 +527,7 @@ namespace pble
         std::optional<SurfaceWorkplane_t> m_Workplane;
         bool m_bPickingWorkplane{};
         ClipKeep m_ClipKeep = ClipKeep::Behind;
-        bool m_bClipDimensions{};
+        bool m_bClipDimensions = true;
         std::optional<ClipDraft_t> m_ClipDraft;
         std::optional<ClipDrag_t> m_ClipDrag;
         VertexMode m_VertexMode = VertexMode::Both;

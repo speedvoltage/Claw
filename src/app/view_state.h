@@ -119,12 +119,20 @@ namespace pble
         bool bEdge{};
     };
 
+    struct ClipDimensions_t
+    {
+        Bounds_t Retained;
+        Vec3 vecClipSide;
+    };
+
     struct GeometryOverlay_t
     {
         std::vector<GeometryLine_t> Lines;
         std::vector<GeometryHandle_t> Handles;
         std::map<ObjectID_t, CBrush> VertexPreviews;
         std::optional<Vec3> VertexScaleOrigin;
+        bool bClipping{};
+        std::vector<ClipDimensions_t> ClipBounds;
     };
 
     struct TerrainGridPatch_t

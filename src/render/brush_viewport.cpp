@@ -1559,11 +1559,10 @@ namespace pble
             }
         };
 
-        void SelectionFrame( const ViewState_t &State, QSize Size, qreal dblRatio, const Bounds_t &Bounds,
+        void SelectionFrame( const ViewState_t &State, QSize Size, qreal dblRatio, const Bounds_t &LocalBounds,
                              std::array<DimensionLabel_t, 2> &Labels, std::vector<Vertex_t> &Lines,
-                             std::vector<SpriteBatchEntry_t> &Sprites, std::vector<SpriteVertex_t> &Vertices, bool bSelection )
+                             std::vector<SpriteBatchEntry_t> &Sprites, std::vector<SpriteVertex_t> &Vertices, bool bSelection, Vec3 vecClipSide = {} )
         {
-            const auto LocalBounds = State.Overlay.GridBounds.value_or( State.GridBounds( Bounds ) );
             const auto Rect = State.GridRect( LocalBounds, Size );
             const auto vecSpan = LocalBounds.vecMaxs - LocalBounds.vecMins;
             const auto dblRight = State.ProjectionValue == Projection::Front ? vecSpan.dblY : vecSpan.dblX;
@@ -1597,15 +1596,19 @@ namespace pble
 
             const QRectF Visible( QPointF{}, Size );
             const float flTint = State.Preferences.bWhiteOnBlack ? 1.0f : 0.0f;
+            const QVector3D vecSide( float( vecClipSide.dblX ), float( vecClipSide.dblY ), float( vecClipSide.dblZ ) );
+            const bool bRight = QVector3D::dotProduct( vecSide, State.RightAxis() ) > 1e-6f;
+            const bool bBottom = QVector3D::dotProduct( vecSide, State.UpAxis() ) < -1e-6f;
 
             for ( int iLoopIndex = 0; iLoopIndex < 2; ++iLoopIndex )
             {
                 auto &Label = Labels[iLoopIndex];
                 Label.SetDistance( iLoopIndex == 0 ? dblRight : dblUp, dblRatio );
                 const auto Extent = QSizeF( Label.Image.size() ) / dblRatio;
-                const QPointF Origin = iLoopIndex == 0
-                                           ? QPointF( Rect.center().x() - Extent.width() / 2, Rect.top() - 14 - Extent.height() )
-                                           : QPointF( Rect.left() - 14 - Extent.width(), Rect.center().y() - Extent.height() / 2 );
+                const double dblX = bRight ? Rect.right() + 14 : Rect.left() - 14 - Extent.width();
+                const double dblY = bBottom ? Rect.bottom() + 14 : Rect.top() - 14 - Extent.height();
+                const QPointF Origin = iLoopIndex == 0 ? QPointF( Rect.center().x() - Extent.width() / 2, dblY )
+                                                       : QPointF( dblX, Rect.center().y() - Extent.height() / 2 );
                 const QRectF Target( QPointF( std::round( Origin.x() * dblRatio ), std::round( Origin.y() * dblRatio ) ) / dblRatio, Extent );
 
                 if ( !Visible.intersects( Target ) )
@@ -1878,6 +1881,7 @@ namespace pble
         std::vector<SpriteBatchEntry_t> PointDraws;
         Stream_t SpriteTriangles;
         std::array<DimensionLabel_t, 2> DimensionLabels;
+        std::vector<std::array<DimensionLabel_t, 2>> ClipLabels;
         OrthoEntityLabels_t EntityLabels;
         std::vector<Vertex_t> LastEditLines;
         std::shared_ptr<const PointEntityDisplay_t> pConnectionDisplay;
@@ -3325,9 +3329,21 @@ namespace pble
             if ( !bCamera )
                 Res.EntityLabels.Draw( m_Document, m_State, size(), devicePixelRatioF(), EditLines, Sprites, SpriteVertices );
 
-            if ( !bCamera && m_State.Overlay.Bounds && ( BoundsKind == OverlayKind::Selection || ( BoundsKind == OverlayKind::Block && Prefs.bDrawBrushDimensions ) ) )
-                SelectionFrame( m_State, size(), devicePixelRatioF(), *m_State.Overlay.Bounds, Res.DimensionLabels,
+            if ( !bCamera && m_State.pGeometryOverlay && m_State.pGeometryOverlay->bClipping )
+            {
+                const auto &Parts = m_State.pGeometryOverlay->ClipBounds;
+                Res.ClipLabels.resize( Parts.size() );
+
+                for ( std::size_t i = 0; i < Parts.size(); ++i )
+                    SelectionFrame( m_State, size(), devicePixelRatioF(), m_State.GridBounds( Parts[i].Retained ), Res.ClipLabels[i],
+                                    EditLines, Sprites, SpriteVertices, false, Parts[i].vecClipSide );
+            }
+            else if ( !bCamera && m_State.Overlay.Bounds && ( BoundsKind == OverlayKind::Selection || ( BoundsKind == OverlayKind::Block && Prefs.bDrawBrushDimensions ) ) )
+            {
+                const auto Local = m_State.Overlay.GridBounds.value_or( m_State.GridBounds( *m_State.Overlay.Bounds ) );
+                SelectionFrame( m_State, size(), devicePixelRatioF(), Local, Res.DimensionLabels,
                                 EditLines, Sprites, SpriteVertices, BoundsKind == OverlayKind::Selection );
+            }
 
             if ( EditLines != Res.LastEditLines )
             {

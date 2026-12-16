@@ -1727,6 +1727,7 @@ namespace pble
 
         if ( bClipping )
         {
+            pOverlay->bClipping = true;
             const auto &[vecDepth, vecFirst, vecSecond, Third] = *m_ClipDraft;
             pOverlay->Handles.push_back( { vecFirst, CLIP_ENDPOINT } );
             pOverlay->Handles.push_back( { vecSecond, CLIP_ENDPOINT } );
@@ -1766,22 +1767,30 @@ namespace pble
                         iTouching += Parts->Contact == PlaneContact::Touching;
                     }
 
-                    const auto fnShow = [&]( const std::optional<BrushFragment_t> &Part, bool bKept )
+                    const auto fnShow = [&]( const std::optional<BrushFragment_t> &Part, bool bKept, Vec3 vecSide )
                     {
                         if ( !Part )
                             return;
 
                         AddOutline( *pOverlay, Part->Brush, bKept ? RETAINED : DISCARDED );
 
-                        if ( m_bClipDimensions && bKept && iLoopIndex < 4 )
+                        if ( !m_bClipDimensions || !bKept )
+                            return;
+
+                        const auto Bounds = Part->Brush.Bounds();
+                        pOverlay->ClipBounds.push_back( { Bounds, vecSide } );
+
+                        if ( iLoopIndex < 4 )
                         {
-                            const auto vecExtents = Part->Brush.Bounds().vecMaxs - Part->Brush.Bounds().vecMins;
+                            const auto vecExtents = Bounds.vecMaxs - Bounds.vecMins;
                             m_strGeometryDetail += QStringLiteral( "   %1 × %2 × %3" ).arg( vecExtents.dblX, 0, 'g', 6 ).arg( vecExtents.dblY, 0, 'g', 6 ).arg( vecExtents.dblZ, 0, 'g', 6 );
                         }
                     };
 
-                    fnShow( Parts->Behind, m_ClipKeep != ClipKeep::Beyond );
-                    fnShow( Parts->Beyond, m_ClipKeep != ClipKeep::Behind );
+                    // Peter: Opposite triangular halves can have identical bounds. Label each away from the cut.
+                    const auto vecNormal = Parts->Contact == PlaneContact::Crossing ? Plane->vecNormal : Vec3{};
+                    fnShow( Parts->Behind, m_ClipKeep != ClipKeep::Beyond, vecNormal * -1 );
+                    fnShow( Parts->Beyond, m_ClipKeep != ClipKeep::Behind, vecNormal );
                 }
 
                 if ( iCoincident )
