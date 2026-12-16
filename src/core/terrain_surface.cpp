@@ -169,12 +169,21 @@ namespace pble
                 if ( auto Whole = ConvexBrush( Shell ) )
                     return std::vector<CBrush>{ std::move( *Whole ) };
 
+                if ( m_Patch.Borders.empty() )
+                    for ( auto SideValue : SIDES )
+                        if ( auto Columns = Extrude( SideValue ) )
+                            return Columns;
+
+                const auto nOriginal = m_Points.size();
+
+                if ( RaisedSurface( Shell ) )
+                    return MergedBrushes();
+
+                m_Parts.clear();
+                m_Points.resize( nOriginal );
+
                 if ( !m_Patch.Borders.empty() )
                     return Fan( Shell );
-
-                for ( auto SideValue : SIDES )
-                    if ( auto Columns = Extrude( SideValue ) )
-                        return Columns;
 
                 for ( int iZ = 0; iZ < m_nCount; ++iZ )
                     for ( int iY = 0; iY < m_nCount; ++iY )
@@ -187,7 +196,34 @@ namespace pble
                 if ( !Partition( Lo, Hi, Shell ) )
                     return Fan( Shell );
 
-                return MergedBrushes();
+                auto Cells = MergedBrushes();
+
+                if ( std::ranges::none_of( m_Parts, []( const Part_t &Part )
+                                           {
+                                               return !Part.Tiles.empty() && !HasExterior( Part.Tiles );
+                                           } ) )
+                    return Cells;
+
+                // Peter: For a dent or a bent rim, try connecting the surface to a common interior point instead of keeping buried cells.
+                auto Alternative = Fan( Shell );
+
+                if ( !Alternative || Alternative->size() > Cells.size() )
+                    return Cells;
+
+                const auto fnCountFaces = []( const std::vector<CBrush> &Brushes )
+                {
+                    std::size_t nFaces = 0;
+
+                    for ( const auto &Brush : Brushes )
+                        nFaces += Brush.Faces().size();
+
+                    return nFaces;
+                };
+
+                if ( fnCountFaces( *Alternative ) <= fnCountFaces( Cells ) )
+                    return Alternative;
+
+                return Cells;
             }
 
         private:
@@ -610,6 +646,146 @@ namespace pble
                 }
 
                 return {};
+            }
+
+            static bool HasExterior( const std::vector<Tile_t> &Tiles )
+            {
+                return std::ranges::any_of( Tiles, []( const Tile_t &Tile )
+                                            {
+                                                return Tile.iMaterial >= 0;
+                                            } );
+            }
+
+            // Peter: Keep a tapered or rotated base whole when the sculpt only protrudes from its original planes.
+            // Projecting each raised triangle back to that plane gives a closed wedge with no interior cells.
+            bool RaisedSurface( const std::vector<Tile_t> &Shell )
+            {
+                std::array<Vec3, 6> Areas{};
+                std::array<Vec3, 6> Rim{};
+                std::vector<int> Sides( m_Points.size(), -1 );
+                std::vector<int> Projected( m_Points.size(), -1 );
+
+                for ( const auto &Tile : Shell )
+                {
+                    const auto [iA, iB, iC] = Tile.Points;
+                    const int iSide = Tile.iMaterial;
+                    Areas[iSide] = Areas[iSide] + Cross( m_Points[iB] - m_Points[iA], m_Points[iC] - m_Points[iA] );
+
+                    for ( auto i : Tile.Points )
+                    {
+                        if ( Sides[i] >= 0 && Sides[i] != iSide )
+                        {
+                            Rim[Sides[i]] = Rim[iSide] = m_Points[i];
+                            Projected[i] = i;
+                        }
+
+                        Sides[i] = iSide;
+                    }
+                }
+
+                std::array<Plane_t, 6> Planes;
+
+                for ( std::size_t i = 0; i < Planes.size(); ++i )
+                {
+                    const auto PlaneValue = Plane_t{ Areas[i], Dot( Areas[i], Rim[i] ) }.Unit();
+
+                    if ( !PlaneValue )
+                        return false;
+
+                    Planes[i] = *PlaneValue;
+                }
+
+                for ( std::size_t i = 0; i < Sides.size(); ++i )
+                {
+                    const int iSide = Sides[i];
+
+                    if ( iSide < 0 || Projected[i] >= 0 )
+                        continue;
+
+                    const auto &Support = Planes[iSide];
+                    const auto vecP = m_Points[i];
+                    const double dblHeight = Dot( Support.vecNormal, vecP ) - Support.dblDistance;
+
+                    if ( dblHeight < -m_dblTolerance )
+                        return false;
+
+                    if ( dblHeight <= m_dblTolerance )
+                    {
+                        Projected[i] = static_cast<int>( i );
+
+                        continue;
+                    }
+
+                    // Peter: Protrusions on neighboring sides must stay in separate half-spaces.
+                    for ( int j = 0; j < static_cast<int>( Planes.size() ); ++j )
+                        if ( j != iSide && Dot( Planes[j].vecNormal, vecP ) - Planes[j].dblDistance > m_dblTolerance )
+                            return false;
+
+                    Projected[i] = static_cast<int>( m_Points.size() );
+                    m_Points.push_back( vecP - Support.vecNormal * dblHeight );
+                }
+
+                std::vector<Tile_t> Base;
+                Base.reserve( Shell.size() );
+
+                for ( const auto &Tile : Shell )
+                {
+                    const auto &Support = Planes[Tile.iMaterial];
+                    const auto Normal = Plane( Tile.Points );
+
+                    if ( !Normal || Dot( Normal->vecNormal, Support.vecNormal ) <= 1e-8 )
+                        return false;
+
+                    const auto &[iFirst, iSecond, iThird] = Tile.Points;
+                    const Triangle Bottom{ Projected[iFirst], Projected[iSecond], Projected[iThird] };
+
+                    for ( auto i : Bottom )
+                        if ( std::abs( Dot( Support.vecNormal, m_Points[i] ) - Support.dblDistance ) > m_dblTolerance )
+                            return false;
+
+                    if ( Tile.Points == Bottom )
+                    {
+                        Base.push_back( Tile );
+
+                        continue;
+                    }
+
+                    Base.push_back( { Bottom, -1 } );
+                    std::vector<Tile_t> Wedge{ Tile, { { Bottom[2], Bottom[1], Bottom[0] }, -1 } };
+
+                    // Peter: Pick the same diagonal on both sides of each shared wall so MergePass can remove it.
+                    for ( int i = 0; i < 3; ++i )
+                    {
+                        const int j = ( i + 1 ) % 3;
+                        const int iA = Tile.Points[i];
+                        const int iB = Tile.Points[j];
+
+                        if ( iA != Bottom[i] )
+                            Wedge.push_back( { { iA, Bottom[i], iA < iB ? Bottom[j] : iB }, -1 } );
+
+                        if ( iB != Bottom[j] )
+                            Wedge.push_back( { { iB, iA < iB ? iA : Bottom[i], Bottom[j] }, -1 } );
+                    }
+
+                    auto Brush = ConvexBrush( Wedge );
+
+                    if ( !Brush )
+                        return false;
+
+                    AddPart( std::move( Wedge ), std::move( *Brush ) );
+                }
+
+                if ( !HasExterior( Base ) )
+                    return false;
+
+                auto Brush = ConvexBrush( Base );
+
+                if ( !Brush )
+                    return false;
+
+                AddPart( std::move( Base ), std::move( *Brush ) );
+
+                return true;
             }
 
             bool Partition( Cell Lo, Cell Hi, const std::vector<Tile_t> &Faces )
