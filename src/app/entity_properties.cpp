@@ -36,6 +36,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPainter>
@@ -43,6 +44,7 @@
 #include <QPersistentModelIndex>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QShortcut>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QStackedWidget>
@@ -700,6 +702,9 @@ namespace pble
 
                 AddPropertiesTab();
                 AddFlagsTab();
+
+                auto pHelpKey = new QShortcut( QKeySequence( "F1" ), this );
+                connect( pHelpKey, &QShortcut::activated, this, &CEntityPropertiesDialog::ShowDefinitionHelp );
 
                 if ( !m_bWorld )
                 {
@@ -1551,6 +1556,28 @@ namespace pble
                 return pEditor;
             }
 
+            void ShowDefinitionHelp()
+            {
+                auto strHelp = ClassHelp();
+                const int iRow = CurrentFieldRow();
+
+                if ( m_bDefinitionActive && m_pSmart->isChecked() && iRow >= 0 && std::size_t( iRow ) < m_Defined.size() )
+                {
+                    const auto &Field = *m_Defined[iRow];
+                    strHelp += "\n\n" + Text( Field.strLabel ) + " (" + Text( Field.strKey ) + ")";
+
+                    if ( !Field.strDescription.empty() )
+                        strHelp += "\n" + Text( Field.strDescription );
+
+                    if ( Field.DefaultValue )
+                        strHelp += tr( "\nDefault value - %1" ).arg( Text( *Field.DefaultValue ) );
+                }
+
+                QMessageBox Help( QMessageBox::Information, m_pClass->text(), strHelp, QMessageBox::Ok, this );
+                Help.setTextFormat( Qt::PlainText );
+                Help.exec();
+            }
+
             QString ClassHelp() const
             {
                 if ( !m_bDefinitionActive )
@@ -1742,9 +1769,15 @@ namespace pble
                     pSwitch->setAutoDefault( false );
                     m_pSmart = pSwitch;
 
+                    auto pHelp = new QPushButton( tr( "Help" ) );
+                    pHelp->setAutoDefault( false );
+                    pHelp->setObjectName( "EntityClassHelp" );
+                    connect( pHelp, &QPushButton::clicked, this, &CEntityPropertiesDialog::ShowDefinitionHelp );
+
                     auto pTools = new QHBoxLayout;
                     pTools->addStretch();
                     pTools->addWidget( pSwitch );
+                    pTools->addWidget( pHelp );
                     pHeading->addLayout( pTools, 1, 1 );
                 }
                 else
