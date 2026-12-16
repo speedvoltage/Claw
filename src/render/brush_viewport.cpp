@@ -792,9 +792,23 @@ namespace pble
             }
         }
 
-        void PointBounds( const PointEntityView_t &Point, Vec3 vecSelectionColor, std::vector<Vertex_t> &Lines, const ViewState_t *pExteriorView )
+        void PointBounds( const PointEntityView_t &Point, Vec3 vecSelectionColor, std::vector<Vertex_t> &Lines, const ViewState_t *pExteriorView, double dblModelTime )
         {
-            const auto &[vecLow, vecHigh] = Point.Bounds;
+            auto [vecLow, vecHigh] = Point.Bounds;
+
+            if ( Point.bSelected && Point.Studio )
+            {
+                auto Model = Point.Studio->AnimationBounds( Point.vecOrigin );
+
+                if ( !Model )
+                    Model = Point.Studio->PosedBounds( Point.Studio->Pose( dblModelTime ), Point.vecOrigin );
+
+                for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+                {
+                    vecLow.*pAxis = std::min( vecLow.*pAxis, Model->vecMins.*pAxis );
+                    vecHigh.*pAxis = std::max( vecHigh.*pAxis, Model->vecMaxs.*pAxis );
+                }
+            }
 
             if ( !IsFinite( vecLow ) || !IsFinite( vecHigh ) || !IsFinite( Point.vecColor ) )
                 return;
@@ -3161,7 +3175,7 @@ namespace pble
                     DrawEntityDirection( Point, PointLines );
 
                     if ( Point.bSelected || ( !bCamera ? !( bOrthoModels && Point.Studio ) : !Point.pDecal && ( !Point.Sprite || !Prefs.bShowEntitySprites ) && !( bFilled && Point.Studio ) ) )
-                        PointBounds( Point, vecSelectionEdges, PointLines, bCamera && bFilled && !Point.bSelected ? &m_State : nullptr );
+                        PointBounds( Point, vecSelectionEdges, PointLines, bCamera && bFilled && !Point.bSelected ? &m_State : nullptr, dblNow );
                 }
             }
 
