@@ -3,7 +3,7 @@
 layout( location = 0 ) in vec3 position;
 layout( location = 1 ) in vec2 pixelOffset;
 layout( location = 2 ) in vec3 color;
-layout( location = 3 ) in vec3 lineStyle;
+layout( location = 3 ) in vec4 lineStyle;
 
 layout( std140, binding = 0 ) uniform Camera
 {
@@ -11,7 +11,7 @@ layout( std140, binding = 0 ) uniform Camera
     vec4 pixelScale;
 };
 
-layout( location = 0 ) out vec3 tint;
+layout( location = 0 ) out vec4 tint;
 layout( location = 1 ) noperspective out vec2 dash;
 
 void main()
@@ -30,6 +30,6 @@ void main()
         gl_Position.xy += pixelOffset * pixelScale.xy * gl_Position.w;
     }
 
-    tint = color;
+    tint = vec4( color, lineStyle.w );
     dash = lineStyle.xy;
 }

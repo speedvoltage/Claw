@@ -760,6 +760,140 @@ namespace pble
                         Size.height() * 0.5 - Dot( vecOffset, ToWorld( UpAxis() ) ) * dblScale };
     }
 
+    std::vector<TranslationHandle_t> ViewState_t::TranslationHandles( const CDocument &Document, QSize Size ) const
+    {
+        if ( ProjectionValue != Projection::Camera || Tool != ViewTool::Selection || !Overlay.TranslationPivot )
+            return {};
+
+        const auto vecPivot = *Overlay.TranslationPivot;
+        const auto Center = HandleScreenPosition( vecPivot, Size );
+        const auto vecForward = ToWorld( CameraForward() );
+        const auto vecOffset = vecPivot - ToWorld( vecCameraPosition );
+        const double dblDepth = Dot( vecOffset, vecForward );
+
+        if ( !Center || !IsFinite( vecPivot ) || !( dblDepth > 0 ) ||
+             !QRectF( QPointF(), Size ).adjusted( -112, -112, 112, 112 ).contains( *Center ) )
+            return {};
+
+        // Peter: A wall in front of the selection hides the entire control. The selected solids themselves never hide it.
+        if ( FilledCamera() && !Overlay.bDragging && Overlay.Bounds )
+        {
+            const auto Face = PickFace( Document, *Center, Size );
+
+            if ( Face && !SelectionValue.contains( Face->ID.Brush ) && Dot( vecPivot - Face->vecPoint, vecForward ) > 0 )
+            {
+                const auto &Box = *Overlay.Bounds;
+                const Vec3 vecNearest{ vecForward.dblX < 0 ? Box.vecMaxs.dblX : Box.vecMins.dblX,
+                                       vecForward.dblY < 0 ? Box.vecMaxs.dblY : Box.vecMins.dblY,
+                                       vecForward.dblZ < 0 ? Box.vecMaxs.dblZ : Box.vecMins.dblZ };
+
+                if ( Dot( vecNearest - Face->vecPoint, vecForward ) > 0 )
+                    return {};
+            }
+        }
+
+        const auto vecSight = OrthoCamera() ? vecForward : vecOffset * ( 1.0 / std::sqrt( Dot( vecOffset, vecOffset ) ) );
+        const double dblHalfWidth = OrthoCamera() ? dblOrthoHalfWidth : dblDepth * PerspectiveHalfWidthAtUnitDepth( Preferences );
+        const double dblUnit = 2.0 * dblHalfWidth / Size.width();
+
+        if ( !std::isfinite( dblUnit ) || dblUnit <= 0 )
+            return {};
+
+        constexpr Vec3 Axes[] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+        constexpr TranslationHandle Arrows[] = { TranslationHandle::X, TranslationHandle::Y, TranslationHandle::Z };
+        constexpr TranslationHandle Planes[] = { TranslationHandle::YZ, TranslationHandle::XZ, TranslationHandle::XY };
+        std::vector<TranslationHandle_t> Handles;
+        Handles.reserve( 6 );
+
+        // Peter: The square is on the world plane. Keep its actual projected corners for picking.
+        for ( int i = 0; i < 3; ++i )
+        {
+            const auto vecNormal = Axes[i];
+
+            const bool bDragging = Overlay.bDragging && Overlay.Highlight == Planes[i];
+
+            if ( std::abs( Dot( vecSight, vecNormal ) ) < ( bDragging ? 0.08 : 0.20 ) )
+                continue;
+
+            const auto vecU = Axes[( i + 1 ) % 3];
+            const auto vecV = Axes[( i + 2 ) % 3];
+            const Plane_t Plane{ vecNormal, Dot( vecPivot, vecNormal ) };
+            TranslationHandle_t Handle{ Planes[i], Plane, vecU + vecV, {}, {} };
+
+            for ( const auto Corner : { QPointF( 19, 19 ), QPointF( 43, 19 ), QPointF( 43, 43 ), QPointF( 19, 43 ) } )
+            {
+                const auto Point = HandleScreenPosition( vecPivot + ( vecU * Corner.x() + vecV * Corner.y() ) * dblUnit, Size );
+
+                if ( !Point || QLineF( *Center, *Point ).length() > 96 )
+                    break;
+
+                Handle.Polygon.append( *Point - *Center );
+            }
+
+            if ( Handle.Polygon.size() != 4 )
+                continue;
+
+            const auto U = Handle.Polygon[1] - Handle.Polygon[0];
+            const auto V = Handle.Polygon[3] - Handle.Polygon[0];
+
+            if ( std::abs( U.x() * V.y() - U.y() * V.x() ) >= ( bDragging ? 40 : 120 ) )
+                Handles.push_back( std::move( Handle ) );
+        }
+
+        for ( int i = 0; i < 3; ++i )
+        {
+            const auto vecAxis = Axes[i];
+            auto vecNormal = vecSight - vecAxis * Dot( vecSight, vecAxis );
+            const double dblLength = std::sqrt( Dot( vecNormal, vecNormal ) );
+
+            const double dblMinimum = Overlay.bDragging && Overlay.Highlight == Arrows[i] ? 0.08 : 0.30;
+
+            if ( dblLength < dblMinimum )
+                continue;
+
+            vecNormal = vecNormal * ( 1.0 / dblLength );
+
+            // Peter: Project the direction at the pivot, so foreshortening never enlarges a nearby arrow.
+            auto vecDirection = vecAxis;
+
+            if ( !OrthoCamera() )
+                vecDirection = vecDirection - vecOffset * ( Dot( vecAxis, vecForward ) / dblDepth );
+
+            const QPointF Direction( Dot( vecDirection, ToWorld( RightAxis() ) ), -Dot( vecDirection, ToWorld( UpAxis() ) ) );
+            const double dblPixels = std::hypot( Direction.x(), Direction.y() );
+
+            if ( dblPixels < dblMinimum )
+                continue;
+
+            const auto Along = Direction / dblPixels;
+            const QPointF Across( -Along.y(), Along.x() );
+            const auto Tip = Along * std::clamp( 100.0 * dblPixels, 48.0, 100.0 );
+            const auto Base = Tip - Along * 16;
+            const Plane_t Plane{ vecNormal, Dot( vecPivot, vecNormal ) };
+            Handles.push_back( { Arrows[i], Plane, vecAxis, QLineF( Along * 15, Base ), { Base + Across * 6, Tip, Base - Across * 6 } } );
+        }
+
+        return Handles;
+    }
+
+    std::optional<Vec3> ViewState_t::TranslationHit( QPointF Pixel, QSize Size, Plane_t Plane ) const
+    {
+        if ( Size.isEmpty() || !std::isfinite( Pixel.x() ) || !std::isfinite( Pixel.y() ) )
+            return {};
+
+        const auto Ray = PickRay( *this, Pixel, Size );
+
+        if ( std::abs( Dot( Ray.vecDirection, Plane.vecNormal ) ) < 0.08 * std::sqrt( Dot( Ray.vecDirection, Ray.vecDirection ) ) )
+            return {};
+
+        const auto Hit = IntersectPlane( Pixel, Size, Plane );
+
+        if ( !Hit || !IsFinite( *Hit ) || Dot( *Hit - Ray.vecOrigin, Ray.vecDirection ) <= 0 )
+            return {};
+
+        return Hit;
+    }
+
     QMatrix4x4 ViewState_t::ViewProjection( QSize Size ) const
     {
         QMatrix4x4 Matrix;

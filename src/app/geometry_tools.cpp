@@ -368,6 +368,17 @@ namespace pble
 
     QString BrushEditing::GeometryStatus() const
     {
+        if ( ActiveTranslation() != TranslationHandle::None )
+        {
+            const auto vecDelta = m_Overlay.Transform ? m_Overlay.Transform->vecOffset : Vec3{};
+            const auto fnSigned = []( double dblValue )
+            {
+                return ( dblValue > 0 ? QStringLiteral( "+" ) : QString() ) + QString::number( dblValue, 'g', 8 );
+            };
+
+            return tr( "Move   X %1   Y %2   Z %3" ).arg( fnSigned( vecDelta.dblX ), fnSigned( vecDelta.dblY ), fnSigned( vecDelta.dblZ ) );
+        }
+
         if ( DrawingCameraBlock() )
         {
             if ( !m_Overlay.GridBounds )

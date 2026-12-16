@@ -551,7 +551,12 @@ namespace pble
     void BrushEditing::SetObjectSelection( std::set<ObjectID_t> Brushes, const std::set<EntityId> &Points )
     {
         if ( Brushes != m_Selection || Points != m_PointSelection )
+        {
+            if ( ActiveTranslation() != TranslationHandle::None )
+                Cancel();
+
             m_CustomPivot.reset();
+        }
 
         if ( !std::ranges::includes( m_PointSelection, Points ) )
         {
@@ -1449,6 +1454,48 @@ namespace pble
         emit changed();
     }
 
+    TranslationHandle BrushEditing::ActiveTranslation() const
+    {
+        return m_Gesture ? m_Gesture->Translation : TranslationHandle::None;
+    }
+
+    bool BrushEditing::BeginTranslation( const ViewState_t &View, QSize Size, QPointF Pixel )
+    {
+        if ( m_Tool != ViewTool::Selection || PointerDown() || m_bPickingWorkplane || !View.Overlay.TranslationPivot )
+            return false;
+
+        const auto Handle = View.TranslationHandleAt( m_Document, Pixel, Size );
+
+        if ( !Handle )
+            return false;
+
+        const auto Hit = View.TranslationHit( Pixel, Size, Handle->DragPlane );
+
+        if ( !Hit )
+            return false;
+
+        ClearHitCycle();
+        Gesture_t Gesture;
+        Gesture.pView = &View;
+        Gesture.Version = m_Document.Version();
+        Gesture.ActionValue = Action::Move;
+        Gesture.Target = OverlayKind::Selection;
+        Gesture.Translation = Handle->Kind;
+        Gesture.DragPlane = Handle->DragPlane;
+        Gesture.vecAllowed = Handle->vecAllowed;
+        Gesture.vecDragPivot = *View.Overlay.TranslationPivot;
+        Gesture.PressPixel = Pixel;
+        Gesture.vecPressWorld = *Hit;
+        Gesture.PreviousOverlay = m_Overlay;
+        Gesture.PreviousSelection = m_Selection;
+        Gesture.PreviousBlockReference = m_BlockReference;
+        m_Gesture = std::move( Gesture );
+
+        emit changed( false );
+
+        return true;
+    }
+
     void BrushEditing::BeginPointDrag( EntityId ID, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
     {
         if ( m_PointSelection.empty() || PointerDown() )
@@ -1744,13 +1791,51 @@ namespace pble
 
         if ( View.ProjectionValue == Projection::Camera && Gesture.ActionValue == Action::Move )
         {
-            const auto vecAnchor = ( Gesture.Bounds.vecMins + Gesture.Bounds.vecMaxs ) * 0.5;
-            auto vecDelta = View.PointOnHandlePlane( Pixel, Size, vecAnchor ) - View.PointOnHandlePlane( Gesture.PressPixel, Size, vecAnchor );
+            Vec3 vecDelta;
+
+            if ( Gesture.Translation != TranslationHandle::None )
+            {
+                const auto Hit = View.TranslationHit( Pixel, Size, Gesture.DragPlane );
+
+                if ( !Hit || Gesture.pView != &View || Gesture.Version != m_Document.Version() )
+                {
+                    Cancel();
+
+                    return;
+                }
+
+                vecDelta = *Hit - Gesture.vecPressWorld;
+            }
+            else
+            {
+                const auto vecAnchor = ( Gesture.Bounds.vecMins + Gesture.Bounds.vecMaxs ) * 0.5;
+                vecDelta = View.PointOnHandlePlane( Pixel, Size, vecAnchor ) - View.PointOnHandlePlane( Gesture.PressPixel, Size, vecAnchor );
+                Gesture.Modifiers |= Modifiers & Qt::ShiftModifier;
+            }
 
             for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-                vecDelta.*pAxis = Aligned( vecDelta.*pAxis, View, Modifiers );
+            {
+                if ( Gesture.Translation != TranslationHandle::None && Gesture.vecAllowed.*pAxis == 0 )
+                    vecDelta.*pAxis = 0;
+                else
+                    vecDelta.*pAxis = Aligned( vecDelta.*pAxis, View, Modifiers );
+            }
 
-            Gesture.Modifiers |= Modifiers & Qt::ShiftModifier;
+            if ( Gesture.Translation != TranslationHandle::None )
+            {
+                const auto vecPivot = Gesture.vecDragPivot + vecDelta;
+                const auto vecEye = View.vecCameraPosition;
+                const auto vecForward = View.CameraForward();
+
+                if ( !IsFinite( vecDelta ) || !View.HandleScreenPosition( vecPivot, Size ) ||
+                     Dot( vecPivot - Vec3{ vecEye.x(), vecEye.y(), vecEye.z() }, { vecForward.x(), vecForward.y(), vecForward.z() } ) <= 0 )
+                {
+                    Cancel();
+
+                    return;
+                }
+            }
+
             PreviewGroupTranslation( vecDelta );
 
             return;
@@ -1941,7 +2026,21 @@ namespace pble
             return;
         }
 
-        Move( View, Size, Pixel, Modifiers );
+        if ( ActiveTranslation() != TranslationHandle::None )
+        {
+            // Peter: Commit the displayed offset even if Alt was released after the last mouse move.
+            if ( m_Gesture->pView != &View || m_Gesture->Version != m_Document.Version() || !View.TranslationHit( Pixel, Size, m_Gesture->DragPlane ) )
+            {
+                Cancel();
+
+                return;
+            }
+        }
+        else
+        {
+            Move( View, Size, Pixel, Modifiers );
+        }
+
         auto Gesture = std::move( *m_Gesture );
         m_Gesture.reset();
         m_Overlay.bDragging = false;
@@ -1975,7 +2074,7 @@ namespace pble
         if ( Gesture.bMoved && Gesture.Target == OverlayKind::Selection && m_Overlay.Transform )
         {
             const auto Transform = *m_Overlay.Transform;
-            const bool bCopy = Gesture.ActionValue == Action::Move && Gesture.Modifiers.testFlag( Qt::ShiftModifier );
+            const bool bCopy = Gesture.ActionValue == Action::Move && Gesture.Translation == TranslationHandle::None && Gesture.Modifiers.testFlag( Qt::ShiftModifier );
             const auto Mode = Gesture.ActionValue == Action::Move ? std::nullopt : std::optional{ Gesture.PreviousOverlay.Handles };
 
             if ( Transform != BrushTransform_t{} && TransformSelection( Transform, bCopy, View.Preferences.bKeepGroupWhenCloning, Mode ) )

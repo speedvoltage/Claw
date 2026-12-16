@@ -177,6 +177,7 @@ namespace pble
         void UpdateLabel( int iIndex );
         void UpdateDiagnostics( int iIndex );
         void UpdateCursor( int iIndex );
+        void UpdateTranslationHover( int iIndex, std::optional<QPointF> Pixel );
         void UpdateCrosshair( int iIndex );
         void ZoomPane( int iIndex, double dblZoom, QPointF Anchor, bool bSynchronized );
         void CameraChanged( int iIndex, bool bMoved );
@@ -189,6 +190,7 @@ namespace pble
         bool HandleArrowKey( int iIndex, QKeyEvent *pEvent );
         const ViewState_t &NudgeView( const ViewState_t &Focused ) const;
         void SyncEditing();
+        void CancelCameraGesture();
         void CancelPointer();
         void HoverTerrain( int iPane, QPointF Pixel );
         void BeginTerrainStroke( int iPane, QPointF Pixel, Qt::KeyboardModifiers Modifiers );

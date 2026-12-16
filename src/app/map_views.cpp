@@ -797,6 +797,29 @@ namespace pble
         Pane.pDiagnostics->setText( tr( "%1 fps  Yaw %2°  Pitch %3°" ).arg( Pane.dblFramesPerSecond, 0, 'f', 1 ).arg( Pane.State.dblYaw, 0, 'f', 1 ).arg( Pane.State.dblPitch, 0, 'f', 1 ) );
     }
 
+    void MapViews::UpdateTranslationHover( int iIndex, std::optional<QPointF> Pixel )
+    {
+        auto &Pane = m_Panes[iIndex];
+        auto &Overlay = Pane.State.Overlay;
+
+        if ( !Overlay.TranslationPivot || m_Editing.ActiveTranslation() != TranslationHandle::None )
+            return;
+
+        auto Next = TranslationHandle::None;
+
+        if ( Pixel && !m_Editing.PointerDown() && !m_bMouseLook && !m_bSpace && !m_bEntityPicking && m_iMovementPane != iIndex && m_iPaintPane < 0 )
+        {
+            if ( const auto Handle = Pane.State.TranslationHandleAt( m_Document, *Pixel, Pane.pViewport->size() ) )
+                Next = Handle->Kind;
+        }
+
+        if ( Overlay.Highlight != Next )
+        {
+            Overlay.Highlight = Next;
+            Pane.pViewport->RequestFrame();
+        }
+    }
+
     void MapViews::UpdateCursor( int iIndex )
     {
         UpdateCrosshair( iIndex );
@@ -1277,8 +1300,7 @@ namespace pble
         if ( !IsFinite( Camera.vecEye ) || !IsFinite( vecAim ) || vecAim == Vec3{} )
             return;
 
-        if ( m_Editing.DrawingCameraBlock() )
-            CancelPointer();
+        CancelCameraGesture();
 
         constexpr double DEGREES = 180.0 / std::numbers::pi;
         const CameraPose_t Pose{ { float( Camera.vecEye.dblX ), float( Camera.vecEye.dblY ), float( Camera.vecEye.dblZ ) },
@@ -1311,8 +1333,7 @@ namespace pble
 
     void MapViews::RestoreCameraView( const CameraView &Camera )
     {
-        if ( m_Editing.DrawingCameraBlock() )
-            CancelPointer();
+        CancelCameraGesture();
 
         for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
         {
@@ -1342,6 +1363,7 @@ namespace pble
             ClearTerrain();
 
         const int iPreviousGesturePane = m_iGesturePane;
+        const auto Pivot = m_Tool == ViewTool::Selection && !m_Editing.PickingWorkplane() ? m_Editing.Pivot() : std::nullopt;
         const auto GridBasis = m_Editing.Workplane() ? m_Editing.Workplane()->Basis : BrushTransform_t{};
 
         if ( !m_Editing.PointerDown() && !m_Editing.DrawingCameraBlock() )
@@ -1432,6 +1454,12 @@ namespace pble
                     Overlay = {};
             }
 
+            if ( Pivot && Pane.State.ProjectionValue == Projection::Camera && Overlay.KindValue == OverlayKind::Selection && Overlay.Bounds )
+            {
+                Overlay.TranslationPivot = Overlay.bDragging && Overlay.Transform ? Overlay.Transform->Apply( *Pivot ) : *Pivot;
+                Overlay.Highlight = m_Editing.ActiveTranslation();
+            }
+
             const auto &Old = Pane.State.Overlay;
 
             if ( NextFrame && Overlay.KindValue == OverlayKind::Selection )
@@ -1439,7 +1467,8 @@ namespace pble
 
             if ( !bChangedFrame && !bChangedGrid && Pane.State.Tool == m_Tool && Pane.State.SelectionValue == m_Editing.GetSelection() && Old.KindValue == Overlay.KindValue &&
                  Old.Handles == Overlay.Handles && Old.GridBounds == Overlay.GridBounds && Old.Bounds == Overlay.Bounds && Old.Transform == Overlay.Transform && Old.bDragging == Overlay.bDragging && Old.DraftFrame == Overlay.DraftFrame &&
-                 Old.bCameraBlock == Overlay.bCameraBlock && Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
+                 Old.bCameraBlock == Overlay.bCameraBlock && Old.TranslationPivot == Overlay.TranslationPivot && Old.Highlight == Overlay.Highlight &&
+                 Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
             {
                 if ( iPreviousGesturePane == iLoopIndex || m_iHovered == iLoopIndex )
                     UpdateCursor( iLoopIndex );
@@ -1466,9 +1495,18 @@ namespace pble
         emit statusChanged();
     }
 
+    void MapViews::CancelCameraGesture()
+    {
+        if ( m_Editing.DrawingCameraBlock() || m_Editing.ActiveTranslation() != TranslationHandle::None )
+            CancelPointer();
+    }
+
     void MapViews::CancelPointer()
     {
         ClearTerrain();
+
+        if ( m_iHovered >= 0 )
+            UpdateTranslationHover( m_iHovered, {} );
 
         if ( m_OriginDrag )
         {
@@ -1910,6 +1948,8 @@ namespace pble
                 HoverTerrain( iIndex, *Pane.Cursor );
         }
 
+        UpdateTranslationHover( iIndex, {} );
+
         emit cameraViewChanged( Pane.State.GetCameraView() );
         m_Editing.InvalidateHitCycle( Pane.State );
 
@@ -1985,8 +2025,7 @@ namespace pble
 
         Activate( iIndex, true );
 
-        if ( m_Editing.DrawingCameraBlock() )
-            CancelPointer();
+        CancelCameraGesture();
 
         m_bMouseLook = true;
         ClearTerrain();
@@ -2145,8 +2184,7 @@ namespace pble
         if ( pEvent->type() == QEvent::ShortcutOverride || pEvent->isAutoRepeat() )
             return true;
 
-        if ( pTarget->m_Editing.DrawingCameraBlock() )
-            pTarget->CancelPointer();
+        pTarget->CancelCameraGesture();
 
         if ( pTarget->m_iMovementPane == iIndex )
         {
@@ -2254,6 +2292,16 @@ namespace pble
             }
 
             return false;
+        }
+
+        if ( iKey == Qt::Key_Escape && m_Editing.ActiveTranslation() != TranslationHandle::None )
+        {
+            pEvent->accept();
+
+            if ( Type == QEvent::KeyPress )
+                CancelPointer();
+
+            return true;
         }
 
         const auto Modifiers = pEvent->modifiers();
@@ -2648,6 +2696,8 @@ namespace pble
         }
         else if ( Type == QEvent::FocusOut || Type == QEvent::Hide || Type == QEvent::UngrabMouse )
         {
+            UpdateTranslationHover( iIndex, {} );
+
             if ( Type == QEvent::Hide && m_iMovementPane == iIndex )
                 StopCameraMovement();
 
@@ -2695,6 +2745,8 @@ namespace pble
         }
         else if ( Type == QEvent::Leave )
         {
+            UpdateTranslationHover( iIndex, {} );
+
             if ( m_Tool == ViewTool::Terrain && m_iTerrainDragPane < 0 && Pane.State.ProjectionValue == Projection::Camera )
                 ClearTerrain();
 
@@ -2782,8 +2834,7 @@ namespace pble
                 if ( pWheel->modifiers() != Qt::NoModifier )
                     return false;
 
-                if ( m_Editing.DrawingCameraBlock() )
-                    CancelPointer();
+                CancelCameraGesture();
 
                 if ( Pane.State.OrthoCamera() )
                     Pane.State.ZoomOrthoCamera( Pane.State.dblOrthoHalfWidth / std::pow( 1.2, dblNotches ) );
@@ -2820,8 +2871,7 @@ namespace pble
             if ( Pane.State.OrthoCamera() && !m_bMouseLook && pMouse->buttons() == pMouse->button() &&
                  ( pMouse->button() == Qt::MiddleButton || ( m_bSpace && pMouse->button() == Qt::LeftButton ) ) )
             {
-                if ( m_Editing.DrawingCameraBlock() )
-                    CancelPointer();
+                CancelCameraGesture();
 
                 m_OrthoPanButton = pMouse->button();
                 UpdateCursor( iIndex );
@@ -2884,6 +2934,15 @@ namespace pble
 
             if ( PressBrushOrigin( iIndex, *pMouse ) )
                 return true;
+
+            if ( bCamera && m_Tool == ViewTool::Selection && pMouse->button() == Qt::LeftButton && m_iMovementPane != iIndex &&
+                 !m_bEntityPicking && m_Editing.BeginTranslation( Pane.State, Pane.pViewport->size(), *Pane.Cursor ) )
+            {
+                m_iGesturePane = iIndex;
+                UpdateCursor( iIndex );
+
+                return true;
+            }
 
             if ( m_Tool == ViewTool::Selection && pMouse->button() == Qt::LeftButton && pMouse->modifiers() == Qt::ControlModifier )
             {
@@ -3235,6 +3294,9 @@ namespace pble
             m_LastMouse = *Pane.Cursor;
             const bool bLeft = pMouse->buttons().testFlag( Qt::LeftButton );
             const bool bRight = pMouse->buttons().testFlag( Qt::RightButton );
+
+            if ( !bLeft && !bRight )
+                UpdateTranslationHover( iIndex, Pane.Cursor );
 
             const bool bAdjustHeight = m_Editing.DrawingCameraBlock() && !m_Editing.PointerDown() && pMouse->buttons() == Qt::NoButton;
 

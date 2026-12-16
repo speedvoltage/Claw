@@ -6,9 +6,11 @@
 #include <QColor>
 #include <QElapsedTimer>
 #include <QImage>
+#include <QLineF>
 #include <QMap>
 #include <QMatrix4x4>
 #include <QPointF>
+#include <QPolygonF>
 #include <QSize>
 #include <QVector3D>
 
@@ -92,6 +94,26 @@ namespace pble
         int iVertical{};
     };
 
+    enum class TranslationHandle
+    {
+        None,
+        X,
+        Y,
+        Z,
+        XY,
+        XZ,
+        YZ
+    };
+
+    struct TranslationHandle_t
+    {
+        TranslationHandle Kind;
+        Plane_t DragPlane;
+        Vec3 vecAllowed;
+        QLineF Shaft;
+        QPolygonF Polygon;
+    };
+
     struct EditOverlay_t
     {
         OverlayKind KindValue = OverlayKind::None;
@@ -102,6 +124,8 @@ namespace pble
         std::optional<Bounds_t> GridBounds;
         std::optional<BrushTransform_t> DraftFrame;
         bool bCameraBlock = false;
+        std::optional<Vec3> TranslationPivot;
+        TranslationHandle Highlight = TranslationHandle::None;
     };
 
     struct GeometryLine_t
@@ -411,6 +435,9 @@ namespace pble
         Vec3 PlanarTranslation( Vec3 vecDelta, Vec3 vecAnchor, bool bSnapToGrid ) const;
         BrushTransform_t SelectionRotation( Vec3 angDegrees, Vec3 vecPivot, Bounds_t Bounds, bool bSnapToGrid ) const;
         static double PresetZoom( int iDigit );
+        std::vector<TranslationHandle_t> TranslationHandles( const CDocument &Document, QSize Size ) const;
+        std::optional<TranslationHandle_t> TranslationHandleAt( const CDocument &Document, QPointF Pixel, QSize Size ) const;
+        std::optional<Vec3> TranslationHit( QPointF Pixel, QSize Size, Plane_t Plane ) const;
         std::vector<EditHandle_t> EditHandles( QSize Size ) const;
         std::optional<EditHandle_t> EditHandleAt( QPointF Pixel, QSize Size ) const;
         bool InOrthoPickBounds( const Bounds_t &Bounds, QPointF Pixel, QSize Size ) const;

@@ -184,6 +184,8 @@ namespace pble
         bool DrawingPolygon() const;
         bool ClosePolygon( const ViewState_t &View );
         void RemovePolygonNode();
+        bool BeginTranslation( const ViewState_t &View, QSize Size, QPointF Pixel );
+        TranslationHandle ActiveTranslation() const;
         void BeginPointDrag( EntityId ID, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         bool PreservingSelection() const;
         bool Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
@@ -361,6 +363,10 @@ namespace pble
             OverlayKind Target = OverlayKind::None;
             QPointF PressPixel;
             QPointF HeightPerPixel;
+            TranslationHandle Translation = TranslationHandle::None;
+            Plane_t DragPlane;
+            Vec3 vecDragPivot;
+            Vec3 vecAllowed;
             Vec3 vecPressWorld;
             Bounds_t Bounds{};
             EditHandle_t Handle{};

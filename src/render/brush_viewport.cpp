@@ -70,6 +70,7 @@ namespace pble
             float flDash{ -1 };
             float flDashDuty{ 0.5f };
             float flGripPixels{};
+            float flOpacity{ 1 };
 
             bool operator==( const Vertex_t & ) const = default;
         };
@@ -632,6 +633,68 @@ namespace pble
 
             fnSquare( 4.5, { 0, 0, 0 } );
             fnSquare( 3.5, vecFill );
+        }
+
+        void TranslationGizmo( const CDocument &Document, const ViewState_t &State, QSize Size, bool bYUp, std::vector<Vertex_t> &Vertices )
+        {
+            const auto vecPivot = *State.Overlay.TranslationPivot;
+            constexpr Vec3 Border{ 0.06, 0.06, 0.06 };
+
+            const auto fnTriangle = [&]( QPointF A, QPointF B, QPointF C, Vec3 vecColor, float flOpacity = 1 )
+            {
+                for ( const auto Pixel : { A, B, C } )
+                {
+                    auto V = Vertex( vecPivot, { Pixel.x(), bYUp ? -Pixel.y() : Pixel.y() }, vecColor );
+                    V.flOpacity = flOpacity;
+                    Vertices.push_back( V );
+                }
+            };
+
+            const auto fnSegment = [&]( QPointF A, QPointF B, double dblWidth, Vec3 vecColor )
+            {
+                const auto Delta = B - A;
+                const auto Across = QPointF( -Delta.y(), Delta.x() ) * ( 0.5 * dblWidth / QLineF( A, B ).length() );
+                fnTriangle( A + Across, A - Across, B + Across, vecColor );
+                fnTriangle( B + Across, A - Across, B - Across, vecColor );
+            };
+
+            for ( const auto &Handle : State.TranslationHandles( Document, Size ) )
+            {
+                const bool bActive = Handle.Kind == State.Overlay.Highlight;
+                Vec3 vecColor{ 0.18, 0.52, 1 };
+
+                if ( bActive )
+                    vecColor = { 1, 0.9, 0.05 };
+                else if ( Handle.Kind == TranslationHandle::X || Handle.Kind == TranslationHandle::YZ )
+                    vecColor = { 1, 0.22, 0.19 };
+                else if ( Handle.Kind == TranslationHandle::Y || Handle.Kind == TranslationHandle::XZ )
+                    vecColor = { 0.2, 0.95, 0.32 };
+
+                const auto &Points = Handle.Polygon;
+
+                if ( Handle.Shaft.isNull() )
+                {
+                    const float flOpacity = bActive ? 0.55f : 0.3f;
+                    fnTriangle( Points[0], Points[1], Points[2], vecColor, flOpacity );
+                    fnTriangle( Points[0], Points[2], Points[3], vecColor, flOpacity );
+
+                    for ( int i = 0; i < 4; ++i )
+                        fnSegment( Points[i], Points[( i + 1 ) % 4], 4, Border );
+
+                    for ( int i = 0; i < 4; ++i )
+                        fnSegment( Points[i], Points[( i + 1 ) % 4], 1.8, vecColor );
+
+                    continue;
+                }
+
+                fnSegment( Handle.Shaft.p1(), Handle.Shaft.p2(), 6, Border );
+
+                for ( int i = 0; i < 3; ++i )
+                    fnSegment( Points[i], Points[( i + 1 ) % 3], 2.5, Border );
+
+                fnSegment( Handle.Shaft.p1(), Handle.Shaft.p2(), 3.5, vecColor );
+                fnTriangle( Points[0], Points[1], Points[2], vecColor );
+            }
         }
 
         constexpr Vec3 MOVE_ORIGIN_COLOR{ 1, 0.06, 0.06 };
@@ -2066,7 +2129,7 @@ namespace pble
             else
             {
                 Layout.setBindings( { { sizeof( Vertex_t ) } } );
-                Layout.setAttributes( { PositionValue, UV, Color, { 0, 3, Attribute::Float3, offsetof( Vertex_t, flDash ) } } );
+                Layout.setAttributes( { PositionValue, UV, Color, { 0, 3, Attribute::Float4, offsetof( Vertex_t, flDash ) } } );
             }
 
             auto pPipeline = std::unique_ptr<QRhiGraphicsPipeline>( pDevice->newGraphicsPipeline() );
@@ -2122,7 +2185,7 @@ namespace pble
                 pPipeline->setSlopeScaledDepthBias( -1.0f );
             }
 
-            if ( bBlendedSprite || bTranslucentSurface || bWorkplane )
+            if ( bBlendedSprite || bTranslucentSurface || bWorkplane || KindValue == Pipeline::Handles )
             {
                 QRhiGraphicsPipeline::TargetBlend Blend;
                 Blend.enable = true;
@@ -3168,6 +3231,9 @@ namespace pble
 
             if ( !bFilled && pMask )
                 FaceMaskEdges( m_Document, m_State, *pMask, EditLines );
+
+            if ( bCamera && m_State.Overlay.TranslationPivot )
+                TranslationGizmo( m_Document, m_State, size(), Res.pDevice->isYUpInNDC(), HandleVertices );
 
             if ( HandleVertices != Res.LastHandles )
             {

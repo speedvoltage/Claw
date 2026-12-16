@@ -6,6 +6,54 @@
 
 namespace pble
 {
+    std::optional<TranslationHandle_t> ViewState_t::TranslationHandleAt( const CDocument &Document, QPointF Pixel, QSize Size ) const
+    {
+        if ( !Overlay.TranslationPivot )
+            return {};
+
+        const auto Center = HandleScreenPosition( *Overlay.TranslationPivot, Size );
+
+        if ( !Center )
+            return {};
+
+        const double dblDistanceToPivot = QLineF( *Center, Pixel ).length();
+
+        if ( dblDistanceToPivot < 11 || dblDistanceToPivot > 108 )
+            return {};
+
+        const auto Offset = Pixel - *Center;
+        auto Handles = TranslationHandles( Document, Size );
+        const TranslationHandle_t *pBest = nullptr;
+        double dblClosest = 7;
+
+        for ( const auto &Handle : Handles )
+        {
+            if ( Handle.Shaft.isNull() )
+            {
+                if ( Handle.Polygon.containsPoint( Offset, Qt::OddEvenFill ) )
+                    pBest = &Handle;
+
+                continue;
+            }
+
+            const auto Start = Handle.Shaft.p1();
+            const auto Span = Handle.Polygon[1] - Start;
+            const double dblT = std::clamp( QPointF::dotProduct( Offset - Start, Span ) / QPointF::dotProduct( Span, Span ), 0.0, 1.0 );
+            const double dblDistance = QLineF( Offset, Start + Span * dblT ).length();
+
+            if ( dblDistance < dblClosest )
+            {
+                dblClosest = dblDistance;
+                pBest = &Handle;
+            }
+        }
+
+        if ( !pBest )
+            return {};
+
+        return *pBest;
+    }
+
     std::vector<EditHandle_t> ViewState_t::EditHandles( QSize Size ) const
     {
         if ( ProjectionValue == Projection::Camera || !Overlay.Bounds || Overlay.bDragging )
