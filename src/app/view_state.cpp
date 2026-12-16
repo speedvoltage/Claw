@@ -605,9 +605,12 @@ namespace pble
         if ( ProjectionValue == Projection::Camera || !OrthoWorkplane )
             return {};
 
-        const auto &F = *OrthoWorkplane;
+        return WorldToGrid( *OrthoWorkplane );
+    }
 
-        return { { F.vecXAxis.dblX, F.vecYAxis.dblX, F.vecZAxis.dblX }, { F.vecXAxis.dblY, F.vecYAxis.dblY, F.vecZAxis.dblY }, { F.vecXAxis.dblZ, F.vecYAxis.dblZ, F.vecZAxis.dblZ }, { -Dot( F.vecOffset, F.vecXAxis ), -Dot( F.vecOffset, F.vecYAxis ), -Dot( F.vecOffset, F.vecZAxis ) } };
+    BrushTransform_t ViewState_t::WorldToGrid( const BrushTransform_t &Frame )
+    {
+        return { { Frame.vecXAxis.dblX, Frame.vecYAxis.dblX, Frame.vecZAxis.dblX }, { Frame.vecXAxis.dblY, Frame.vecYAxis.dblY, Frame.vecZAxis.dblY }, { Frame.vecXAxis.dblZ, Frame.vecYAxis.dblZ, Frame.vecZAxis.dblZ }, { -Dot( Frame.vecOffset, Frame.vecXAxis ), -Dot( Frame.vecOffset, Frame.vecYAxis ), -Dot( Frame.vecOffset, Frame.vecZAxis ) } };
     }
 
     Vec3 ViewState_t::GridCoordinates( Vec3 vecPosition ) const
@@ -620,28 +623,25 @@ namespace pble
         return ProjectionValue != Projection::Camera && OrthoWorkplane ? OrthoWorkplane->Apply( vecCoordinates ) : vecCoordinates;
     }
 
-    namespace
+    Bounds_t ViewState_t::TransformBounds( Bounds_t Bounds, const BrushTransform_t &Transform )
     {
-        Bounds_t TransformBounds( Bounds_t Bounds, const BrushTransform_t &Transform )
-        {
-            const auto vecStart = Transform.Apply( Bounds.vecMins );
-            Bounds_t ResultValue{ vecStart, vecStart };
+        const auto vecStart = Transform.Apply( Bounds.vecMins );
+        Bounds_t ResultValue{ vecStart, vecStart };
 
-            for ( const double dblX : { Bounds.vecMins.dblX, Bounds.vecMaxs.dblX } )
-                for ( const double dblY : { Bounds.vecMins.dblY, Bounds.vecMaxs.dblY } )
-                    for ( const double dblZ : { Bounds.vecMins.dblZ, Bounds.vecMaxs.dblZ } )
+        for ( const double dblX : { Bounds.vecMins.dblX, Bounds.vecMaxs.dblX } )
+            for ( const double dblY : { Bounds.vecMins.dblY, Bounds.vecMaxs.dblY } )
+                for ( const double dblZ : { Bounds.vecMins.dblZ, Bounds.vecMaxs.dblZ } )
+                {
+                    const auto vecP = Transform.Apply( { dblX, dblY, dblZ } );
+
+                    for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
                     {
-                        const auto vecP = Transform.Apply( { dblX, dblY, dblZ } );
-
-                        for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-                        {
-                            ResultValue.vecMins.*pAxis = std::min( ResultValue.vecMins.*pAxis, vecP.*pAxis );
-                            ResultValue.vecMaxs.*pAxis = std::max( ResultValue.vecMaxs.*pAxis, vecP.*pAxis );
-                        }
+                        ResultValue.vecMins.*pAxis = std::min( ResultValue.vecMins.*pAxis, vecP.*pAxis );
+                        ResultValue.vecMaxs.*pAxis = std::max( ResultValue.vecMaxs.*pAxis, vecP.*pAxis );
                     }
+                }
 
-            return ResultValue;
-        }
+        return ResultValue;
     }
 
     Bounds_t ViewState_t::GridBounds( Bounds_t World ) const
@@ -695,6 +695,49 @@ namespace pble
             return {};
 
         return Ray.vecOrigin + Ray.vecDirection * dblDistance;
+    }
+
+    std::optional<Vec3> ViewState_t::BlockPlaneHit( QPointF Pixel, QSize Size, const BrushTransform_t &Frame ) const
+    {
+        const auto &vecNormal = Frame.vecZAxis;
+        const auto Hit = IntersectPlane( Pixel, Size, { vecNormal, Dot( vecNormal, Frame.vecOffset ) } );
+
+        if ( !Hit || !IsFinite( *Hit ) )
+            return {};
+
+        const auto vecForward = ToWorld( CameraForward() );
+        const auto vecOffset = *Hit - ToWorld( vecCameraPosition );
+        const auto vecRay = OrthoCamera() ? vecForward : vecOffset;
+
+        // Peter: At grazing angles a single pixel can otherwise span most of the view distance.
+        if ( Dot( vecOffset, vecForward ) <= 0 || std::abs( Dot( vecRay, vecNormal ) ) <= 0.01 * std::sqrt( Dot( vecRay, vecRay ) ) )
+            return {};
+
+        return Hit;
+    }
+
+    QPointF ViewState_t::BlockHeightPerPixel( QPointF Pixel, QSize Size, Vec3 vecBase, Vec3 vecNormal ) const
+    {
+        const auto Ray = PickRay( *this, Pixel, Size );
+        const auto vecForward = ToWorld( CameraForward() );
+        const double dblDepth = Dot( vecBase - Ray.vecOrigin, vecForward );
+        const double dblHalfWidth = OrthoCamera() ? dblOrthoHalfWidth : dblDepth * PerspectiveHalfWidthAtUnitDepth( Preferences );
+        const double dblUnitsPerPixel = 2.0 * dblHalfWidth / Size.width();
+
+        // Peter: Remove perspective motion along the release ray before projecting the normal onto the screen.
+        if ( std::abs( vecNormal.dblZ ) < 0.999999 )
+        {
+            if ( !OrthoCamera() )
+                vecNormal = vecNormal - Ray.vecDirection * Dot( vecNormal, vecForward );
+
+            const QPointF Direction( Dot( vecNormal, ToWorld( RightAxis() ) ), -Dot( vecNormal, ToWorld( UpAxis() ) ) );
+            const double dblLength = std::hypot( Direction.x(), Direction.y() );
+
+            if ( dblLength >= 0.15 )
+                return Direction * ( dblUnitsPerPixel / dblLength );
+        }
+
+        return { 0, -dblUnitsPerPixel };
     }
 
     std::optional<QPointF> ViewState_t::HandleScreenPosition( Vec3 vecPosition, QSize Size ) const

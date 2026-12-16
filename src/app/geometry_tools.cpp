@@ -107,7 +107,7 @@ namespace pble
         if ( m_BlockShape == Shape )
             return;
 
-        if ( ( Shape == BlockShape::Polygon || m_BlockShape == BlockShape::Polygon ) && HasDraft() )
+        if ( DrawingCameraBlock() || ( ( Shape == BlockShape::Polygon || m_BlockShape == BlockShape::Polygon ) && HasDraft() ) )
             Cancel();
 
         m_BlockShape = Shape;
@@ -368,6 +368,22 @@ namespace pble
 
     QString BrushEditing::GeometryStatus() const
     {
+        if ( DrawingCameraBlock() )
+        {
+            if ( !m_Overlay.GridBounds )
+                return tr( "Block - move the cursor back onto the workplane." );
+
+            const auto &Bounds = *m_Overlay.GridBounds;
+            const auto vecSize = Bounds.vecMaxs - Bounds.vecMins;
+            const double dblHeight = Bounds.vecMins.dblZ + Bounds.vecMaxs.dblZ;
+            const auto strDimensions = tr( "Width %1   Depth %2   Height %3" ).arg( vecSize.dblX ).arg( vecSize.dblY ).arg( dblHeight );
+
+            if ( m_Gesture->ActionValue == Action::BlockFootprint )
+                return strDimensions + tr( "   Drag to set the footprint." );
+
+            return strDimensions + ( dblHeight == 0 ? tr( "   Move the mouse to set height." ) : tr( "   Click or press Enter to create." ) );
+        }
+
         if ( m_Tool == ViewTool::Block && m_BlockShape == BlockShape::Polygon && !m_bPickingWorkplane )
         {
             if ( !m_strGeometryDetail.isEmpty() )

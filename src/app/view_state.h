@@ -101,6 +101,7 @@ namespace pble
         bool bDragging = false;
         std::optional<Bounds_t> GridBounds;
         std::optional<BrushTransform_t> DraftFrame;
+        bool bCameraBlock = false;
     };
 
     struct GeometryLine_t
@@ -376,6 +377,8 @@ namespace pble
         QVector3D CameraForward() const;
         QVector3D RightAxis() const;
         QVector3D UpAxis() const;
+        static BrushTransform_t WorldToGrid( const BrushTransform_t &Frame );
+        static Bounds_t TransformBounds( Bounds_t Bounds, const BrushTransform_t &Transform );
         BrushTransform_t WorldToGrid() const;
         Vec3 GridCoordinates( Vec3 vecPosition ) const;
         Vec3 GridPosition( Vec3 vecCoordinates ) const;
@@ -385,6 +388,8 @@ namespace pble
         QVector3D WorldAt( QPointF Pixel, QSize Size ) const;
         Vec3 PointOnHandlePlane( QPointF Pixel, QSize Size, Vec3 vecAnchor ) const;
         std::optional<Vec3> IntersectPlane( QPointF Pixel, QSize Size, Plane_t Plane ) const;
+        std::optional<Vec3> BlockPlaneHit( QPointF Pixel, QSize Size, const BrushTransform_t &Frame ) const;
+        QPointF BlockHeightPerPixel( QPointF Pixel, QSize Size, Vec3 vecBase, Vec3 vecNormal ) const;
         std::optional<QPointF> HandleScreenPosition( Vec3 vecPosition, QSize Size ) const;
         QPointF ScreenAt( QVector3D vecWorld, QSize Size ) const;
         QMatrix4x4 ViewProjection( QSize Size ) const;

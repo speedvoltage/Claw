@@ -652,7 +652,8 @@ namespace pble
 
             const bool bCamera = State.ProjectionValue == Projection::Camera;
             const bool bSelected = Edit.KindValue == OverlayKind::Selection;
-            const Vec3 vecColor = bCamera || State.Preferences.bWhiteOnBlack ? Vec3{ 1, 1, 1 } : Vec3{ 0, 0, 0 };
+            const Vec3 vecOutline = bCamera || State.Preferences.bWhiteOnBlack ? Vec3{ 1, 1, 1 } : Vec3{ 0, 0, 0 };
+            const Vec3 vecColor = bCamera && Edit.bCameraBlock ? Vec3{ 1.0, 0.76, 0.12 } : vecOutline;
             const auto fnAddLine = [&]( Vec3 vecA, Vec3 vecB, bool bDashed )
             {
                 Vertex_t First = Vertex( vecA, {}, vecColor );
@@ -684,8 +685,11 @@ namespace pble
                     return bLocal ? Edit.DraftFrame->Apply( vecPoint ) : vecPoint;
                 };
 
-                for ( int iLoopIndex = 0; iLoopIndex < 8; ++iLoopIndex )
-                    for ( int iBit : { 1, 2, 4 } )
+                const bool bFootprint = Edit.bCameraBlock && bLocal && Edit.GridBounds->vecMins.dblZ == Edit.GridBounds->vecMaxs.dblZ;
+                const int nCorners = bFootprint ? 4 : 8;
+
+                for ( int iLoopIndex = 0; iLoopIndex < nCorners; ++iLoopIndex )
+                    for ( int iBit = 1; iBit < nCorners; iBit *= 2 )
                         if ( !( iLoopIndex & iBit ) )
                             fnAddLine( fnCorner( iLoopIndex ), fnCorner( iLoopIndex | iBit ), true );
             }

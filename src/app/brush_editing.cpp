@@ -829,6 +829,13 @@ namespace pble
     {
         ClearHitCycle();
 
+        if ( DrawingCameraBlock() )
+        {
+            CancelPointerGesture();
+
+            return;
+        }
+
         if ( !PointerDown() && !HasDraft() && !HasGeometryDraft() )
             return;
 
@@ -1183,6 +1190,82 @@ namespace pble
         return Bounds;
     }
 
+    bool BrushEditing::DrawingCameraBlock() const
+    {
+        return m_Gesture && ( m_Gesture->ActionValue == Action::BlockFootprint || m_Gesture->ActionValue == Action::BlockHeight );
+    }
+
+    void BrushEditing::UpdateCameraBlock( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bLockFootprint )
+    {
+        auto &Gesture = *m_Gesture;
+
+        if ( Gesture.pView != &View || View.ProjectionValue != Projection::Camera || m_Document.Version() != Gesture.Version )
+        {
+            CancelPointerGesture();
+
+            return;
+        }
+
+        const bool bFirst = !m_Overlay.DraftFrame;
+
+        if ( bFirst )
+            m_Overlay.DraftFrame = m_Workplane ? m_Workplane->Basis : BrushTransform_t{};
+
+        const auto &Basis = *m_Overlay.DraftFrame;
+        auto Local = Gesture.Bounds;
+        bool bValid = std::isfinite( Pixel.x() ) && std::isfinite( Pixel.y() ) && !Size.isEmpty();
+
+        if ( bValid && Gesture.ActionValue == Action::BlockFootprint )
+        {
+            const auto Hit = View.BlockPlaneHit( Pixel, Size, Basis );
+            bValid = Hit.has_value();
+
+            if ( Hit )
+            {
+                const auto vecPoint = ViewState_t::WorldToGrid( Basis ).Apply( *Hit );
+                const Vec3 vecCorner{ Aligned( vecPoint.dblX, View, Modifiers ), Aligned( vecPoint.dblY, View, Modifiers ), 0 };
+
+                if ( bFirst )
+                    Gesture.Bounds.vecMins = vecCorner;
+
+                Local = Between( Gesture.Bounds.vecMins, vecCorner );
+
+                if ( bLockFootprint )
+                    Gesture.HeightPerPixel = View.BlockHeightPerPixel( Pixel, Size, *Hit, Basis.vecZAxis );
+            }
+        }
+        else if ( bValid )
+        {
+            const double dblHeight = Aligned( QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.HeightPerPixel ), View, Modifiers );
+            bValid = std::isfinite( dblHeight );
+            Local.vecMins.dblZ = std::min( 0.0, dblHeight );
+            Local.vecMaxs.dblZ = std::max( 0.0, dblHeight );
+        }
+
+        if ( bLockFootprint )
+            bValid = bValid && Local.vecMins.dblX < Local.vecMaxs.dblX && Local.vecMins.dblY < Local.vecMaxs.dblY;
+
+        if ( !bValid && ( bFirst || bLockFootprint ) )
+        {
+            CancelPointerGesture();
+
+            return;
+        }
+
+        if ( bLockFootprint )
+        {
+            Gesture.Bounds = Local;
+            Gesture.ActionValue = Action::BlockHeight;
+            Gesture.PressPixel = Pixel;
+        }
+
+        m_Overlay.GridBounds = bValid ? std::optional( Local ) : std::nullopt;
+        m_Overlay.Bounds = bValid ? std::optional( ViewState_t::TransformBounds( Local, Basis ) ) : std::nullopt;
+        m_Overlay.bDragging = Gesture.ActionValue == Action::BlockFootprint;
+
+        emit changed( false );
+    }
+
     bool BrushEditing::DrawingPolygon() const
     {
         return !m_PolygonNodes.empty() && !m_Overlay.Bounds;
@@ -1414,7 +1497,17 @@ namespace pble
             return true;
         }
 
-        if ( Tool == ViewTool::Block && bCamera )
+        if ( DrawingCameraBlock() )
+        {
+            if ( m_Gesture->pView != &View || Tool != ViewTool::Block || Size.isEmpty() || !std::isfinite( Pixel.x() ) || !std::isfinite( Pixel.y() ) )
+                CancelPointerGesture();
+            else if ( m_Gesture->ActionValue == Action::BlockHeight )
+                AcceptDraft( View, false );
+
+            return true;
+        }
+
+        if ( Tool == ViewTool::Block && bCamera && m_BlockShape != BlockShape::Block )
             return false;
 
         if ( PointerDown() )
@@ -1423,13 +1516,28 @@ namespace pble
         Gesture_t Gesture;
         Gesture.pView = &View;
         Gesture.PressPixel = Pixel;
-        Gesture.vecPressWorld = PointAt( View, Size, Pixel );
         Gesture.PreviousOverlay = m_Overlay;
         Gesture.PreviousPrimitiveProjection = m_PrimitiveProjection;
         Gesture.nPreviousRockSeed = m_nRockSeed;
         Gesture.PreviousSelection = m_Selection;
         Gesture.PreviousBlockReference = m_BlockReference;
         Gesture.Modifiers = Modifiers;
+
+        if ( Tool == ViewTool::Block && bCamera )
+        {
+            ClearHitCycle();
+            Gesture.Target = OverlayKind::Block;
+            Gesture.Version = m_Document.Version();
+            Gesture.ActionValue = Action::BlockFootprint;
+            m_Gesture = std::move( Gesture );
+            m_Overlay = {};
+            m_Overlay.KindValue = OverlayKind::Block;
+            UpdateCameraBlock( View, Size, Pixel, Modifiers, false );
+
+            return true;
+        }
+
+        Gesture.vecPressWorld = PointAt( View, Size, Pixel );
         const bool bControl = Modifiers.testFlag( Qt::ControlModifier );
         const auto Frame = Axes( View.ProjectionValue );
         const bool bEditDraft = ( Tool == ViewTool::Block && m_Overlay.KindValue == OverlayKind::Block ) || ( m_Overlay.KindValue == OverlayKind::Marquee && m_MarqueeProjection == View.ProjectionValue );
@@ -1588,6 +1696,13 @@ namespace pble
         if ( m_ClipDrag || m_VertexDrag )
         {
             GeometryMove( View, Size, Pixel, Modifiers );
+
+            return;
+        }
+
+        if ( DrawingCameraBlock() )
+        {
+            UpdateCameraBlock( View, Size, Pixel, Modifiers, false );
 
             return;
         }
@@ -1818,6 +1933,14 @@ namespace pble
         if ( !m_Gesture )
             return;
 
+        if ( DrawingCameraBlock() )
+        {
+            if ( m_Gesture->ActionValue == Action::BlockFootprint )
+                UpdateCameraBlock( View, Size, Pixel, Modifiers, true );
+
+            return;
+        }
+
         Move( View, Size, Pixel, Modifiers );
         auto Gesture = std::move( *m_Gesture );
         m_Gesture.reset();
@@ -1914,7 +2037,14 @@ namespace pble
         if ( DrawingPolygon() && !ClosePolygon( View ) )
             return false;
 
-        if ( !CheckVertexScaleVersion() || !HasDraft() || !m_Overlay.Bounds || m_Gesture )
+        if ( DrawingCameraBlock() && ( m_Gesture->pView != &View || m_Gesture->Version != m_Document.Version() ) )
+        {
+            CancelPointerGesture();
+
+            return false;
+        }
+
+        if ( !CheckVertexScaleVersion() || !HasDraft() || !m_Overlay.Bounds || ( m_Gesture && m_Gesture->ActionValue != Action::BlockHeight ) )
             return false;
 
         const auto Bounds = m_Overlay.GridBounds.value_or( *m_Overlay.Bounds );

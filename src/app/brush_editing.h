@@ -180,6 +180,7 @@ namespace pble
             return m_pLastHoveredOrtho;
         }
 
+        bool DrawingCameraBlock() const;
         bool DrawingPolygon() const;
         bool ClosePolygon( const ViewState_t &View );
         void RemovePolygonNode();
@@ -198,7 +199,7 @@ namespace pble
 
         bool PointerDown() const
         {
-            return m_Gesture.has_value() || m_ClipDrag.has_value() || m_VertexDrag.has_value();
+            return ( m_Gesture && m_Gesture->ActionValue != Action::BlockHeight ) || m_ClipDrag || m_VertexDrag;
         }
 
         std::optional<QCursor> EditCursor( const ViewState_t &View, QSize Size, std::optional<QPointF> Pixel,
@@ -347,15 +348,19 @@ namespace pble
             Rotate,
             Shear,
             CameraPick,
+            BlockFootprint,
+            BlockHeight,
             Toggle
         };
 
         struct Gesture_t
         {
             const ViewState_t *pView{};
+            DocumentVersion_t Version;
             Action ActionValue = Action::Draw;
             OverlayKind Target = OverlayKind::None;
             QPointF PressPixel;
+            QPointF HeightPerPixel;
             Vec3 vecPressWorld;
             Bounds_t Bounds{};
             EditHandle_t Handle{};
@@ -438,6 +443,7 @@ namespace pble
         };
 
         void PlacePolygonNode( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bPreview );
+        void UpdateCameraBlock( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bLockFootprint );
         Bounds_t BlockDepth( const ViewState_t &View, Vec3 vecPress, Qt::KeyboardModifiers Modifiers );
         void ResetGeometryDraft( bool bKeepVertexScale = false );
         std::vector<ObjectID_t> SelectionHits( const ViewState_t &View, QSize Size, QPointF Pixel, bool bIncludeInteriors = false ) const;

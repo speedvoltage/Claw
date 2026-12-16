@@ -1277,6 +1277,9 @@ namespace pble
         if ( !IsFinite( Camera.vecEye ) || !IsFinite( vecAim ) || vecAim == Vec3{} )
             return;
 
+        if ( m_Editing.DrawingCameraBlock() )
+            CancelPointer();
+
         constexpr double DEGREES = 180.0 / std::numbers::pi;
         const CameraPose_t Pose{ { float( Camera.vecEye.dblX ), float( Camera.vecEye.dblY ), float( Camera.vecEye.dblZ ) },
                                  std::atan2( vecAim.dblY, vecAim.dblX ) * DEGREES,
@@ -1308,6 +1311,9 @@ namespace pble
 
     void MapViews::RestoreCameraView( const CameraView &Camera )
     {
+        if ( m_Editing.DrawingCameraBlock() )
+            CancelPointer();
+
         for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
         {
             auto &State = m_Panes[iLoopIndex].State;
@@ -1338,7 +1344,7 @@ namespace pble
         const int iPreviousGesturePane = m_iGesturePane;
         const auto GridBasis = m_Editing.Workplane() ? m_Editing.Workplane()->Basis : BrushTransform_t{};
 
-        if ( !m_Editing.PointerDown() )
+        if ( !m_Editing.PointerDown() && !m_Editing.DrawingCameraBlock() )
         {
             m_HitTimer.stop();
             m_iGesturePane = -1;
@@ -1348,6 +1354,7 @@ namespace pble
         {
             auto &Pane = m_Panes[iLoopIndex];
             auto Overlay = m_Editing.Overlay();
+            Overlay.bCameraBlock = m_Editing.DrawingCameraBlock();
             const bool bPolygon = Overlay.KindValue == OverlayKind::Block && m_Editing.GetBlockShape() == BlockShape::Polygon;
             std::optional<BrushTransform_t> NextFrame;
 
@@ -1431,7 +1438,8 @@ namespace pble
                 Overlay.GridBounds = m_Editing.SelectionGridBounds( Pane.State );
 
             if ( !bChangedFrame && !bChangedGrid && Pane.State.Tool == m_Tool && Pane.State.SelectionValue == m_Editing.GetSelection() && Old.KindValue == Overlay.KindValue &&
-                 Old.Handles == Overlay.Handles && Old.GridBounds == Overlay.GridBounds && Old.Bounds == Overlay.Bounds && Old.Transform == Overlay.Transform && Old.bDragging == Overlay.bDragging && Old.DraftFrame == Overlay.DraftFrame && Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
+                 Old.Handles == Overlay.Handles && Old.GridBounds == Overlay.GridBounds && Old.Bounds == Overlay.Bounds && Old.Transform == Overlay.Transform && Old.bDragging == Overlay.bDragging && Old.DraftFrame == Overlay.DraftFrame &&
+                 Old.bCameraBlock == Overlay.bCameraBlock && Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
             {
                 if ( iPreviousGesturePane == iLoopIndex || m_iHovered == iLoopIndex )
                     UpdateCursor( iLoopIndex );
@@ -1976,6 +1984,10 @@ namespace pble
             return;
 
         Activate( iIndex, true );
+
+        if ( m_Editing.DrawingCameraBlock() )
+            CancelPointer();
+
         m_bMouseLook = true;
         ClearTerrain();
 
@@ -2132,6 +2144,9 @@ namespace pble
 
         if ( pEvent->type() == QEvent::ShortcutOverride || pEvent->isAutoRepeat() )
             return true;
+
+        if ( pTarget->m_Editing.DrawingCameraBlock() )
+            pTarget->CancelPointer();
 
         if ( pTarget->m_iMovementPane == iIndex )
         {
@@ -2767,6 +2782,9 @@ namespace pble
                 if ( pWheel->modifiers() != Qt::NoModifier )
                     return false;
 
+                if ( m_Editing.DrawingCameraBlock() )
+                    CancelPointer();
+
                 if ( Pane.State.OrthoCamera() )
                     Pane.State.ZoomOrthoCamera( Pane.State.dblOrthoHalfWidth / std::pow( 1.2, dblNotches ) );
                 else
@@ -2802,6 +2820,9 @@ namespace pble
             if ( Pane.State.OrthoCamera() && !m_bMouseLook && pMouse->buttons() == pMouse->button() &&
                  ( pMouse->button() == Qt::MiddleButton || ( m_bSpace && pMouse->button() == Qt::LeftButton ) ) )
             {
+                if ( m_Editing.DrawingCameraBlock() )
+                    CancelPointer();
+
                 m_OrthoPanButton = pMouse->button();
                 UpdateCursor( iIndex );
 
@@ -2816,6 +2837,19 @@ namespace pble
 
             if ( m_bMouseLook || m_bSpace || ( bCamera && m_Tool == ViewTool::Camera ) )
                 return true;
+
+            if ( bCamera && m_Tool == ViewTool::Block && m_Editing.GetBlockShape() == BlockShape::Block )
+            {
+                if ( m_iMovementPane == iIndex )
+                    return true;
+
+                if ( m_Editing.DrawingCameraBlock() && pMouse->button() == Qt::RightButton )
+                {
+                    CancelPointer();
+
+                    return true;
+                }
+            }
 
             if ( bCamera && m_Tool == ViewTool::Terrain && pMouse->button() == Qt::LeftButton )
             {
@@ -3128,7 +3162,11 @@ namespace pble
             if ( pMouse->button() == Qt::LeftButton )
             {
                 m_HitTimer.stop();
-                m_iGesturePane = -1;
+
+                // Peter: The originating camera still owns the button-free height adjustment.
+                if ( !m_Editing.DrawingCameraBlock() )
+                    m_iGesturePane = -1;
+
                 Pane.Cursor = pMouse->position();
                 m_Editing.Release( Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() );
                 UpdateCursor( iIndex );
@@ -3198,6 +3236,8 @@ namespace pble
             const bool bLeft = pMouse->buttons().testFlag( Qt::LeftButton );
             const bool bRight = pMouse->buttons().testFlag( Qt::RightButton );
 
+            const bool bAdjustHeight = m_Editing.DrawingCameraBlock() && !m_Editing.PointerDown() && pMouse->buttons() == Qt::NoButton;
+
             if ( m_bMouseLook && !Delta.isNull() )
             {
                 Pane.State.RotateBy( Delta );
@@ -3235,7 +3275,7 @@ namespace pble
                 emit annotationMoved( PointAt( Pane.State, *Pane.Cursor, Pane.pViewport->size(), false ),
                                       !pMouse->modifiers().testFlag( Qt::AltModifier ) );
             }
-            else if ( ( m_iGesturePane == iIndex && bLeft ) || m_Editing.DrawingPolygon() )
+            else if ( ( m_iGesturePane == iIndex && ( bLeft || bAdjustHeight ) ) || m_Editing.DrawingPolygon() )
             {
                 m_Editing.Move( Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() );
             }

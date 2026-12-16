@@ -91,6 +91,9 @@ namespace pble
 
     void BrushEditing::ClearWorkplane()
     {
+        if ( DrawingCameraBlock() )
+            CancelPointerGesture();
+
         if ( m_Workplane )
         {
             if ( HasDraft() || PointerDown() )
