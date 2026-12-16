@@ -363,13 +363,13 @@ namespace pble
                                    HollowSelectedBrushes( Window );
                                } );
 
-        auto pMerge = MapAction( pMenu, "Merge Brushes", QKeySequence( "Ctrl+Shift+M" ), [this]( CMapWindow &Window )
-                                 {
-                                     if ( !Window.Map()->Editing.MergeSelection() )
-                                         statusBar()->showMessage( tr( "Select two or more solids whose convex hull fits the map format." ), 5000 );
-                                 } );
+        m_pMerge = MapAction( pMenu, "Merge Brushes", QKeySequence( "Ctrl+Shift+M" ), [this]( CMapWindow &Window )
+                              {
+                                  if ( !Window.Map()->Editing.MergeSelection() )
+                                      statusBar()->showMessage( tr( "Select two or more solids whose convex hull fits the map format." ), 5000 );
+                              } );
 
-        m_SelectionActions.append( { m_pCarve, m_pHollow, pMerge } );
+        m_SelectionActions.append( { m_pCarve, m_pHollow, m_pMerge } );
 
         for ( const bool bAlign : { false, true } )
         {

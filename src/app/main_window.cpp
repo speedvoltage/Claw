@@ -1562,6 +1562,24 @@ namespace pble
         addToolBar( Qt::TopToolBarArea, pMaterialBar );
         addToolBar( Qt::TopToolBarArea, pPreviewBar );
 
+        auto pTransforms = addToolBar( tr( "Transform Objects" ) );
+
+        m_pTransform->setIconText( "Transform" );
+        pTransforms->addAction( m_pTransform );
+        pTransforms->addSeparator();
+
+        for ( auto pAction : m_AlignmentActions )
+        {
+            pAction->setToolTip( tr( "Align selected objects - %1" ).arg( pAction->text() ) );
+            pTransforms->addAction( pAction );
+        }
+
+        pTransforms->addSeparator();
+        pTransforms->addActions( m_PlanarActions );
+        pTransforms->addSeparator();
+        m_pMerge->setIconText( "Merge" );
+        pTransforms->addAction( m_pMerge );
+
         m_pToolPalette = new QToolBar( "Map Tools", this );
         addToolBar( Qt::LeftToolBarArea, m_pToolPalette );
         m_Tools.at( static_cast<std::size_t>( ViewTool::Selection ) )->setIconText( "Select" );
@@ -1664,7 +1682,7 @@ namespace pble
                          SetMapTool( *pWindow, ViewTool::Selection );
                  } );
 
-        for ( auto pBar : { m_pOperations, m_pMapViewBar, m_pToolPalette } )
+        for ( auto pBar : { m_pOperations, m_pMapViewBar, m_pToolPalette, pTransforms } )
         {
             const bool bLeftPalette = pBar == m_pToolPalette;
             const int iEdge = bLeftPalette ? 32 : 16;

@@ -289,6 +289,7 @@ namespace pble
         QAction *m_pHollow{};
         QAction *m_pCreatePrefabAction{};
         QAction *m_pSnapToGrid{};
+        QAction *m_pMerge{};
         QAction *m_pTransform{};
         QAction *m_pDisableHistory{};
         QAction *m_pTextureLock{};

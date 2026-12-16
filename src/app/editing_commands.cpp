@@ -363,7 +363,28 @@ namespace pble
                                     {
                                         fnFlip( W, false );
                                     } );
+        pHorizontal->setIconText( "Flip H" );
+        pVertical->setIconText( "Flip V" );
         m_PlanarActions.append( { pHorizontal, pVertical } );
+
+        for ( int iSign : { 1, -1 } )
+        {
+            auto pRotate = MapAction( pMenu, iSign > 0 ? "Rotate 90 degrees counterclockwise" : "Rotate 90 degrees clockwise", iSign > 0 ? QKeySequence{} : QKeySequence( "Ctrl+Shift+R" ), [this, iSign]( CMapWindow &Window )
+                                      {
+                                          auto &Editing = Window.Map()->Editing;
+                                          const auto &View = Window.Views()->ActiveState();
+                                          const auto Bounds = Editing.SelectionBounds();
+
+                                          if ( !Bounds )
+                                              return;
+
+                                          const auto vecAxis = Cross( Point( View.RightAxis() ), Point( View.UpAxis() ) );
+                                          const auto vecPivot = Editing.CustomPivot().value_or( ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5 );
+                                          Editing.TransformSelection( View.SelectionRotation( vecAxis * ( iSign * 90.0 ), vecPivot, *Bounds, !Editing.CustomPivot() ), false, true, HandleMode::Rotate );
+                                      } );
+            pRotate->setIconText( iSign > 0 ? "CCW" : "CW" );
+            m_PlanarActions.append( pRotate );
+        }
     }
 
     bool CMainWindow::CopySelection( CMapWindow &Window )
