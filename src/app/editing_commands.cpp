@@ -20,7 +20,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
+#include <QPointer>
+#include <QStandardItemModel>
 #include <QMimeData>
 #include <QPushButton>
 #include <QSpinBox>
@@ -189,7 +192,7 @@ namespace pble
             ActionValue.setShortcuts( Bindings );
         }
 
-        bool PasteOptions( QWidget *pParent, Bounds_t Bounds, PasteSettings_t &Settings )
+        bool PasteOptions( QWidget *pParent, Bounds_t Bounds, Vec3 vecCenter, PasteSettings_t &Settings )
         {
             QDialog Dialog( pParent );
             Dialog.setWindowTitle( "Paste Special" );
@@ -202,12 +205,19 @@ namespace pble
             pCopies->setRange( 1, 16384 );
             pForm->addRow( "Number of copies", pCopies );
 
-            auto pOriginal = new QCheckBox( "Start at center of original" );
-            pOriginal->setChecked( true );
-            pForm->addRow( pOriginal );
+            auto pPlacement = new QComboBox;
+            pPlacement->setObjectName( "PastePlacement" );
+            pPlacement->addItems( { "Original centre", "Viewport", "World origin", "Selection centre" } );
 
-            auto pGroup = new QCheckBox( "Group copies" );
-            pForm->addRow( pGroup );
+            if ( !Settings.SelectionCenter )
+                static_cast<QStandardItemModel *>( pPlacement->model() )->item( int( PastePlacement::SelectionCenter ) )->setEnabled( false );
+
+            pForm->addRow( "Place at", pPlacement );
+
+            auto pGroup = new QComboBox;
+            pGroup->setObjectName( "PasteGrouping" );
+            pGroup->addItems( { "No new group", "Group each copy", "Group all copies" } );
+            pForm->addRow( "Grouping", pGroup );
 
             auto pAxes = new QGridLayout;
             Layout.addLayout( pAxes );
@@ -237,18 +247,43 @@ namespace pble
                 pAxes->addWidget( Angles[iLoopIndex], iLoopIndex + 1, 3 );
             }
 
+            auto pDestination = new QLabel;
+            pDestination->setObjectName( "FirstDestination" );
+            Layout.addWidget( pDestination );
             AddButtons( Dialog, Layout );
+            auto pOk = Dialog.findChild<QDialogButtonBox *>()->button( QDialogButtonBox::Ok );
+
+            const auto fnUpdate = [&]
+            {
+                Settings.iCopies = pCopies->value();
+                Settings.Grouping = PasteGrouping( pGroup->currentIndex() );
+                Settings.Placement = PastePlacement( pPlacement->currentIndex() );
+                Settings.vecOffset = { Offsets[0]->value(), Offsets[1]->value(), Offsets[2]->value() };
+                Settings.angRotation = { Angles[0]->value(), Angles[1]->value(), Angles[2]->value() };
+
+                const auto Center = FirstPasteCenter( Bounds, Settings, vecCenter );
+                bool bValid = Center && IsFinite( *Center ) && pCopies->hasAcceptableInput();
+
+                for ( int iAxis = 0; iAxis < 3; ++iAxis )
+                    bValid = bValid && Offsets[iAxis]->hasAcceptableInput() && Angles[iAxis]->hasAcceptableInput();
+
+                pDestination->setText( bValid ? QString( "First centre   %1, %2, %3" ).arg( Center->dblX, 0, 'g', 14 ).arg( Center->dblY, 0, 'g', 14 ).arg( Center->dblZ, 0, 'g', 14 ) : "Enter valid placement values." );
+                pOk->setEnabled( bValid );
+            };
+
+            for ( auto pField : Dialog.findChildren<QAbstractSpinBox *>() )
+                QObject::connect( pField->findChild<QLineEdit *>(), &QLineEdit::textChanged, &Dialog, fnUpdate );
+
+            QObject::connect( pGroup, &QComboBox::currentIndexChanged, &Dialog, fnUpdate );
+            QObject::connect( pPlacement, &QComboBox::currentIndexChanged, &Dialog, fnUpdate );
+            fnUpdate();
 
             if ( Dialog.exec() != QDialog::Accepted )
                 return false;
 
-            Settings.iCopies = pCopies->value();
-            Settings.bGroupCopies = pGroup->isChecked();
-            Settings.bOriginalCenter = pOriginal->isChecked();
-            Settings.vecOffset = { Offsets[0]->value(), Offsets[1]->value(), Offsets[2]->value() };
-            Settings.angRotation = { Angles[0]->value(), Angles[1]->value(), Angles[2]->value() };
+            fnUpdate();
 
-            return true;
+            return pOk->isEnabled();
         }
     }
 
@@ -488,12 +523,48 @@ namespace pble
         if ( !pMime )
             return;
 
-        const auto vecCenter = bSpecial ? VisiblePasteCenter( *Window.Views() ) : Point( PasteCenter( *Window.Views() ) );
         const bool bNative = pMime->hasFormat( MAP_SELECTION_CLIPBOARD_FORMAT );
+        const bool bObjects = bNative || ( pMime->hasFormat( OBJECT_CLIPBOARD_FORMAT ) && ( bSpecial || !pMime->hasFormat( BRUSH_CLIPBOARD_FORMAT ) ) );
+        const auto pszFormat = bNative ? MAP_SELECTION_CLIPBOARD_FORMAT : bObjects ? OBJECT_CLIPBOARD_FORMAT
+                                                                                   : BRUSH_CLIPBOARD_FORMAT;
 
-        if ( bNative || ( pMime->hasFormat( OBJECT_CLIPBOARD_FORMAT ) && ( bSpecial || !pMime->hasFormat( BRUSH_CLIPBOARD_FORMAT ) ) ) )
+        if ( !pMime->hasFormat( pszFormat ) )
+            return;
+
+        const auto BytesValue = pMime->data( pszFormat );
+        const auto SelectionInfo = bSpecial && bObjects ? pMime->data( CLIPBOARD_POINT_SIZES ) : QByteArray{};
+        const auto vecCenter = bSpecial ? VisiblePasteCenter( *Window.Views() ) : Point( PasteCenter( *Window.Views() ) );
+        PasteSettings_t Settings;
+        const auto fnOptions = [&]( const Bounds_t &Bounds )
         {
-            const auto BytesValue = pMime->data( bNative ? MAP_SELECTION_CLIPBOARD_FORMAT : OBJECT_CLIPBOARD_FORMAT );
+            const auto Revision = M.Document.Version();
+            const auto Brushes = M.Editing.GetSelection();
+            const auto Points = M.PointSelection;
+            const auto pCatalog = M.pClassCatalog;
+            QPointer<CMapWindow> pGuard( &Window );
+
+            if ( const auto Selection = TransformSelectionBounds( M ) )
+                Settings.SelectionCenter = ( Selection->vecMins + Selection->vecMaxs ) * 0.5;
+
+            if ( !PasteOptions( this, Bounds, vecCenter, Settings ) )
+                return false;
+
+            const auto pCurrent = QApplication::clipboard()->mimeData();
+            const bool bClipboardChanged = !pCurrent || pCurrent->data( pszFormat ) != BytesValue ||
+                                           ( bObjects && pCurrent->data( CLIPBOARD_POINT_SIZES ) != SelectionInfo );
+
+            if ( bClipboardChanged || !pGuard || ActiveViews() != pGuard->Views() || pGuard->Map() != pMap || Revision != M.Document.Version() ||
+                 Brushes != M.Editing.GetSelection() || Points != M.PointSelection || pCatalog != M.pClassCatalog )
+            {
+                statusBar()->showMessage( "The map, selection or clipboard changed. Open Paste Special again.", 5000 );
+                return false;
+            }
+
+            return true;
+        };
+
+        if ( bObjects )
+        {
             const std::string_view strInput( BytesValue.constData(), std::size_t( BytesValue.size() ) );
             MapFile_t SourceValue;
 
@@ -535,10 +606,7 @@ namespace pble
             if ( !Bounds )
                 return;
 
-            PasteSettings_t Settings;
-            Settings.bOriginalCenter = bSpecial;
-
-            if ( bSpecial && ( !PasteOptions( this, *Bounds, Settings ) || Windows( pMap.get() ).isEmpty() ) )
+            if ( bSpecial && !fnOptions( *Bounds ) )
                 return;
 
             if ( std::size_t( BytesValue.size() ) > MAX_MAP_FILE_BYTES / std::size_t( Settings.iCopies ) )
@@ -577,10 +645,7 @@ namespace pble
             return;
         }
 
-        if ( !pMime->hasFormat( BRUSH_CLIPBOARD_FORMAT ) )
-            return;
-
-        const auto SourceValue = DecodeBrushes( pMime->data( BRUSH_CLIPBOARD_FORMAT ) );
+        const auto SourceValue = DecodeBrushes( BytesValue );
 
         if ( !SourceValue )
         {
@@ -589,10 +654,7 @@ namespace pble
             return;
         }
 
-        PasteSettings_t Settings;
-        Settings.bOriginalCenter = bSpecial;
-
-        if ( bSpecial && ( !PasteOptions( this, SourceValue->Bounds, Settings ) || Windows( pMap.get() ).isEmpty() ) )
+        if ( bSpecial && !fnOptions( SourceValue->Bounds ) )
             return;
 
         const auto ResultValue = bSpecial ? PasteSpecialBrushes( M.Document, *SourceValue, Settings, vecCenter )
@@ -611,7 +673,7 @@ namespace pble
         for ( const auto &Change : ResultValue->Changes )
             Added.insert( Change.ID );
 
-        M.Editing.SetSelection( std::move( Added ) );
+        SetMapSelection( M, std::move( Added ), {} );
     }
 
     void CMainWindow::NumericTransform( CMapWindow &Window )

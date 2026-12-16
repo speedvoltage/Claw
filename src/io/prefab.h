@@ -35,14 +35,32 @@ namespace pble
         std::shared_ptr<const WorldcraftLibrarySource_t> pOriginalLibrary;
     };
 
+    enum class PastePlacement
+    {
+        Original,
+        Viewport,
+        WorldOrigin,
+        SelectionCenter
+    };
+
+    enum class PasteGrouping
+    {
+        None,
+        Each,
+        All
+    };
+
     struct PasteSettings_t
     {
         int iCopies = 1;
-        bool bOriginalCenter = true;
-        bool bGroupCopies = false;
+        PastePlacement Placement = PastePlacement::Original;
+        PasteGrouping Grouping = PasteGrouping::None;
+        std::optional<Vec3> SelectionCenter;
         Vec3 vecOffset;
         Vec3 angRotation;
     };
+
+    std::optional<Vec3> FirstPasteCenter( const Bounds_t &Bounds, const PasteSettings_t &Settings, Vec3 vecViewportCenter );
 
     using PrefabPointBounds = std::function<Bounds_t( const MapEntity_t & )>;
 

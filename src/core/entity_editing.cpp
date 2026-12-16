@@ -7,6 +7,7 @@
 #include <charconv>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <string_view>
 
@@ -73,6 +74,34 @@ namespace pble
             }
 
             return Trim( strText ).empty() && IsFinite( vecPoint ) ? std::optional{ vecPoint } : std::nullopt;
+        }
+
+        constexpr double TOLERANCE = 1e-7;
+
+        std::string AngleText( double dblValue )
+        {
+            std::array<char, 64> Buffer;
+            const auto Result = std::to_chars( Buffer.data(), Buffer.data() + Buffer.size(), dblValue == 0 ? 0 : dblValue, std::chars_format::general, 14 );
+
+            return { Buffer.data(), Result.ptr };
+        }
+
+        double AngleValue( const MapEntity_t &Entity, std::string_view strKey )
+        {
+            const auto Value = ParseNumber<double>( Trim( EntityProperty( Entity, strKey ) ) );
+
+            return Value && std::isfinite( *Value ) ? *Value : 0;
+        }
+
+        Vec3 EntityAngles( const MapEntity_t &Entity )
+        {
+            if ( const auto Angles = ParsePosition( EntityProperty( Entity, "angles" ) ) )
+                return *Angles;
+
+            const double dblYaw = AngleValue( Entity, "angle" );
+
+            return dblYaw == -1 ? Vec3{ -90, 0, 0 } : dblYaw == -2 ? Vec3{ 90, 0, 0 }
+                                                                   : Vec3{ 0, dblYaw, 0 };
         }
 
         std::optional<std::int32_t> ParseFlags( std::string_view strText )
@@ -400,6 +429,65 @@ namespace pble
                 Objects.push_back( { std::move( Solid ) } );
             }
         }
+    }
+
+    BrushTransform_t EntityBasis( const MapEntity_t &Entity )
+    {
+        const auto angAngles = EntityAngles( Entity );
+
+        return BrushTransform_t::Rotation( { angAngles.dblZ, angAngles.dblX, angAngles.dblY } );
+    }
+
+    std::string AnglesFor( const BrushTransform_t &Basis )
+    {
+        const auto dblHorizontal = std::hypot( Basis.vecXAxis.dblX, Basis.vecXAxis.dblY );
+        const double dblPitch = std::atan2( -Basis.vecXAxis.dblZ, dblHorizontal );
+        const double dblYaw = dblHorizontal > TOLERANCE ? std::atan2( Basis.vecXAxis.dblY, Basis.vecXAxis.dblX ) : std::atan2( -Basis.vecYAxis.dblX, Basis.vecYAxis.dblY );
+        const double dblRoll = dblHorizontal > TOLERANCE ? std::atan2( Basis.vecYAxis.dblZ, Basis.vecZAxis.dblZ ) : 0;
+        const auto dblDegrees = 180.0 / std::numbers::pi;
+
+        return AngleText( dblPitch * dblDegrees ) + ' ' + AngleText( dblYaw * dblDegrees ) + ' ' + AngleText( dblRoll * dblDegrees );
+    }
+
+    void RotatePointHandle( MapEntity_t &Entity, const BrushTransform_t &Transform )
+    {
+        const auto strType = FoldedEntityName( Entity.strClassName );
+        auto angAngles = EntityAngles( Entity );
+        const bool bSpotlightPitch = ( strType == "light_spot" || strType == "light_environment" ) && !EntityProperty( Entity, "pitch" ).empty();
+
+        if ( bSpotlightPitch )
+            angAngles.dblX = -AngleValue( Entity, "pitch" );
+
+        const auto Rotated = BrushTransform_t::Rotation( { angAngles.dblZ, angAngles.dblX, angAngles.dblY } ).Then( Transform );
+        const bool bLegacy = !EntityProperty( Entity, "angle" ).empty() && EntityProperty( Entity, "angles" ).empty();
+
+        const bool bYawOnly = Transform.vecZAxis == Vec3{ 0, 0, 1 };
+        const bool bHorizontal = std::abs( Rotated.vecXAxis.dblZ ) < TOLERANCE && std::abs( Rotated.vecYAxis.dblZ ) < TOLERANCE && Rotated.vecZAxis.dblZ > 0;
+
+        if ( bLegacy && !bSpotlightPitch && bYawOnly && ( angAngles.dblX == -90 || angAngles.dblX == 90 ) )
+            return;
+
+        if ( bLegacy && ( bYawOnly || bHorizontal ) )
+        {
+            const double dblYaw = bYawOnly ? angAngles.dblY + std::atan2( Transform.vecXAxis.dblY, Transform.vecXAxis.dblX ) * 180.0 / std::numbers::pi
+                                           : std::atan2( Rotated.vecXAxis.dblY, Rotated.vecXAxis.dblX ) * 180.0 / std::numbers::pi;
+            const auto dblWrapped = std::fmod( dblYaw, 360.0 );
+
+            // Peter: Negative scalar yaw can collide with GoldSrc's up and down sentinels.
+            AssignEntityProperty( Entity, "angle", AngleText( dblWrapped < 0 ? dblWrapped + 360 : dblWrapped ) );
+        }
+        else
+        {
+            std::erase_if( Entity.Properties, []( const auto &Pair )
+                           {
+                               return FoldedEntityName( Pair.first ) == "angle";
+                           } );
+
+            AssignEntityProperty( Entity, "angles", AnglesFor( Rotated ) );
+        }
+
+        if ( bSpotlightPitch )
+            AssignEntityProperty( Entity, "pitch", AngleText( std::asin( std::clamp( Rotated.vecXAxis.dblZ, -1.0, 1.0 ) ) * 180.0 / std::numbers::pi ) );
     }
 
     std::optional<Vec3> EntityOrigin( const MapEntity_t &Entity )

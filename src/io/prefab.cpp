@@ -359,7 +359,7 @@ namespace pble
             return true;
         }
 
-        bool TransformPrefab( std::span<MapObject_t> Objects, const BrushTransform_t &Transform, bool bTextureLock )
+        bool TransformPrefab( std::span<MapObject_t> Objects, const BrushTransform_t &Transform, bool bTextureLock, bool bRotateFacing = false )
         {
             const auto fnMoveSolid = [&]( MapSolid_t &Solid )
             {
@@ -392,6 +392,15 @@ namespace pble
 
                     return !Frame || Frame->OriginSource != BrushOriginSource::Property ||
                            SetBrushEntityOrigin( Entity, Transform.Apply( Frame->vecOrigin ) );
+                }
+
+                if ( bRotateFacing )
+                {
+                    const auto strClass = FoldedEntityName( Entity.strClassName );
+                    const bool bPitch = ( strClass == "light_spot" || strClass == "light_environment" ) && !EntityProperty( Entity, "pitch" ).empty();
+
+                    if ( bPitch || !EntityProperty( Entity, "angles" ).empty() || !EntityProperty( Entity, "angle" ).empty() )
+                        RotatePointHandle( Entity, Transform );
                 }
 
                 const auto Origin = EntityOrigin( Entity );
@@ -830,59 +839,122 @@ namespace pble
             }
         }
 
-        std::optional<Bounds_t> ObjectBounds( std::span<const MapObject_t> Objects, const PrefabPointBounds &fnPointBounds )
+        bool CountPasteObjects( const std::vector<MapObject_t> &Objects, std::size_t &nObjects, std::size_t &nProperties, std::size_t iDepth )
         {
-            std::optional<Bounds_t> Bounds;
-            IncludeObjects( Bounds, Objects, fnPointBounds );
+            if ( iDepth > MAX_MAP_GROUP_DEPTH || Objects.size() > MAX_MAP_OBJECTS - nObjects )
+                return false;
 
-            return Bounds;
+            nObjects += Objects.size();
+
+            for ( const auto &Object : Objects )
+            {
+                if ( const auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+                {
+                    if ( !CountPasteObjects( pGroup->Objects, nObjects, nProperties, iDepth + 1 ) )
+                        return false;
+                }
+                else if ( const auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                {
+                    if ( pEntity->Solids.size() > MAX_MAP_OBJECTS - nObjects || pEntity->Properties.size() > MAX_MAP_PROPERTIES - nProperties )
+                        return false;
+
+                    nObjects += pEntity->Solids.size();
+                    nProperties += pEntity->Properties.size();
+                }
+            }
+
+            return true;
         }
     }
 
     std::optional<Bounds_t> PrefabBounds( const MapFile_t &Map, const PrefabPointBounds &fnPointBounds )
     {
-        return ObjectBounds( Map.Objects, fnPointBounds );
+        std::optional<Bounds_t> Bounds;
+        IncludeObjects( Bounds, Map.Objects, fnPointBounds );
+
+        return Bounds;
+    }
+
+    std::optional<Vec3> FirstPasteCenter( const Bounds_t &Bounds, const PasteSettings_t &Settings, Vec3 vecViewportCenter )
+    {
+        const auto vecCenter = ( Bounds.vecMins + Bounds.vecMaxs ) * 0.5;
+
+        switch ( Settings.Placement )
+        {
+        case PastePlacement::Original:
+            return vecCenter + Settings.vecOffset;
+
+        case PastePlacement::Viewport:
+            // Peter: The legacy viewport placement anchors the maximum corner on the first step.
+            return vecViewportCenter - ( Bounds.vecMaxs - vecCenter );
+
+        case PastePlacement::WorldOrigin:
+            return Settings.vecOffset;
+
+        case PastePlacement::SelectionCenter:
+            if ( Settings.SelectionCenter )
+                return *Settings.SelectionCenter + Settings.vecOffset;
+
+            break;
+        }
+
+        return {};
     }
 
     std::optional<EditResult> PastePrefabCopies( CDocument &Document, MapFile_t SourceValue, const PasteSettings_t &Settings,
-                                                 Vec3 vecViewportCenter, const PrefabPointBounds &fnPointBounds,
-                                                 bool bGeometryOnly )
+                                                 Vec3 vecViewportCenter, const PrefabPointBounds &fnPointBounds, bool bGeometryOnly )
     {
+        if ( Settings.iCopies <= 0 || !IsFinite( vecViewportCenter ) || !IsFinite( Settings.vecOffset ) || !IsFinite( Settings.angRotation ) )
+            return {};
+
+        const auto nCopies = std::size_t( Settings.iCopies );
+        const bool bEach = Settings.Grouping == PasteGrouping::Each && SourceValue.Objects.size() > 1;
+        const bool bAll = Settings.Grouping == PasteGrouping::All && ( nCopies > 1 || SourceValue.Objects.size() > 1 );
+        std::size_t nObjects = bEach ? 1 : 0;
+        std::size_t nProperties = 0;
+
+        if ( !CountPasteObjects( SourceValue.Objects, nObjects, nProperties, bEach || bAll ? 1 : 0 ) ||
+             nObjects > ( MAX_MAP_OBJECTS - ( bAll ? 1 : 0 ) ) / nCopies || nProperties > MAX_MAP_PROPERTIES / nCopies )
+            return {};
+
         const auto Bounds = PrefabBounds( SourceValue, fnPointBounds );
 
-        if ( !Bounds || Settings.iCopies <= 0 || !IsFinite( vecViewportCenter ) || !IsFinite( Settings.vecOffset ) || !IsFinite( Settings.angRotation ) || SourceValue.Objects.size() > MAX_MAP_OBJECTS / std::size_t( Settings.iCopies ) )
+        if ( !Bounds )
             return {};
 
-        const Vec3 vecFirstOffset = Settings.bOriginalCenter ? Settings.vecOffset : vecViewportCenter - Bounds->vecMaxs;
+        const auto vecPivot = ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5;
+        const auto FirstCenter = FirstPasteCenter( *Bounds, Settings, vecViewportCenter );
 
-        if ( !UseClipboardTextureOrigin( SourceValue, ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5 ) )
+        if ( !FirstCenter || !IsFinite( *FirstCenter ) || !IsFinite( vecPivot ) || !UseClipboardTextureOrigin( SourceValue, vecPivot ) )
             return {};
+
+        ClearEditorFields( SourceValue.Objects );
 
         const Vec3 angAngles{ Settings.angRotation.dblX, -Settings.angRotation.dblY, Settings.angRotation.dblZ };
-        std::vector<Vec3> Pivots;
-        Pivots.reserve( SourceValue.Objects.size() );
-
-        for ( const auto &Object : SourceValue.Objects )
-        {
-            const auto Part = ObjectBounds( std::span( &Object, 1 ), fnPointBounds );
-            Pivots.push_back( Part ? ( Part->vecMins + Part->vecMaxs ) * 0.5 : Vec3{} );
-        }
-
         std::vector<MapObject_t> Placed;
-        Placed.reserve( SourceValue.Objects.size() * std::size_t( Settings.iCopies ) );
+        Placed.reserve( ( bEach ? 1 : SourceValue.Objects.size() ) * nCopies );
 
-        for ( int iCopy = 0; iCopy < Settings.iCopies; ++iCopy )
+        for ( std::size_t iCopy = 0; iCopy < nCopies; ++iCopy )
         {
-            for ( std::size_t iLoopIndex = 0; iLoopIndex < SourceValue.Objects.size(); ++iLoopIndex )
-            {
-                const double dblIndex = double( Placed.size() );
-                const auto Rotation = BrushTransform_t::Rotation( angAngles * ( dblIndex + 1 ), Pivots[iLoopIndex] );
-                const auto Translation = BrushTransform_t::Translation( vecFirstOffset + Settings.vecOffset * dblIndex );
-                Placed.push_back( SourceValue.Objects[iLoopIndex] );
+            const auto angStep = angAngles * double( iCopy + 1 );
+            const auto vecDelta = *FirstCenter - vecPivot + Settings.vecOffset * double( iCopy );
 
-                if ( !TransformPrefab( std::span( &Placed.back(), 1 ), Rotation.Then( Translation ), true ) )
-                    return {};
-            }
+            if ( !IsFinite( angStep ) || !IsFinite( vecDelta ) )
+                return {};
+
+            const auto Rotation = BrushTransform_t::Rotation( angStep, vecPivot );
+            const auto Transform = Rotation.Then( BrushTransform_t::Translation( vecDelta ) );
+            auto Objects = SourceValue.Objects;
+
+            const bool bTurn = Rotation.vecXAxis != Vec3{ 1, 0, 0 } || Rotation.vecYAxis != Vec3{ 0, 1, 0 };
+
+            if ( !TransformPrefab( Objects, Transform, true, bTurn ) )
+                return {};
+
+            if ( bEach )
+                Placed.emplace_back( MapGroup_t{ MapObjectHeader_t::ForNewGroup( Document.Version().iRevision + iCopy + 1 ), std::move( Objects ) } );
+            else
+                Placed.insert( Placed.end(), std::make_move_iterator( Objects.begin() ), std::make_move_iterator( Objects.end() ) );
         }
 
         if ( bGeometryOnly && std::ranges::all_of( Placed, []( const MapObject_t &Object )
@@ -891,7 +963,7 @@ namespace pble
                                                    } ) )
         {
             auto Edit = Document.BeginEdit();
-            const auto Group = Settings.bGroupCopies && Placed.size() > 1 ? std::optional<std::size_t>{ 0 } : std::nullopt;
+            const auto Group = bAll ? std::optional<std::size_t>{ 0 } : std::nullopt;
 
             for ( auto &Object : Placed )
                 Edit.Add( std::move( std::get<CBrush>( std::get<MapSolid_t>( Object.Data ).Geometry ) ), Group );
@@ -899,9 +971,7 @@ namespace pble
             return Document.Commit( Edit );
         }
 
-        ClearEditorFields( Placed );
-
-        return InsertObjects( Document, std::move( Placed ), Settings.bGroupCopies );
+        return InsertObjects( Document, std::move( Placed ), bAll );
     }
 
     std::optional<MapFile_t> TransformPrefabMap( MapFile_t Prefab, const BrushTransform_t &Transform, bool bTextureLock )

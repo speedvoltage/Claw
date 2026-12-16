@@ -7,8 +7,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <numbers>
-#include <sstream>
 
 namespace pble
 {
@@ -24,40 +22,6 @@ namespace pble
             std::vector<Vec3> Samples;
             std::optional<Vec3> ModelUp;
         };
-
-        Vec3 EntityAngles( const MapEntity_t &Entity )
-        {
-            const auto strText = EntityProperty( Entity, "angles" );
-            std::istringstream Input{ std::string( strText ) };
-            Input.imbue( std::locale::classic() );
-            Vec3 vecResult;
-
-            if ( Input >> vecResult.dblX >> vecResult.dblY >> vecResult.dblZ && IsFinite( vecResult ) )
-                return vecResult;
-
-            const double dblYaw = EntityNumber( Entity, "angle", 0 );
-
-            return dblYaw == -1 ? Vec3{ -90, 0, 0 } : dblYaw == -2 ? Vec3{ 90, 0, 0 }
-                                                                   : Vec3{ 0, dblYaw, 0 };
-        }
-
-        BrushTransform_t EntityBasis( const MapEntity_t &Entity )
-        {
-            const auto angAngles = EntityAngles( Entity );
-
-            return BrushTransform_t::Rotation( { angAngles.dblZ, angAngles.dblX, angAngles.dblY } );
-        }
-
-        std::string AnglesFor( const BrushTransform_t &Basis )
-        {
-            const auto dblHorizontal = std::hypot( Basis.vecXAxis.dblX, Basis.vecXAxis.dblY );
-            const double dblPitch = std::atan2( -Basis.vecXAxis.dblZ, dblHorizontal );
-            const double dblYaw = dblHorizontal > TOLERANCE ? std::atan2( Basis.vecXAxis.dblY, Basis.vecXAxis.dblX ) : std::atan2( -Basis.vecYAxis.dblX, Basis.vecYAxis.dblY );
-            const double dblRoll = dblHorizontal > TOLERANCE ? std::atan2( Basis.vecYAxis.dblZ, Basis.vecZAxis.dblZ ) : 0;
-            const auto dblDegrees = 180.0 / std::numbers::pi;
-
-            return QStringLiteral( "%1 %2 %3" ).arg( dblPitch * dblDegrees, 0, 'g', 14 ).arg( dblYaw * dblDegrees, 0, 'g', 14 ).arg( dblRoll * dblDegrees, 0, 'g', 14 ).toStdString();
-        }
 
         BrushTransform_t AlignUp( Vec3 vecUp, Vec3 vecNormal )
         {
@@ -196,37 +160,6 @@ namespace pble
         {
             RotatePointHandle( Entity, Transform );
         }
-    }
-
-    void BrushEditing::RotatePointHandle( MapEntity_t &Entity, const BrushTransform_t &Transform )
-    {
-        const auto strType = FoldedEntityName( Entity.strClassName );
-        auto angAngles = EntityAngles( Entity );
-        const bool bSpotlightPitch = ( strType == "light_spot" || strType == "light_environment" ) && !EntityProperty( Entity, "pitch" ).empty();
-
-        if ( bSpotlightPitch )
-            angAngles.dblX = -EntityNumber( Entity, "pitch", 0 );
-
-        const auto Rotated = BrushTransform_t::Rotation( { angAngles.dblZ, angAngles.dblX, angAngles.dblY } ).Then( Transform );
-        const bool bLegacy = !EntityProperty( Entity, "angle" ).empty() && EntityProperty( Entity, "angles" ).empty();
-
-        if ( bLegacy && std::abs( Rotated.vecXAxis.dblZ ) < TOLERANCE && std::abs( Rotated.vecYAxis.dblZ ) < TOLERANCE && Rotated.vecZAxis.dblZ > 0 )
-        {
-            const double dblYaw = std::atan2( Rotated.vecXAxis.dblY, Rotated.vecXAxis.dblX ) * 180.0 / std::numbers::pi;
-            AssignEntityProperty( Entity, "angle", QString::number( dblYaw, 'g', 14 ).toStdString() );
-        }
-        else
-        {
-            std::erase_if( Entity.Properties, []( const auto &Pair )
-                           {
-                               return FoldedEntityName( Pair.first ) == "angle";
-                           } );
-
-            AssignEntityProperty( Entity, "angles", AnglesFor( Rotated ) );
-        }
-
-        if ( bSpotlightPitch )
-            AssignEntityProperty( Entity, "pitch", QString::number( std::asin( std::clamp( Rotated.vecXAxis.dblZ, -1.0, 1.0 ) ) * 180.0 / std::numbers::pi, 'g', 14 ).toStdString() );
     }
 
     bool BrushEditing::DropSelection( const ViewState_t &View, bool bAlign )

@@ -9,6 +9,10 @@ namespace pble
     std::optional<Vec3> EntityOrigin( const MapEntity_t &Entity );
     std::string_view MissingLightBrightness( const MapEntity_t &Entity );
     bool SetEntityOrigin( MapEntity_t &Entity, Vec3 vecOrigin );
+    BrushTransform_t EntityBasis( const MapEntity_t &Entity );
+    std::string AnglesFor( const BrushTransform_t &Basis );
+    void RotatePointHandle( MapEntity_t &Entity, const BrushTransform_t &Transform );
+
     enum class BrushOriginSource
     {
         Center,

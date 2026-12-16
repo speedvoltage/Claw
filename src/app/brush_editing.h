@@ -79,7 +79,6 @@ namespace pble
         }
 
         std::optional<BrushTransform_t> PointRotationPreview() const;
-        static void RotatePointHandle( MapEntity_t &Entity, const BrushTransform_t &Transform );
 
         Projection MarqueeProjection() const
         {

@@ -675,7 +675,7 @@ namespace pble
             if ( bSelected && pDisplay->RotationPreview )
             {
                 Rotated = *pEntity;
-                BrushEditing::RotatePointHandle( *Rotated, *pDisplay->RotationPreview );
+                RotatePointHandle( *Rotated, *pDisplay->RotationPreview );
                 vecDisplayOrigin = pDisplay->RotationPreview->Apply( vecOrigin );
             }
 
