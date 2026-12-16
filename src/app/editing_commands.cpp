@@ -36,6 +36,28 @@ namespace pble
     {
         constexpr auto CLIPBOARD_POINT_SIZES = "application/x-projectw-point-bounds+json";
 
+        ViewState_t TransformView( CMapWindow &Window )
+        {
+            const auto &Active = Window.Views()->ActiveState();
+
+            ViewState_t View;
+            View.ProjectionValue = Active.ProjectionValue;
+            View.OrthoWorkplane = Active.OrthoWorkplane;
+
+            if ( Active.ProjectionValue == Projection::Camera )
+            {
+                // Peter: Keep discrete transforms on the last planar axes, even in a maximized camera.
+                const auto pLast = Window.Map()->Editing.LastHoveredOrtho();
+                View.ProjectionValue = pLast && pLast->ProjectionValue != Projection::Camera ? pLast->ProjectionValue : Projection::Top;
+                View.OrthoWorkplane.reset();
+            }
+
+            View.nGridSize = Active.nGridSize;
+            View.bSnapEnabled = Active.bSnapEnabled;
+
+            return View;
+        }
+
         QByteArray CopyPointSizes( const OpenMap_t &Map )
         {
             QJsonObject Sizes;
@@ -339,13 +361,13 @@ namespace pble
         fnAddAlign( "Top", false, true );
         fnAddAlign( "Bottom", false, false );
         auto pFlips = pMenu->addMenu( "Flip Objects" );
-        auto fnFlip = []( CMapWindow &W, bool bHorizontal )
+        auto fnFlip = [this]( CMapWindow &W, bool bHorizontal )
         {
-            const auto &View = W.Views()->ActiveState();
             auto &Editing = W.Map()->Editing;
-            const auto Bounds = Editing.SelectionBounds();
+            const auto View = TransformView( W );
+            const auto Bounds = TransformSelectionBounds( *W.Map() );
 
-            if ( !Bounds || View.ProjectionValue == Projection::Camera )
+            if ( !Bounds )
                 return;
 
             const auto vecAxis = Point( bHorizontal ? View.RightAxis() : View.UpAxis() );
@@ -372,8 +394,8 @@ namespace pble
             auto pRotate = MapAction( pMenu, iSign > 0 ? "Rotate 90 degrees counterclockwise" : "Rotate 90 degrees clockwise", iSign > 0 ? QKeySequence{} : QKeySequence( "Ctrl+Shift+R" ), [this, iSign]( CMapWindow &Window )
                                       {
                                           auto &Editing = Window.Map()->Editing;
-                                          const auto &View = Window.Views()->ActiveState();
-                                          const auto Bounds = Editing.SelectionBounds();
+                                          const auto View = TransformView( Window );
+                                          const auto Bounds = TransformSelectionBounds( *Window.Map() );
 
                                           if ( !Bounds )
                                               return;
@@ -669,10 +691,10 @@ namespace pble
     void CMainWindow::AlignSelection( CMapWindow &Window, bool bHorizontal, bool bMaximum )
     {
         auto &M = *Window.Map();
-        const auto &View = Window.Views()->ActiveState();
-        const auto Bounds = M.Editing.SelectionBounds();
+        const auto View = TransformView( Window );
+        const auto Bounds = TransformSelectionBounds( *Window.Map() );
 
-        if ( !Bounds || View.ProjectionValue == Projection::Camera )
+        if ( !Bounds )
             return;
 
         const auto vecAxis = Point( bHorizontal ? View.RightAxis() : View.UpAxis() );
@@ -701,7 +723,24 @@ namespace pble
                 BrushTransforms.emplace( ID, Transform );
         }
 
-        if ( !StageEntityTransforms( M.Document, Edit, BrushTransforms ) )
+        std::map<EntityId, MapEntity_t> Entities;
+
+        for ( auto ID : M.PointSelection )
+        {
+            const auto pEntity = M.Document.FindEntity( ID );
+            const auto Origin = pEntity ? EntityOrigin( *pEntity ) : std::nullopt;
+
+            if ( !Origin || !pEntity->IsPoint() )
+                return;
+
+            const auto Box = M.PointEntityBounds( *pEntity );
+            const double dblDelta = dblTarget - Dot( bMaximum ? Box.vecMaxs : Box.vecMins, vecAxis );
+
+            if ( dblDelta && !SetEntityOrigin( Entities.emplace( ID, *pEntity ).first->second, *Origin + vecAxis * dblDelta ) )
+                return;
+        }
+
+        if ( !StageEntityTransforms( M.Document, Edit, BrushTransforms, std::move( Entities ) ) )
             return;
 
         if ( const auto ResultValue = M.Document.Commit( Edit ) )

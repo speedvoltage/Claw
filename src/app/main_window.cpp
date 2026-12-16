@@ -2410,10 +2410,10 @@ namespace pble
         m_pCameraGrid->setEnabled( !bPlanar );
 
         for ( auto pAction : m_PlanarActions )
-            pAction->setEnabled( bPlanar && bSelected );
+            pAction->setEnabled( M.Editing.HasObjectSelection() );
 
         for ( auto pAction : m_AlignmentActions )
-            pAction->setEnabled( bPlanar && M.Editing.GetSelection().size() > 1 );
+            pAction->setEnabled( M.Editing.GetSelection().size() + M.PointSelection.size() > 1 );
 
         m_pAutosize->setEnabled( !pW->Independent() );
         m_pMaximize->setEnabled( !pW->Independent() );
@@ -2444,10 +2444,10 @@ namespace pble
         const bool bPerspective = State.ProjectionValue == Projection::Camera;
 
         for ( auto pAction : m_PlanarActions )
-            pAction->setEnabled( !bPerspective && !M.Editing.GetSelection().empty() );
+            pAction->setEnabled( M.Editing.HasObjectSelection() );
 
         for ( auto pAction : m_AlignmentActions )
-            pAction->setEnabled( !bPerspective && M.Editing.GetSelection().size() > 1 );
+            pAction->setEnabled( M.Editing.GetSelection().size() + M.PointSelection.size() > 1 );
 
         m_pCameraGrid->setEnabled( bPerspective );
         m_pCameraGrid->setChecked( bPerspective && State.bCameraGridVisible );
