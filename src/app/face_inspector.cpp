@@ -2,6 +2,7 @@
 #include "texture_catalog.h"
 #include "control_sizes.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -183,16 +184,14 @@ namespace pble
         for ( int iColumn : { 1, 2, 3 } )
             pProjection->setColumnStretch( iColumn, 1 );
 
-        auto pProjectionRow = new QHBoxLayout;
+        setMinimumWidth( 290 );
         m_pPreview = new QLabel( this );
         m_pPreview->setObjectName( "FaceTexturePreview" );
         m_pPreview->setAccessibleName( tr( "Current texture preview" ) );
         m_pPreview->setAlignment( Qt::AlignCenter );
         m_pPreview->setFrameStyle( QFrame::StyledPanel | QFrame::Sunken );
-        m_pPreview->setFixedSize( 64, 64 );
-        pProjectionRow->addWidget( m_pPreview );
-        pProjectionRow->addLayout( pProjection, 1 );
-        pLayout->addLayout( pProjectionRow );
+        m_pPreview->setFixedSize( 184, 176 );
+        pLayout->addLayout( pProjection );
         pProjection->addWidget( new QLabel( tr( "Scale:" ), this ), 0, 1 );
         pProjection->addWidget( new QLabel( tr( "Shift:" ), this ), 0, 2 );
         const auto fnNumber = [this]( const char *pszName, const QString &strAccessibleName, double dblInitial,
@@ -208,7 +207,7 @@ namespace pble
 
             pField->setObjectName( pszName );
             pField->setAccessibleName( strAccessibleName );
-            pField->setSizePolicy( QSizePolicy::Fixed, QSizePolicy::Fixed );
+            pField->setSizePolicy( QSizePolicy::Expanding, QSizePolicy::Fixed );
             pField->Synchronize( std::nullopt, true, false );
 
             return pField;
@@ -295,17 +294,17 @@ namespace pble
                      } );
         };
 
-        fnJustifyButton( "JustifyFaceLeft", tr( "L" ), tr( "Justify left" ), 1, 0, TextureJustify::Left );
-        fnJustifyButton( "JustifyFaceRight", tr( "R" ), tr( "Justify right" ), 1, 1, TextureJustify::Right );
-        fnJustifyButton( "JustifyFaceTop", tr( "T" ), tr( "Justify top" ), 2, 0, TextureJustify::Top );
-        fnJustifyButton( "JustifyFaceBottom", tr( "B" ), tr( "Justify bottom" ), 2, 1, TextureJustify::Bottom );
-        fnJustifyButton( "JustifyFaceCenter", tr( "C" ), tr( "Center texture" ), 2, 2, TextureJustify::Center );
+        fnJustifyButton( "JustifyFaceLeft", tr( "L" ), tr( "Justify left" ), 2, 0, TextureJustify::Left );
+        fnJustifyButton( "JustifyFaceRight", tr( "R" ), tr( "Justify right" ), 2, 2, TextureJustify::Right );
+        fnJustifyButton( "JustifyFaceTop", tr( "T" ), tr( "Justify top" ), 1, 1, TextureJustify::Top );
+        fnJustifyButton( "JustifyFaceBottom", tr( "B" ), tr( "Justify bottom" ), 3, 1, TextureJustify::Bottom );
+        fnJustifyButton( "JustifyFaceCenter", tr( "C" ), tr( "Center texture" ), 2, 1, TextureJustify::Center );
 
         auto pFit = new QPushButton( tr( "Fit" ), m_pJustificationControls );
         pFit->setObjectName( "FitFaceTexture" );
         pFit->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Fixed );
         pFit->setMinimumWidth( pFit->fontMetrics().horizontalAdvance( pFit->text() ) + 10 );
-        pJustify->addWidget( pFit, 1, 2 );
+        pJustify->addWidget( pFit, 1, 0 );
         connect( pFit, &QPushButton::clicked, this, [this]
                  {
                      emit adjustRequested( FaceAdjustment::Fit );
@@ -349,13 +348,44 @@ namespace pble
         pAlign->addWidget( m_pTogether, 2, 0, 1, 2 );
         pAlignmentRow->addWidget( m_pAlignmentControls, 1 );
 
+        auto pRotate = new QHBoxLayout;
+        pRotate->addWidget( new QLabel( tr( "Rotate:" ), this ) );
+        pLayout->insertLayout( 2, pRotate );
+
+        for ( int iDegrees : { 0, 45, 60, 90 } )
+        {
+            auto pButton = new QPushButton( iDegrees ? QString::number( iDegrees ) : tr( "Reset" ), this );
+            pButton->setObjectName( QString( "FaceRotate%1" ).arg( iDegrees ) );
+            pButton->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Fixed );
+
+            if ( iDegrees )
+            {
+                pButton->setToolTip( tr( "Rotate by %1 degrees. Hold Shift to reverse." ).arg( iDegrees ) );
+                pRotate->addWidget( pButton, 1 );
+            }
+            else
+                pProjection->addWidget( pButton, 2, 3 );
+
+            connect( pButton, &QPushButton::clicked, this, [this, iDegrees]
+                     {
+                         FaceValues Edit;
+                         Edit.Rotation = QApplication::keyboardModifiers().testFlag( Qt::ShiftModifier ) ? -iDegrees : iDegrees;
+                         Edit.bRelativeRotation = iDegrees != 0;
+                         emit projectionEdited( Edit, false );
+                     } );
+        }
+
+        auto pRule = new QFrame;
+        pRule->setFrameShape( QFrame::HLine );
+        pLayout->addWidget( pRule );
+
         auto pGroupHeading = new QHBoxLayout;
         auto pGroupLabel = new QLabel( tr( "Texture group:" ), this );
         pGroupHeading->addWidget( pGroupLabel );
 
         m_pDimensions = new QLabel( this );
         m_pDimensions->setObjectName( "FaceTextureDimensions" );
-        pGroupHeading->addWidget( m_pDimensions );
+        m_pDimensions->setAlignment( Qt::AlignCenter );
         pGroupHeading->addStretch();
         pLayout->addLayout( pGroupHeading );
 
@@ -397,7 +427,10 @@ namespace pble
         m_pHide = new QPushButton( tr( "Hide mask" ), this );
         m_pHide->setCheckable( true );
         m_pHide->setObjectName( "HideFaceHighlight" );
-        pPainting->addWidget( m_pHide, 0, 0 );
+        pPainting->addWidget( m_pPreview, 0, 0, 6, 1 );
+        pPainting->setRowStretch( 3, 1 );
+        pPainting->addWidget( m_pDimensions, 4, 1 );
+        pPainting->addWidget( m_pHide, 5, 1 );
         connect( m_pHide, &QPushButton::toggled, this, [this]( bool bHide )
                  {
                      emit highlightChanged( !bHide );
@@ -405,7 +438,7 @@ namespace pble
 
         auto pApply = new QPushButton( tr( "Apply" ), this );
         pApply->setObjectName( "ApplyFaceValues" );
-        pPainting->addWidget( pApply, 0, 1 );
+        pPainting->addWidget( pApply, 2, 1 );
         connect( pApply, &QPushButton::clicked, this, [this]
                  {
                      emit adjustRequested( FaceAdjustment::Values );
@@ -413,12 +446,12 @@ namespace pble
 
         auto pBrowse = new QPushButton( tr( "Browse..." ), this );
         pBrowse->setObjectName( "FaceBrowseTextures" );
-        pPainting->addWidget( pBrowse, 1, 1 );
+        pPainting->addWidget( pBrowse, 0, 1 );
         connect( pBrowse, &QPushButton::clicked, this, &FaceInspector::browseTexturesRequested );
 
         auto pReplace = new QPushButton( tr( "Replace..." ), this );
         pReplace->setObjectName( "FaceReplaceTextures" );
-        pPainting->addWidget( pReplace, 1, 0 );
+        pPainting->addWidget( pReplace, 1, 1 );
         connect( pReplace, &QPushButton::clicked, this, &FaceInspector::replaceTexturesRequested );
 
         m_pMode = new QPushButton( this );
@@ -505,7 +538,8 @@ namespace pble
                                   : Sheet.bLifted ? tr( "Lifted face" )
                                                   : tr( "No faces selected" ) );
         m_pJustificationControls->setEnabled( Sheet.iSelected != 0 );
-        m_pAlignmentControls->setEnabled( Sheet.iSelected != 0 );
+        m_pWorld->setEnabled( Sheet.iSelected != 0 );
+        m_pFace->setEnabled( Sheet.iSelected != 0 );
         m_pTogether->setEnabled( Sheet.iSelected != 0 );
         m_pShiftU->Synchronize( Sheet.Values.OffsetU, bResetValues, Sheet.iSelected != 0 );
         m_pShiftV->Synchronize( Sheet.Values.OffsetV, bResetValues, Sheet.iSelected != 0 );

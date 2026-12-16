@@ -46,6 +46,7 @@ namespace pble
         std::optional<double> ScaleV;
         std::optional<double> Rotation;
         std::array<std::optional<double>, 6> Axes{};
+        bool bRelativeRotation{};
     };
 
     struct FaceSheet_t

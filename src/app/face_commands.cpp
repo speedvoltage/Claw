@@ -291,8 +291,13 @@ namespace pble
                              return;
 
                          const auto &Face = pBrush->Faces()[ID.iFace];
-                         const auto *pRotationSource = Values.Rotation ? &RotationSources.try_emplace( ID, Face.Texture ).first->second : nullptr;
-                         auto Projected = WithValues( Face, Values, pRotationSource );
+                         auto Edit = Values;
+
+                         if ( Edit.bRelativeRotation && Edit.Rotation )
+                             *Edit.Rotation += Face.Texture.dblRotation;
+
+                         const auto *pRotationSource = Edit.Rotation ? &RotationSources.try_emplace( ID, Face.Texture ).first->second : nullptr;
+                         auto Projected = WithValues( Face, Edit, pRotationSource );
 
                          if ( !Projected )
                              return;

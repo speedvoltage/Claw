@@ -1885,16 +1885,14 @@ namespace pble
         m_pTexturePreview->setObjectName( "CurrentTexturePreview" );
         m_pTexturePreview->setAlignment( Qt::AlignCenter );
         m_pTexturePreview->setFrameStyle( QFrame::StyledPanel | QFrame::Sunken );
-        m_pTexturePreview->setFixedSize( 72, 76 );
+        m_pTexturePreview->setFixedSize( 138, 132 );
 
-        auto pPreviewRow = new QHBoxLayout;
-        pPreviewRow->addWidget( m_pTexturePreview, 1 );
+        pTextureForm->addWidget( m_pTexturePreview, 0, Qt::AlignCenter );
 
-        auto pTextureButtons = new QVBoxLayout;
+        auto pTextureButtons = new QHBoxLayout;
         m_pTextureDimensions = new QLabel;
         m_pTextureDimensions->setObjectName( "TextureBarDimensions" );
-        pTextureButtons->addWidget( m_pTextureDimensions );
-        pTextureButtons->addStretch();
+        pTextureForm->addWidget( m_pTextureDimensions, 0, Qt::AlignCenter );
 
         auto pBrowseTextures = new QAction( tr( "Texture Library..." ), m_pTextureDock );
         m_MapActions.push_back( pBrowseTextures );
@@ -1908,8 +1906,7 @@ namespace pble
         pBrowseButton->setObjectName( "TextureBarBrowse" );
         pTextureButtons->addWidget( pBrowseButton );
         pTextureButtons->addWidget( fnCommandButton( m_pReplaceTexturesAction, "Replace..." ) );
-        pPreviewRow->addLayout( pTextureButtons );
-        pTextureForm->addLayout( pPreviewRow );
+        pTextureForm->addLayout( pTextureButtons );
         pTextureForm->addStretch();
         connect( m_pTextures, &QComboBox::currentTextChanged, this, [this]( const QString &strName )
                  {
