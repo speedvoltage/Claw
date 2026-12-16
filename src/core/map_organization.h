@@ -24,6 +24,7 @@ namespace pble
 
     std::optional<ObjectID_t> ContainingGroup( const CDocument &Document, MapMemberID Member,
                                                GroupFocus Focus = GroupFocus::WholeGroup );
+    std::map<MapMemberID, std::vector<MapMemberID>> SelectionUnits( const CDocument &Document, std::span<const MapMemberID> Members, GroupFocus Focus );
     std::vector<MapMemberID> OrdinaryGroupMembers( const CDocument &Document, MapMemberID Member );
     std::optional<EditResult> GetGroupMembers( CDocument &Document, DocumentVersion_t Version,
                                                std::span<const MapMemberID> SelectionValue, GroupFocus Focus );

@@ -2620,6 +2620,8 @@ namespace pble
         m_pCut->setEnabled( bSelected || bPointSelected );
         m_pRemove->setEnabled( bSelected || bPointSelected );
         m_pSnapToGrid->setEnabled( !bVertexTool && ( bSelected || !M.PointSelection.empty() ) );
+        const bool bSelect = M.Tool == ViewTool::Selection && !M.Editing.PointerDown() && !M.Editing.HasDraft();
+        m_pSnapIndividually->setEnabled( bSelect && M.Editing.HasObjectSelection() );
         m_pTransform->setEnabled( bSelected || !M.PointSelection.empty() );
         m_pCenter->setEnabled( bSelected || bPointSelected );
         m_pClearSelection->setEnabled( M.Tool == ViewTool::Face ? !M.SelectedFaces.empty() : bSelected || M.SelectedEntity.has_value() );

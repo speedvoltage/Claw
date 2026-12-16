@@ -1,6 +1,8 @@
 #include "main_window.h"
 
 #include "core/map_organization.h"
+#include "core/entity_editing.h"
+#include "map_views.h"
 #include "map_window.h"
 #include "visgroup_dialog.h"
 
@@ -21,6 +23,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 
 namespace pble
 {
@@ -308,6 +311,109 @@ namespace pble
                  } );
 
         Dialog.exec();
+    }
+
+    void CMainWindow::SnapIndividually( CMapWindow &Window )
+    {
+        auto &Map = *Window.Map();
+        const int nStep = Window.Views()->ActiveState().nGridSize;
+        const auto Focus = Map.Editing.GetSelectionLevel() == SelectionLevel::Groups ? GroupFocus::WholeGroup : GroupFocus::Individual;
+        const auto Units = SelectionUnits( Map.Document, MapSelection( Map ), Focus );
+        auto Edit = Map.Document.BeginEdit();
+        std::map<ObjectID_t, BrushTransform_t> BrushTransforms;
+        std::map<EntityId, MapEntity_t> Entities;
+        bool bMoved = false;
+
+        for ( const auto &[Root, Members] : Units )
+        {
+            // Peter: Only move a unit when every member is selected and visible.
+            std::optional<Vec3> Anchor;
+
+            for ( const auto Member : Members )
+            {
+                Vec3 vecMinimum;
+
+                if ( const auto pID = std::get_if<ObjectID_t>( &Member ) )
+                {
+                    if ( Map.Hidden.contains( *pID ) || !Map.Editing.GetSelection().contains( *pID ) )
+                    {
+                        Anchor.reset();
+                        break;
+                    }
+
+                    vecMinimum = Map.Document.FindBrush( *pID )->Bounds().vecMins;
+                }
+                else
+                {
+                    const auto ID = std::get<EntityId>( Member );
+
+                    if ( Map.HiddenPoints.contains( ID ) || !Map.PointSelection.contains( ID ) || !Map.Annotations.ShowsPoint( *Map.Document.FindEntity( ID ) ) )
+                    {
+                        Anchor.reset();
+                        break;
+                    }
+
+                    const auto Origin = EntityOrigin( *Map.Document.FindEntity( ID ) );
+
+                    if ( !Origin )
+                        return;
+
+                    vecMinimum = *Origin;
+                }
+
+                if ( !Anchor )
+                    Anchor = vecMinimum;
+                else
+                    for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+                        ( *Anchor ).*pAxis = std::min( ( *Anchor ).*pAxis, vecMinimum.*pAxis );
+            }
+
+            if ( !Anchor )
+                continue;
+
+            Vec3 vecDelta;
+
+            for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+            {
+                const double dblValue = ( *Anchor ).*pAxis;
+                vecDelta.*pAxis = std::round( dblValue / nStep ) * nStep - dblValue;
+            }
+
+            if ( vecDelta == Vec3{} )
+                continue;
+
+            const auto Transform = BrushTransform_t::Translation( vecDelta );
+
+            for ( const auto Member : Members )
+            {
+                if ( const auto pID = std::get_if<ObjectID_t>( &Member ) )
+                {
+                    auto Brush = Map.Document.FindBrush( *pID )->Transformed( Transform, m_Options.Views.bTextureLock );
+
+                    if ( !Brush )
+                        return;
+
+                    Edit.Replace( *pID, std::move( *Brush ) );
+
+                    if ( Map.Document.OwnerOf( *pID ) )
+                        BrushTransforms.emplace( *pID, Transform );
+                }
+                else
+                {
+                    const auto ID = std::get<EntityId>( Member );
+                    auto &Entity = Entities.emplace( ID, *Map.Document.FindEntity( ID ) ).first->second;
+
+                    if ( !SetEntityOrigin( Entity, *EntityOrigin( Entity ) + vecDelta ) )
+                        return;
+                }
+            }
+
+            bMoved = true;
+        }
+
+        if ( bMoved && StageEntityTransforms( Map.Document, Edit, BrushTransforms, std::move( Entities ) ) )
+            if ( const auto Result = Map.Document.Commit( Edit ) )
+                RefreshDocument( Map.Document, *Result );
     }
 
     void CMainWindow::QuickHide( CMapWindow &Window, bool bUnselected )

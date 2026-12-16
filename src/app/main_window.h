@@ -112,6 +112,7 @@ namespace pble
         void InitializeBars();
         void SeparateDockTools();
         void InitializeEditCommands( QMenu *pMenu );
+        void SnapIndividually( CMapWindow &Window );
         void InitializeTransformCommands( QMenu *pMenu );
         void InitializeGeometryCommands( QMenu *pMenu, QMenu *pAdditional );
         void InitializePrimitiveControls( QFormLayout *pForm );
@@ -291,6 +292,7 @@ namespace pble
         QAction *m_pHollow{};
         QAction *m_pCreatePrefabAction{};
         QAction *m_pSnapToGrid{};
+        QAction *m_pSnapIndividually{};
         QAction *m_pMerge{};
         QAction *m_pTransform{};
         QAction *m_pDisableHistory{};

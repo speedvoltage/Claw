@@ -468,6 +468,11 @@ namespace pble
                                        Map.Editing.TransformSelection( BrushTransform_t::Translation( Vec3{ fnSnap( vecMins.dblX ), fnSnap( vecMins.dblY ), fnSnap( vecMins.dblZ ) } - vecMins ) );
                                    } );
 
+        m_pSnapIndividually = MapAction( pMenu, tr( "Snap Individually" ), {}, [this]( CMapWindow &Window )
+                                         {
+                                             SnapIndividually( Window );
+                                         } );
+
         m_pTransform = MapAction( pMenu, "Transform...", QKeySequence( "Ctrl+M" ), [this]( CMapWindow &W )
                                   {
                                       NumericTransform( W );

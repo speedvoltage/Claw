@@ -895,8 +895,7 @@ namespace pble
                 continue;
             }
 
-            if ( !Map.Annotations.bPointsVisible || Map.HiddenPoints.contains( ID ) ||
-                 ( !Map.Annotations.bPathsVisible && !PathLinkKey( *pEntity ).empty() ) )
+            if ( Map.HiddenPoints.contains( ID ) || !Map.Annotations.ShowsPoint( *pEntity ) )
                 continue;
 
             const bool bMoving = DragValue && DragValue->KindValue == MapAnnotationDrag_t::Kind::PointMove &&

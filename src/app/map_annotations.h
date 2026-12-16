@@ -1,6 +1,7 @@
 #pragma once
 
 #include "view_state.h"
+#include "core/entity_links.h"
 
 #include <QTemporaryFile>
 
@@ -43,6 +44,11 @@ namespace pble
         bool bCordonEnabled = false;
         QString strCordonMaterial = "SKY";
         std::optional<Bounds_t> Cordon;
+
+        bool ShowsPoint( const MapEntity_t &Entity ) const
+        {
+            return bPointsVisible && ( bPathsVisible || PathLinkKey( Entity ).empty() );
+        }
 
         std::optional<Bounds_t> ActiveCordon() const
         {

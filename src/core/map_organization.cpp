@@ -135,6 +135,23 @@ namespace pble
             return ResultValue;
         }
 
+        MapMemberID SelectionRoot( const Locations &LocationsValue, MapMemberID Member, GroupFocus Focus )
+        {
+            if ( const auto Owner = LocationsValue.at( Member ).Owner )
+                Member = *Owner;
+
+            if ( Focus == GroupFocus::WholeGroup )
+            {
+                const auto &Location = LocationsValue.at( Member );
+                const auto Group = Location.KindValue == Kind::Group ? std::optional{ std::get<ObjectID_t>( Member ) } : Location.Parent;
+
+                if ( const auto Root = Outermost( LocationsValue, Group ) )
+                    return *Root;
+            }
+
+            return Member;
+        }
+
         std::optional<Selection> OrdinaryUnits( const CDocument &Document, const Locations &LocationsValue,
                                                 std::span<const MapMemberID> SelectionValue, GroupFocus Focus )
         {
@@ -145,25 +162,8 @@ namespace pble
 
             Selection Units;
 
-            for ( auto Member : *Selected )
-            {
-                const auto &Initial = LocationsValue.at( Member );
-
-                if ( Initial.Owner )
-                    Member = *Initial.Owner;
-
-                if ( Focus == GroupFocus::WholeGroup )
-                {
-                    const auto &Location = LocationsValue.at( Member );
-                    const auto Group = Location.KindValue == Kind::Group ? std::optional{ std::get<ObjectID_t>( Member ) }
-                                                                         : Location.Parent;
-
-                    if ( const auto Root = Outermost( LocationsValue, Group ) )
-                        Member = *Root;
-                }
-
-                Units.insert( Member );
-            }
+            for ( const auto Member : *Selected )
+                Units.insert( SelectionRoot( LocationsValue, Member, Focus ) );
 
             Selection ResultValue;
 
@@ -612,6 +612,31 @@ namespace pble
             return {};
 
         return Focus == GroupFocus::WholeGroup ? Outermost( LocationsValue, pLocation->Parent ) : pLocation->Parent;
+    }
+
+    std::map<MapMemberID, std::vector<MapMemberID>> SelectionUnits( const CDocument &Document, std::span<const MapMemberID> Members, GroupFocus Focus )
+    {
+        const auto LocationsValue = Inspect( Document );
+        const auto Units = OrdinaryUnits( Document, LocationsValue, Members, Focus );
+
+        if ( !Units )
+            return {};
+
+        std::map<MapMemberID, std::vector<MapMemberID>> Result;
+        const auto Leaves = CollectLeaves( Document, LocationsValue, []( const Location_t & )
+                                           {
+                                               return true;
+                                           } );
+
+        for ( const auto Member : Leaves )
+        {
+            const auto Root = SelectionRoot( LocationsValue, Member, Focus );
+
+            if ( Units->contains( Root ) )
+                Result[Root].push_back( Member );
+        }
+
+        return Result;
     }
 
     std::vector<MapMemberID> OrdinaryGroupMembers( const CDocument &Document, MapMemberID Member )
