@@ -61,6 +61,7 @@
 #include <QScrollBar>
 #include <QToolBar>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 #include <QWindow>
 
@@ -633,6 +634,11 @@ namespace pble
                      {
                          if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map().get() == pOwner && !pOwner->strSelectedPrefab.isEmpty() )
                              PlacePrefab( *pActive, true, pOwner->strSelectedPrefab );
+                     } );
+            connect( &pMap->Editing, &BrushEditing::polygonNotice, this, [this]( const QString &strMessage )
+                     {
+                         LogMessage( strMessage, QtWarningMsg );
+                         QToolTip::showText( QCursor::pos(), strMessage, this );
                      } );
             connect( &pMap->Editing, &BrushEditing::confirmVertexMerge, this, [this]( bool &bAccepted )
                      {

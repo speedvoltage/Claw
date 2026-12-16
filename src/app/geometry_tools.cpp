@@ -106,6 +106,9 @@ namespace pble
         if ( m_BlockShape == Shape )
             return;
 
+        if ( ( Shape == BlockShape::Polygon || m_BlockShape == BlockShape::Polygon ) && HasDraft() )
+            Cancel();
+
         m_BlockShape = Shape;
 
         if ( Shape == BlockShape::Rock && m_nPrimitiveSides < 4 )
@@ -203,18 +206,24 @@ namespace pble
         emit changed();
     }
 
-    std::optional<std::vector<CBrush>> BrushEditing::PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges ) const
+    std::optional<std::vector<CBrush>> BrushEditing::PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges, PolygonFit *pFit ) const
     {
-        const auto ProjectionValue = m_bReorientPrimitives ? m_PrimitiveProjection : Projection::Top;
+        const auto ProjectionValue = m_bReorientPrimitives || m_BlockShape == BlockShape::Polygon ? m_PrimitiveProjection : Projection::Top;
         const auto &Bounds = m_Overlay.GridBounds ? *m_Overlay.GridBounds : *m_Overlay.Bounds;
         const auto AxisValue = ProjectionValue == Projection::Front ? BuildAxis::X : ProjectionValue == Projection::Side ? BuildAxis::Y
                                                                                                                          : BuildAxis::Z;
         std::vector<CBrush> ResultValue;
 
-        if ( m_BlockShape == BlockShape::Arch || m_BlockShape == BlockShape::Torus )
+        if ( m_BlockShape == BlockShape::Arch || m_BlockShape == BlockShape::Torus || m_BlockShape == BlockShape::Polygon )
         {
-            auto Parts = m_BlockShape == BlockShape::Arch ? MakeArch( Bounds, AxisValue, m_ArchParameters, m_strCurrentTexture )
-                                                          : MakeTorus( Bounds, AxisValue, m_TorusParameters, m_strCurrentTexture, pSurfaceEdges );
+            std::optional<std::vector<CBrush>> Parts;
+
+            if ( m_BlockShape == BlockShape::Polygon )
+                Parts = MakePolygon( Bounds, AxisValue, m_PolygonNodes, m_strCurrentTexture, pFit );
+            else if ( m_BlockShape == BlockShape::Arch )
+                Parts = MakeArch( Bounds, AxisValue, m_ArchParameters, m_strCurrentTexture );
+            else
+                Parts = MakeTorus( Bounds, AxisValue, m_TorusParameters, m_strCurrentTexture, pSurfaceEdges );
 
             if ( !Parts )
                 return {};
@@ -294,6 +303,8 @@ namespace pble
 
     void BrushEditing::ResetGeometryDraft( bool bKeepVertexScale )
     {
+        m_PolygonNodes.clear();
+        m_PolygonCursor.reset();
         m_VertexContextFace.reset();
         m_VertexAnchor.reset();
         m_ClipDraft.reset();
@@ -356,6 +367,17 @@ namespace pble
 
     QString BrushEditing::GeometryStatus() const
     {
+        if ( m_Tool == ViewTool::Block && m_BlockShape == BlockShape::Polygon && !m_bPickingWorkplane )
+        {
+            if ( !m_strGeometryDetail.isEmpty() )
+                return m_strGeometryDetail;
+
+            if ( m_Overlay.Bounds && m_Overlay.KindValue == OverlayKind::Block )
+                return tr( "Polygon - resize in any 2D view. Enter creates the solid. Backspace reopens the outline." );
+
+            return tr( "Polygon - click at least three corners. Click the first point or double-click to close. Backspace removes a point. Enter builds." );
+        }
+
         if ( m_bPickingWorkplane )
             return tr( "Click a face in the 3D camera to align the 2D views. Escape cancels." );
 
@@ -1630,7 +1652,7 @@ namespace pble
         const bool bEditingVertices = m_Tool == ViewTool::Vertex && !m_Selection.empty();
         const auto PivotPoint = m_Tool == ViewTool::Selection && m_bPivotEditing ? Pivot() : std::nullopt;
 
-        if ( !bPrimitive && !bClipping && !bEditingVertices && !PivotPoint )
+        if ( !bPrimitive && !DrawingPolygon() && !bClipping && !bEditingVertices && !PivotPoint )
             return;
 
         auto pOverlay = std::make_shared<GeometryOverlay_t>();
@@ -1647,12 +1669,38 @@ namespace pble
             }
         }
 
+        if ( DrawingPolygon() )
+        {
+            const auto fnWorld = [this]( Vec3 vecPoint )
+            {
+                return m_Overlay.DraftFrame ? m_Overlay.DraftFrame->Apply( vecPoint ) : vecPoint;
+            };
+
+            for ( std::size_t i = 0; i < m_PolygonNodes.size(); ++i )
+            {
+                const auto vecPoint = fnWorld( m_PolygonNodes[i] );
+                pOverlay->Handles.push_back( { vecPoint, i ? CLIP_ENDPOINT : RETAINED } );
+
+                if ( i )
+                    pOverlay->Lines.push_back( { fnWorld( m_PolygonNodes[i - 1] ), vecPoint, OUTLINE } );
+            }
+
+            if ( m_PolygonCursor )
+                pOverlay->Lines.push_back( { fnWorld( m_PolygonNodes.back() ), fnWorld( *m_PolygonCursor ), CLIP_ENDPOINT } );
+        }
+
         if ( bPrimitive )
         {
             PrimitiveEdges Surface;
+            PolygonFit Fit = PolygonFit::Outline;
 
-            if ( const auto Brushes = PrimitiveBrushes( &Surface ) )
+            if ( const auto Brushes = PrimitiveBrushes( &Surface, &Fit ) )
             {
+                if ( Fit == PolygonFit::ConvexHull )
+                    m_strGeometryDetail = tr( "Polygon - using the convex hull of the outer corners." );
+                else if ( Fit == PolygonFit::Box )
+                    m_strGeometryDetail = tr( "Polygon - the outline could not form a solid. Using a block fitted to its bounds." );
+
                 if ( Surface.empty() )
                 {
                     for ( const auto &Brush : *Brushes )
@@ -1666,9 +1714,14 @@ namespace pble
             }
             else
             {
-                m_strGeometryDetail = m_BlockShape == BlockShape::Sphere && m_SphereDetail == SphereDetail::FaceCount
-                                          ? tr( "Increase the sphere dimensions or reduce the face count to fit whole Hammer units." )
-                                          : tr( "The draft cannot form a solid with these dimensions and settings" );
+                if ( m_BlockShape == BlockShape::Polygon )
+                    m_strGeometryDetail = tr( "Polygon - cannot build a solid at this size. Resize it or press Backspace to edit the corners." );
+                else if ( m_BlockShape == BlockShape::Rock )
+                    m_strGeometryDetail = tr( "Increase the rock dimensions or reduce the face count." );
+                else
+                    m_strGeometryDetail = m_BlockShape == BlockShape::Sphere && m_SphereDetail == SphereDetail::FaceCount
+                                              ? tr( "Increase the sphere dimensions or reduce the face count to fit whole Hammer units." )
+                                              : tr( "The draft cannot form a solid with these dimensions and settings" );
             }
         }
 

@@ -2901,7 +2901,7 @@ namespace pble
             std::vector<Vertex_t> EditLines;
             std::vector<Vertex_t> HandleVertices;
             EditingGeometry( m_Document, m_State, size(), devicePixelRatioF(), EditLines, HandleVertices );
-            GeometryToolOverlay( m_State.pGeometryOverlay.get(), bCamera, EditLines, HandleVertices,
+            GeometryToolOverlay( m_State.pGeometryOverlay.get(), bCamera && m_State.Tool != ViewTool::Block, EditLines, HandleVertices,
                                  m_State.Tool == ViewTool::Vertex ? devicePixelRatioF() : 0 );
 
             if ( Res.pTerrainGrid != m_State.pTerrainGrid )

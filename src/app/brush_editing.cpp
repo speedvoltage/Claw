@@ -800,7 +800,7 @@ namespace pble
         {
             Deactivate();
 
-            if ( m_Overlay.KindValue == OverlayKind::Block )
+            if ( m_Overlay.KindValue == OverlayKind::Block && m_PolygonNodes.empty() )
                 m_SuspendedBlock = m_Overlay;
         }
 
@@ -1158,6 +1158,202 @@ namespace pble
         return View.EditHandleAt( Pixel, Size ) || ( GroupBoundsHavePriority() && InsideSelectionBounds( View, Size, Pixel ) );
     }
 
+    Bounds_t BrushEditing::BlockDepth( const ViewState_t &View, Vec3 vecPress, Qt::KeyboardModifiers Modifiers )
+    {
+        RefreshBlockReference();
+        const auto Reference = BlockReferenceGridBounds( View );
+        const auto pDepth = Axes( View.ProjectionValue ).pDepth;
+        const double dblBase = Reference ? Reference->vecMins.*pDepth : Aligned( View.GridCoordinates( vecPress ).*pDepth, View, Modifiers );
+        Bounds_t Bounds{};
+        Bounds.vecMins.*pDepth = dblBase;
+        Bounds.vecMaxs.*pDepth = Reference && Reference->vecMaxs.*pDepth > dblBase ? Reference->vecMaxs.*pDepth : dblBase + 64;
+
+        return Bounds;
+    }
+
+    bool BrushEditing::DrawingPolygon() const
+    {
+        return !m_PolygonNodes.empty() && !m_Overlay.Bounds;
+    }
+
+    void BrushEditing::PlacePolygonNode( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bPreview )
+    {
+        const bool bFirst = m_PolygonNodes.empty();
+        const bool bCamera = View.ProjectionValue == Projection::Camera;
+        ViewState_t Plane;
+        Plane.ProjectionValue = bFirst ? ( bCamera ? Projection::Top : View.ProjectionValue ) : m_PrimitiveProjection;
+        Plane.OrthoWorkplane = bFirst ? View.OrthoWorkplane : m_Overlay.DraftFrame;
+        const auto Frame = Axes( Plane.ProjectionValue );
+        double dblDepth = 0;
+        double dblTop = 64;
+
+        if ( bFirst && bCamera )
+        {
+            if ( m_Workplane )
+                Plane.OrthoWorkplane = m_Workplane->Basis;
+            else if ( const auto Hit = View.PickFace( m_Document, Pixel, Size ) )
+            {
+                const auto Surface = SurfaceWorkplane_t::FromFace( m_Document, *Hit );
+
+                if ( !Surface )
+                {
+                    emit polygonNotice( tr( "Polygon - choose another face or start in a 2D view." ) );
+
+                    return;
+                }
+
+                Plane.OrthoWorkplane = Surface->Basis;
+            }
+        }
+        else if ( bFirst )
+        {
+            const auto Bounds = BlockDepth( View, PointAt( View, Size, Pixel ), Modifiers );
+            dblDepth = Bounds.vecMins.*Frame.pDepth;
+            dblTop = Bounds.vecMaxs.*Frame.pDepth;
+        }
+        else
+        {
+            dblDepth = m_PolygonNodes.front().*Frame.pDepth;
+        }
+
+        Vec3 vecBase{};
+        vecBase.*Frame.pDepth = dblDepth;
+        Vec3 vecNormal{};
+        vecNormal.*Frame.pDepth = 1;
+        vecNormal = Plane.GridPosition( vecNormal ) - Plane.GridPosition( {} );
+        const Plane_t Footprint{ vecNormal, Dot( vecNormal, Plane.GridPosition( vecBase ) ) };
+        const auto Hit = View.IntersectPlane( Pixel, Size, Footprint );
+
+        if ( !Hit )
+        {
+            if ( !bPreview )
+                emit polygonNotice( tr( "Polygon - the cursor misses the drawing plane. Change the camera angle or use a 2D view facing the plane." ) );
+
+            return;
+        }
+
+        const std::optional<Vec3> Target;
+        auto vecPoint = Plane.GridCoordinates( Target.value_or( *Hit ) );
+        vecPoint.*Frame.pDepth = dblDepth;
+
+        if ( !Target )
+            for ( auto pAxis : { Frame.pRight, Frame.pUp } )
+                vecPoint.*pAxis = Aligned( vecPoint.*pAxis, View, Modifiers );
+
+        if ( m_PolygonNodes.size() >= 3 )
+        {
+            const auto Start = View.HandleScreenPosition( Plane.GridPosition( m_PolygonNodes.front() ), Size );
+
+            if ( Start && ( *Start - Pixel ).manhattanLength() <= 7 )
+                vecPoint = m_PolygonNodes.front();
+        }
+
+        if ( bPreview )
+        {
+            if ( m_PolygonCursor != vecPoint )
+            {
+                m_PolygonCursor = vecPoint;
+                emit changed();
+            }
+
+            return;
+        }
+
+        if ( bFirst )
+        {
+            m_Overlay = {};
+            m_Overlay.KindValue = OverlayKind::Block;
+            m_Overlay.DraftFrame = Plane.OrthoWorkplane;
+            m_PrimitiveProjection = Plane.ProjectionValue;
+            m_dblPolygonTop = dblTop;
+        }
+        else if ( vecPoint == m_PolygonNodes.front() )
+        {
+            ClosePolygon( View );
+
+            return;
+        }
+
+        if ( m_PolygonNodes.size() >= CBrush::MAX_FACES - 2 )
+        {
+            emit polygonNotice( tr( "Polygon - corner limit reached. Press Enter to build or Backspace to remove a corner." ) );
+
+            return;
+        }
+
+        if ( std::find( m_PolygonNodes.begin(), m_PolygonNodes.end(), vecPoint ) != m_PolygonNodes.end() )
+        {
+            emit polygonNotice( tr( "Polygon - that corner already exists. Choose a different point or hold Alt to bypass snapping." ) );
+
+            return;
+        }
+
+        m_PolygonNodes.push_back( vecPoint );
+        m_PolygonCursor.reset();
+        emit changed();
+    }
+
+    bool BrushEditing::ClosePolygon( const ViewState_t &View )
+    {
+        if ( !DrawingPolygon() )
+            return false;
+
+        if ( m_PolygonNodes.size() < 3 )
+        {
+            emit polygonNotice( tr( "Polygon - click at least three different corners, then press Enter." ) );
+
+            return false;
+        }
+
+        std::optional<Bounds_t> Bounds;
+
+        for ( auto vecPoint : m_PolygonNodes )
+            Include( Bounds, vecPoint );
+
+        const auto Frame = Axes( m_PrimitiveProjection );
+        Bounds->vecMaxs.*Frame.pDepth = m_dblPolygonTop;
+
+        for ( auto pAxis : { Frame.pRight, Frame.pUp } )
+            if ( Bounds->vecMins.*pAxis == Bounds->vecMaxs.*pAxis )
+                Bounds->vecMaxs.*pAxis += View.SnapStep();
+
+        ViewState_t Plane;
+        Plane.OrthoWorkplane = m_Overlay.DraftFrame;
+        m_Overlay.Bounds = Plane.WorldBounds( *Bounds );
+
+        if ( m_Overlay.DraftFrame )
+            m_Overlay.GridBounds = Bounds;
+
+        m_PolygonCursor.reset();
+        emit changed();
+
+        if ( !m_strGeometryDetail.isEmpty() )
+            emit polygonNotice( m_strGeometryDetail );
+
+        return true;
+    }
+
+    void BrushEditing::RemovePolygonNode()
+    {
+        if ( m_PolygonNodes.empty() || PointerDown() )
+            return;
+
+        if ( DrawingPolygon() )
+            m_PolygonNodes.pop_back();
+
+        if ( m_PolygonNodes.empty() )
+        {
+            Cancel();
+
+            return;
+        }
+
+        m_Overlay.Bounds.reset();
+        m_Overlay.GridBounds.reset();
+        m_PolygonCursor.reset();
+        emit changed();
+    }
+
     bool BrushEditing::Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
     {
         const bool bCamera = View.ProjectionValue == Projection::Camera;
@@ -1170,6 +1366,13 @@ namespace pble
 
         if ( Tool != ViewTool::Selection && Tool != ViewTool::Block && Tool != ViewTool::Vertex )
             return false;
+
+        if ( Tool == ViewTool::Block && m_BlockShape == BlockShape::Polygon && ( m_PolygonNodes.empty() || DrawingPolygon() ) )
+        {
+            PlacePolygonNode( View, Size, Pixel, Modifiers, false );
+
+            return true;
+        }
 
         if ( Tool == ViewTool::Block && bCamera )
             return false;
@@ -1308,14 +1511,10 @@ namespace pble
         if ( Gesture.Target == OverlayKind::Block && Gesture.ActionValue == Action::Draw )
         {
             Gesture.ResizeCursor = Qt::SizeFDiagCursor;
-            RefreshBlockReference();
-            const auto Reference = BlockReferenceGridBounds( View );
-            const auto dblBase = Reference ? Reference->vecMins.*Frame.pDepth
-                                           : Aligned( View.GridCoordinates( Gesture.vecPressWorld ).*Frame.pDepth, View, Modifiers );
-            Gesture.Bounds.vecMins.*Frame.pDepth = dblBase;
-            Gesture.Bounds.vecMaxs.*Frame.pDepth = Reference && Reference->vecMaxs.*Frame.pDepth > dblBase
-                                                       ? Reference->vecMaxs.*Frame.pDepth
-                                                       : dblBase + 64;
+            if ( m_BlockShape == BlockShape::Polygon )
+                return false;
+
+            Gesture.Bounds = BlockDepth( View, Gesture.vecPressWorld, Modifiers );
         }
 
         if ( Gesture.Target == OverlayKind::Marquee )
@@ -1339,6 +1538,13 @@ namespace pble
         if ( m_ClipDrag || m_VertexDrag )
         {
             GeometryMove( View, Size, Pixel, Modifiers );
+
+            return;
+        }
+
+        if ( DrawingPolygon() )
+        {
+            PlacePolygonNode( View, Size, Pixel, Modifiers, true );
 
             return;
         }
@@ -1594,6 +1800,9 @@ namespace pble
 
     bool BrushEditing::AcceptDraft( const ViewState_t &View, bool bContained )
     {
+        if ( DrawingPolygon() && !ClosePolygon( View ) )
+            return false;
+
         if ( !CheckVertexScaleVersion() || !HasDraft() || !m_Overlay.Bounds || m_Gesture )
             return false;
 
@@ -1611,7 +1820,12 @@ namespace pble
             auto Brushes = PrimitiveBrushes();
 
             if ( !Brushes )
+            {
+                if ( m_BlockShape == BlockShape::Polygon )
+                    emit polygonNotice( GeometryStatus() );
+
                 return false;
+            }
 
             auto Edit = m_Document.BeginEdit();
             const auto Batch = Brushes->size() > 1 ? std::optional<std::size_t>{ 0 } : std::nullopt;
@@ -1622,7 +1836,12 @@ namespace pble
             auto ResultValue = m_Document.Commit( Edit );
 
             if ( !ResultValue )
+            {
+                if ( m_BlockShape == BlockShape::Polygon )
+                    emit polygonNotice( tr( "Polygon - the map rejected the solid. Press Backspace to adjust the outline." ) );
+
                 return false;
+            }
 
             const bool bReset = m_bReturnToBlock && m_BlockShape != BlockShape::Block;
 

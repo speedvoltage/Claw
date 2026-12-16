@@ -18,6 +18,13 @@ namespace pble
         Spike,
         Sphere
     };
+    enum class PolygonFit
+    {
+        Outline,
+        ConvexHull,
+        Box
+    };
+
     enum class BuildAxis
     {
         X,
@@ -58,6 +65,7 @@ namespace pble
     std::optional<CBrush> MakePrimitive( Bounds_t Bounds, PrimitiveKind KindValue, std::size_t nSides, BuildAxis AxisValue,
                                          std::string_view strMaterial = {} );
     std::optional<CBrush> MakeRock( Bounds_t Bounds, std::size_t nFaces, std::uint32_t nSeed, std::string_view strMaterial = {} );
+    std::optional<std::vector<CBrush>> MakePolygon( Bounds_t Bounds, BuildAxis AxisValue, std::span<const Vec3> Nodes, std::string_view strMaterial = {}, PolygonFit *pFit = nullptr );
     std::optional<CBrush> MakeSphereWithFaceCount( Bounds_t Bounds, std::size_t nFaceCount, std::string_view strMaterial = {} );
     std::optional<std::vector<CBrush>> MakeArch( Bounds_t Bounds, BuildAxis AxisValue, const ArchParameters_t &Parameters,
                                                  std::string_view strMaterial = {} );

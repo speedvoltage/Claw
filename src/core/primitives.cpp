@@ -982,6 +982,188 @@ namespace pble
         return SectionsValue ? SurfaceEdges( *SectionsValue, Parameters ) : PrimitiveEdges{};
     }
 
+    static std::optional<std::vector<CBrush>> PolygonPrisms( const AxisFrame_t &Frame, Bounds_t Local, std::vector<Vec2_t> Points, std::string_view strMaterial )
+    {
+        const auto nCount = Points.size();
+        double dblArea = 0;
+
+        for ( std::size_t i = 0; i < nCount; ++i )
+        {
+            const auto A = Points[i];
+            const auto B = Points[( i + 1 ) % nCount];
+
+            if ( A == B || Turn( A, B, Points[( i + 2 ) % nCount] ) == 0 )
+                return {};
+
+            dblArea += Turn( Points.front(), A, B );
+
+            for ( std::size_t j = i + 2; j < nCount; ++j )
+            {
+                if ( !i && j + 1 == nCount )
+                    continue;
+
+                const auto C = Points[j];
+                const auto D = Points[( j + 1 ) % nCount];
+
+                if ( std::max( A.dblX, B.dblX ) < std::min( C.dblX, D.dblX ) || std::max( C.dblX, D.dblX ) < std::min( A.dblX, B.dblX ) ||
+                     std::max( A.dblY, B.dblY ) < std::min( C.dblY, D.dblY ) || std::max( C.dblY, D.dblY ) < std::min( A.dblY, B.dblY ) )
+                    continue;
+
+                if ( Turn( A, B, C ) * Turn( A, B, D ) <= 0 && Turn( C, D, A ) * Turn( C, D, B ) <= 0 )
+                    return {};
+            }
+        }
+
+        if ( !std::isfinite( dblArea ) || dblArea == 0 )
+            return {};
+
+        if ( dblArea < 0 )
+            std::reverse( Points.begin(), Points.end() );
+
+        std::vector<CBrush> Brushes;
+        const auto fnAdd = [&]( std::span<const Vec2_t> Corners )
+        {
+            auto Brush = Prism( Frame, Corners, Local.vecMins.dblZ, Local.vecMaxs.dblZ, strMaterial );
+
+            if ( !Brush )
+                return false;
+
+            Brushes.push_back( std::move( *Brush ) );
+
+            return true;
+        };
+
+        // Peter: Clip ears only until the remaining outline can be built as one convex solid.
+        while ( !ConvexSection( Points ) )
+        {
+            const auto nRemaining = Points.size();
+
+            for ( std::size_t i = 0; i < nRemaining; ++i )
+            {
+                const auto A = Points[( i + nRemaining - 1 ) % nRemaining];
+                const auto B = Points[i];
+                const auto C = Points[( i + 1 ) % nRemaining];
+
+                if ( Turn( A, B, C ) <= 0 )
+                    continue;
+
+                bool bBlocked = false;
+
+                for ( auto P : Points )
+                {
+                    if ( P != A && P != B && P != C && Turn( A, B, P ) >= 0 && Turn( B, C, P ) >= 0 && Turn( C, A, P ) >= 0 )
+                    {
+                        bBlocked = true;
+                        break;
+                    }
+                }
+
+                if ( bBlocked )
+                    continue;
+
+                if ( !fnAdd( std::array{ A, B, C } ) )
+                    return {};
+
+                Points.erase( Points.begin() + i );
+                break;
+            }
+
+            if ( Points.size() == nRemaining || Points.size() < 3 )
+                return {};
+        }
+
+        if ( !fnAdd( Points ) )
+            return {};
+
+        return Brushes;
+    }
+
+    std::optional<std::vector<CBrush>> MakePolygon( Bounds_t Bounds, BuildAxis AxisValue, std::span<const Vec3> Nodes, std::string_view strMaterial, PolygonFit *pFit )
+    {
+        const auto Frame = CreationFrame( AxisValue );
+
+        if ( !Frame || !ValidBounds( Bounds ) || Nodes.size() < 3 || Nodes.size() > CBrush::MAX_FACES - 2 )
+            return {};
+
+        const Bounds_t Local{ Frame->Local( Bounds.vecMins ), Frame->Local( Bounds.vecMaxs ) };
+        std::vector<Vec2_t> Points;
+        Points.reserve( Nodes.size() );
+
+        for ( auto vecNode : Nodes )
+        {
+            if ( !IsFinite( vecNode ) )
+                return {};
+
+            const auto vecLocal = Frame->Local( vecNode );
+            Points.push_back( { vecLocal.dblX, vecLocal.dblY } );
+        }
+
+        if ( Points.front() == Points.back() )
+            Points.pop_back();
+
+        // Peter: Remove only stops along an edge. A turn back over the same edge needs the hull fallback.
+        for ( std::size_t i = 0; i < Points.size() && Points.size() >= 3; )
+        {
+            const auto A = Points[( i + Points.size() - 1 ) % Points.size()];
+            const auto B = Points[i];
+            const auto C = Points[( i + 1 ) % Points.size()];
+
+            if ( Turn( A, B, C ) == 0 && B.dblX >= std::min( A.dblX, C.dblX ) && B.dblX <= std::max( A.dblX, C.dblX ) &&
+                 B.dblY >= std::min( A.dblY, C.dblY ) && B.dblY <= std::max( A.dblY, C.dblY ) )
+            {
+                Points.erase( Points.begin() + i );
+                i = 0;
+            }
+            else
+            {
+                ++i;
+            }
+        }
+
+        const auto Source = EnclosedRectangle( Points );
+        std::optional<CBrush> Solid;
+
+        if ( Points.size() >= 3 && Source.vecMins.dblX < Source.vecMaxs.dblX && Source.vecMins.dblY < Source.vecMaxs.dblY )
+        {
+            const auto Target = Footprint( Local );
+
+            for ( auto &vecPoint : Points )
+                vecPoint = Fit( vecPoint, Source, Target );
+
+            if ( auto Parts = PolygonPrisms( *Frame, Local, Points, strMaterial ) )
+            {
+                if ( pFit )
+                    *pFit = PolygonFit::Outline;
+
+                return Parts;
+            }
+
+            // Peter: Crossed edges have no unique interior. Keep the outside corners of both caps.
+            std::vector<Vec3> Vertices;
+            Vertices.reserve( Points.size() * 2 );
+
+            for ( auto vecPoint : Points )
+                for ( double dblDepth : { Local.vecMins.dblZ, Local.vecMaxs.dblZ } )
+                    Vertices.push_back( Frame->World( { vecPoint.dblX, vecPoint.dblY, dblDepth } ) );
+
+            Solid = ConvexBrushFromPoints( Vertices, strMaterial );
+        }
+
+        if ( pFit )
+            *pFit = Solid ? PolygonFit::ConvexHull : PolygonFit::Box;
+
+        if ( !Solid )
+            Solid = MakePrimitive( Bounds, PrimitiveKind::Block, 0, AxisValue, strMaterial );
+
+        if ( !Solid )
+            return {};
+
+        std::vector<CBrush> Brushes;
+        Brushes.push_back( std::move( *Solid ) );
+
+        return Brushes;
+    }
+
     std::optional<std::vector<CBrush>> MakeTorus( Bounds_t Bounds, BuildAxis AxisValue, const TorusParameters_t &P,
                                                   std::string_view strMaterial, PrimitiveEdges *pEdges )
     {

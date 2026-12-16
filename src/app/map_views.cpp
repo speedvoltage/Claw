@@ -1331,7 +1331,17 @@ namespace pble
         {
             auto &Pane = m_Panes[iLoopIndex];
             auto Overlay = m_Editing.Overlay();
-            const auto NextFrame = Pane.State.ProjectionValue != Projection::Camera && m_Editing.Workplane() ? std::optional( m_Editing.Workplane()->Basis ) : std::nullopt;
+            const bool bPolygon = Overlay.KindValue == OverlayKind::Block && m_Editing.GetBlockShape() == BlockShape::Polygon;
+            std::optional<BrushTransform_t> NextFrame;
+
+            if ( Pane.State.ProjectionValue != Projection::Camera )
+            {
+                if ( bPolygon )
+                    NextFrame = Overlay.DraftFrame;
+                else if ( m_Editing.Workplane() )
+                    NextFrame = m_Editing.Workplane()->Basis;
+            }
+
             const bool bChangedFrame = Pane.State.OrthoWorkplane != NextFrame;
 
             if ( bChangedFrame )
@@ -1341,7 +1351,7 @@ namespace pble
                     if ( !Pane.WorldGridCenter )
                         Pane.WorldGridCenter = Pane.State.vecCenter;
 
-                    const auto vecMiddle = m_Editing.Workplane()->vecCenter;
+                    const auto vecMiddle = m_Editing.Workplane() ? m_Editing.Workplane()->vecCenter : NextFrame->vecOffset;
                     Pane.State.vecCenter = { float( vecMiddle.dblX ), float( vecMiddle.dblY ), float( vecMiddle.dblZ ) };
                 }
                 else if ( Pane.WorldGridCenter )
@@ -2314,6 +2324,16 @@ namespace pble
                 return true;
             }
 
+            if ( iKey == Qt::Key_Backspace && m_Tool == ViewTool::Block && m_Editing.GetBlockShape() == BlockShape::Polygon && m_Editing.HasDraft() )
+            {
+                if ( Type == QEvent::ShortcutOverride )
+                    pEvent->accept();
+                else
+                    m_Editing.RemovePolygonNode();
+
+                return true;
+            }
+
             const bool bActiveClip = m_Tool == ViewTool::Clip && m_Editing.HasGeometryDraft();
             const bool bEscape = !bShift && iKey == Qt::Key_Escape &&
                                  ( m_Editing.HasDraft() || m_Editing.HasGeometryDraft() || m_Editing.VertexScaleActive() || m_Editing.PointerDown() );
@@ -2885,6 +2905,14 @@ namespace pble
                 return true;
             }
 
+            if ( Type == QEvent::MouseButtonDblClick && pMouse->button() == Qt::LeftButton && m_Tool == ViewTool::Block &&
+                 m_Editing.GetBlockShape() == BlockShape::Polygon )
+            {
+                m_Editing.ClosePolygon( Pane.State );
+
+                return true;
+            }
+
             bool bMissedPoint = false;
 
             if ( pMouse->button() == Qt::LeftButton && m_Tool == ViewTool::Selection && Pane.State.pPointEntities &&
@@ -2932,7 +2960,9 @@ namespace pble
             else if ( pMouse->button() == Qt::LeftButton &&
                       m_Editing.Press( m_Tool, Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() ) )
             {
-                m_iGesturePane = iIndex;
+                if ( m_Editing.PointerDown() )
+                    m_iGesturePane = iIndex;
+
                 UpdateCursor( iIndex );
 
                 if ( m_Editing.CyclingHits() )
@@ -3158,7 +3188,7 @@ namespace pble
                 emit annotationMoved( PointAt( Pane.State, *Pane.Cursor, Pane.pViewport->size(), false ),
                                       !pMouse->modifiers().testFlag( Qt::AltModifier ) );
             }
-            else if ( m_iGesturePane == iIndex && bLeft )
+            else if ( ( m_iGesturePane == iIndex && bLeft ) || m_Editing.DrawingPolygon() )
             {
                 m_Editing.Move( Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() );
             }

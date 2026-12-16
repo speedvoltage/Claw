@@ -27,7 +27,8 @@ namespace pble
         Arch,
         Torus,
         Prefab,
-        Rock
+        Rock,
+        Polygon
     };
     enum class SphereDetail
     {
@@ -180,6 +181,9 @@ namespace pble
             return m_pLastHoveredOrtho;
         }
 
+        bool DrawingPolygon() const;
+        bool ClosePolygon( const ViewState_t &View );
+        void RemovePolygonNode();
         bool Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         bool SelectionHasPriorityAt( const ViewState_t &View, QSize Size, QPointF Pixel ) const;
         void Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
@@ -322,6 +326,7 @@ namespace pble
         void committed( const EditResult &result );
         void prefabDraftRequested();
         void primitiveReset();
+        void polygonNotice( const QString &strMessage );
         void selectedPointCopies( const std::vector<EntityId> &points );
         void confirmVertexMerge( bool &accepted );
         void vertexScaleTargetChanged();
@@ -428,6 +433,8 @@ namespace pble
             bool bOriginMoved{};
         };
 
+        void PlacePolygonNode( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bPreview );
+        Bounds_t BlockDepth( const ViewState_t &View, Vec3 vecPress, Qt::KeyboardModifiers Modifiers );
         void ResetGeometryDraft( bool bKeepVertexScale = false );
         std::vector<ObjectID_t> SelectionHits( const ViewState_t &View, QSize Size, QPointF Pixel, bool bIncludeInteriors = false ) const;
         bool InsideSelectionBounds( const ViewState_t &View, QSize Size, QPointF Pixel ) const;
@@ -441,7 +448,7 @@ namespace pble
         bool PrepareGeometryTextures( std::vector<BrushGeometryReplacement_t> &Replacements ) const;
         bool ApplyGeometry( std::vector<BrushGeometryReplacement_t> Replacements, bool bSelectAdded );
         void RebuildGeometryOverlay( bool bGeometryOverlayChanged );
-        std::optional<std::vector<CBrush>> PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges = nullptr ) const;
+        std::optional<std::vector<CBrush>> PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges = nullptr, PolygonFit *pFit = nullptr ) const;
         std::optional<std::vector<BrushGeometryReplacement_t>> ClipReplacements() const;
         std::vector<std::pair<VertexHandle_t, Vec3>> VertexHandles( const std::map<ObjectID_t, CBrush> *pPreviews = nullptr ) const;
         std::set<VertexHandle_t> RemappedVertexSelection( const std::vector<BrushGeometryReplacement_t> &Replacements,
@@ -501,6 +508,9 @@ namespace pble
         BlockShape m_BlockShape = BlockShape::Block;
         std::size_t m_nPrimitiveSides = 8;
         std::uint32_t m_nRockSeed{};
+        std::vector<Vec3> m_PolygonNodes;
+        std::optional<Vec3> m_PolygonCursor;
+        double m_dblPolygonTop{};
         std::size_t m_nSphereSubdivisions = 2;
         std::optional<std::size_t> m_SphereFaceCount;
         std::size_t m_nSphereSides = 8;
