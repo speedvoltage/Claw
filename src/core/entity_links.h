@@ -23,6 +23,12 @@ namespace pble
     std::string_view PathLinkKey( const MapEntity_t &Entity );
     std::set<std::string> ReservedEntityNames( const CDocument &Document, const EntityLinkSchema &fnSchema = {} );
 
+    using ManagerKeyResolver = std::function<std::optional<std::string_view>( const MapEntity_t &, std::string_view )>;
+    std::optional<std::string_view> ManagerTargetName( const MapEntity_t &Entity, std::string_view strKey );
+    void ReserveEntityLinks( std::set<std::string> &Names, const MapEntity_t &Entity, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey );
+    std::set<std::string> ReservedLinkNames( const CDocument &Document, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey );
+    bool IsLiteralEntityName( std::string_view strName );
+
     class CEntityNameAllocator
     {
     public:

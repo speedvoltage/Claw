@@ -58,6 +58,9 @@ namespace pble
         std::optional<Vec3> SelectionCenter;
         Vec3 vecOffset;
         Vec3 angRotation;
+        bool bKeepInternalConnections = false;
+        EntityLinkSchema fnSchema;
+        ManagerKeyResolver fnManagerKey;
     };
 
     std::optional<Vec3> FirstPasteCenter( const Bounds_t &Bounds, const PasteSettings_t &Settings, Vec3 vecViewportCenter );

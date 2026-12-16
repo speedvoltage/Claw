@@ -109,26 +109,18 @@ namespace pble
 
     std::optional<std::string_view> ManagerTargetName( const MapEntity_t &Entity, std::string_view strKey, const FGDClass_t *pDefinition )
     {
-        if ( FoldedEntityName( Entity.strClassName ) != "multi_manager" )
-            return {};
+        const auto Target = ManagerTargetName( Entity, strKey );
 
-        const auto strTarget = strKey.substr( 0, strKey.find( '#' ) );
-
-        if ( strTarget.empty() )
-            return {};
+        if ( !Target || !pDefinition )
+            return Target;
 
         const auto strField = FoldedEntityName( strKey );
-        static const std::set<std::string> Reserved{ "classname", "origin", "angles", "angle", "targetname", "target",
-                                                     "master", "killtarget", "wait", "spawnflags", "model", "rendercolor", "renderamt", "renderfx", "rendermode",
-                                                     "message", "health", "speed", "skin", "body", "frame", "scale", "framerate", "effects", "delay", "globalname" };
 
-        if ( Reserved.contains( strField ) || ( pDefinition && std::ranges::any_of( pDefinition->Properties, [&]( const FGDProperty_t &Property )
-                                                                                    {
-                                                                                        return FoldedEntityName( Property.strKey ) == strField;
-                                                                                    } ) ) )
-            return {};
+        for ( const auto &Property : pDefinition->Properties )
+            if ( FoldedEntityName( Property.strKey ) == strField )
+                return {};
 
-        return strTarget;
+        return Target;
     }
 
     EntityTargets_t::EntityTargets_t( const CDocument &Document, const EntityLinkSchema &fnSchema, std::shared_ptr<const FGDCatalog_t> pDefinitions )

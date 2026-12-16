@@ -2,6 +2,7 @@
 #include "main_window.h"
 
 #include "brush_clipboard.h"
+#include "assets/fgd.h"
 #include "core/entity_editing.h"
 #include "io/recovery_payload.h"
 #include "map_views.h"
@@ -39,6 +40,8 @@ namespace pble
     {
         constexpr auto CLIPBOARD_POINT_SIZES = "application/x-projectw-point-bounds+json";
 
+        constexpr auto PARTIAL_NAMES = "/partialTargets";
+
         ViewState_t TransformView( CMapWindow &Window )
         {
             const auto &Active = Window.Views()->ActiveState();
@@ -61,7 +64,7 @@ namespace pble
             return View;
         }
 
-        QByteArray CopyPointSizes( const OpenMap_t &Map )
+        QByteArray CopySelectionInfo( OpenMap_t &Map )
         {
             QJsonObject Sizes;
 
@@ -84,13 +87,43 @@ namespace pble
                 Sizes.insert( strName, QJsonArray{ vecMins.dblX, vecMins.dblY, vecMins.dblZ, vecMaxs.dblX, vecMaxs.dblY, vecMaxs.dblZ } );
             }
 
+            // Peter: Preserve knowledge of partial broadcasts even after switching maps.
+            auto Selected = Map.PointSelection;
+
+            for ( auto ID : Map.Editing.GetSelection() )
+                if ( const auto Owner = Map.Document.OwnerOf( ID ) )
+                    Selected.insert( *Owner );
+
+            QJsonArray Partial;
+
+            for ( const auto &[strName, Recipients] : Map.CurrentEntityTargets().Named )
+            {
+                if ( Recipients.size() < 2 || !IsLiteralEntityName( strName ) )
+                    continue;
+
+                std::size_t nIncluded = 0;
+
+                for ( auto pEntity : Recipients )
+                    if ( Selected.contains( pEntity->ID ) )
+                        ++nIncluded;
+
+                if ( nIncluded && nIncluded < Recipients.size() )
+                    Partial.append( QString::fromStdString( strName ) );
+            }
+
+            Sizes.insert( PARTIAL_NAMES, Partial );
+
             return QJsonDocument( Sizes ).toJson( QJsonDocument::Compact );
         }
 
-        PrefabPointBounds PastePointBounds( const QMimeData &Mime, const OpenMap_t &Map )
+        PrefabPointBounds PastePointBounds( const QByteArray &Data, const OpenMap_t &Map, QString &strWarning )
         {
-            const auto Data = Mime.data( CLIPBOARD_POINT_SIZES );
             const auto Sizes = std::size_t( Data.size() ) <= MAX_MAP_FILE_BYTES ? QJsonDocument::fromJson( Data ).object() : QJsonObject{};
+
+            if ( !Sizes.value( PARTIAL_NAMES ).isArray() )
+                strWarning = "This clipboard has no record of shared names outside the selection.";
+            else if ( const auto Partial = Sizes.value( PARTIAL_NAMES ).toArray(); !Partial.isEmpty() )
+                strWarning = QString( "Only some recipients of '%1'%2 were copied." ).arg( Partial.first().toString(), Partial.size() > 1 ? " and other shared names" : "" );
 
             return [Sizes, &Map]( const MapEntity_t &Entity )
             {
@@ -192,7 +225,7 @@ namespace pble
             ActionValue.setShortcuts( Bindings );
         }
 
-        bool PasteOptions( QWidget *pParent, Bounds_t Bounds, Vec3 vecCenter, PasteSettings_t &Settings )
+        bool PasteOptions( QWidget *pParent, Bounds_t Bounds, Vec3 vecCenter, PasteSettings_t &Settings, const QString &strWarning )
         {
             QDialog Dialog( pParent );
             Dialog.setWindowTitle( "Paste Special" );
@@ -218,6 +251,19 @@ namespace pble
             pGroup->setObjectName( "PasteGrouping" );
             pGroup->addItems( { "No new group", "Group each copy", "Group all copies" } );
             pForm->addRow( "Grouping", pGroup );
+
+            auto pKeep = new QCheckBox( "Keep internal connections" );
+            pKeep->setToolTip( "Give each copy its own names. Keep external targets unchanged." );
+            pForm->addRow( pKeep );
+
+            auto pWarning = new QLabel( strWarning + " Copied links to shared names will reach only the copied recipients." );
+            pWarning->setTextFormat( Qt::PlainText );
+            pWarning->setWordWrap( true );
+            pWarning->hide();
+            Layout.addWidget( pWarning );
+            auto pConfirm = new QCheckBox( "Limit shared links to copied recipients" );
+            pConfirm->hide();
+            Layout.addWidget( pConfirm );
 
             auto pAxes = new QGridLayout;
             Layout.addLayout( pAxes );
@@ -258,8 +304,13 @@ namespace pble
                 Settings.iCopies = pCopies->value();
                 Settings.Grouping = PasteGrouping( pGroup->currentIndex() );
                 Settings.Placement = PastePlacement( pPlacement->currentIndex() );
+                Settings.bKeepInternalConnections = pKeep->isChecked();
                 Settings.vecOffset = { Offsets[0]->value(), Offsets[1]->value(), Offsets[2]->value() };
                 Settings.angRotation = { Angles[0]->value(), Angles[1]->value(), Angles[2]->value() };
+
+                const bool bWarn = Settings.bKeepInternalConnections && !strWarning.isEmpty();
+                pWarning->setVisible( bWarn );
+                pConfirm->setVisible( bWarn );
 
                 const auto Center = FirstPasteCenter( Bounds, Settings, vecCenter );
                 bool bValid = Center && IsFinite( *Center ) && pCopies->hasAcceptableInput();
@@ -268,7 +319,7 @@ namespace pble
                     bValid = bValid && Offsets[iAxis]->hasAcceptableInput() && Angles[iAxis]->hasAcceptableInput();
 
                 pDestination->setText( bValid ? QString( "First centre   %1, %2, %3" ).arg( Center->dblX, 0, 'g', 14 ).arg( Center->dblY, 0, 'g', 14 ).arg( Center->dblZ, 0, 'g', 14 ) : "Enter valid placement values." );
-                pOk->setEnabled( bValid );
+                pOk->setEnabled( bValid && ( !bWarn || pConfirm->isChecked() ) );
             };
 
             for ( auto pField : Dialog.findChildren<QAbstractSpinBox *>() )
@@ -276,6 +327,8 @@ namespace pble
 
             QObject::connect( pGroup, &QComboBox::currentIndexChanged, &Dialog, fnUpdate );
             QObject::connect( pPlacement, &QComboBox::currentIndexChanged, &Dialog, fnUpdate );
+            QObject::connect( pKeep, &QCheckBox::toggled, &Dialog, fnUpdate );
+            QObject::connect( pConfirm, &QCheckBox::toggled, &Dialog, fnUpdate );
             fnUpdate();
 
             if ( Dialog.exec() != QDialog::Accepted )
@@ -446,7 +499,7 @@ namespace pble
 
     bool CMainWindow::CopySelection( CMapWindow &Window )
     {
-        const auto &M = *Window.Map();
+        auto &M = *Window.Map();
         const auto &Brushes = M.Editing.GetSelection();
         const bool bWorldBrushesOnly = M.PointSelection.empty() &&
                                        std::ranges::none_of( Brushes, [&]( ObjectID_t ID )
@@ -469,6 +522,7 @@ namespace pble
         }
 
         const auto ObjectBytes = QByteArray::fromStdString( std::get<std::string>( Encoded ) );
+        const auto SelectionInfo = bWorldBrushesOnly ? QByteArray{} : CopySelectionInfo( M );
         QByteArray PrefabBytes;
 
         if ( !bWorldBrushesOnly || std::ranges::any_of( Brushes, [&]( ObjectID_t ID )
@@ -492,8 +546,8 @@ namespace pble
         if ( !PrefabBytes.isEmpty() )
             pMime->setData( OBJECT_CLIPBOARD_FORMAT, PrefabBytes );
 
-        if ( !M.PointSelection.empty() )
-            pMime->setData( CLIPBOARD_POINT_SIZES, CopyPointSizes( M ) );
+        if ( !SelectionInfo.isEmpty() )
+            pMime->setData( CLIPBOARD_POINT_SIZES, SelectionInfo );
 
         QApplication::clipboard()->setMimeData( pMime );
         const auto *pInstalled = QApplication::clipboard()->mimeData();
@@ -535,6 +589,7 @@ namespace pble
         const auto SelectionInfo = bSpecial && bObjects ? pMime->data( CLIPBOARD_POINT_SIZES ) : QByteArray{};
         const auto vecCenter = bSpecial ? VisiblePasteCenter( *Window.Views() ) : Point( PasteCenter( *Window.Views() ) );
         PasteSettings_t Settings;
+        QString strWarning;
         const auto fnOptions = [&]( const Bounds_t &Bounds )
         {
             const auto Revision = M.Document.Version();
@@ -546,7 +601,7 @@ namespace pble
             if ( const auto Selection = TransformSelectionBounds( M ) )
                 Settings.SelectionCenter = ( Selection->vecMins + Selection->vecMaxs ) * 0.5;
 
-            if ( !PasteOptions( this, Bounds, vecCenter, Settings ) )
+            if ( !PasteOptions( this, Bounds, vecCenter, Settings, strWarning ) )
                 return false;
 
             const auto pCurrent = QApplication::clipboard()->mimeData();
@@ -559,6 +614,15 @@ namespace pble
                 statusBar()->showMessage( "The map, selection or clipboard changed. Open Paste Special again.", 5000 );
                 return false;
             }
+
+            Settings.fnSchema = [&M]( const MapEntity_t &Entity, std::string_view strKey )
+            {
+                return M.FGDLinkRole( Entity, strKey );
+            };
+            Settings.fnManagerKey = [pDefinition = pCatalog ? pCatalog->Find( "multi_manager" ) : nullptr]( const MapEntity_t &Entity, std::string_view strKey )
+            {
+                return ManagerTargetName( Entity, strKey, pDefinition );
+            };
 
             return true;
         };
@@ -599,7 +663,15 @@ namespace pble
             PrefabPointBounds fnPointBounds;
 
             if ( bSpecial )
-                fnPointBounds = PastePointBounds( *pMime, M );
+            {
+                fnPointBounds = PastePointBounds( SelectionInfo, M, strWarning );
+
+                if ( !strWarning.isEmpty() && VisitMapEntities( SourceValue.Objects, []( const MapEntity_t & )
+                                                                {
+                                                                    return false;
+                                                                } ) )
+                    strWarning.clear();
+            }
 
             const auto Bounds = PrefabBounds( SourceValue, fnPointBounds );
 
@@ -623,7 +695,10 @@ namespace pble
 
             if ( !ResultValue )
             {
-                statusBar()->showMessage( "The clipboard objects could not be attached to this map.", 5000 );
+                statusBar()->showMessage( Settings.bKeepInternalConnections
+                                              ? "Paste failed. Check map limits, name lengths and multi_manager keys or delays."
+                                              : "The clipboard objects could not be attached to this map.",
+                                          8000 );
 
                 return;
             }

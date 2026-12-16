@@ -118,6 +118,71 @@ namespace pble
         return Names;
     }
 
+    std::optional<std::string_view> ManagerTargetName( const MapEntity_t &Entity, std::string_view strKey )
+    {
+        if ( FoldedEntityName( Entity.strClassName ) != "multi_manager" )
+            return {};
+
+        const auto strTarget = strKey.substr( 0, strKey.find( '#' ) );
+
+        if ( strTarget.empty() )
+            return {};
+
+        const auto strField = FoldedEntityName( strKey );
+        static const std::set<std::string> Reserved{ "classname", "origin", "angles", "angle", "targetname", "target",
+                                                     "master", "killtarget", "wait", "spawnflags", "model", "rendercolor", "renderamt", "renderfx", "rendermode",
+                                                     "message", "health", "speed", "skin", "body", "frame", "scale", "framerate", "effects", "delay", "globalname" };
+
+        if ( Reserved.contains( strField ) )
+            return {};
+
+        return strTarget;
+    }
+
+    bool IsLiteralEntityName( std::string_view strName )
+    {
+        return !strName.empty() && strName.find_first_of( "!*$@" ) != 0 && strName.find_first_of( "\"\r\n" ) == std::string_view::npos;
+    }
+
+    void ReserveEntityLinks( std::set<std::string> &Names, const MapEntity_t &Entity, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
+    {
+        for ( const auto &[strKey, strValue] : Entity.Properties )
+        {
+            if ( !strValue.empty() && GetEntityLinkRole( Entity, strKey, fnSchema ) != EntityLinkRole::None )
+                Names.insert( FoldedEntityName( strValue ) );
+
+            if ( const auto Target = fnManagerKey ? fnManagerKey( Entity, strKey ) : ManagerTargetName( Entity, strKey ) )
+                Names.insert( FoldedEntityName( *Target ) );
+        }
+    }
+
+    std::set<std::string> ReservedLinkNames( const CDocument &Document, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
+    {
+        auto Names = ReservedEntityNames( Document, fnSchema );
+
+        for ( const auto &[ID, pEntity] : Document.Entities() )
+            ReserveEntityLinks( Names, *pEntity, fnSchema, fnManagerKey );
+
+        const auto &Map = Document.Metadata();
+
+        if ( Map.RMF )
+        {
+            for ( const auto &Path : Map.RMF->Paths )
+            {
+                MapEntity_t Entity;
+                Entity.strClassName = Path.strClassName;
+
+                for ( const auto &Node : Path.Nodes )
+                {
+                    Entity.Properties = Node.Properties;
+                    ReserveEntityLinks( Names, Entity, fnSchema, fnManagerKey );
+                }
+            }
+        }
+
+        return Names;
+    }
+
     std::string CEntityNameAllocator::Next( std::string strBase )
     {
         const auto iLast = strBase.find_last_not_of( "0123456789" );

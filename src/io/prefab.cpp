@@ -2,6 +2,7 @@
 
 #include "core/entity_editing.h"
 #include "core/map_organization.h"
+#include "core/number_token.h"
 #include "map_document.h"
 
 #include <algorithm>
@@ -614,6 +615,73 @@ namespace pble
             }
         }
 
+        bool RemapEntityLinks( const std::vector<MapEntity_t *> &Copies, CEntityNameAllocator &Names, const EntityLinkSchema &fnSchema,
+                               const std::set<MapEntity_t *> *pNetwork, const ManagerKeyResolver &fnManagerKey = {} )
+        {
+            std::map<std::string, std::string> Renamed;
+
+            for ( auto pEntity : Copies )
+            {
+                if ( pNetwork && !pNetwork->contains( pEntity ) )
+                    continue;
+
+                for ( auto &[strKey, strValue] : pEntity->Properties )
+                {
+                    if ( strValue.empty() || ( !pNetwork && !IsLiteralEntityName( strValue ) ) || GetEntityLinkRole( *pEntity, strKey, fnSchema ) != EntityLinkRole::Name )
+                        continue;
+
+                    auto [Entry, bAdded] = Renamed.try_emplace( FoldedEntityName( strValue ) );
+
+                    if ( bAdded )
+                        Entry->second = Names.Next( strValue );
+
+                    if ( !pNetwork && Entry->second.size() > 254 )
+                        return false;
+
+                    strValue = Entry->second;
+                }
+            }
+
+            for ( auto pEntity : Copies )
+            {
+                for ( auto &[strKey, strValue] : pEntity->Properties )
+                {
+                    if ( GetEntityLinkRole( *pEntity, strKey, fnSchema ) == EntityLinkRole::Target )
+                    {
+                        if ( const auto Found = Renamed.find( FoldedEntityName( strValue ) ); Found != Renamed.end() )
+                            strValue = Found->second;
+                    }
+
+                    if ( pNetwork )
+                        continue;
+
+                    const auto Target = fnManagerKey ? fnManagerKey( *pEntity, strKey ) : ManagerTargetName( *pEntity, strKey );
+
+                    if ( !Target )
+                        continue;
+
+                    const auto Found = Renamed.find( FoldedEntityName( *Target ) );
+
+                    if ( Found == Renamed.end() )
+                        continue;
+
+                    // Peter: Both stock and portable multi_manager read the target into 128 bytes.
+                    if ( Found->second.size() >= 128 || !ParseFiniteNumber<double>( strValue ) )
+                        return false;
+
+                    auto strNewKey = Found->second + strKey.substr( Target->size() );
+                    const auto NewTarget = fnManagerKey ? fnManagerKey( *pEntity, strNewKey ) : ManagerTargetName( *pEntity, strNewKey );
+
+                    if ( !NewTarget || *NewTarget != Found->second || strNewKey.size() > 254 )
+                        return false;
+
+                    strKey = std::move( strNewKey );
+                }
+            }
+
+            return true;
+        }
+
         std::optional<EditResult> InsertObjects( CDocument &Document, std::vector<MapObject_t> Objects, bool bGroupObjects,
                                                  const MapEntity_t *pChangedSource = nullptr )
         {
@@ -749,32 +817,7 @@ namespace pble
             return InsertObjects( Document, std::move( SelectionValue.Objects ), false );
 
         CEntityNameAllocator Names( ReservedEntityNames( Document, fnSchema ) );
-        std::map<std::string, std::string> Renamed;
-
-        for ( auto pEntity : Copies )
-        {
-            if ( !Network.contains( pEntity ) )
-                continue;
-
-            for ( auto &[strKey, strValue] : pEntity->Properties )
-            {
-                if ( strValue.empty() || GetEntityLinkRole( *pEntity, strKey, fnSchema ) != EntityLinkRole::Name )
-                    continue;
-
-                auto [Entry, bAdded] = Renamed.try_emplace( FoldedEntityName( strValue ) );
-
-                if ( bAdded )
-                    Entry->second = Names.Next( strValue );
-
-                strValue = Entry->second;
-            }
-        }
-
-        for ( auto pEntity : Copies )
-            for ( auto &[strKey, strValue] : pEntity->Properties )
-                if ( GetEntityLinkRole( *pEntity, strKey, fnSchema ) == EntityLinkRole::Target )
-                    if ( const auto Found = Renamed.find( FoldedEntityName( strValue ) ); Found != Renamed.end() )
-                        strValue = Found->second;
+        RemapEntityLinks( Copies, Names, fnSchema, &Network );
 
         return InsertObjects( Document, std::move( SelectionValue.Objects ), false );
     }
@@ -929,6 +972,21 @@ namespace pble
             return {};
 
         ClearEditorFields( SourceValue.Objects );
+        std::optional<CEntityNameAllocator> Names;
+
+        if ( Settings.bKeepInternalConnections )
+        {
+            auto Reserved = ReservedLinkNames( Document, Settings.fnSchema, Settings.fnManagerKey );
+
+            VisitMapEntities( SourceValue.Objects, [&]( const MapEntity_t &Entity )
+                              {
+                                  ReserveEntityLinks( Reserved, Entity, Settings.fnSchema, Settings.fnManagerKey );
+
+                                  return true;
+                              } );
+
+            Names.emplace( std::move( Reserved ) );
+        }
 
         const Vec3 angAngles{ Settings.angRotation.dblX, -Settings.angRotation.dblY, Settings.angRotation.dblZ };
         std::vector<MapObject_t> Placed;
@@ -950,6 +1008,15 @@ namespace pble
 
             if ( !TransformPrefab( Objects, Transform, true, bTurn ) )
                 return {};
+
+            if ( Names )
+            {
+                std::vector<MapEntity_t *> Copies;
+                CollectEntities( Objects, Copies );
+
+                if ( !RemapEntityLinks( Copies, *Names, Settings.fnSchema, nullptr, Settings.fnManagerKey ) )
+                    return {};
+            }
 
             if ( bEach )
                 Placed.emplace_back( MapGroup_t{ MapObjectHeader_t::ForNewGroup( Document.Version().iRevision + iCopy + 1 ), std::move( Objects ) } );
