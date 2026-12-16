@@ -4,6 +4,7 @@
 #include "map_window.h"
 
 #include <QComboBox>
+#include <QCheckBox>
 #include <QDialog>
 #include <QMenu>
 #include <QMdiArea>
@@ -199,6 +200,14 @@ namespace pble
         m_pFaceSheet->setWindowTitle( tr( "Face Properties" ) );
         m_pFaceSheet->addAction( m_Tools.at( static_cast<std::size_t>( ViewTool::Face ) ) );
         m_pFaceInspector = new FaceInspector( m_pFaceSheet );
+        auto pUV = m_pFaceInspector->findChild<QCheckBox *>( "ShowTextureAxes" );
+        pUV->setChecked( m_Options.Views.bShowUV );
+        connect( pUV, &QCheckBox::toggled, this, [this]( bool bChecked )
+                 {
+                     m_Options.Views.bShowUV = bChecked;
+                     m_Options.Save( m_Settings );
+                     SetPreferences();
+                 } );
 
         auto pLayout = new QVBoxLayout( m_pFaceSheet );
         pLayout->setContentsMargins( 0, 0, 0, 0 );

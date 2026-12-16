@@ -386,6 +386,7 @@ namespace pble
         Views.bLiveEntityPreview = Settings.value( "liveEntityPreview", true ).toBool();
         Views.bShowEntitySprites = Settings.value( "showEntitySprites", true ).toBool();
         Views.bShowBeams = Settings.value( "showBeams", true ).toBool();
+        Views.bShowUV = Settings.value( "showUV", false ).toBool();
         Views.bVertexUVLock = Settings.value( "vertexUVLock", false ).toBool();
         Views.bShowModels2D = Settings.value( "showModels2D", true ).toBool();
 
@@ -458,6 +459,7 @@ namespace pble
         Settings.setValue( "liveEntityPreview", Views.bLiveEntityPreview );
         Settings.setValue( "showEntitySprites", Views.bShowEntitySprites );
         Settings.setValue( "showBeams", Views.bShowBeams );
+        Settings.setValue( "showUV", Views.bShowUV );
         Settings.setValue( "vertexUVLock", Views.bVertexUVLock );
         Settings.setValue( "showModels2D", Views.bShowModels2D );
 

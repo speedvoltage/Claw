@@ -1144,7 +1144,7 @@ namespace pble
 
             if ( State.pFaceMask != pMask || State.bFaceMaskVisible != bVisible )
             {
-                const bool bRedraw = ( State.bFaceMaskVisible && State.pFaceMask ) || ( bVisible && pMask );
+                const bool bRedraw = State.Preferences.bShowUV || ( State.bFaceMaskVisible && State.pFaceMask ) || ( bVisible && pMask );
                 State.pFaceMask = pMask;
                 State.bFaceMaskVisible = bVisible;
 

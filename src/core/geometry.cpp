@@ -684,6 +684,21 @@ namespace pble
         return ProjectionValue;
     }
 
+    bool TextureProjection_t::SurfaceDirections( Vec3 vecNormal, Vec3 &vecU, Vec3 &vecV ) const
+    {
+        if ( !ValidForNormal( vecNormal ) )
+            return false;
+
+        // Peter: Follow increasing U at constant V and vice versa, including skewed projections.
+        vecU = Cross( vecVAxis, vecNormal );
+        vecV = Cross( vecNormal, vecUAxis );
+        const bool bReversed = Dot( vecU, vecUAxis ) < 0;
+        vecU = vecU * ( ( bReversed != ( vecScale.dblX < 0 ) ? -1.0 : 1.0 ) / std::sqrt( Dot( vecU, vecU ) ) );
+        vecV = vecV * ( ( bReversed != ( vecScale.dblY < 0 ) ? -1.0 : 1.0 ) / std::sqrt( Dot( vecV, vecV ) ) );
+
+        return IsFinite( vecU ) && IsFinite( vecV );
+    }
+
     Vec2_t TextureProjection_t::Texels( Vec3 vecPosition ) const
     {
         return { Dot( vecUAxis, vecPosition ) / vecScale.dblX + vecOffset.dblX, Dot( vecVAxis, vecPosition ) / vecScale.dblY + vecOffset.dblY };

@@ -78,6 +78,7 @@ namespace pble
 
         static TextureProjection_t ForNormal( Vec3 vecNormal );
         Vec2_t Texels( Vec3 vecPosition ) const;
+        bool SurfaceDirections( Vec3 vecNormal, Vec3 &vecU, Vec3 &vecV ) const;
         bool ValidForNormal( Vec3 vecNormal ) const;
 
         bool operator==( const TextureProjection_t & ) const = default;

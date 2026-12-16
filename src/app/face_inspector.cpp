@@ -348,6 +348,11 @@ namespace pble
         pAlign->addWidget( m_pTogether, 2, 0, 1, 2 );
         pAlignmentRow->addWidget( m_pAlignmentControls, 1 );
 
+        auto pUV = new QCheckBox( tr( "Show U/V axes" ), this );
+        pUV->setObjectName( "ShowTextureAxes" );
+        pUV->setToolTip( tr( "Red shows increasing U, green shows increasing V." ) );
+        pAlign->addWidget( pUV, 3, 0, 1, 2 );
+
         auto pRotate = new QHBoxLayout;
         pRotate->addWidget( new QLabel( tr( "Rotate:" ), this ) );
         pLayout->insertLayout( 2, pRotate );

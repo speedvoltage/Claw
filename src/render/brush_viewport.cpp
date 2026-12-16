@@ -770,6 +770,56 @@ namespace pble
             }
         }
 
+        void FaceTextureArrows( const CDocument &Document, const ViewState_t &State, std::vector<Vertex_t> &Lines )
+        {
+            for ( const auto &ID : *State.pFaceMask )
+            {
+                const auto pBrush = Document.FindBrush( ID.Brush );
+
+                if ( !pBrush || ID.iFace >= pBrush->Faces().size() || State.HiddenBrushes.contains( ID.Brush ) )
+                    continue;
+
+                const auto &Face = pBrush->Faces()[ID.iFace];
+                const auto vecNormal = Face.Plane.vecNormal;
+                Vec3 vecCenter{}, vecU, vecV;
+
+                for ( auto iVertex : Face.Winding )
+                    vecCenter = vecCenter + pBrush->Vertices()[iVertex];
+
+                vecCenter = vecCenter * ( 1.0 / double( Face.Winding.size() ) );
+
+                if ( !VisibleMaterialFace( Face, State.Preferences ) || Dot( State.TowardEye( vecCenter ), vecNormal ) <= 0 || !Face.Texture.SurfaceDirections( vecNormal, vecU, vecV ) )
+                    continue;
+
+                double dblSize = 48;
+
+                for ( std::size_t i = 0; i < Face.Winding.size(); ++i )
+                {
+                    const auto vecA = pBrush->Vertices()[Face.Winding[i]];
+                    const auto vecEdge = pBrush->Vertices()[Face.Winding[( i + 1 ) % Face.Winding.size()]] - vecA;
+                    const auto vecSide = Cross( vecEdge, vecNormal );
+                    dblSize = std::min( dblSize, 0.85 * std::abs( Dot( vecSide, vecCenter - vecA ) ) / std::sqrt( Dot( vecSide, vecSide ) ) );
+                }
+
+                vecCenter = vecCenter + vecNormal * 0.05;
+                const auto fnArrow = [&]( Vec3 vecDir, Vec3 vecColor )
+                {
+                    const auto vecTip = vecCenter + vecDir * dblSize;
+                    const auto vecWing = Cross( vecDir, vecNormal ) * ( 0.12 * dblSize );
+                    const auto vecBase = vecTip - vecDir * ( 0.25 * dblSize );
+
+                    for ( auto vecEnd : { vecCenter, vecBase + vecWing, vecBase - vecWing } )
+                    {
+                        Lines.push_back( Vertex( vecTip, {}, vecColor ) );
+                        Lines.push_back( Vertex( vecEnd, {}, vecColor ) );
+                    }
+                };
+
+                fnArrow( vecU, { 1, 0.15, 0.1 } );
+                fnArrow( vecV, { 0.1, 1, 0.25 } );
+            }
+        }
+
         void FaceMaskEdges( const CDocument &Document, const ViewState_t &State, const std::set<FaceID_t> &Mask,
                             std::vector<Vertex_t> &Lines )
         {
@@ -2988,6 +3038,11 @@ namespace pble
                 Res.pConnectionDisplay = m_State.pPointEntities;
             }
 
+            std::vector<Vertex_t> PointLines;
+
+            if ( bCamera && m_State.Tool == ViewTool::Face && Prefs.bShowUV && m_State.pFaceMask )
+                FaceTextureArrows( m_Document, m_State, PointLines );
+
             if ( !bFilled && pMask )
                 FaceMaskEdges( m_Document, m_State, *pMask, EditLines );
 
@@ -2999,7 +3054,6 @@ namespace pble
 
             std::vector<SpriteBatchEntry_t> Sprites;
             std::vector<SpriteVertex_t> SpriteVertices;
-            std::vector<Vertex_t> PointLines;
             const auto pDisplay = bFilled || !bCamera ? m_State.pPointEntities : nullptr;
             const bool bOrthoModels = !bCamera && Prefs.bShowModels2D;
             const auto Transform = m_State.Overlay.bDragging ? m_State.Overlay.Transform : std::nullopt;
