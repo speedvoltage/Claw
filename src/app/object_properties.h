@@ -196,6 +196,15 @@ namespace pble
         QLabel *m_pEmpty{};
     };
 
+    inline bool IsPropertyWindow( const QWidget *pWindow, const QWidget *pEditor )
+    {
+        if ( !pWindow || !pWindow->isWindow() || pWindow->parentWidget() != pEditor )
+            return false;
+
+        return dynamic_cast<const CObjectInspectorHost *>( pWindow ) || dynamic_cast<const CObjectPropertiesInspector *>( pWindow ) ||
+               pWindow->objectName() == "Surface Editor";
+    }
+
     inline void CObjectPropertiesInspector::Present()
     {
         if ( auto pHost = dynamic_cast<CObjectInspectorHost *>( parentWidget() ) )

@@ -1,5 +1,6 @@
 #include "map_views.h"
 #include "camera_material.h"
+#include "object_properties.h"
 #include "terrain_interaction.h"
 
 #include "../render/brush_viewport.h"
@@ -1729,23 +1730,17 @@ namespace pble
         if ( !Pane.Cursor || Pane.State.ProjectionValue == Projection::Camera )
             return {};
 
-        const bool bFree = m_CursorModifiers.testFlag( Qt::AltModifier );
-        auto vecWorld = Pane.State.WorldAt( *Pane.Cursor, Pane.pViewport->size() );
-
-        if ( !bFree )
-            vecWorld = Pane.State.Snap( vecWorld );
-
+        const auto vecWorld = Pane.State.WorldAt( *Pane.Cursor, Pane.pViewport->size() );
         const auto vecPosition = Pane.State.GridCoordinates( { vecWorld.x(), vecWorld.y(), vecWorld.z() } );
-        const int iDecimals = bFree ? 3 : 0;
 
         switch ( Pane.State.ProjectionValue )
         {
         case Projection::Top:
-            return tr( "X %1  Y %2" ).arg( vecPosition.dblX, 0, 'f', iDecimals ).arg( vecPosition.dblY, 0, 'f', iDecimals );
+            return tr( "X %1  Y %2" ).arg( qRound( vecPosition.dblX ) ).arg( qRound( vecPosition.dblY ) );
         case Projection::Front:
-            return tr( "Y %1  Z %2" ).arg( vecPosition.dblY, 0, 'f', iDecimals ).arg( vecPosition.dblZ, 0, 'f', iDecimals );
+            return tr( "Y %1  Z %2" ).arg( qRound( vecPosition.dblY ) ).arg( qRound( vecPosition.dblZ ) );
         default:
-            return tr( "X %1  Z %2" ).arg( vecPosition.dblX, 0, 'f', iDecimals ).arg( vecPosition.dblZ, 0, 'f', iDecimals );
+            return tr( "X %1  Z %2" ).arg( qRound( vecPosition.dblX ) ).arg( qRound( vecPosition.dblZ ) );
         }
     }
 
@@ -2548,6 +2543,23 @@ namespace pble
         {
             m_CursorModifiers = static_cast<QInputEvent *>( pEvent )->modifiers();
 
+            if ( Type == QEvent::MouseMove && !Pane.pViewport->hasFocus() &&
+                 !QApplication::activeModalWidget() && !QApplication::activePopupWidget() &&
+                 !m_bMouseLook && !m_bSpace && !m_Editing.PointerDown() &&
+                 static_cast<QMouseEvent *>( pEvent )->buttons() == Qt::NoButton && m_iAnnotationPane < 0 &&
+                 m_iTerrainDragPane < 0 && m_iPivotPane < 0 && m_iPaintPane < 0 && m_iEntityPlacementPane < 0 )
+            {
+                if ( IsPropertyWindow( QApplication::activeWindow(), window() ) && QApplication::applicationState() == Qt::ApplicationActive )
+                {
+                    window()->activateWindow();
+                    Activate( iIndex, true );
+                }
+                else if ( window()->isActiveWindow() && dynamic_cast<CBrushViewport *>( QApplication::focusWidget() ) )
+                {
+                    Activate( iIndex, true );
+                }
+            }
+
             if ( Type != QEvent::MouseButtonRelease )
             {
                 m_iHovered = iIndex;
@@ -2840,6 +2852,9 @@ namespace pble
             if ( Type == QEvent::MouseButtonDblClick && m_Tool == ViewTool::Selection &&
                  pMouse->button() == Qt::LeftButton && pMouse->modifiers() == Qt::NoModifier )
             {
+                if ( !bCamera )
+                    return true;
+
                 CancelPointer();
                 const auto Size = Pane.pViewport->size();
                 const auto Point = Pane.State.PickPointEntity( m_Document, *Pane.Cursor, Size, Pane.pViewport->SpriteSeconds(), true );

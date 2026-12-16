@@ -98,6 +98,22 @@ namespace pble
         protected:
             bool eventFilter( QObject *pReceiver, QEvent *pEvent ) override
             {
+                if ( pEvent->type() == QEvent::Enter )
+                {
+                    auto pWidget = qobject_cast<QWidget *>( pReceiver );
+
+                    if ( IsPropertyWindow( pWidget, &m_Editor ) && QApplication::applicationState() == Qt::ApplicationActive &&
+                         !QApplication::activeModalWidget() && !QApplication::activePopupWidget() && QApplication::mouseButtons() == Qt::NoButton )
+                    {
+                        const auto pActive = QApplication::activeWindow();
+
+                        if ( pActive == &m_Editor || ( pActive != pWidget && IsPropertyWindow( pActive, &m_Editor ) ) )
+                            pWidget->activateWindow();
+                    }
+
+                    return false;
+                }
+
                 if ( pEvent->type() != QEvent::ShortcutOverride && pEvent->type() != QEvent::KeyPress && pEvent->type() != QEvent::KeyRelease )
                     return false;
 
