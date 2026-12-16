@@ -424,6 +424,7 @@ namespace pble
             bool bScaleOrigin{};
             std::optional<VertexHandle_t> IsolateOnClick{};
             QPointF ClickPixel{};
+            Vec3 vecLastValid{};
         };
 
         struct VertexScale_t

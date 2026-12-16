@@ -1722,7 +1722,7 @@ namespace pble
             return;
 
         m_strGeometryDetail.clear();
-        m_pGeometryOverlay.reset();
+        auto pPrevious = std::move( m_pGeometryOverlay );
         const bool bPrimitive = m_Tool == ViewTool::Block && m_BlockShape != BlockShape::Block && m_BlockShape != BlockShape::Prefab &&
                                 m_Overlay.KindValue == OverlayKind::Block && m_Overlay.Bounds;
         const bool bClipping = m_Tool == ViewTool::Clip && m_ClipDraft;
@@ -1909,7 +1909,22 @@ namespace pble
                 Replacements.reset();
 
             if ( bChanged && !Replacements )
+            {
+                if ( m_VertexDrag && m_VertexDrag->vecLastValid != Vec3{} && pPrevious && !pPrevious->VertexPreviews.empty() )
+                {
+                    m_vecVertexDelta = m_VertexDrag->vecLastValid;
+                    m_pGeometryOverlay = std::move( pPrevious );
+                    m_strGeometryDetail = tr( "   Vertex limit reached. Release to keep the preview or press Escape to cancel." );
+
+                    return;
+                }
+
                 m_strGeometryDetail = tr( "   The drag cannot form a valid solid" );
+            }
+            else if ( m_VertexDrag )
+            {
+                m_VertexDrag->vecLastValid = m_vecVertexDelta;
+            }
 
             std::set<VertexHandle_t> Remapped;
 

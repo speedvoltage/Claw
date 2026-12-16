@@ -299,6 +299,59 @@ namespace pble
             return Offsets;
         }
 
+        bool PreviewStroke( TerrainInteraction_t &Stroke, const TerrainBrushSettings_t &Brush, Vec3 vecAxis, double dblDelta, double dblStep, bool &bRefresh )
+        {
+            auto Offsets = StrokeOffsets( Stroke, Brush, vecAxis, dblDelta, dblStep );
+            const auto Heightfields = TopDrafts( Stroke, vecAxis, Offsets );
+            std::vector<std::optional<TerrainPatch_t>> DraftsValue;
+            bool bChanged = false;
+
+            for ( std::size_t iLayer = 0; iLayer < Stroke.Layers.size(); ++iLayer )
+            {
+                const auto &Layer = Stroke.Layers[iLayer];
+                DraftsValue.push_back( LayerDraft( Layer, Stroke.Domain.Nodes[iLayer], Offsets, vecAxis, Stroke.Domain, Heightfields[iLayer] ) );
+                bChanged |= DraftsValue.back() ? *DraftsValue.back() != Layer.Draft : bool( Layer.pGenerated );
+            }
+
+            if ( !bChanged )
+                return true;
+
+            std::vector<std::shared_ptr<const std::vector<CBrush>>> Previews( DraftsValue.size() );
+
+            for ( std::size_t iLayer = 0; iLayer < DraftsValue.size(); ++iLayer )
+            {
+                const auto &Layer = Stroke.Layers[iLayer];
+
+                if ( !DraftsValue[iLayer] )
+                    continue;
+
+                auto Brushes = BuildTerrainBrushes( *DraftsValue[iLayer], Layer.Target.SourceValue );
+
+                if ( !Brushes )
+                    return false;
+
+                Previews[iLayer] = std::make_shared<std::vector<CBrush>>( std::move( *Brushes ) );
+            }
+
+            Stroke.bEnrollOnClick = false;
+
+            for ( std::size_t iLayer = 0; iLayer < DraftsValue.size(); ++iLayer )
+            {
+                auto &Layer = Stroke.Layers[iLayer];
+
+                if ( DraftsValue[iLayer] )
+                    Layer.Draft = std::move( *DraftsValue[iLayer] );
+                else if ( Layer.pGenerated )
+                    Layer.Draft = Layer.Target.Patch;
+
+                Layer.pGenerated = std::move( Previews[iLayer] );
+            }
+
+            bRefresh = true;
+
+            return true;
+        }
+
         bool Visible( const TerrainTarget_t &Target, const ViewState_t &State, const CDocument &Document )
         {
             return VisibleTerrainMembers( Target.Members, State, Document );
@@ -872,7 +925,8 @@ namespace pble
 
             if ( !HitValue )
             {
-                m_pTerrain->strIssue = tr( "The drag is outside the camera view. Move back or press Escape." );
+                m_pTerrain->bEnrollOnClick = false;
+                m_pTerrain->strIssue = tr( "Outside the camera view. Release to keep the preview or press Escape to cancel." );
 
                 emit statusChanged();
 
@@ -882,69 +936,41 @@ namespace pble
             dblDelta = Dot( *HitValue - vecStart, vecAxis );
         }
 
-        auto Offsets = StrokeOffsets( *m_pTerrain, m_TerrainBrush, vecAxis, dblDelta, dblStep );
-        const auto Heightfields = TopDrafts( *m_pTerrain, vecAxis, Offsets );
-        std::vector<std::optional<TerrainPatch_t>> DraftsValue;
-        bool bChanged = false;
+        bool bRefresh = false;
+        const bool bBlocked = !PreviewStroke( *m_pTerrain, m_TerrainBrush, vecAxis, dblDelta, dblStep, bRefresh );
 
-        for ( std::size_t iThirdIndex = 0; iThirdIndex < m_pTerrain->Layers.size(); ++iThirdIndex )
+        if ( bBlocked )
         {
-            const auto &Layer = m_pTerrain->Layers[iThirdIndex];
-            DraftsValue.push_back( LayerDraft( Layer, m_pTerrain->Domain.Nodes[iThirdIndex], Offsets, vecAxis, m_pTerrain->Domain, Heightfields[iThirdIndex] ) );
-            bChanged |= DraftsValue.back() ? *DraftsValue.back() != Layer.Draft : bool( Layer.pGenerated );
-        }
+            m_pTerrain->bEnrollOnClick = false;
 
-        if ( !bChanged )
-        {
-            if ( !m_pTerrain->strIssue.isEmpty() )
+            // Peter: A fast first motion can skip all valid samples. Search along that same snapped gesture before giving up.
+            if ( !Primary.pGenerated && m_TerrainBrush.Mode == TerrainBrushMode::Sculpt && !m_pTerrain->bShiftFlatten )
             {
-                m_pTerrain->strIssue.clear();
+                double dblValid = 0;
+                double dblInvalid = dblDelta;
 
-                emit statusChanged();
+                for ( int i = 0; i < 10 && std::abs( dblInvalid - dblValid ) > 0.01; ++i )
+                {
+                    const double dblMiddle = ( dblValid + dblInvalid ) * 0.5;
+
+                    if ( PreviewStroke( *m_pTerrain, m_TerrainBrush, vecAxis, dblMiddle, dblStep, bRefresh ) )
+                        dblValid = dblMiddle;
+                    else
+                        dblInvalid = dblMiddle;
+                }
             }
 
-            return;
+            m_pTerrain->strIssue = tr( "Terrain limit reached. Release to keep the preview or press Escape to cancel." );
         }
-
-        std::vector<std::shared_ptr<const std::vector<CBrush>>> Previews( DraftsValue.size() );
-
-        for ( std::size_t iThirdIndex = 0; iThirdIndex < DraftsValue.size(); ++iThirdIndex )
+        else
         {
-            const auto &Layer = m_pTerrain->Layers[iThirdIndex];
-
-            if ( !DraftsValue[iThirdIndex] )
-                continue;
-
-            auto Brushes = BuildTerrainBrushes( *DraftsValue[iThirdIndex], Layer.Target.SourceValue );
-
-            if ( !Brushes )
-            {
-                m_pTerrain->strIssue = tr( "This move would fold or collapse the terrain. Move back or press Escape." );
-
-                emit statusChanged();
-
-                return;
-            }
-
-            Previews[iThirdIndex] = std::make_shared<std::vector<CBrush>>( std::move( *Brushes ) );
+            m_pTerrain->strIssue.clear();
         }
 
-        m_pTerrain->strIssue.clear();
-        m_pTerrain->bEnrollOnClick = false;
-
-        for ( std::size_t iThirdIndex = 0; iThirdIndex < DraftsValue.size(); ++iThirdIndex )
-        {
-            auto &Layer = m_pTerrain->Layers[iThirdIndex];
-
-            if ( DraftsValue[iThirdIndex] )
-                Layer.Draft = std::move( *DraftsValue[iThirdIndex] );
-            else if ( Layer.pGenerated )
-                Layer.Draft = Layer.Target.Patch;
-
-            Layer.pGenerated = std::move( Previews[iThirdIndex] );
-        }
-
-        UpdateTerrainOverlay();
+        if ( bRefresh )
+            UpdateTerrainOverlay();
+        else
+            emit statusChanged();
     }
 
     void MapViews::FinishTerrainStroke( int iIndex, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
@@ -952,7 +978,7 @@ namespace pble
         MoveTerrainStroke( iIndex, Pixel, Modifiers );
         std::optional<EditResult> ResultValue;
 
-        if ( m_pTerrain && m_iTerrainDragPane == iIndex && m_pTerrain->strIssue.isEmpty() )
+        if ( m_pTerrain && m_iTerrainDragPane == iIndex )
         {
             std::vector<TerrainStrokePart_t> Parts;
 
@@ -962,7 +988,7 @@ namespace pble
 
             if ( !Parts.empty() )
                 ResultValue = ApplyTerrainStrokes( m_Document, Parts );
-            else if ( m_pTerrain->bEnrollOnClick )
+            else if ( m_pTerrain->bEnrollOnClick && m_pTerrain->strIssue.isEmpty() )
                 ResultValue = CreateTerrainPatch( m_Document, m_pTerrain->Layers.front().Target );
         }
 
