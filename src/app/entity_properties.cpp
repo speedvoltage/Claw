@@ -2159,6 +2159,10 @@ namespace pble
                 m_pFlagStatus->setObjectName( "EntityFlagStatus" );
                 m_pFlagStatus->setWordWrap( true );
                 pLayout->addWidget( m_pFlagStatus );
+                m_pAttenuation = new QLabel;
+                m_pAttenuation->setObjectName( "AmbientAttenuation" );
+                m_pAttenuation->setWordWrap( true );
+                pLayout->addWidget( m_pAttenuation );
                 m_pClearFlags = new QPushButton( tr( "Clear All Flags" ) );
                 m_pClearFlags->setObjectName( "ClearAllFlags" );
                 m_pClearFlags->setToolTip( tr( "Clear flags defined by the active FGD. Unlisted bits are preserved." ) );
@@ -3286,6 +3290,74 @@ namespace pble
                 return ParseMatching( "spawnflags", Values, EntitySpawnFlags );
             }
 
+            void ShowAttenuation( std::optional<std::uint32_t> Flags )
+            {
+                const bool bAmbient = m_pClass->text().compare( "ambient_generic", Qt::CaseInsensitive ) == 0;
+                m_pAttenuation->setVisible( bAmbient );
+
+                if ( !bAmbient )
+                    return;
+
+                const auto strMod = m_Profile ? QFileInfo( QDir::cleanPath( m_Profile->strModDirectory ) ).fileName() : QString{};
+                const bool bHardDuty = m_Profile && m_Profile->Engine == GameEngine::Xash3D &&
+                                       strMod.compare( "hardduty", Qt::CaseInsensitive ) == 0 && AngleField( "attenuation" );
+                const bool bStock = !m_Profile || m_Profile->strModDirectory.isEmpty() || strMod.compare( "valve", Qt::CaseInsensitive ) == 0;
+                const auto strLabel = bStock || bHardDuty ? tr( "Attenuation" ) : tr( "Half-Life SDK attenuation (mod rules unverified)" );
+                const auto fnRadius = []( std::uint32_t iFlags )
+                {
+                    if ( iFlags & 1 )
+                        return 6;
+
+                    if ( iFlags & 2 )
+                        return 1;
+
+                    return ( iFlags & 4 ) || !( iFlags & 8 ) ? 2 : 3;
+                };
+
+                const auto strOverride = bHardDuty ? OrientationValue( "attenuation", "0" ) : QStringLiteral( "0" );
+                bool bValid;
+                const int iOverride = strOverride.toInt( &bValid );
+
+                bool bMixed = bHardDuty && m_pModel->IsMixed( "attenuation" );
+                int iRadius = iOverride ? iOverride : fnRadius( Flags.value_or( 0 ) );
+
+                if ( m_Shared && Flags && !iOverride )
+                {
+                    bool bFirst = true;
+
+                    for ( auto ID : m_Target.Entities )
+                    {
+                        const auto pEntity = m_InspectedDocument.FindEntity( ID );
+
+                        if ( !pEntity )
+                            continue;
+
+                        const int iCurrent = fnRadius( EntitySpawnFlags( *pEntity ).value_or( 0 ) & ~m_iFlagsToClear );
+                        bMixed |= !bFirst && iRadius != iCurrent;
+                        iRadius = iCurrent;
+                        bFirst = false;
+                    }
+                }
+
+                if ( bMixed )
+                {
+                    m_pAttenuation->setText( strLabel + tr( " - multiple values" ) );
+
+                    return;
+                }
+
+                if ( !bValid || iOverride < 0 || iOverride > 6 || ( !Flags && !iOverride ) )
+                {
+                    m_pAttenuation->setText( strLabel + tr( " - invalid settings" ) );
+
+                    return;
+                }
+
+                const QStringList Values{ {}, tr( "Small (2.0)" ), tr( "Medium (1.25)" ), tr( "Large (0.8)" ), tr( "Huge (0.5)" ), tr( "Enormous (0.25)" ), tr( "Everywhere (0)" ) };
+                m_pAttenuation->setText( strLabel + " - " + Values[iRadius] );
+                m_pAttenuation->setToolTip( tr( "Distance falloff factor. Actual audibility also depends on volume and the sound engine." ) );
+            }
+
             void RefreshValues()
             {
                 if ( m_bModern )
@@ -3314,6 +3386,8 @@ namespace pble
                 }
 
                 m_pClearFlags->setEnabled( m_bDefinitionActive && Flags && ( iAny & iNamed ) );
+                ShowAttenuation( Flags );
+
                 if ( !m_bDefinitionActive || m_FlagEditors.empty() )
                     m_pFlagStatus->setText( m_Shared ? tr( "No flags are defined for this class." ) : tr( "No flags are defined for this class. Use the raw keys to edit spawnflags." ) );
                 else if ( m_Shared && ( !Flags || *Flags != iAny ) )
@@ -3557,6 +3631,7 @@ namespace pble
             QLabel *m_pDescription{};
             QLabel *m_pDefault{};
             QLabel *m_pFlagStatus{};
+            QLabel *m_pAttenuation{};
             QPushButton *m_pClearFlags{};
             std::uint32_t m_iFlagsToClear{};
             QLabel *m_pError{};
