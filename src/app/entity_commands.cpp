@@ -735,6 +735,9 @@ namespace pble
                 pDisplay->Points.push_back( std::move( SourceValue ) );
             }
 
+            if ( bMoving && !bExtending && vecBase != vecOrigin )
+                Point.MoveOrigin = vecBase;
+
             fnAddLabel( *pEntity, Point.Bounds, Point.bSelected );
             pDisplay->Points.push_back( std::move( Point ) );
         }

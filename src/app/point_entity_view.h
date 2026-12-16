@@ -80,6 +80,7 @@ namespace pble
         std::optional<PointStudioView_t> Studio{};
         std::optional<Vec3> Direction{};
         std::optional<SpotLightGuide_t> SpotLight{};
+        std::optional<Vec3> MoveOrigin{};
 
         Bounds_t BoundsAt( Vec3 vecPosition ) const
         {

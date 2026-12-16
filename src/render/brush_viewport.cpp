@@ -633,6 +633,14 @@ namespace pble
             fnSquare( 3.5, vecFill );
         }
 
+        constexpr Vec3 MOVE_ORIGIN_COLOR{ 1, 0.06, 0.06 };
+
+        bool MovingSelection( const EditOverlay_t &Edit )
+        {
+            return Edit.bDragging && Edit.Transform && Edit.Transform->vecOffset != Vec3{} &&
+                   *Edit.Transform == BrushTransform_t::Translation( Edit.Transform->vecOffset );
+        }
+
         void EditingGeometry( const CDocument &Document, const ViewState_t &State, QSize Size, qreal dblRatio,
                               std::vector<Vertex_t> &Lines, std::vector<Vertex_t> &Handles )
         {
@@ -695,9 +703,21 @@ namespace pble
                             const auto iA = Face.Winding[iLoopIndex];
                             const auto iB = Face.Winding[( iLoopIndex + 1 ) % Face.Winding.size()];
 
-                            if ( iA < iB )
-                                fnAddLine( Edit.Transform->Apply( pBrush->Vertices()[iA] ),
-                                           Edit.Transform->Apply( pBrush->Vertices()[iB] ), false );
+                            if ( iA >= iB )
+                                continue;
+
+                            const auto vecA = pBrush->Vertices()[iA];
+                            const auto vecB = pBrush->Vertices()[iB];
+
+                            if ( MovingSelection( Edit ) )
+                            {
+                                Lines.push_back( Vertex( vecA, {}, MOVE_ORIGIN_COLOR ) );
+                                Lines.push_back( Vertex( vecB, {}, MOVE_ORIGIN_COLOR ) );
+                            }
+                            else
+                            {
+                                fnAddLine( Edit.Transform->Apply( vecA ), Edit.Transform->Apply( vecB ), false );
+                            }
                         }
                 }
             }
@@ -2651,12 +2671,14 @@ namespace pble
                     }
                 }
 
-                const auto Pose = bCamera && m_State.pPointEntities && !bVertexBrush ? m_State.pPointEntities->BrushPose( ID, dblMotionSeconds ) : std::nullopt;
+                const bool bMoving = bSelected && !bDraft && MovingSelection( m_State.Overlay );
+                const auto Pose = bMoving ? m_State.Overlay.Transform : bCamera && m_State.pPointEntities && !bVertexBrush ? m_State.pPointEntities->BrushPose( ID, dblMotionSeconds )
+                                                                                                                           : std::nullopt;
 
                 if ( Mesh.Motion != Pose )
                 {
                     Mesh.Motion = Pose;
-                    Mesh.Posed = Pose ? Committed.Transformed( *Pose, true ) : std::nullopt;
+                    Mesh.Posed = Pose ? Committed.Transformed( *Pose, !bMoving || Prefs.bTextureLock ) : std::nullopt;
                     Mesh.Triangles.nCount = Mesh.Edges.nCount = 0;
                 }
 
@@ -3171,6 +3193,18 @@ namespace pble
                 {
                     const auto &Original = Points[iLoopIndex];
                     std::optional<PointEntityView_t> Preview;
+
+                    if ( Original.MoveOrigin || ( Original.bSelected && MovingSelection( m_State.Overlay ) ) )
+                    {
+                        auto Start = Original;
+                        Start.vecOrigin = Original.MoveOrigin.value_or( Original.vecOrigin );
+                        Start.Bounds = Original.BoundsAt( Start.vecOrigin );
+
+                        if ( Start.Studio && ( bCamera ? m_State.ModelInRange( Start.vecOrigin ) : bOrthoModels ) && !Start.SpotLight )
+                            AppendStudioWireframe( Start, MOVE_ORIGIN_COLOR, dblModelTime, StudioEdges );
+                        else
+                            PointBounds( Start, MOVE_ORIGIN_COLOR, PointLines, nullptr, dblModelTime );
+                    }
 
                     if ( Original.bSelected && m_State.Overlay.bDragging && m_State.Overlay.Transform )
                     {
