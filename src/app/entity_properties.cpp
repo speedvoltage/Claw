@@ -67,6 +67,38 @@
 
 namespace pble
 {
+    bool BrushEntityOptions_t::PickOwner( QWidget &Parent, bool bAllowNew, std::optional<EntityId> &Owner ) const
+    {
+        QStringList Names;
+
+        if ( bAllowNew )
+            Names.push_back( QObject::tr( "New Brush Entity" ) );
+
+        for ( const auto &Entry : Owners )
+            Names.push_back( Entry.second );
+
+        QInputDialog Picker( &Parent );
+        Picker.setObjectName( "BrushEntityOwnerDialog" );
+        Picker.setWindowTitle( QObject::tr( "Tie to Entity" ) );
+        Picker.setLabelText( QObject::tr( "Attach the selected brushes to" ) );
+        Picker.setComboBoxItems( Names );
+        Picker.setComboBoxEditable( false );
+        auto pChoices = Picker.findChild<QComboBox *>();
+        pChoices->setObjectName( "BrushEntityOwner" );
+        ApplyDialogStyle( Picker );
+
+        if ( Picker.exec() != QDialog::Accepted || pChoices->currentIndex() < 0 )
+            return false;
+
+        Owner.reset();
+        const int iIndex = pChoices->currentIndex() - ( bAllowNew ? 1 : 0 );
+
+        if ( iIndex >= 0 )
+            Owner = Owners.at( std::size_t( iIndex ) ).first;
+
+        return true;
+    }
+
     namespace
     {
         QString Text( std::string_view strBytes )
@@ -713,28 +745,6 @@ namespace pble
                     m_pTabs->addTab( m_pGroupPage, tr( "VisGroup" ) );
                 }
 
-                if ( m_Brush && !m_Brush->Owners.empty() )
-                {
-                    auto pRow = new QWidget;
-                    auto pControls = new QHBoxLayout( pRow );
-                    pControls->setContentsMargins( 0, 0, 0, 0 );
-
-                    m_pOwner = new QComboBox;
-                    m_pOwner->setObjectName( "BrushEntityOwner" );
-                    m_pOwner->addItem( tr( "New Brush Entity" ) );
-
-                    for ( const auto &Owner : m_Brush->Owners )
-                        m_pOwner->addItem( Owner.second );
-
-                    pControls->addWidget( new QLabel( tr( "Owner" ) ) );
-                    pControls->addWidget( m_pOwner, 1 );
-                    pLayout->addWidget( pRow );
-                    connect( m_pOwner, &QComboBox::currentIndexChanged, this, [this]( int iIndex )
-                             {
-                                 m_pTabs->setEnabled( iIndex == 0 );
-                             } );
-                }
-
                 pLayout->addWidget( m_pTabs, 1 );
 
                 m_pError = new QLabel;
@@ -750,6 +760,29 @@ namespace pble
                 };
 
                 auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply );
+
+                auto pActions = new QHBoxLayout;
+
+                if ( m_Brush && !m_Brush->Owners.empty() )
+                {
+                    auto pAttach = new QPushButton( tr( "Attach to existing..." ) );
+                    pActions->addWidget( pAttach );
+                    pAttach->setObjectName( "BrushEntityAttach" );
+                    pAttach->setAutoDefault( false );
+                    connect( pAttach, &QPushButton::clicked, this, [this, pAttach]
+                             {
+                                 const auto Revision = m_Target.Document.Version();
+                                 std::optional<EntityId> Owner;
+
+                                 if ( !m_Brush->PickOwner( *this, false, Owner ) || !Owner || !m_Target.fnAvailable() ||
+                                      m_Target.Document.Version() != Revision || !TargetsExist() )
+                                     return;
+
+                                 if ( AttachToExistingOwner( *Owner ) )
+                                     pAttach->hide();
+                             } );
+                }
+
                 m_pReload = pButtons->addButton( tr( "Reload from map" ), QDialogButtonBox::ResetRole );
                 m_pReload->setObjectName( "EntityReloadProperties" );
                 m_pReload->hide();
@@ -758,7 +791,9 @@ namespace pble
                              ReloadFromDocument();
                          } );
 
-                pLayout->addWidget( pButtons );
+                pActions->addStretch();
+                pActions->addWidget( pButtons );
+                pLayout->addLayout( pActions );
 
                 auto pApply = pButtons->button( QDialogButtonBox::Apply );
                 pApply->setAutoDefault( false );
@@ -900,7 +935,7 @@ namespace pble
                 return bChangedFields || m_iFlagsToClear || m_SharedAngles != std::array<QString, 3>{} ||
                        m_AngleFields[0]->isModified() || m_AngleFields[2]->isModified() || ( m_pComments && m_pComments->toPlainText() != Text( Base.strComments ) ) ||
                        !m_PendingTargetNames.empty() || ( m_pAngle && m_pAngle->lineEdit()->isModified() ) ||
-                       ( m_pOwner && m_pOwner->currentIndex() > 0 ) || m_pKeys->findChild<QLineEdit *>() ||
+                       m_pKeys->findChild<QLineEdit *>() ||
                        ( m_pGroupPage && m_pGroupPage->HasDraft() );
             }
 
@@ -1139,9 +1174,6 @@ namespace pble
                 if ( auto pEditor = QApplication::focusWidget(); pEditor && m_pKeys->isAncestorOf( pEditor ) )
                     m_pKeys->setFocus( Qt::OtherFocusReason );
 
-                if ( m_pOwner && m_pOwner->currentIndex() > 0 )
-                    return AttachToExistingOwner();
-
                 VISGroupChoice_t Group;
 
                 if ( m_pGroupPage )
@@ -1263,10 +1295,9 @@ namespace pble
                 RefreshDefinition();
             }
 
-            bool AttachToExistingOwner()
+            bool AttachToExistingOwner( EntityId ID )
             {
                 auto &Document = m_Target.Document;
-                const auto ID = m_Brush->Owners.at( std::size_t( m_pOwner->currentIndex() - 1 ) ).first;
                 const auto ResultValue = TieBrushes( Document, m_Brush->Brushes, ID );
 
                 if ( !ResultValue )
@@ -1288,9 +1319,6 @@ namespace pble
                 }
 
                 m_Version = ResultValue->Version;
-                m_pOwner->setCurrentIndex( 0 );
-                m_pOwner->parentWidget()->hide();
-                m_pOwner = nullptr;
                 const auto iTab = m_pTabs->currentIndex();
                 delete m_pGroupPage;
                 const std::array<MapMemberID, 1> Members{ ID };
@@ -3603,7 +3631,6 @@ namespace pble
             std::map<EntityId, EntityFields_t> m_Baseline;
             QPushButton *m_pReload{};
             bool m_bUseBrushClassDefaults{ true };
-            QComboBox *m_pOwner{};
             CVISGroupAssignmentPage *m_pGroupPage{};
             QVBoxLayout *m_pFlags{};
             bool m_bDefinitionActive{};

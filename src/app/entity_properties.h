@@ -33,6 +33,8 @@ namespace pble
         std::function<MapEntity_t( const QString & )> fnDefaults;
         std::vector<std::pair<EntityId, QString>> Owners;
         std::vector<ObjectID_t> Brushes;
+
+        bool PickOwner( QWidget &Parent, bool bAllowNew, std::optional<EntityId> &Owner ) const;
     };
 
     void EditMapEntityProperties( QWidget &Parent, const EntityPropertyTarget_t &Target, std::shared_ptr<const FGDCatalog_t> pCatalog,

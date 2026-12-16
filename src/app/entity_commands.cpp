@@ -18,7 +18,6 @@
 #include <QMouseEvent>
 #include <QCheckBox>
 #include <QRandomGenerator>
-#include <QInputDialog>
 #include <QMenu>
 #include <QMdiArea>
 #include <QStatusBar>
@@ -1175,30 +1174,15 @@ namespace pble
                                       return pMap->Document.OwnerOf( ID ).has_value();
                                   } ) )
         {
-            QStringList OwnerNames{ tr( "New Brush Entity" ) };
+            std::optional<EntityId> Owner;
 
-            for ( const auto &Owner : Options.Owners )
-                OwnerNames.push_back( Owner.second );
-
-            QInputDialog Picker( this );
-            Picker.setObjectName( "BrushEntityOwnerDialog" );
-            Picker.setWindowTitle( tr( "Tie to Entity" ) );
-            Picker.setLabelText( tr( "Attach the selected brushes to" ) );
-            Picker.setComboBoxItems( OwnerNames );
-            Picker.setComboBoxEditable( false );
-
-            auto pChoices = Picker.findChild<QComboBox *>();
-            pChoices->setObjectName( "BrushEntityOwner" );
-            ApplyDialogStyle( Picker );
-
-            if ( Picker.exec() != QDialog::Accepted || pMap->Document.Version() != Revision ||
+            if ( !Options.PickOwner( *this, true, Owner ) || pMap->Document.Version() != Revision ||
                  Windows( pMap.get() ).isEmpty() || pMap->Editing.GetSelection() != SelectionValue )
                 return;
 
-            if ( pChoices->currentIndex() > 0 )
+            if ( Owner )
             {
-                const auto ID = Options.Owners.at( std::size_t( pChoices->currentIndex() - 1 ) ).first;
-
+                const auto ID = *Owner;
                 if ( const auto ResultValue = TieBrushes( pMap->Document, Brushes, ID ) )
                 {
                     RefreshDocument( pMap->Document, *ResultValue );
