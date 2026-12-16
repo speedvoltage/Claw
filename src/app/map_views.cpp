@@ -1710,6 +1710,7 @@ namespace pble
                 m_Editing.InvalidateHitCycle( State );
 
             State.Preferences = Preferences;
+            State.CameraBackground = Preferences.CameraColor;
             State.pPreviewClock->SetPlaying( Preferences.bLiveEntityPreview );
             Refresh( iLoopIndex );
         }

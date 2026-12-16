@@ -2917,8 +2917,7 @@ namespace pble
         const auto *pActive = CurrentMapWindow();
         bool bStretch = m_Options.bStretchArches;
         bool bMultiple = m_Options.bMultipleObjectProperties;
-        EditOptions( *this, m_Options, m_GameProfiles, pActive ? pActive->Map()->strProfileID : m_GameProfiles.strDefaultID,
-                     [&]( bool bChangedProfiles )
+        EditOptions( *this, m_Options, m_GameProfiles, pActive ? pActive->Map()->strProfileID : m_GameProfiles.strDefaultID, [&]( bool bChangedProfiles )
                      {
                          if ( bChangedProfiles )
                              ApplyProfiles();
@@ -2940,7 +2939,19 @@ namespace pble
 
                          m_Options.Save( m_Settings );
                          SetPreferences();
+                     },
+                     [this]( QColor Color )
+                     {
+                         auto Views = m_Options.Views;
+                         Views.CameraColor = Color;
+
+                         for ( auto pWindow : Windows() )
+                             pWindow->Views()->SetPreferences( Views );
                      } );
+
+        for ( auto pWindow : Windows() )
+            pWindow->Views()->SetPreferences( m_Options.Views );
+
         m_Options.ApplyAppearance();
     }
 

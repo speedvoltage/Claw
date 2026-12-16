@@ -761,7 +761,7 @@ namespace pble
         {
         public:
             CGameProfileDialog( QWidget &Parent, const GameProfiles_t &Profiles, EditorOptions_t *pOptions = nullptr,
-                                const QString &strActiveProfile = {} )
+                                const QString &strActiveProfile = {}, const std::function<void( QColor )> &fnBackground = {} )
                 : QDialog( &Parent ), m_Draft( Profiles.Profiles.isEmpty() ? Defaults() : Profiles )
             {
                 setObjectName( pOptions ? "EditorOptions" : "GameProfiles" );
@@ -772,7 +772,7 @@ namespace pble
                 m_pTabs->setObjectName( "GameProfileTabs" );
 
                 if ( pOptions )
-                    pOptions->AddPages( *m_pTabs );
+                    pOptions->AddPages( *m_pTabs, fnBackground );
 
                 pLayout->addWidget( m_pTabs, 1 );
 
@@ -1518,10 +1518,10 @@ namespace pble
     }
 
     void EditOptions( QWidget &Parent, EditorOptions_t &Options, GameProfiles_t &Profiles, const QString &strActiveProfile,
-                      const std::function<void( bool )> &fnApplied )
+                      const std::function<void( bool )> &fnApplied, const std::function<void( QColor )> &fnBackground )
     {
         auto Draft = Options;
-        CGameProfileDialog Dialog( Parent, Profiles, &Draft, strActiveProfile );
+        CGameProfileDialog Dialog( Parent, Profiles, &Draft, strActiveProfile, fnBackground );
         auto fnCommit = [&]
         {
             const bool bChangedProfiles = Profiles != Dialog.Profiles();

@@ -8,6 +8,7 @@
 #include <QStringList>
 #include <functional>
 
+class QColor;
 class QSettings;
 class QWidget;
 
@@ -67,5 +68,5 @@ namespace pble
     void SaveGameProfiles( QSettings &Settings, const GameProfiles_t &Profiles );
     bool EditGameProfiles( QWidget &Parent, GameProfiles_t &Profiles );
     void EditOptions( QWidget &Parent, EditorOptions_t &Options, GameProfiles_t &Profiles, const QString &strActiveProfile,
-                      const std::function<void( bool )> &fnApplied );
+                      const std::function<void( bool )> &fnApplied, const std::function<void( QColor )> &fnBackground = {} );
 }

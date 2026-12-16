@@ -207,6 +207,7 @@ namespace pble
         bool bShowModels2D = true;
         bool bVertexUVLock = false;
         bool bShowUV = false;
+        QColor CameraColor{ 100, 100, 100 };
         bool bTransparentToolTextures = false;
         bool bBrushEntityOpacity = true;
         bool bShowHintSkip = true;

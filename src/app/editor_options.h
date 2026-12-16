@@ -2,6 +2,8 @@
 
 #include "view_state.h"
 
+#include <functional>
+
 class QDialog;
 class QSettings;
 class QTabWidget;
@@ -40,6 +42,6 @@ namespace pble
         void Load( QSettings &Settings );
         void Save( QSettings &Settings ) const;
         void ApplyAppearance() const;
-        void AddPages( QTabWidget &Tabs );
+        void AddPages( QTabWidget &Tabs, const std::function<void( QColor )> &fnBackground = {} );
     };
 }

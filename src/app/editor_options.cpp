@@ -15,6 +15,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QColorDialog>
+#include <limits>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -388,6 +390,11 @@ namespace pble
         Views.bShowBeams = Settings.value( "showBeams", true ).toBool();
         Views.bShowUV = Settings.value( "showUV", false ).toBool();
         Views.bVertexUVLock = Settings.value( "vertexUVLock", false ).toBool();
+        Views.CameraColor = QColor( Settings.value( "cameraBackground", Views.CameraColor.name() ).toString() );
+
+        if ( !Views.CameraColor.isValid() )
+            Views.CameraColor = ViewPreferences_t{}.CameraColor;
+
         Views.bShowModels2D = Settings.value( "showModels2D", true ).toBool();
 
         Views.bTransparentToolTextures = Settings.value( "transparentToolTextures", Views.bTransparentToolTextures ).toBool();
@@ -461,6 +468,7 @@ namespace pble
         Settings.setValue( "showBeams", Views.bShowBeams );
         Settings.setValue( "showUV", Views.bShowUV );
         Settings.setValue( "vertexUVLock", Views.bVertexUVLock );
+        Settings.setValue( "cameraBackground", Views.CameraColor.name() );
         Settings.setValue( "showModels2D", Views.bShowModels2D );
 
         Settings.setValue( "transparentToolTextures", Views.bTransparentToolTextures );
@@ -536,7 +544,7 @@ namespace pble
 #endif
     }
 
-    void EditorOptions_t::AddPages( QTabWidget &Tabs )
+    void EditorOptions_t::AddPages( QTabWidget &Tabs, const std::function<void( QColor )> &fnBackground )
     {
         auto fnPage = [&]( const QString &strName, const QString &strHelp )
         {
@@ -736,6 +744,38 @@ namespace pble
         auto pPerformance = fnGroup( pCamera, "Performance" );
         auto pNavigation = fnGroup( pCamera, "Navigation" );
         auto pSelection = fnGroup( pCamera, "General" );
+        auto pBackground = new QPushButton;
+        pBackground->setObjectName( "CameraBackground" );
+        pBackground->setAccessibleName( "Camera background" );
+        pBackground->setToolTip( "Choose the 3D camera background colour" );
+        pBackground->setSizePolicy( QSizePolicy::Expanding, QSizePolicy::Fixed );
+
+        const auto fnUpdateSwatch = [this, pBackground]
+        {
+            pBackground->setStyleSheet( QString( "QPushButton#CameraBackground { background-color: %1; border: 1px solid palette(mid); } "
+                                                 "QPushButton#CameraBackground:hover, QPushButton#CameraBackground:focus { border: 2px solid palette(highlight); }" )
+                                            .arg( Views.CameraColor.name() ) );
+        };
+
+        fnUpdateSwatch();
+        pSelection->addRow( "Camera background", pBackground );
+        QObject::connect( pBackground, &QPushButton::clicked, pBackground, [this, pBackground, fnBackground, fnUpdateSwatch]
+                          {
+                              QColorDialog Dialog( Views.CameraColor, pBackground->window() );
+                              Dialog.setWindowTitle( "Camera background" );
+                              Dialog.setOption( QColorDialog::DontUseNativeDialog );
+
+                              if ( fnBackground )
+                                  QObject::connect( &Dialog, &QColorDialog::currentColorChanged, &Dialog, fnBackground );
+
+                              if ( Dialog.exec() == QDialog::Accepted )
+                                  Views.CameraColor = Dialog.currentColor();
+
+                              fnUpdateSwatch();
+
+                              if ( fnBackground )
+                                  fnBackground( Views.CameraColor );
+                          } );
 
         for ( const auto Option : OPTIONS_3_D )
         {
