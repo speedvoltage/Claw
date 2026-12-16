@@ -945,8 +945,37 @@ namespace pble
 
         auto Hull = ConvexHull( Brushes.front(), Points );
 
-        if ( !Hull )
+        if ( !Hull && Points.size() > MAX_STAGED_VERTICES )
             return {};
+
+        if ( !Hull )
+        {
+            // Peter: Adjacent solids can reconstruct the same corner a few ULPs apart from different planes.
+            double dblScale = 0;
+
+            for ( const auto &Point : Points )
+                dblScale = std::max( dblScale, LargestComponent( Point.vecPosition ) );
+
+            const double dblTolerance = HULL_TOLERANCE * dblScale;
+            std::sort( Points.begin(), Points.end(), []( const MappedVertex_t &A, const MappedVertex_t &B )
+                       {
+                           return Coordinates( A.vecPosition ) < Coordinates( B.vecPosition );
+                       } );
+
+            for ( std::size_t i = 0; i < Points.size(); ++i )
+            {
+                const auto vecPoint = Points[i].vecPosition;
+
+                for ( std::size_t j = i + 1; j < Points.size() && Points[j].vecPosition.dblX - vecPoint.dblX <= dblTolerance; ++j )
+                    if ( LargestComponent( Points[j].vecPosition - vecPoint ) <= dblTolerance )
+                        Points[j].vecPosition = vecPoint;
+            }
+
+            Hull = ConvexHull( Brushes.front(), Points );
+
+            if ( !Hull )
+                return {};
+        }
 
         std::vector<FaceTextureChange_t> Textures;
 

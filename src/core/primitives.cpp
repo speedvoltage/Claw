@@ -982,6 +982,98 @@ namespace pble
         return SectionsValue ? SurfaceEdges( *SectionsValue, Parameters ) : PrimitiveEdges{};
     }
 
+    static void RemoveStraightCorners( std::vector<Vec2_t> &Points )
+    {
+        if ( Points.front() == Points.back() )
+            Points.pop_back();
+
+        // Peter: Remove only stops along an edge. A turn back over the same edge needs the hull fallback.
+        for ( std::size_t i = 0; i < Points.size() && Points.size() >= 3; )
+        {
+            const auto A = Points[( i + Points.size() - 1 ) % Points.size()];
+            const auto B = Points[i];
+            const auto C = Points[( i + 1 ) % Points.size()];
+
+            if ( Turn( A, B, C ) == 0 && B.dblX >= std::min( A.dblX, C.dblX ) && B.dblX <= std::max( A.dblX, C.dblX ) &&
+                 B.dblY >= std::min( A.dblY, C.dblY ) && B.dblY <= std::max( A.dblY, C.dblY ) )
+            {
+                Points.erase( Points.begin() + i );
+                i = 0;
+            }
+            else
+            {
+                ++i;
+            }
+        }
+    }
+
+    static bool SegmentsMeet( Vec2_t A, Vec2_t B, Vec2_t C, Vec2_t D )
+    {
+        if ( std::max( A.dblX, B.dblX ) < std::min( C.dblX, D.dblX ) || std::max( C.dblX, D.dblX ) < std::min( A.dblX, B.dblX ) ||
+             std::max( A.dblY, B.dblY ) < std::min( C.dblY, D.dblY ) || std::max( C.dblY, D.dblY ) < std::min( A.dblY, B.dblY ) )
+            return false;
+
+        return Turn( A, B, C ) * Turn( A, B, D ) <= 0 && Turn( C, D, A ) * Turn( C, D, B ) <= 0;
+    }
+
+    // Peter: Prefer a short internal diagonal that removes two inward corners, then one.
+    static std::optional<std::pair<std::size_t, std::size_t>> ConvexSplit( std::span<const Vec2_t> Points )
+    {
+        const auto nCount = Points.size();
+        std::optional<std::pair<std::size_t, std::size_t>> Best;
+        double dblBestDistance = std::numeric_limits<double>::infinity();
+        bool bDouble = false;
+
+        for ( std::size_t i = 0; i < nCount; ++i )
+        {
+            const auto A = Points[( i + nCount - 1 ) % nCount];
+            const auto B = Points[i];
+            const auto C = Points[( i + 1 ) % nCount];
+
+            if ( Turn( A, B, C ) >= 0 )
+                continue;
+
+            for ( std::size_t j = 0; j < nCount; ++j )
+            {
+                const auto D = Points[j];
+
+                if ( D == A || D == B || D == C || Turn( A, B, D ) < 0 || Turn( D, B, C ) < 0 )
+                    continue;
+
+                const auto E = Points[( j + nCount - 1 ) % nCount];
+                const auto F = Points[( j + 1 ) % nCount];
+                const bool bSecond = Turn( E, D, F ) < 0;
+                const double dblDistance = std::hypot( B.dblX - D.dblX, B.dblY - D.dblY );
+
+                if ( Turn( E, D, B ) < 0 || Turn( B, D, F ) < 0 || ( bDouble && !bSecond ) ||
+                     ( bSecond == bDouble && dblDistance >= dblBestDistance ) )
+                    continue;
+
+                bool bBlocked = false;
+
+                for ( std::size_t k = 0; k < nCount; ++k )
+                {
+                    const auto iNext = ( k + 1 ) % nCount;
+
+                    if ( k != i && k != j && iNext != i && iNext != j && SegmentsMeet( B, D, Points[k], Points[iNext] ) )
+                    {
+                        bBlocked = true;
+                        break;
+                    }
+                }
+
+                if ( bBlocked )
+                    continue;
+
+                Best = std::minmax( i, j );
+                dblBestDistance = dblDistance;
+                bDouble = bSecond;
+            }
+        }
+
+        return Best;
+    }
+
     static std::optional<std::vector<CBrush>> PolygonPrisms( const AxisFrame_t &Frame, Bounds_t Local, std::vector<Vec2_t> Points, std::string_view strMaterial )
     {
         const auto nCount = Points.size();
@@ -1005,11 +1097,7 @@ namespace pble
                 const auto C = Points[j];
                 const auto D = Points[( j + 1 ) % nCount];
 
-                if ( std::max( A.dblX, B.dblX ) < std::min( C.dblX, D.dblX ) || std::max( C.dblX, D.dblX ) < std::min( A.dblX, B.dblX ) ||
-                     std::max( A.dblY, B.dblY ) < std::min( C.dblY, D.dblY ) || std::max( C.dblY, D.dblY ) < std::min( A.dblY, B.dblY ) )
-                    continue;
-
-                if ( Turn( A, B, C ) * Turn( A, B, D ) <= 0 && Turn( C, D, A ) * Turn( C, D, B ) <= 0 )
+                if ( SegmentsMeet( A, B, C, D ) )
                     return {};
             }
         }
@@ -1033,9 +1121,34 @@ namespace pble
             return true;
         };
 
-        // Peter: Clip ears only until the remaining outline can be built as one convex solid.
-        while ( !ConvexSection( Points ) )
+        std::vector<std::vector<Vec2_t>> Pending;
+
+        for ( ;; )
         {
+            if ( ConvexSection( Points ) )
+            {
+                if ( !fnAdd( Points ) )
+                    return {};
+
+                if ( Pending.empty() )
+                    return Brushes;
+
+                Points = std::move( Pending.back() );
+                Pending.pop_back();
+                continue;
+            }
+
+            if ( const auto Split = ConvexSplit( Points ) )
+            {
+                const auto [iFirst, iLast] = *Split;
+                Pending.emplace_back( Points.begin() + iFirst, Points.begin() + iLast + 1 );
+                Points.erase( Points.begin() + iFirst + 1, Points.begin() + iLast );
+                RemoveStraightCorners( Points );
+                RemoveStraightCorners( Pending.back() );
+                continue;
+            }
+
+            // Peter: A narrow bend may need an ear removed before a diagonal can resolve it.
             const auto nRemaining = Points.size();
 
             for ( std::size_t i = 0; i < nRemaining; ++i )
@@ -1070,12 +1183,9 @@ namespace pble
 
             if ( Points.size() == nRemaining || Points.size() < 3 )
                 return {};
+
+            RemoveStraightCorners( Points );
         }
-
-        if ( !fnAdd( Points ) )
-            return {};
-
-        return Brushes;
     }
 
     std::optional<std::vector<CBrush>> MakePolygon( Bounds_t Bounds, BuildAxis AxisValue, std::span<const Vec3> Nodes, std::string_view strMaterial, PolygonFit *pFit )
@@ -1098,27 +1208,7 @@ namespace pble
             Points.push_back( { vecLocal.dblX, vecLocal.dblY } );
         }
 
-        if ( Points.front() == Points.back() )
-            Points.pop_back();
-
-        // Peter: Remove only stops along an edge. A turn back over the same edge needs the hull fallback.
-        for ( std::size_t i = 0; i < Points.size() && Points.size() >= 3; )
-        {
-            const auto A = Points[( i + Points.size() - 1 ) % Points.size()];
-            const auto B = Points[i];
-            const auto C = Points[( i + 1 ) % Points.size()];
-
-            if ( Turn( A, B, C ) == 0 && B.dblX >= std::min( A.dblX, C.dblX ) && B.dblX <= std::max( A.dblX, C.dblX ) &&
-                 B.dblY >= std::min( A.dblY, C.dblY ) && B.dblY <= std::max( A.dblY, C.dblY ) )
-            {
-                Points.erase( Points.begin() + i );
-                i = 0;
-            }
-            else
-            {
-                ++i;
-            }
-        }
+        RemoveStraightCorners( Points );
 
         const auto Source = EnclosedRectangle( Points );
         std::optional<CBrush> Solid;
