@@ -1,5 +1,6 @@
 #include "brush_editing.h"
 
+#include "camera_material.h"
 #include "map_organization.h"
 #include "entity_editing.h"
 #include "io/prefab.h"
@@ -1092,6 +1093,209 @@ namespace pble
         SelectMembers( View, Hits, true );
     }
 
+    void BrushEditing::SelectCameraBox( const ViewState_t &View, QSize Size, QRectF Box, bool bToggle )
+    {
+        const bool bContained = Box.width() >= 0;
+        const bool bThrough = View.Preferences.bSelectThrough;
+        const QRectF Area = Box.normalized().intersected( QRectF( QPointF{}, Size ) );
+        const auto Forward = View.CameraForward();
+        const Vec3 vecForward{ Forward.x(), Forward.y(), Forward.z() };
+        const Vec3 vecEye{ View.vecCameraPosition.x(), View.vecCameraPosition.y(), View.vecCameraPosition.z() };
+
+        if ( m_Tool == ViewTool::Vertex )
+        {
+            auto Handles = bToggle ? m_VerticesSelected : std::set<VertexHandle_t>{};
+
+            for ( const auto &[Handle, vecAt] : VertexHandles() )
+            {
+                if ( Handle.iFirst != Handle.iSecond || Dot( vecAt - vecEye, vecForward ) <= 0 ||
+                     !VisibleViewportBrush( View, Handle.Brush, *m_Document.FindBrush( Handle.Brush ) ) )
+                    continue;
+
+                const auto Pixel = View.HandleScreenPosition( vecAt, Size );
+
+                if ( !Pixel || !Area.contains( *Pixel ) )
+                    continue;
+
+                if ( !bThrough )
+                {
+                    const auto Hit = View.PickFace( m_Document, *Pixel, Size );
+
+                    if ( Hit && Dot( vecAt - Hit->vecPoint, vecForward ) > 1e-4 )
+                        continue;
+                }
+
+                if ( !Handles.erase( Handle ) )
+                    Handles.insert( Handle );
+            }
+
+            if ( bToggle || !Handles.empty() )
+                SelectVertexHandles( std::move( Handles ) );
+
+            return;
+        }
+
+        // Peter: Test enclosure on the whole visible unit and toggle it only once.
+        struct Unit_t
+        {
+            std::vector<MapMemberID> Members;
+            bool bEnclosed = true;
+            bool bHit = false;
+        };
+
+        std::map<MapMemberID, Unit_t> Units;
+        const QPolygonF Rectangle( Area );
+        const auto fnTest = [&]( MapMemberID Member, const CBrush &Brush )
+        {
+            MapMemberID Key = Member;
+            const auto *pID = std::get_if<ObjectID_t>( &Member );
+
+            if ( pID && m_SelectionLevel != SelectionLevel::Solids )
+            {
+                if ( const auto Owner = m_Document.OwnerOf( *pID ) )
+                    Key = *Owner;
+            }
+
+            if ( m_SelectionLevel == SelectionLevel::Groups )
+            {
+                const auto Group = pID ? m_Document.GroupOf( *pID ) : m_Document.GroupOf( std::get<EntityId>( Member ) );
+
+                if ( Group )
+                    Key = *Group;
+            }
+
+            std::vector<std::optional<QPointF>> Pixels;
+            bool bInside = true;
+            QRectF Extent;
+            bool bAny = false;
+
+            for ( const auto vecVertex : Brush.Vertices() )
+            {
+                const auto Pixel = Dot( vecVertex - vecEye, vecForward ) > 0 ? View.HandleScreenPosition( vecVertex, Size ) : std::nullopt;
+                Pixels.push_back( Pixel );
+                bInside &= Pixel && Area.contains( *Pixel );
+
+                if ( Pixel )
+                {
+                    const QRectF Point( *Pixel, QSizeF( 0.001, 0.001 ) );
+                    Extent = bAny ? Extent.united( Point ) : Point;
+                    bAny = true;
+                }
+            }
+
+            if ( !bAny )
+                return;
+
+            auto &Unit = Units[Key];
+            Unit.Members.push_back( Member );
+            Unit.bEnclosed &= bInside;
+
+            if ( Unit.bHit || ( bContained && !Unit.bEnclosed ) || !Area.intersects( Extent ) )
+                return;
+
+            const auto fnVisible = [&]( QPointF Pixel )
+            {
+                if ( bThrough )
+                    return true;
+
+                if ( !pID )
+                    return View.PickPointEntity( m_Document, Pixel, Size, View.pPreviewClock->Seconds() ) == std::get<EntityId>( Member );
+
+                const auto Hit = View.PickFace( m_Document, Pixel, Size );
+
+                return Hit && Hit->ID.Brush == *pID;
+            };
+
+            if ( !pID && fnVisible( Extent.center() ) && Area.contains( Extent.center() ) )
+            {
+                Unit.bHit = true;
+
+                return;
+            }
+
+            for ( const auto &Face : Brush.Faces() )
+            {
+                QPolygonF Surface;
+
+                for ( auto i : Face.Winding )
+                {
+                    if ( Pixels[i] )
+                        Surface.append( *Pixels[i] );
+                }
+
+                if ( Surface.size() < 3 )
+                    continue;
+
+                if ( !bInside )
+                    Surface = Surface.intersected( Rectangle );
+
+                if ( Surface.size() < 3 )
+                    continue;
+
+                QPointF Center;
+
+                for ( const auto Point : Surface )
+                    Center += Point;
+
+                Center /= Surface.size();
+                Unit.bHit = fnVisible( Center );
+
+                for ( const auto Point : Surface )
+                {
+                    if ( Unit.bHit )
+                        return;
+
+                    Unit.bHit = fnVisible( Point * 0.995 + Center * 0.005 );
+                }
+
+                if ( Unit.bHit )
+                    return;
+            }
+        };
+
+        for ( const auto &[ID, Brush] : m_Document.Brushes() )
+        {
+            if ( VisibleViewportBrush( View, ID, Brush ) )
+                fnTest( ID, Brush );
+        }
+
+        if ( View.pPointEntities )
+        {
+            for ( const auto &Point : View.pPointEntities->Points )
+            {
+                if ( const auto Brush = CBrush::FromBox( Point.Bounds.vecMins, Point.Bounds.vecMaxs ) )
+                    fnTest( Point.ID, *Brush );
+            }
+        }
+
+        auto Brushes = bToggle ? m_Selection : std::set<ObjectID_t>{};
+        auto Points = bToggle ? m_PointSelection : std::set<EntityId>{};
+
+        for ( const auto &[Key, Unit] : Units )
+        {
+            if ( !Unit.bHit || ( bContained && !Unit.bEnclosed ) )
+                continue;
+
+            for ( const auto &Member : Unit.Members )
+            {
+                if ( const auto *pID = std::get_if<ObjectID_t>( &Member ) )
+                {
+                    if ( !Brushes.erase( *pID ) )
+                        Brushes.insert( *pID );
+                }
+                else
+                {
+                    const auto ID = std::get<EntityId>( Member );
+
+                    if ( !Points.erase( ID ) )
+                        Points.insert( ID );
+                }
+            }
+        }
+
+        SetSelection( std::move( Brushes ), bToggle, std::move( Points ) );
+    }
+
     void BrushEditing::SelectMembers( const ViewState_t &View, const std::set<MapMemberID> &Hits, bool bAdditive )
     {
         auto Selected = bAdditive ? m_Selection : std::set<ObjectID_t>{};
@@ -1257,9 +1461,9 @@ namespace pble
 
     bool BrushEditing::PreservingSelection() const
     {
-        return m_Gesture && m_Gesture->Target == OverlayKind::Selection &&
-               ( m_Gesture->bCycleHandles || m_Gesture->PressedMember || m_Gesture->ActionValue == Action::Resize ||
-                 m_Gesture->ActionValue == Action::Rotate || m_Gesture->ActionValue == Action::Shear );
+        return DrawingCameraBox() || ( m_Gesture && m_Gesture->Target == OverlayKind::Selection &&
+                                       ( m_Gesture->bCycleHandles || m_Gesture->PressedMember || m_Gesture->ActionValue == Action::Resize ||
+                                         m_Gesture->ActionValue == Action::Rotate || m_Gesture->ActionValue == Action::Shear ) );
     }
 
     bool BrushEditing::SelectionHasPriorityAt( const ViewState_t &View, QSize Size, QPointF Pixel ) const
@@ -2146,7 +2350,9 @@ namespace pble
 
         if ( Tool == ViewTool::Vertex && bCamera )
         {
-            Gesture.ActionValue = Action::CameraPick;
+            Gesture.ActionValue = m_bWorldBuilding && View.Preferences.bWorldBuilding ? Action::CameraBox : Action::CameraPick;
+            Gesture.Version = m_Document.Version();
+            Gesture.Target = OverlayKind::Marquee;
             m_Gesture = std::move( Gesture );
 
             return true;
@@ -2175,6 +2381,15 @@ namespace pble
             m_bToggleHit = bControl;
             m_HitBase = m_Selection;
             m_HiddenBrushes = View.HiddenBrushes;
+
+            if ( bCamera && m_bWorldBuilding && View.Preferences.bWorldBuilding && m_Hits.empty() )
+            {
+                Gesture.ActionValue = Action::CameraBox;
+                Gesture.Version = m_Document.Version();
+                m_Gesture = std::move( Gesture );
+
+                return true;
+            }
 
             if ( bCamera || !m_Hits.empty() || bInsideSelection )
             {
@@ -2284,6 +2499,22 @@ namespace pble
 
         if ( !Gesture.bMoved && ( Pixel - Gesture.PressPixel ).manhattanLength() < 3 )
             return;
+
+        if ( Gesture.ActionValue == Action::CameraBox )
+        {
+            if ( Gesture.pView != &View || Gesture.Version != m_Document.Version() )
+            {
+                Cancel();
+
+                return;
+            }
+
+            Gesture.bMoved = true;
+            m_Overlay.CameraBox = QRectF( Gesture.PressPixel, Pixel );
+            emit changed( false );
+
+            return;
+        }
 
         if ( Gesture.ActionValue == Action::CameraPick )
         {
@@ -2707,6 +2938,9 @@ namespace pble
             Move( View, Size, Pixel, Modifiers );
         }
 
+        if ( !m_Gesture )
+            return;
+
         auto Gesture = std::move( *m_Gesture );
         m_Gesture.reset();
         m_Overlay.bDragging = false;
@@ -2714,6 +2948,23 @@ namespace pble
         if ( Gesture.ActionValue == Action::Pivot )
         {
             SetPivot( Gesture.PreviewPivot );
+
+            return;
+        }
+
+        if ( Gesture.ActionValue == Action::CameraBox )
+        {
+            m_Overlay.CameraBox.reset();
+            const bool bToggle = Gesture.Modifiers.testFlag( Qt::ControlModifier );
+
+            if ( Gesture.bMoved )
+                SelectCameraBox( View, Size, QRectF( Gesture.PressPixel, Pixel ), bToggle );
+            else if ( m_Tool == ViewTool::Vertex )
+                PickVertexBrush( View, Size, Pixel, bToggle );
+            else if ( !bToggle )
+                SetSelection( {}, false, std::set<EntityId>{} );
+
+            emit changed();
 
             return;
         }

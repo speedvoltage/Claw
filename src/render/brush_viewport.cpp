@@ -643,7 +643,8 @@ namespace pble
 
         void SelectionGizmo( const CDocument &Document, const ViewState_t &State, QSize Size, bool bYUp, std::vector<Vertex_t> &Vertices )
         {
-            const auto vecPivot = *State.Overlay.GizmoPivot;
+            const auto Camera = State.vecCameraPosition + State.CameraForward() * 32;
+            const auto vecPivot = State.Overlay.CameraBox ? Vec3{ Camera.x(), Camera.y(), Camera.z() } : *State.Overlay.GizmoPivot;
             constexpr Vec3 Border{ 0.06, 0.06, 0.06 };
 
             const auto fnVertex = [&]( QPointF Pixel, Vec3 vecColor, float flOpacity = 1 )
@@ -667,6 +668,25 @@ namespace pble
                 fnTriangle( A + Across, A - Across, B + Across, vecColor );
                 fnTriangle( B + Across, A - Across, B - Across, vecColor );
             };
+
+            if ( State.Overlay.CameraBox )
+            {
+                const auto Box = *State.Overlay.CameraBox;
+                const auto Area = Box.normalized().translated( -Size.width() * 0.5, -Size.height() * 0.5 );
+                const Vec3 vecTint = Box.width() >= 0 ? Vec3{ 0.2, 0.75, 1 } : Vec3{ 0.3, 1, 0.52 };
+                fnTriangle( Area.topLeft(), Area.topRight(), Area.bottomRight(), vecTint, 0.12f );
+                fnTriangle( Area.topLeft(), Area.bottomRight(), Area.bottomLeft(), vecTint, 0.12f );
+
+                if ( !Area.isEmpty() )
+                {
+                    fnSegment( Area.topLeft(), Area.topRight(), 1.5, vecTint );
+                    fnSegment( Area.topRight(), Area.bottomRight(), 1.5, vecTint );
+                    fnSegment( Area.bottomRight(), Area.bottomLeft(), 1.5, vecTint );
+                    fnSegment( Area.bottomLeft(), Area.topLeft(), 1.5, vecTint );
+                }
+
+                return;
+            }
 
             auto Gizmos = State.GizmoHandles( Document, Size );
             const bool bRings = State.Overlay.GizmoModeValue == GizmoMode::Rotate;

@@ -3093,7 +3093,7 @@ namespace pble
             if ( m_Tool == ViewTool::Selection && pMouse->button() == Qt::LeftButton && pMouse->modifiers() == Qt::ControlModifier )
             {
                 const auto Size = Pane.pViewport->size();
-                const bool bStartsOnObject = bCamera || !Pane.State.Hits( m_Document, *Pane.Cursor, Size, true ).empty() ||
+                const bool bStartsOnObject = ( bCamera && !Pane.State.Preferences.bWorldBuilding ) || !Pane.State.Hits( m_Document, *Pane.Cursor, Size, true ).empty() ||
                                              Pane.State.PickPointEntity( m_Document, *Pane.Cursor, Size, Pane.pViewport->SpriteSeconds() ).has_value();
 
                 if ( bStartsOnObject )
