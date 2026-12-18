@@ -124,7 +124,7 @@ namespace pble
                         const int nAxes = std::abs( x ) + std::abs( y ) + std::abs( z );
 
                         if ( !nAxes || ( Overlay.Handles == HandleMode::Rotate && nAxes != 3 ) ||
-                             ( Overlay.Handles == HandleMode::Shear && nAxes == 3 ) )
+                             ( Overlay.Handles == HandleMode::Shear && nAxes != 2 ) )
                             continue;
 
                         if ( Overlay.Handles == HandleMode::Resize &&
