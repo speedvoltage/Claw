@@ -179,6 +179,7 @@ namespace pble
             WorkplaneGrid,
             Handles,
             DepthHandles,
+            BlockPreview,
             SpriteOpaque,
             SpriteAlpha,
             SpriteAdditive
@@ -821,7 +822,32 @@ namespace pble
             return *Edit.Transform == BrushTransform_t::Translation( Edit.Transform->vecOffset );
         }
 
-        void EditingGeometry( const CDocument &Document, const ViewState_t &State, QSize Size, qreal dblRatio,
+        // Peter: Expand real edges in logical pixels without relying on wide-line support.
+        void CameraEdge( const ViewState_t &State, QSize Size, bool bYUp, Vec3 vecA, Vec3 vecB, Vec3 vecColor,
+                         double dblHalfWidth, std::vector<Vertex_t> &Vertices )
+        {
+            const auto A = State.HandleScreenPosition( vecA, Size );
+            const auto B = State.HandleScreenPosition( vecB, Size );
+
+            if ( !A || !B )
+                return;
+
+            const auto Dir = *B - *A;
+            const double dblLength = std::hypot( Dir.x(), Dir.y() );
+
+            if ( dblLength < 1e-5 )
+                return;
+
+            const double dblX = -dblHalfWidth * Dir.y() / dblLength;
+            const double dblY = ( bYUp ? -dblHalfWidth : dblHalfWidth ) * Dir.x() / dblLength;
+            const auto A1 = Vertex( vecA, { dblX, dblY }, vecColor );
+            const auto A2 = Vertex( vecA, { -dblX, -dblY }, vecColor );
+            const auto B1 = Vertex( vecB, { dblX, dblY }, vecColor );
+            const auto B2 = Vertex( vecB, { -dblX, -dblY }, vecColor );
+            Vertices.insert( Vertices.end(), { A1, A2, B1, B1, A2, B2 } );
+        }
+
+        void EditingGeometry( const CDocument &Document, const ViewState_t &State, QSize Size, qreal dblRatio, bool bYUp, std::vector<Vertex_t> &Draft,
                               std::vector<Vertex_t> &Lines, std::vector<Vertex_t> &Handles )
         {
             const auto &Edit = State.Overlay;
@@ -871,12 +897,40 @@ namespace pble
                 };
 
                 const bool bFootprint = Edit.bCameraBlock && bLocal && Edit.GridBounds->vecMins.dblZ == Edit.GridBounds->vecMaxs.dblZ;
+                if ( Edit.bCameraBlock && bLocal && bCamera )
+                {
+                    constexpr Vec3 FILL{ 50.0 / 255, 185.0 / 255, 235.0 / 255 };
+                    constexpr int FACES[][4] = { { 0, 1, 3, 2 }, { 4, 5, 7, 6 }, { 0, 1, 5, 4 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 3, 7, 5 } };
+
+                    for ( int i = 0; i < ( bFootprint ? 1 : 6 ); ++i )
+                    {
+                        for ( int j : { 0, 1, 2, 0, 2, 3 } )
+                        {
+                            auto V = Vertex( fnCorner( FACES[i][j] ), {}, FILL );
+                            V.flOpacity = 45.0f / 255;
+                            Draft.push_back( V );
+                        }
+                    }
+                }
+
                 const int nCorners = bFootprint ? 4 : 8;
 
                 for ( int iLoopIndex = 0; iLoopIndex < nCorners; ++iLoopIndex )
                     for ( int iBit = 1; iBit < nCorners; iBit *= 2 )
                         if ( !( iLoopIndex & iBit ) )
-                            fnAddLine( fnCorner( iLoopIndex ), fnCorner( iLoopIndex | iBit ), true );
+                        {
+                            const auto vecA = fnCorner( iLoopIndex );
+                            const auto vecB = fnCorner( iLoopIndex | iBit );
+
+                            if ( !Edit.bCameraBlock || !bCamera )
+                            {
+                                fnAddLine( vecA, vecB, !Edit.bCameraBlock );
+
+                                continue;
+                            }
+
+                            CameraEdge( State, Size, bYUp, vecA, vecB, vecColor, 0.75, Draft );
+                        }
             }
             else if ( Edit.Transform && !Edit.bDuplicate )
             {
@@ -944,8 +998,8 @@ namespace pble
 
                 for ( int i : { -1, 1 } )
                 {
-                    fnAddLine( fnCorner( i, -1 ), fnCorner( i, 1 ), false );
-                    fnAddLine( fnCorner( -1, i ), fnCorner( 1, i ), false );
+                    CameraEdge( State, Size, bYUp, fnCorner( i, -1 ), fnCorner( i, 1 ), vecColor, 1.15, Handles );
+                    CameraEdge( State, Size, bYUp, fnCorner( -1, i ), fnCorner( 1, i ), vecColor, 1.15, Handles );
                 }
             }
 
@@ -2105,6 +2159,7 @@ namespace pble
         std::unique_ptr<QRhiGraphicsPipeline> pEdges;
         std::unique_ptr<QRhiGraphicsPipeline> pOrthoEdges;
         std::unique_ptr<QRhiGraphicsPipeline> pHandles;
+        std::unique_ptr<QRhiGraphicsPipeline> pBlockPreview;
         std::unique_ptr<QRhiGraphicsPipeline> pDepthHandles;
         std::unique_ptr<QRhiGraphicsPipeline> pGridPipeline;
         std::unique_ptr<QRhiGraphicsPipeline> pWorkplaneGridPipeline;
@@ -2116,6 +2171,8 @@ namespace pble
         Stream_t EditLines;
         Stream_t Connections;
         Stream_t EditHandles;
+        Stream_t BlockPreview;
+        std::vector<Vertex_t> LastPreview;
         Stream_t PointLines;
         Stream_t PointTriangles;
         std::shared_ptr<const PointEntityDisplay_t> pPointDisplay;
@@ -2241,7 +2298,8 @@ namespace pble
                                                               QRhiGraphicsPipeline::CullMode Cull = QRhiGraphicsPipeline::None )
         {
             const bool bLine = KindValue == Pipeline::Edges || KindValue == Pipeline::OrthoEdges;
-            const bool bOverlay = bLine || KindValue == Pipeline::Handles || KindValue == Pipeline::DepthHandles;
+            const bool bPreview = KindValue == Pipeline::BlockPreview;
+            const bool bOverlay = bPreview || bLine || KindValue == Pipeline::Handles || KindValue == Pipeline::DepthHandles;
             const bool bBlendedSprite = KindValue == Pipeline::SpriteAlpha || KindValue == Pipeline::SpriteAdditive;
             const bool bSprite = bBlendedSprite || KindValue == Pipeline::SpriteOpaque || KindValue == Pipeline::MaskPoint;
             const bool bWorkplane = KindValue == Pipeline::WorkplaneGrid;
@@ -2310,7 +2368,7 @@ namespace pble
             pPipeline->setCullMode( Cull );
             const bool bWritesDepth = ( bSurface && !bTranslucentSurface && KindValue != Pipeline::MaskSurface ) || KindValue == Pipeline::Edges ||
                                       KindValue == Pipeline::DepthHandles || KindValue == Pipeline::SpriteOpaque;
-            pPipeline->setDepthTest( bWritesDepth || bBlendedSprite || bTranslucentSurface || bWorkplane );
+            pPipeline->setDepthTest( bPreview || bWritesDepth || bBlendedSprite || bTranslucentSurface || bWorkplane );
             pPipeline->setDepthWrite( bWritesDepth );
             pPipeline->setDepthOp( QRhiGraphicsPipeline::LessOrEqual );
 
@@ -2347,13 +2405,13 @@ namespace pble
                 pPipeline->setStencilBack( Stencil );
             }
 
-            if ( bWorkplane )
+            if ( bWorkplane || bPreview )
             {
                 pPipeline->setDepthBias( -2 );
                 pPipeline->setSlopeScaledDepthBias( -1.0f );
             }
 
-            if ( bBlendedSprite || bTranslucentSurface || bWorkplane || KindValue == Pipeline::Handles )
+            if ( bPreview || bBlendedSprite || bTranslucentSurface || bWorkplane || KindValue == Pipeline::Handles )
             {
                 QRhiGraphicsPipeline::TargetBlend Blend;
                 Blend.enable = true;
@@ -2581,6 +2639,7 @@ namespace pble
                 Res.pEdges = Res.CreatePipeline( Pipeline::Edges, pPass );
                 Res.pOrthoEdges = Res.CreatePipeline( Pipeline::OrthoEdges, pPass );
                 Res.pHandles = Res.CreatePipeline( Pipeline::Handles, pPass );
+                Res.pBlockPreview.reset();
                 Res.pDepthHandles.reset();
                 Res.pGridPipeline = Res.CreatePipeline( Pipeline::Grid, pPass );
                 Res.pWorkplaneGridPipeline.reset();
@@ -2849,10 +2908,11 @@ namespace pble
 
             const bool bDirectionalShade = !bLit && m_State.DisplayModeValue != DisplayMode::Textured;
             const bool bObjectSelection = m_State.Tool != ViewTool::Face && m_State.Tool != ViewTool::Vertex;
-            const bool bFillSelection = bFilled && bObjectSelection;
+            const bool bCameraClip = false;
+            const bool bFillSelection = bFilled && bObjectSelection && !bCameraClip;
             const bool bShowGrid = !bCamera && m_State.bGridVisible;
             const bool bSurfaceGrid = bCamera && m_State.bCameraGridVisible;
-            const bool bWorkplaneGrid = bCamera && m_State.bWorkplaneGridVisible;
+            const bool bWorkplaneGrid = bCamera && m_State.Preferences.bWorldBuilding && m_State.bWorkplaneGridVisible;
             const float flBackground = bCamera || Prefs.bWhiteOnBlack ? 0.0f : 1.0f;
             CameraUniform_t Uniform{};
             Uniform.LightTransfer = { pLighting ? float( pLighting->dblTextureGamma ) : 1.0f,
@@ -3268,8 +3328,25 @@ namespace pble
 
             std::vector<Vertex_t> EditLines;
             std::vector<Vertex_t> HandleVertices;
-            EditingGeometry( m_Document, m_State, size(), devicePixelRatioF(), EditLines, HandleVertices );
-            GeometryToolOverlay( m_State.pGeometryOverlay.get(), bCamera && m_State.Tool != ViewTool::Block, EditLines, HandleVertices,
+            std::vector<Vertex_t> Draft;
+            EditingGeometry( m_Document, m_State, size(), devicePixelRatioF(), Res.pDevice->isYUpInNDC(), Draft, EditLines, HandleVertices );
+
+            if ( !Draft.empty() && !Res.pBlockPreview )
+                Res.pBlockPreview = Res.CreatePipeline( Pipeline::BlockPreview, renderTarget()->renderPassDescriptor() );
+
+            if ( Draft != Res.LastPreview )
+            {
+                Upload( *Res.pDevice, *pUpdates, Res.BlockPreview, Draft );
+                Res.LastPreview = std::move( Draft );
+            }
+
+            if ( bCameraClip )
+            {
+                for ( const auto &Line : m_State.pGeometryOverlay->Lines )
+                    CameraEdge( m_State, size(), Res.pDevice->isYUpInNDC(), Line.vecStart, Line.vecEnd, Line.vecColor, 1.15, HandleVertices );
+            }
+
+            GeometryToolOverlay( m_State.pGeometryOverlay.get(), bCamera && m_State.Tool != ViewTool::Block && !bCameraClip, EditLines, HandleVertices,
                                  m_State.Tool == ViewTool::Vertex ? devicePixelRatioF() : 0 );
 
             if ( Res.pTerrainGrid != m_State.pTerrainGrid )
@@ -3931,6 +4008,9 @@ namespace pble
 
             if ( bOutlineSelection )
                 Res.pOutline->Composite( *pCommands, Viewport );
+
+            if ( Res.BlockPreview.nCount )
+                fnDrawList( Res.pBlockPreview.get(), { { &Res.BlockPreview, Res.pOverlayBindings.get(), 0, Res.BlockPreview.nCount } } );
 
             if ( !bScaleReference && Res.EditLines.nCount )
                 fnDrawList( Res.pOrthoEdges.get(), { { &Res.EditLines, Res.pOverlayBindings.get(), 0, Res.EditLines.nCount } } );
