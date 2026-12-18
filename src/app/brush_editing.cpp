@@ -2339,7 +2339,8 @@ namespace pble
             Gesture.Version = m_Document.Version();
             Gesture.DragPlane = Face.Plane;
             Gesture.vecPressWorld = Hit->vecPoint;
-            Gesture.HeightPerPixel = View.BlockHeightPerPixel( Pixel, Size, Gesture.vecPressWorld, Gesture.DragPlane.vecNormal, true );
+            const auto vecNormal = Gesture.DragPlane.vecNormal;
+            Gesture.HeightPerPixel = View.BlockHeightPerPixel( Pixel, Size, Gesture.vecPressWorld, vecNormal, vecNormal.dblZ < 0 );
             m_Gesture = std::move( Gesture );
 
             emit changed( false );
