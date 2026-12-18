@@ -57,6 +57,20 @@ namespace pble
         bool operator==( const TorusParameters_t & ) const = default;
     };
 
+    struct StairParameters_t
+    {
+        int nSteps = 16;
+        double dblWidth = 32;
+        double dblStart{};
+        double dblTurn = 180;
+        double dblThickness = 4;
+        bool bOpen{};
+        bool bReverse{};
+    };
+
+    std::optional<std::vector<CBrush>> MakeStairs( Bounds_t Bounds, BuildAxis Axis, const StairParameters_t &Settings, bool bCurved,
+                                                   bool bRamp, std::string_view strMaterial );
+
     using PrimitiveEdges = std::vector<std::array<Vec3, 2>>;
 
     inline constexpr std::size_t MAX_EXACT_SPHERE_FACES = 128;
