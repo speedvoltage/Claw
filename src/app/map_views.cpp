@@ -3117,12 +3117,9 @@ namespace pble
                 }
             }
 
-            if ( Type == QEvent::MouseButtonDblClick && m_Tool == ViewTool::Selection &&
+            if ( bCamera && Type == QEvent::MouseButtonDblClick && m_Tool == ViewTool::Selection &&
                  pMouse->button() == Qt::LeftButton && pMouse->modifiers() == Qt::NoModifier )
             {
-                if ( !bCamera )
-                    return true;
-
                 CancelPointer();
                 const auto Size = Pane.pViewport->size();
                 const auto Point = Pane.State.PickPointEntity( m_Document, *Pane.Cursor, Size, Pane.pViewport->SpriteSeconds(), true );
