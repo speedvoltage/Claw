@@ -2624,7 +2624,7 @@ namespace pble
         auto &Pane = m_Panes[iIndex];
         const bool bCamera = Pane.State.ProjectionValue == Projection::Camera;
         const bool bZoomKey = !bCamera && ( iKey == Qt::Key_Plus || iKey == Qt::Key_Equal || iKey == Qt::Key_Minus || bDigitKey );
-        const bool bCameraGridKey = bCamera && iKey == Qt::Key_P && !m_Editing.HasObjectSelection();
+        const bool bCameraGridKey = bCamera && iKey == Qt::Key_P;
         const bool bCameraKey = bCameraGridKey || ( bCamera && ( iKey == Qt::Key_Z || iKey == Qt::Key_O ) );
         const bool bOrthoTab = !bCamera && iKey == Qt::Key_Tab;
         const bool bCancel = iKey == Qt::Key_Escape && ( m_bMouseLook || m_bSpace || m_OrthoPanButton != Qt::NoButton );
