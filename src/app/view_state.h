@@ -143,6 +143,7 @@ namespace pble
         Vec3 vecAllowed;
         QLineF Shaft;
         QPolygonF Polygon;
+        QPointF RotationPerPixel;
     };
 
     struct BlockSnap_t

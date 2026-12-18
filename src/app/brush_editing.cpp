@@ -1983,10 +1983,11 @@ namespace pble
             Gesture.Gizmo = Handle->Kind;
             Gesture.DragPlane = Handle->DragPlane;
             Gesture.vecAllowed = Handle->vecAllowed;
+            Gesture.RotationPerPixel = Handle->RotationPerPixel;
             Gesture.ActionValue = m_GizmoMode == GizmoMode::Rotate ? Action::Rotate : Action::Move;
         }
 
-        auto Hit = View.GizmoHit( Pixel, Size, Gesture.DragPlane );
+        auto Hit = Gesture.RotationPerPixel.isNull() ? View.GizmoHit( Pixel, Size, Gesture.DragPlane ) : View.Overlay.GizmoPivot;
 
         if ( !Hit && Grip && Gesture.ActionValue != Action::Rotate )
         {
@@ -2057,7 +2058,7 @@ namespace pble
             if ( !std::isfinite( Gesture.dblReferenceSpan ) || Gesture.dblReferenceSpan <= 1e-7 )
                 return false;
         }
-        else if ( Gesture.ActionValue == Action::Rotate )
+        else if ( Gesture.ActionValue == Action::Rotate && Gesture.RotationPerPixel.isNull() )
         {
             const auto vecRadius = *Hit - Gesture.vecDragPivot;
             const auto vecNormal = Gesture.DragPlane.vecNormal;
@@ -2169,6 +2170,13 @@ namespace pble
         Gesture.PreviousRadius = vecRadius;
         Gesture.dblTotalAngle += std::atan2( dblSine, dblCosine ) * 180.0 / std::numbers::pi;
 
+        PreviewRotation( bSnap );
+    }
+
+    void BrushEditing::PreviewRotation( bool bSnap )
+    {
+        auto &Gesture = *m_Gesture;
+
         if ( !std::isfinite( Gesture.dblTotalAngle ) )
         {
             Cancel();
@@ -2191,7 +2199,7 @@ namespace pble
 
         Gesture.dblEffectiveAngle = dblAngle;
         const double dblTurn = std::remainder( dblAngle, 360.0 );
-        const auto Rotation = Gesture.Gizmo == GizmoHandle::Bounds ? BrushTransform_t::Rotation( vecAxis * dblTurn, Gesture.vecDragPivot )
+        const auto Rotation = Gesture.Gizmo == GizmoHandle::Bounds ? BrushTransform_t::Rotation( Gesture.DragPlane.vecNormal * dblTurn, Gesture.vecDragPivot )
                               : dblTurn == 0                       ? BrushTransform_t{}
                                                                    : ViewState_t::WorldToGrid( Gesture.Basis ).Then( BrushTransform_t::Rotation( Gesture.vecAllowed * dblTurn ) ).Then( Gesture.Basis ).Around( Gesture.vecDragPivot );
         if ( Gesture.Gizmo == GizmoHandle::Bounds )
@@ -2576,6 +2584,14 @@ namespace pble
 
             if ( Gesture.Gizmo != GizmoHandle::None )
             {
+                if ( !Gesture.RotationPerPixel.isNull() && Gesture.pView == &View && Gesture.Version == m_Document.Version() )
+                {
+                    Gesture.dblTotalAngle = QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.RotationPerPixel );
+                    PreviewRotation( View.Preferences.bSnapRotation != Modifiers.testFlag( Qt::ShiftModifier ) );
+
+                    return;
+                }
+
                 const auto Hit = Gesture.Gizmo == GizmoHandle::Uniform ? std::optional{ Gesture.vecPressWorld } : View.GizmoHit( Pixel, Size, Gesture.DragPlane );
 
                 if ( !Hit || Gesture.pView != &View || Gesture.Version != m_Document.Version() )
@@ -2954,7 +2970,7 @@ namespace pble
         if ( ActiveGizmo() != GizmoHandle::None )
         {
             // Peter: Commit the displayed transform even if the modifiers changed after the last mouse move.
-            const bool bCheckPlane = m_Gesture->ActionValue != Action::Resize || m_Gesture->Gizmo == GizmoHandle::Bounds;
+            const bool bCheckPlane = m_Gesture->RotationPerPixel.isNull() && ( m_Gesture->ActionValue != Action::Resize || m_Gesture->Gizmo == GizmoHandle::Bounds );
 
             if ( m_Gesture->pView != &View || m_Gesture->Version != m_Document.Version() ||
                  ( bCheckPlane && !View.GizmoHit( Pixel, Size, m_Gesture->DragPlane ) ) )

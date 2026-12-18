@@ -406,6 +406,7 @@ namespace pble
         void UpdateExtrusion( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         void FinishExtrusion( const ViewState_t &View, QSize Size, QPointF Pixel );
         void UpdateRingRotation( Vec3 vecRadius, bool bSnap );
+        void PreviewRotation( bool bSnap );
         void PreviewGizmoTransform( const BrushTransform_t &Transform, bool bScaling, std::optional<HandleMode> PointHandle );
         void UpdateGizmoScale( const ViewState_t &View, QPointF Pixel, Vec3 vecHit, Qt::KeyboardModifiers Modifiers );
         bool CanScalePoint( const MapEntity_t &Entity ) const;
@@ -429,6 +430,7 @@ namespace pble
             BrushTransform_t Basis;
             std::optional<Vec3> PreviewPivot;
             std::optional<Vec3> PreviousRadius;
+            QPointF RotationPerPixel;
             double dblTotalAngle{};
             double dblEffectiveAngle{};
             double dblReferenceSpan{};

@@ -729,7 +729,7 @@ namespace pble
                     {
                         const auto Center = Points[i % nPoints];
                         const auto Tangent = Points[( i + 1 ) % nPoints] - Points[( i + nPoints - 1 ) % nPoints];
-                        const auto Across = QPointF( -Tangent.y(), Tangent.x() ) / std::hypot( Tangent.x(), Tangent.y() );
+                        const auto Across = QPointF( -Tangent.y(), Tangent.x() ) / std::max( 1e-8, std::hypot( Tangent.x(), Tangent.y() ) );
                         const std::array Section{
                             fnVertex( Center - Across * 3.4, Border, 0 ),
                             fnVertex( Center - Across * 2.4, Border ),

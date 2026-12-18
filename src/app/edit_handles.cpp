@@ -21,7 +21,7 @@ namespace pble
         const bool bRotate = Overlay.GizmoModeValue == GizmoMode::Rotate;
         const bool bScale = Overlay.GizmoModeValue == GizmoMode::Scale;
 
-        if ( ( !bScale && dblDistanceToPivot < 11 ) || dblDistanceToPivot > ( bRotate ? 155 : 115 ) )
+        if ( ( !bScale && dblDistanceToPivot < 11 ) || ( !bRotate && dblDistanceToPivot > 320 ) )
             return {};
 
         const auto Offset = Pixel - *Center;

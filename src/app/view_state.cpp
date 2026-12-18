@@ -831,12 +831,15 @@ namespace pble
 
         const auto vecPivot = *Overlay.GizmoPivot;
         const auto Center = HandleScreenPosition( vecPivot, Size );
+        const double dblLengthPixels = std::clamp( 0.40 * std::min( Size.width(), Size.height() ), 96.0, 300.0 );
+        constexpr double dblMargin = 112;
+        const auto vecAllowed = Vec3{ 1, 1, 1 };
         const auto vecForward = ToWorld( CameraForward() );
         const auto vecOffset = vecPivot - ToWorld( vecCameraPosition );
         const double dblDepth = Dot( vecOffset, vecForward );
 
         if ( !Center || !IsFinite( vecPivot ) || !( dblDepth > 0 ) ||
-             !QRectF( QPointF(), Size ).adjusted( -112, -112, 112, 112 ).contains( *Center ) )
+             !QRectF( QPointF(), Size ).adjusted( -dblMargin, -dblMargin, dblMargin, dblMargin ).contains( *Center ) )
             return {};
 
         const auto vecSight = OrthoCamera() ? vecForward : vecOffset * ( 1.0 / std::sqrt( Dot( vecOffset, vecOffset ) ) );
@@ -857,7 +860,7 @@ namespace pble
         if ( Overlay.GizmoModeValue == GizmoMode::Rotate )
         {
             constexpr int SEGMENTS = 128;
-            const double dblRadius = OrthoCamera() ? 82 * dblUnit : std::min( 82 * dblUnit, 0.38 * dblDepth );
+            const double dblRadius = OrthoCamera() ? 0.82 * dblLengthPixels * dblUnit : std::min( 0.82 * dblLengthPixels * dblUnit, 0.38 * dblDepth );
 
             for ( int i = 0; i < 3; ++i )
             {
@@ -879,12 +882,15 @@ namespace pble
                     if ( !Pixel )
                         break;
 
-                    const double dblDistance = QLineF( *Center, *Pixel ).length();
-
-                    if ( dblDistance < 12 || dblDistance > 148 )
-                        break;
-
                     Ring.Polygon.append( *Pixel - *Center );
+                }
+
+                // Peter: At grazing angles a ray can miss the ring plane. Drag along its near-side tangent instead.
+                if ( std::abs( Dot( vecSight, vecNormal ) ) < 0.20 )
+                {
+                    const auto vecTangent = Cross( vecSight, vecNormal );
+                    const QPointF Direction( Dot( vecTangent, ToWorld( RightAxis() ) ), -Dot( vecTangent, ToWorld( UpAxis() ) ) );
+                    Ring.RotationPerPixel = Direction * ( 180.0 * dblUnit / ( std::numbers::pi * dblRadius ) );
                 }
 
                 if ( Ring.Polygon.size() == SEGMENTS )
@@ -920,9 +926,9 @@ namespace pble
 
             for ( const auto Corner : { QPointF( 19, 19 ), QPointF( 43, 19 ), QPointF( 43, 43 ), QPointF( 19, 43 ) } )
             {
-                const auto Point = HandleScreenPosition( vecPivot + ( vecU * Corner.x() + vecV * Corner.y() ) * dblUnit, Size );
+                const auto Point = HandleScreenPosition( vecPivot + ( vecU * Corner.x() + vecV * Corner.y() ) * ( dblUnit * dblLengthPixels / 100.0 ), Size );
 
-                if ( !Point || QLineF( *Center, *Point ).length() > 96 )
+                if ( !Point || QLineF( *Center, *Point ).length() > dblLengthPixels )
                     break;
 
                 Handle.Polygon.append( *Point - *Center );
@@ -968,7 +974,7 @@ namespace pble
 
             const auto Along = Direction / dblPixels;
             const QPointF Across( -Along.y(), Along.x() );
-            const auto Tip = Along * std::clamp( 100.0 * dblPixels, 48.0, 100.0 );
+            const auto Tip = Along * ( dblLengthPixels * std::clamp( dblPixels, 0.48, 1.0 ) );
             const Plane_t Plane{ vecNormal, Dot( vecPivot, vecNormal ) };
 
             if ( bScaling )
@@ -977,8 +983,8 @@ namespace pble
                 continue;
             }
 
-            const auto Base = Tip - Along * 16;
-            Handles.push_back( { AxisHandles[i], Plane, Mask[i], QLineF( Along * 15, Base ), { Base + Across * 6, Tip, Base - Across * 6 } } );
+            const auto Base = Tip - Along * 23;
+            Handles.push_back( { AxisHandles[i], Plane, Mask[i], QLineF( Along * 15, Base ), { Base + Across * 9, Tip, Base - Across * 9 } } );
         }
 
         return Handles;
