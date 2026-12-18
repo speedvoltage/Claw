@@ -1914,7 +1914,7 @@ namespace pble
             const std::vector<TiledMaterialSurface_t> *pTiles = nullptr;
 
             if ( pLighting && pLighting->Version == Document.Version() &&
-                 !( View.Tool == ViewTool::Vertex && View.pGeometryOverlay && View.pGeometryOverlay->VertexPreviews.contains( Decal.Brush ) ) )
+                 !( View.pGeometryOverlay && View.pGeometryOverlay->VertexPreviews.contains( Decal.Brush ) ) )
             {
                 const auto Host = pLighting->Charts.find( Decal.Brush );
 
@@ -2893,7 +2893,7 @@ namespace pble
                 const CBrush *pGeometry = &Committed;
                 std::shared_ptr<const GeometryOverlay_t> pPreview;
 
-                if ( bVertexBrush && m_State.pGeometryOverlay )
+                if ( ( bVertexBrush || m_State.Tool == ViewTool::Extrude ) && m_State.pGeometryOverlay )
                 {
                     const auto &Previews = m_State.pGeometryOverlay->VertexPreviews;
 

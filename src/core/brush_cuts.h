@@ -29,6 +29,7 @@ namespace pble
         PlaneContact Contact;
     };
 
+    std::optional<BrushFragment_t> MergeExtrusion( const CBrush &Source, std::size_t iFace, const CBrush &Prism );
     std::optional<BrushSplit_t> SplitBrush( const CBrush &Brush, Plane_t Plane, std::string_view strCutMaterial = {} );
     std::optional<BrushSplit_t> ClipBrush( const CBrush &Brush, Plane_t Plane );
     std::optional<std::vector<BrushFragment_t>> SubtractBrush( const CBrush &Brush, const CBrush &Cutter,

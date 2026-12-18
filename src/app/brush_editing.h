@@ -339,6 +339,9 @@ namespace pble
 
         std::optional<FaceID_t> ExtrusionFace() const
         {
+            if ( m_Gesture && m_Gesture->bExtendBrush && m_Gesture->Extrusion )
+                return {};
+
             return m_ExtrudeFace;
         }
 
@@ -396,7 +399,8 @@ namespace pble
             QPointF PressPixel;
             QPointF HeightPerPixel;
             double dblExtrusionDepth{};
-            std::optional<CBrush> Extrusion;
+            bool bExtendBrush{};
+            std::optional<BrushFragment_t> Extrusion;
             GizmoHandle Gizmo = GizmoHandle::None;
             Plane_t DragPlane;
             Vec3 vecDragPivot;

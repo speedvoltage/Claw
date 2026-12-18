@@ -68,6 +68,30 @@ namespace pble
             }
         }
 
+        bool MatchesExtrusionCap( const CBrush &Source, const BrushFace_t &Face, Vec3 vecOffset, const CBrush &Result, const BrushFace_t &Cap )
+        {
+            constexpr double CORNER_TOLERANCE = 1e-5;
+
+            if ( Cap.Winding.size() != Face.Winding.size() )
+                return false;
+
+            for ( const auto iVertex : Face.Winding )
+            {
+                const auto vecExpected = Source.Vertices()[iVertex] + vecOffset;
+                const auto fnMatches = [&]( std::size_t iCorner )
+                {
+                    const auto vecError = Result.Vertices()[iCorner] - vecExpected;
+
+                    return Dot( vecError, vecError ) <= CORNER_TOLERANCE * CORNER_TOLERANCE;
+                };
+
+                if ( std::none_of( Cap.Winding.begin(), Cap.Winding.end(), fnMatches ) )
+                    return false;
+            }
+
+            return true;
+        }
+
         std::optional<CBrush> ExtrudeFace( const CBrush &Source, std::size_t iFace, double dblDepth, bool bFaceAlign )
         {
             if ( !std::isfinite( dblDepth ) || dblDepth <= 0 || iFace >= Source.Faces().size() )
@@ -111,30 +135,9 @@ namespace pble
             if ( !Prism || Prism->Vertices().size() != nEdges * 2 || Prism->Faces().size() != Planes.size() )
                 return {};
 
-            // Peter: Check both caps against the original polygon before accepting the plane intersection.
-            constexpr double CORNER_TOLERANCE = 1e-5;
-
-            for ( std::size_t iCap = 0; iCap < 2; ++iCap )
-            {
-                const auto &Corners = Prism->Faces()[iCap].Winding;
-
-                if ( Corners.size() != nEdges )
-                    return {};
-
-                for ( const auto iVertex : Winding )
-                {
-                    const auto vecExpected = iCap == 0 ? Vertices[iVertex] : Vertices[iVertex] + vecOffset;
-                    const auto fnMatches = [&]( std::size_t iCorner )
-                    {
-                        const auto vecError = Prism->Vertices()[iCorner] - vecExpected;
-
-                        return Dot( vecError, vecError ) <= CORNER_TOLERANCE * CORNER_TOLERANCE;
-                    };
-
-                    if ( std::none_of( Corners.begin(), Corners.end(), fnMatches ) )
-                        return {};
-                }
-            }
+            if ( !MatchesExtrusionCap( Source, Face, {}, *Prism, Prism->Faces()[0] ) ||
+                 !MatchesExtrusionCap( Source, Face, vecOffset, *Prism, Prism->Faces()[1] ) )
+                return {};
 
             std::vector<FaceTextureChange_t> Changes;
 
@@ -554,10 +557,39 @@ namespace pble
         if ( dblDepth > 0 )
         {
             const auto pSource = m_Document.FindBrush( m_ExtrudeFace->Brush );
-            Gesture.Extrusion = ExtrudeFace( *pSource, m_ExtrudeFace->iFace, dblDepth, m_bFaceAlignedNewTextures );
+            const auto iFace = m_ExtrudeFace->iFace;
+            auto Prism = ExtrudeFace( *pSource, iFace, dblDepth, m_bFaceAlignedNewTextures );
 
-            if ( !Gesture.Extrusion )
+            if ( !Prism )
+            {
                 m_strGeometryIssue = tr( "Cannot make a valid solid at this depth." );
+            }
+            else if ( Gesture.bExtendBrush )
+            {
+                if ( auto Merged = MergeExtrusion( *pSource, iFace, *Prism ) )
+                {
+                    const auto &Face = pSource->Faces()[iFace];
+                    const auto vecOffset = Face.Plane.vecNormal * dblDepth;
+                    const auto &Faces = Merged->Brush.Faces();
+
+                    const auto fnIsCap = [&]( const BrushFace_t &Cap )
+                    {
+                        return Dot( Cap.Plane.vecNormal, Face.Plane.vecNormal ) > 0 && Cap.Texture == Prism->Faces()[1].Texture &&
+                               MatchesExtrusionCap( *pSource, Face, vecOffset, Merged->Brush, Cap );
+                    };
+
+                    if ( std::any_of( Faces.begin(), Faces.end(), fnIsCap ) )
+                        Gesture.Extrusion = std::move( Merged );
+                }
+
+                if ( !Gesture.Extrusion )
+                    m_strGeometryIssue = tr( "Cannot extend as one convex brush. Drag without Shift to create a separate brush." );
+            }
+            else
+            {
+                auto &Added = Gesture.Extrusion.emplace( std::move( *Prism ) );
+                Added.SourceFaces.resize( Added.Brush.Faces().size() );
+            }
         }
 
         emit changed();
@@ -577,16 +609,18 @@ namespace pble
             return;
         }
 
-        // Peter: Keep the original as the first fragment so the new solid inherits its exact owner and group.
         const auto ID = m_ExtrudeFace->Brush;
-        const auto &Source = *m_Document.FindBrush( ID );
         BrushGeometryReplacement_t Replacement{ ID, {} };
-        auto &Original = Replacement.Parts.emplace_back( Source );
-        Original.SourceFaces.resize( Source.Faces().size() );
-        std::iota( Original.SourceFaces.begin(), Original.SourceFaces.end(), std::size_t{} );
 
-        auto &Added = Replacement.Parts.emplace_back( std::move( *Gesture.Extrusion ) );
-        Added.SourceFaces.resize( Added.Brush.Faces().size() );
+        if ( !Gesture.bExtendBrush )
+        {
+            // Peter: Keeping the source first makes the separate brush inherit its exact owner and group.
+            auto &Original = Replacement.Parts.emplace_back( *m_Document.FindBrush( ID ) );
+            Original.SourceFaces.resize( Original.Brush.Faces().size() );
+            std::iota( Original.SourceFaces.begin(), Original.SourceFaces.end(), std::size_t{} );
+        }
+
+        Replacement.Parts.push_back( std::move( *Gesture.Extrusion ) );
 
         std::vector<BrushGeometryReplacement_t> Replacements;
         Replacements.push_back( std::move( Replacement ) );
@@ -678,13 +712,21 @@ namespace pble
 
         if ( m_Tool == ViewTool::Extrude )
         {
+            if ( m_Gesture )
+            {
+                const auto strTool = m_Gesture->bExtendBrush ? tr( "Extend brush" ) : tr( "Extrude Face" );
+                auto strStatus = tr( "%1   Depth %2 units" ).arg( strTool ).arg( m_Gesture->dblExtrusionDepth, 0, 'g', 8 );
+
+                if ( !m_strGeometryIssue.isEmpty() )
+                    strStatus += QStringLiteral( "   " ) + m_strGeometryIssue;
+
+                return strStatus;
+            }
+
             if ( !m_strGeometryIssue.isEmpty() )
                 return tr( "Extrude Face - %1" ).arg( m_strGeometryIssue );
 
-            if ( m_Gesture )
-                return tr( "Extrude Face   Depth %1 units" ).arg( m_Gesture->dblExtrusionDepth, 0, 'g', 8 );
-
-            return tr( "Extrude Face - drag a face outward in the 3D view." );
+            return tr( "Extrude Face - drag outward in the 3D view. Hold Shift at the start to extend the brush." );
         }
 
         if ( m_Tool == ViewTool::Clip )
@@ -2039,9 +2081,13 @@ namespace pble
 
         auto pOverlay = std::make_shared<GeometryOverlay_t>();
 
-        if ( m_Gesture && m_Gesture->Extrusion )
+        if ( m_ExtrudeFace && m_Gesture && m_Gesture->Extrusion )
         {
-            AddOutline( *pOverlay, *m_Gesture->Extrusion, RETAINED );
+            const auto &Brush = m_Gesture->Extrusion->Brush;
+            AddOutline( *pOverlay, Brush, RETAINED );
+
+            if ( m_Gesture->bExtendBrush )
+                pOverlay->VertexPreviews.emplace( m_ExtrudeFace->Brush, Brush );
         }
         else if ( m_ExtrudeFace )
         {

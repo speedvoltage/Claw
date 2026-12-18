@@ -1,5 +1,6 @@
 #include "brush_cuts.h"
 #include "brush_partition.h"
+#include "brush_vertices.h"
 
 #include <algorithm>
 #include <array>
@@ -179,6 +180,28 @@ namespace pble
         bool EqualVolume( double dblActual, double dblExpected )
         {
             return std::isfinite( dblActual ) && std::abs( dblActual - dblExpected ) <= VOLUME_TOLERANCE * dblExpected;
+        }
+
+        bool InsideOtherPlanes( const CBrush &Brush, const CBrush &Boundary, std::size_t iSharedFace )
+        {
+            for ( std::size_t i = 0; i < Boundary.Faces().size(); ++i )
+            {
+                if ( i == iSharedFace )
+                    continue;
+
+                const auto &Plane = Boundary.Faces()[i].Plane;
+                const double dblError = ExtentRoundoff( Brush, Plane ) + ExtentRoundoff( Boundary, Plane );
+
+                for ( const auto vecVertex : Brush.Vertices() )
+                {
+                    const auto Position = Classify( Plane, vecVertex, dblError );
+
+                    if ( !Position || *Position == Side::Beyond )
+                        return false;
+                }
+            }
+
+            return true;
         }
 
         bool StrictlyBehind( const CBrush &Brush, Plane_t Plane )
@@ -665,6 +688,25 @@ namespace pble
                                                                            std::vector<Plane_t> Planes, std::string_view strMaterial )
     {
         return Subtract( SourceValue, Cutter, std::move( Planes ), strMaterial );
+    }
+
+    std::optional<BrushFragment_t> MergeExtrusion( const CBrush &Source, std::size_t iFace, const CBrush &Prism )
+    {
+        if ( !Usable( Source ) || !Usable( Prism ) || iFace >= Source.Faces().size() )
+            return {};
+
+        // Peter: The prism starts with the reversed base and the translated cap. Only the mating planes may cut the other solid.
+        if ( !InsideOtherPlanes( Prism, Source, iFace ) || !InsideOtherPlanes( Source, Prism, 0 ) )
+            return {};
+
+        const std::array Brushes{ &Source, &Prism };
+        auto Merged = MergeBrushes( Brushes );
+        const double dblVolume = Source.Volume() + Prism.Volume();
+
+        if ( !Merged || !std::isfinite( dblVolume ) || !EqualVolume( Merged->Brush.Volume(), dblVolume ) )
+            return {};
+
+        return Merged;
     }
 
     std::optional<BrushSplit_t> SplitBrush( const CBrush &Brush, Plane_t Plane, std::string_view strCutMaterial )

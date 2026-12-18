@@ -1805,6 +1805,7 @@ namespace pble
 
             const auto &Face = m_Document.FindBrush( Hit->ID.Brush )->Faces()[Hit->ID.iFace];
             Gesture.ActionValue = Action::Extrude;
+            Gesture.bExtendBrush = Modifiers.testFlag( Qt::ShiftModifier );
             Gesture.Version = m_Document.Version();
             Gesture.DragPlane = Face.Plane;
             Gesture.vecPressWorld = Hit->vecPoint;
