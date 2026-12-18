@@ -204,11 +204,18 @@ namespace pble
             return m_GizmoMode;
         }
 
+        BrushTransform_t GizmoBasis() const;
+        void SetWorldBuilding( bool bEnabled );
         void SetGizmoMode( GizmoMode Mode );
         bool BeginGizmo( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers = {} );
         GizmoHandle ActiveGizmo() const;
-        std::array<bool, 4> ScaleHandles( Vec3 vecPivot ) const;
+        std::array<bool, 4> ScaleHandles( Vec3 vecPivot, const BrushTransform_t &Basis ) const;
         void BeginPointDrag( EntityId ID, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bSelected );
+        bool DrawingCameraBox() const
+        {
+            return m_Gesture && m_Gesture->ActionValue == Action::CameraBox;
+        }
+
         bool PreservingSelection() const;
         bool Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         bool SelectionHasPriorityAt( const ViewState_t &View, QSize Size, QPointF Pixel ) const;
@@ -384,6 +391,7 @@ namespace pble
             Rotate,
             Shear,
             CameraPick,
+            CameraBox,
             Extrude,
             BlockFootprint,
             BlockHeight,
@@ -413,6 +421,7 @@ namespace pble
             GizmoHandle Gizmo = GizmoHandle::None;
             Plane_t DragPlane;
             Vec3 vecDragPivot;
+            BrushTransform_t Basis;
             std::optional<Vec3> PreviewPivot;
             std::optional<Vec3> PreviousRadius;
             double dblTotalAngle{};
@@ -565,6 +574,8 @@ namespace pble
         EditOverlay_t m_Overlay;
         std::optional<Gesture_t> m_Gesture;
         ViewTool m_Tool = ViewTool::Selection;
+        bool m_bWorldBuilding = true;
+        bool m_bCameraPolygon{};
         GizmoMode m_GizmoMode = GizmoMode::Move;
         HandleMode m_CameraHandles = HandleMode::Resize;
         Projection m_MarqueeProjection = Projection::Top;

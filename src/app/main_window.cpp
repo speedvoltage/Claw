@@ -416,6 +416,7 @@ namespace pble
         m_pElements->addAction( "Restore Classic Tool Layout", this, [this, ClassicBars]
                                 {
                                     restoreState( ClassicBars, DOCK_STATE_VERSION );
+                                    m_pBuildingBar->setVisible( m_Options.Views.bWorldBuilding );
                                     m_pSidebar->Restore( {} );
                                     resizeDocks( { m_pTextureDock }, { CLASSIC_SIDEBAR_WIDTH }, Qt::Horizontal );
                                     m_Settings.remove( "Layout/faceProperties" );
@@ -1275,7 +1276,8 @@ namespace pble
         {
             for ( auto pAction : Actions )
             {
-                if ( pAction == pFind || pAction->isSeparator() || Seen.contains( pAction ) || !pAction->isVisible() )
+                if ( pAction == pFind || pAction->isSeparator() || Seen.contains( pAction ) || !pAction->isVisible() ||
+                     pAction->property( "sharedMapAction" ).toBool() )
                     continue;
 
                 Seen.insert( pAction );
@@ -1542,11 +1544,24 @@ namespace pble
         m_pWorkplaneGrid->setCheckable( true );
 
         auto pGizmoMenu = pView->addMenu( tr( "3D Gizmo" ) );
+        m_pGizmoMenu = pGizmoMenu->menuAction();
+        m_pShowGizmo = fnViewToggle( pGizmoMenu, tr( "Gizmo" ), "ShowGizmo", &ViewPreferences_t::bShowGizmo );
+        auto pHandles = fnViewToggle( pGizmoMenu, tr( "Handles" ), "ShowHandles", &ViewPreferences_t::bShowHandles );
+        auto pThrough = fnViewToggle( pMap, tr( "Select Through" ), "SelectThrough", &ViewPreferences_t::bSelectThrough );
+        m_pShowGizmo->setToolTip( tr( "Show the selection gizmo. Press X in the camera to cycle Move, Rotate and Scale." ) );
+        pHandles->setToolTip( tr( "Show box handles. Click the selection to cycle Resize, Rotate and Skew. Page Up and Page Down cycle overlapping handles." ) );
+        pThrough->setToolTip( tr( "Include occluded objects and vertices in camera rectangle selections." ) );
+        pGizmoMenu->addSeparator();
         auto pGizmoGroup = new QActionGroup( pGizmoMenu );
         const auto fnGizmoAction = [&]( const QString &strLabel, GizmoMode Mode )
         {
             auto pAction = MapAction( pGizmoMenu, strLabel, {}, [this, Mode]( CMapWindow &Window )
                                       {
+                                          if ( !m_Options.Views.bWorldBuilding )
+                                              return;
+
+                                          m_pShowGizmo->setChecked( true );
+
                                           if ( Mode == GizmoMode::Pivot )
                                               SetMapTool( Window, ViewTool::Selection );
 
@@ -1562,7 +1577,8 @@ namespace pble
         m_pGizmoRotate = fnGizmoAction( tr( "Rotate" ), GizmoMode::Rotate );
         m_pGizmoScale = fnGizmoAction( tr( "Scale" ), GizmoMode::Scale );
         m_pGizmoPivot = fnGizmoAction( tr( "Pivot" ), GizmoMode::Pivot );
-        m_pGizmoBounds = fnGizmoAction( tr( "Bounds" ), GizmoMode::Bounds );
+        m_BuildingActions = { m_pGizmoMenu, m_pGizmoMove, m_pGizmoRotate, m_pGizmoScale, m_pGizmoPivot, m_pShowGizmo, pHandles,
+                              m_pWorkplaneGrid, pSnapToEdge, pThrough };
         m_pGizmoMove->setChecked( true );
 
         auto pViewOptions = new QMenu( tr( "More View Options" ), pView );
@@ -1755,6 +1771,7 @@ namespace pble
         fnTool( "Block", "Shift+B", ViewTool::Block );
         fnTool( "Texture Application", "Shift+A", ViewTool::Face );
         fnTool( "Extrude Face", "", ViewTool::Extrude );
+        m_BuildingActions.append( m_Tools.at( static_cast<std::size_t>( ViewTool::Extrude ) ) );
         fnTool( "Entity", "Shift+E", ViewTool::Entity );
         fnTool( "Clip", "Shift+X", ViewTool::Clip );
         fnTool( "Vertex", "Shift+V", ViewTool::Vertex );
@@ -1979,6 +1996,50 @@ namespace pble
         pTransforms->addSeparator();
         fnAddIcon( pTransforms, m_pMerge, "merge" );
 
+        m_pBuildingBar = addToolBar( tr( "3D World Building" ) );
+        m_pBuildingBar->addAction( m_pShowGizmo );
+        m_pBuildingBar->addAction( pHandles );
+
+        // Peter: The shared map actions and their original toolbar icons must survive hiding the camera controls.
+        for ( auto pShared : { m_pSnap, pSnapToVertex } )
+        {
+            auto pButton = m_pBuildingBar->addAction( pShared->text() );
+            pButton->setProperty( "sharedMapAction", true );
+            pButton->setCheckable( true );
+            pButton->setChecked( pShared->isChecked() );
+            connect( pButton, &QAction::triggered, pShared, &QAction::trigger );
+            connect( pShared, &QAction::toggled, pButton, &QAction::setChecked );
+            m_BuildingActions.append( pButton );
+        }
+
+        m_pBuildingBar->addAction( pSnapToEdge );
+        m_pBuildingBar->addAction( pThrough );
+
+        auto pAxes = new QMenu( m_pBuildingBar );
+        m_pAxesMenu = m_pBuildingBar->addAction( tr( "World" ) );
+        m_pAxesMenu->setMenu( pAxes );
+        auto pAxesGroup = new QActionGroup( pAxes );
+
+        for ( bool bLocal : { false, true } )
+        {
+            auto pChoice = pAxes->addAction( bLocal ? tr( "Local" ) : tr( "World" ) );
+            pChoice->setCheckable( true );
+            pAxesGroup->addAction( pChoice );
+            pChoice->setChecked( bLocal == m_Options.Views.bLocalAxes );
+            m_BuildingActions.append( pChoice );
+            connect( pChoice, &QAction::triggered, this, [this, bLocal]
+                     {
+                         m_Options.Views.bLocalAxes = bLocal;
+                         m_Options.Save( m_Settings );
+                         SetPreferences();
+                     } );
+        }
+
+        if ( auto pButton = qobject_cast<QToolButton *>( m_pBuildingBar->widgetForAction( m_pAxesMenu ) ) )
+            pButton->setPopupMode( QToolButton::InstantPopup );
+
+        m_BuildingActions.append( m_pAxesMenu );
+
         m_pToolPalette = new QToolBar( "Map Tools", this );
         addToolBar( Qt::LeftToolBarArea, m_pToolPalette );
         m_Tools.at( static_cast<std::size_t>( ViewTool::Selection ) )->setIconText( "Select" );
@@ -2075,7 +2136,7 @@ namespace pble
                          SetMapTool( *pWindow, ViewTool::Selection );
                  } );
 
-        for ( auto pBar : { m_pOperations, m_pMapViewBar, m_pToolPalette, pTransforms } )
+        for ( auto pBar : { m_pOperations, m_pMapViewBar, m_pToolPalette, pTransforms, m_pBuildingBar } )
         {
             const bool bLeftPalette = pBar == m_pToolPalette;
             const int iEdge = bLeftPalette ? 32 : 16;
@@ -2720,6 +2781,25 @@ namespace pble
         for ( auto pAction : m_MapActions )
             pAction->setEnabled( pW != nullptr );
 
+        const bool bBuilding = m_Options.Views.bWorldBuilding;
+        auto pToggle = m_pBuildingBar->toggleViewAction();
+
+        if ( bBuilding && !pToggle->isVisible() )
+            m_pBuildingBar->setVisible( m_Settings.value( "Layout/buildingBarVisible", true ).toBool() );
+        else if ( !bBuilding )
+            m_pBuildingBar->hide();
+
+        pToggle->setVisible( bBuilding );
+        pToggle->setEnabled( bBuilding );
+
+        for ( auto pAction : m_BuildingActions )
+        {
+            pAction->setVisible( bBuilding );
+            pAction->setEnabled( bBuilding && pW );
+        }
+
+        m_pAxesMenu->setText( m_Options.Views.bLocalAxes ? tr( "Local" ) : tr( "World" ) );
+
         m_pCreatePrefabAction->setEnabled( pW && pW->Map()->Editing.HasObjectSelection() );
         m_pCreatePrefab->setEnabled( m_pCreatePrefabAction->isEnabled() );
 
@@ -2801,7 +2881,7 @@ namespace pble
 
         const bool bPlanar = pW->Views()->ActiveState().ProjectionValue != Projection::Camera;
         m_pCameraGrid->setEnabled( !bPlanar );
-        m_pWorkplaneGrid->setEnabled( !bPlanar );
+        m_pWorkplaneGrid->setEnabled( bBuilding && !bPlanar );
 
         for ( auto pAction : m_PlanarActions )
             pAction->setEnabled( M.Editing.HasObjectSelection() );
@@ -2846,14 +2926,13 @@ namespace pble
 
         m_pCameraGrid->setEnabled( bPerspective );
         m_pCameraGrid->setChecked( bPerspective && State.bCameraGridVisible );
-        m_pWorkplaneGrid->setEnabled( bPerspective );
+        m_pWorkplaneGrid->setEnabled( m_Options.Views.bWorldBuilding && bPerspective );
         m_pWorkplaneGrid->setChecked( bPerspective && State.bWorkplaneGridVisible );
         m_pGizmoMove->setChecked( M.Editing.GetGizmoMode() == GizmoMode::Move );
         m_pGizmoRotate->setChecked( M.Editing.GetGizmoMode() == GizmoMode::Rotate );
         m_pGizmoScale->setChecked( M.Editing.GetGizmoMode() == GizmoMode::Scale );
         m_pGizmoPivot->setChecked( M.Editing.GetGizmoMode() == GizmoMode::Pivot );
-        m_pGizmoBounds->setChecked( M.Editing.GetGizmoMode() == GizmoMode::Bounds );
-        m_pGizmoPivot->setEnabled( M.Editing.HasObjectSelection() );
+        m_pGizmoPivot->setEnabled( m_Options.Views.bWorldBuilding && M.Editing.HasObjectSelection() );
         m_pCoordinates->setText( pW->Views()->CoordinateText() );
         m_pZoom->setText( pW->Views()->ZoomText() );
         m_pGridStatus->setText( tr( "Grid %1   Snap %2" ).arg( State.nGridSize ).arg( State.bSnapEnabled ? tr( "On" ) : tr( "Off (1 unit)" ) ) );
@@ -3317,10 +3396,19 @@ namespace pble
         const auto *pActive = CurrentMapWindow();
         bool bStretch = m_Options.bStretchArches;
         bool bMultiple = m_Options.bMultipleObjectProperties;
+        bool bBuilding = m_Options.Views.bWorldBuilding;
         EditOptions( *this, m_Options, m_GameProfiles, pActive ? pActive->Map()->strProfileID : m_GameProfiles.strDefaultID, [&]( bool bChangedProfiles )
                      {
                          if ( bChangedProfiles )
                              ApplyProfiles();
+
+                         if ( bBuilding != m_Options.Views.bWorldBuilding )
+                         {
+                             bBuilding = m_Options.Views.bWorldBuilding;
+
+                             if ( !bBuilding )
+                                 m_Settings.setValue( "Layout/buildingBarVisible", !m_pBuildingBar->isHidden() );
+                         }
 
                          if ( bMultiple != m_Options.bMultipleObjectProperties )
                          {
@@ -3363,6 +3451,9 @@ namespace pble
         for ( auto pWindow : Windows() )
         {
             auto &M = *pWindow->Map();
+
+            if ( !m_Options.Views.bWorldBuilding && M.Tool == ViewTool::Extrude )
+                SetMapTool( *pWindow, ViewTool::Selection );
 
             if ( pWindow->Views()->ActiveState().Preferences.bShowBeams != m_Options.Views.bShowBeams )
                 BeamChanges.insert( &M );

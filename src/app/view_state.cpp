@@ -824,9 +824,9 @@ namespace pble
         return ProjectHandle( *this, vecOffset, dblDepth, Size );
     }
 
-    std::vector<GizmoHandle_t> ViewState_t::GizmoHandles( const CDocument &Document, QSize Size ) const
+    std::vector<GizmoHandle_t> ViewState_t::GizmoHandles( const CDocument &, QSize Size ) const
     {
-        if ( ProjectionValue != Projection::Camera || Tool != ViewTool::Selection || !Overlay.GizmoPivot || Overlay.GizmoModeValue == GizmoMode::Bounds )
+        if ( ProjectionValue != Projection::Camera || Tool != ViewTool::Selection || !Overlay.GizmoPivot || !Preferences.bWorldBuilding || !Preferences.bShowGizmo )
             return {};
 
         const auto vecPivot = *Overlay.GizmoPivot;
@@ -838,23 +838,6 @@ namespace pble
         if ( !Center || !IsFinite( vecPivot ) || !( dblDepth > 0 ) ||
              !QRectF( QPointF(), Size ).adjusted( -112, -112, 112, 112 ).contains( *Center ) )
             return {};
-
-        // Peter: A wall in front of the selection hides the entire control. The selected solids themselves never hide it.
-        if ( FilledCamera() && !Overlay.bDragging && Overlay.Bounds )
-        {
-            const auto Face = PickFace( Document, *Center, Size );
-
-            if ( Face && !SelectionValue.contains( Face->ID.Brush ) && Dot( vecPivot - Face->vecPoint, vecForward ) > 0 )
-            {
-                const auto &Box = *Overlay.Bounds;
-                const Vec3 vecNearest{ vecForward.dblX < 0 ? Box.vecMaxs.dblX : Box.vecMins.dblX,
-                                       vecForward.dblY < 0 ? Box.vecMaxs.dblY : Box.vecMins.dblY,
-                                       vecForward.dblZ < 0 ? Box.vecMaxs.dblZ : Box.vecMins.dblZ };
-
-                if ( Dot( vecNearest - Face->vecPoint, vecForward ) > 0 )
-                    return {};
-            }
-        }
 
         const auto vecSight = OrthoCamera() ? vecForward : vecOffset * ( 1.0 / std::sqrt( Dot( vecOffset, vecOffset ) ) );
         const double dblHalfWidth = OrthoCamera() ? dblOrthoHalfWidth : dblDepth * PerspectiveHalfWidthAtUnitDepth( Preferences );

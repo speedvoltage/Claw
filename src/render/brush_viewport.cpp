@@ -795,7 +795,7 @@ namespace pble
             if ( !Edit.bDragging || !Edit.Transform || *Edit.Transform == BrushTransform_t{} )
                 return false;
 
-            if ( Edit.GizmoModeValue != GizmoMode::Move && Edit.Highlight != GizmoHandle::None )
+            if ( Edit.DragFace || ( Edit.GizmoModeValue != GizmoMode::Move && Edit.Highlight != GizmoHandle::None ) )
                 return true;
 
             return *Edit.Transform == BrushTransform_t::Translation( Edit.Transform->vecOffset );
@@ -815,10 +815,10 @@ namespace pble
             const bool bCamera = State.ProjectionValue == Projection::Camera;
             const bool bSelected = Edit.KindValue == OverlayKind::Selection;
             const Vec3 vecOutline = bCamera || State.Preferences.bWhiteOnBlack ? Vec3{ 1, 1, 1 } : Vec3{ 0, 0, 0 };
-            const auto BoundsFace = State.BoundsFace();
-            const Vec3 vecColor = BoundsFace                     ? Vec3{ 0.12, 0.95, 1.0 }
-                                  : bCamera && Edit.bCameraBlock ? Vec3{ 1.0, 0.76, 0.12 }
-                                                                 : vecOutline;
+            const auto BoundsFace = bCamera && Edit.Grip ? Edit.Grip->Face : std::nullopt;
+            const Vec3 vecColor = BoundsFace          ? Vec3{ 0.12, 0.95, 1.0 }
+                                  : Edit.bCameraBlock ? Vec3{ 70.0 / 255, 220.0 / 255, 1 }
+                                                      : vecOutline;
             const auto fnAddLine = [&]( Vec3 vecA, Vec3 vecB, bool bDashed )
             {
                 Vertex_t First = Vertex( vecA, {}, vecColor );
@@ -2943,8 +2943,8 @@ namespace pble
                                                                                                                            : std::nullopt;
 
                 const bool bScaling = bMoving && m_State.Overlay.Highlight != GizmoHandle::None &&
-                                      ( m_State.Overlay.GizmoModeValue == GizmoMode::Scale ||
-                                        ( m_State.Overlay.DragFace && m_State.Overlay.Handles != HandleMode::Rotate ) );
+                                      ( m_State.Overlay.DragFace ? m_State.Overlay.Handles != HandleMode::Rotate
+                                                                 : m_State.Overlay.GizmoModeValue == GizmoMode::Scale );
 
                 if ( Mesh.Motion != Pose )
                 {

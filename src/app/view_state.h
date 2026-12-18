@@ -88,14 +88,6 @@ namespace pble
     using MaterialImages = QMap<QString, QImage>;
     using BrushEntityColors = std::map<EntityId, MapColor>;
 
-    struct EditHandle_t
-    {
-        QPointF Center;
-        int iHorizontal{};
-        int iVertical{};
-        Vec3 vecPosition{};
-    };
-
     struct BoundsFace_t
     {
         Projection View;
@@ -112,13 +104,23 @@ namespace pble
         bool operator==( const BoundsFace_t & ) const = default;
     };
 
+    struct EditHandle_t
+    {
+        QPointF Center;
+        int iHorizontal{};
+        int iVertical{};
+        Vec3 vecPosition{};
+        std::optional<BoundsFace_t> Face;
+
+        bool operator==( const EditHandle_t & ) const = default;
+    };
+
     enum class GizmoMode
     {
         Move,
         Rotate,
         Scale,
-        Pivot,
-        Bounds
+        Pivot
     };
 
     enum class GizmoHandle
@@ -159,12 +161,15 @@ namespace pble
         std::optional<BrushTransform_t> Transform;
         bool bDragging = false;
         bool bDuplicate = false;
+        std::optional<QRectF> CameraBox;
         std::optional<BoundsFace_t> DragFace;
         std::optional<Bounds_t> GridBounds;
         std::optional<BrushTransform_t> DraftFrame;
         bool bCameraBlock = false;
         std::optional<BlockSnap_t> BlockSnap;
         GizmoMode GizmoModeValue = GizmoMode::Move;
+        BrushTransform_t GizmoBasis;
+        std::optional<EditHandle_t> Grip;
         std::optional<Vec3> GizmoPivot;
         GizmoHandle Highlight = GizmoHandle::None;
         std::array<bool, 4> ScaleHandles{};
@@ -305,6 +310,11 @@ namespace pble
         bool bAnimateModels = true;
         bool bVertexUVLock = false;
         bool bSnapToVertex = false;
+        bool bWorldBuilding = true;
+        bool bShowGizmo = true;
+        bool bShowHandles = false;
+        bool bLocalAxes = false;
+        bool bSelectThrough = false;
         bool bSnapToEdge = false;
         bool bShowUV = false;
         int nGridExtent = 4096;
@@ -483,9 +493,9 @@ namespace pble
         std::vector<GizmoHandle_t> GizmoHandles( const CDocument &Document, QSize Size ) const;
         std::optional<GizmoHandle_t> GizmoHandleAt( const CDocument &Document, QPointF Pixel, QSize Size ) const;
         std::optional<Vec3> GizmoHit( QPointF Pixel, QSize Size, Plane_t Plane ) const;
-        std::optional<BoundsFace_t> BoundsFace() const;
+        bool ShowBounds() const;
         std::vector<EditHandle_t> EditHandles( QSize Size ) const;
-        std::optional<EditHandle_t> EditHandleAt( QPointF Pixel, QSize Size ) const;
+        std::optional<EditHandle_t> EditHandleAt( QPointF Pixel, QSize Size, int iCycle = 0 ) const;
         bool InOrthoPickBounds( const Bounds_t &Bounds, QPointF Pixel, QSize Size ) const;
         std::vector<ObjectID_t> Hits( const CDocument &Document, QPointF Pixel, QSize Size, bool bIncludeInteriors = false ) const;
         std::optional<ObjectID_t> Pick( const CDocument &Document, QPointF Pixel, QSize Size ) const;

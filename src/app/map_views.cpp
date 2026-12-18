@@ -963,6 +963,9 @@ namespace pble
 
     void MapViews::SetTool( ViewTool Tool, bool bActivateCamera )
     {
+        if ( Tool == ViewTool::Extrude && !ActiveState().Preferences.bWorldBuilding )
+            return;
+
         if ( m_Tool == ViewTool::Decal && Tool != m_Tool )
             emit decalHoverChanged( {} );
 
@@ -1025,7 +1028,7 @@ namespace pble
     {
         auto &State = m_Panes[m_iActive].State;
 
-        if ( State.ProjectionValue != Projection::Camera )
+        if ( State.ProjectionValue != Projection::Camera || !State.Preferences.bWorldBuilding )
             return;
 
         State.bWorkplaneGridVisible = !State.bWorkplaneGridVisible;
@@ -1387,7 +1390,6 @@ namespace pble
         const int iPreviousGesturePane = m_iGesturePane;
         const auto Pivot = m_Tool == ViewTool::Selection && !m_Editing.PickingWorkplane() ? m_Editing.Pivot() : std::nullopt;
         const auto GridBasis = m_Editing.Workplane() ? m_Editing.Workplane()->Basis : BrushTransform_t{};
-        const auto ScaleHandles = Pivot && m_Editing.GetGizmoMode() == GizmoMode::Scale ? m_Editing.ScaleHandles( *Pivot ) : std::array<bool, 4>{};
 
         if ( !m_Editing.PointerDown() && !m_Editing.DrawingCameraBlock() )
         {
@@ -1484,12 +1486,14 @@ namespace pble
 
                 if ( Pane.State.ProjectionValue == Projection::Camera )
                 {
-                    if ( Overlay.GizmoModeValue == GizmoMode::Bounds )
+                    if ( Pane.State.Preferences.bShowHandles )
                         Overlay.Handles = m_Editing.CameraHandles();
 
-                    Overlay.ScaleHandles = ScaleHandles;
+                    if ( Overlay.GizmoModeValue == GizmoMode::Scale )
+                        Overlay.ScaleHandles = m_Editing.ScaleHandles( *Pivot, Overlay.GizmoBasis );
                     const bool bFreeDrag = Overlay.Highlight == GizmoHandle::None && Overlay.bDragging && Overlay.Transform;
-                    Overlay.GizmoPivot = bFreeDrag ? Overlay.Transform->Apply( *Pivot ) : *Pivot;
+                    if ( Pane.State.Preferences.bWorldBuilding && ( Pane.State.Preferences.bShowGizmo || Pane.State.Preferences.bShowHandles ) )
+                        Overlay.GizmoPivot = bFreeDrag ? Overlay.Transform->Apply( *Pivot ) : *Pivot;
                 }
             }
 
@@ -1503,10 +1507,15 @@ namespace pble
             else
                 Overlay.BlockSnap.reset();
 
+            if ( iLoopIndex == m_iGesturePane )
+                Overlay.CameraBox = m_Editing.Overlay().CameraBox;
+            else
+                Overlay.CameraBox.reset();
+
             if ( !bChangedFrame && !bChangedGrid && Pane.State.Tool == m_Tool && Pane.State.SelectionValue == m_Editing.GetSelection() && Old.KindValue == Overlay.KindValue &&
                  Old.Handles == Overlay.Handles && Old.GridBounds == Overlay.GridBounds && Old.Bounds == Overlay.Bounds && Old.Transform == Overlay.Transform && Old.bDragging == Overlay.bDragging && Old.DraftFrame == Overlay.DraftFrame &&
-                 Old.DragFace == Overlay.DragFace && Old.bDuplicate == Overlay.bDuplicate && Old.bCameraBlock == Overlay.bCameraBlock && Old.BlockSnap == Overlay.BlockSnap && Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot && Old.Highlight == Overlay.Highlight &&
-                 Old.ScaleHandles == Overlay.ScaleHandles && Old.bScaleTextureLock == Overlay.bScaleTextureLock &&
+                 Old.CameraBox == Overlay.CameraBox && Old.Grip == Overlay.Grip && Old.DragFace == Overlay.DragFace && Old.bDuplicate == Overlay.bDuplicate && Old.bCameraBlock == Overlay.bCameraBlock && Old.BlockSnap == Overlay.BlockSnap && Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot && Old.Highlight == Overlay.Highlight &&
+                 Old.GizmoBasis == Overlay.GizmoBasis && Old.ScaleHandles == Overlay.ScaleHandles && Old.bScaleTextureLock == Overlay.bScaleTextureLock &&
                  Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
             {
                 if ( iPreviousGesturePane == iLoopIndex || m_iHovered == iLoopIndex )
@@ -1536,7 +1545,8 @@ namespace pble
 
     void MapViews::CancelCameraGesture()
     {
-        if ( m_Tool == ViewTool::Extrude || m_Editing.Overlay().BlockSnap || m_Editing.DrawingCameraBlock() || m_Editing.ActiveGizmo() != GizmoHandle::None )
+        if ( ( m_Tool == ViewTool::Clip && m_iGesturePane >= 0 && m_Panes[m_iGesturePane].State.ProjectionValue == Projection::Camera ) ||
+             m_Editing.DrawingCameraBox() || m_Tool == ViewTool::Extrude || m_Editing.Overlay().BlockSnap || m_Editing.DrawingCameraBlock() || m_Editing.ActiveGizmo() != GizmoHandle::None )
             CancelPointer();
     }
 
@@ -1792,6 +1802,18 @@ namespace pble
     void MapViews::SetPreferences( const ViewPreferences_t &Preferences )
     {
         const auto &Prior = ActiveState().Preferences;
+        const bool bControlsChanged = Prior.bWorldBuilding != Preferences.bWorldBuilding || Prior.bShowGizmo != Preferences.bShowGizmo ||
+                                      Prior.bShowHandles != Preferences.bShowHandles || Prior.bLocalAxes != Preferences.bLocalAxes;
+
+        if ( bControlsChanged )
+        {
+            CancelCameraGesture();
+
+            if ( !Preferences.bWorldBuilding && m_Tool == ViewTool::Extrude )
+                SetTool( ViewTool::Selection );
+        }
+
+        m_Editing.SetWorldBuilding( Preferences.bWorldBuilding );
         const bool bSnapChanged = Prior.bSnapToVertex != Preferences.bSnapToVertex || Prior.bSnapToEdge != Preferences.bSnapToEdge;
 
         if ( m_pTerrain && ( Prior.bShowHintSkip != Preferences.bShowHintSkip || Prior.bShowTriggers != Preferences.bShowTriggers ||
@@ -1821,6 +1843,9 @@ namespace pble
             State.pPreviewClock->SetPlaying( Preferences.bLiveEntityPreview );
             Refresh( iLoopIndex );
         }
+
+        if ( bControlsChanged )
+            SyncEditing();
 
         if ( bSnapChanged && m_Tool == ViewTool::Block && m_iHovered >= 0 )
             UpdateCameraHover( m_iHovered, m_Panes[m_iHovered].Cursor );
@@ -2761,7 +2786,7 @@ namespace pble
         {
             auto pKey = static_cast<QKeyEvent *>( pEvent );
 
-            const bool bBlockAlt = pKey->key() == Qt::Key_Alt && m_Tool == ViewTool::Block && m_Editing.GetBlockShape() == BlockShape::Block &&
+            const bool bBlockAlt = Pane.State.Preferences.bWorldBuilding && pKey->key() == Qt::Key_Alt && m_Tool == ViewTool::Block && m_Editing.GetBlockShape() == BlockShape::Block &&
                                    Pane.State.ProjectionValue == Projection::Camera && Pane.Cursor && ( m_iHovered == iIndex || m_iGesturePane == iIndex ) &&
                                    ( Pane.State.Preferences.bSnapToVertex || Pane.State.Preferences.bSnapToEdge );
 

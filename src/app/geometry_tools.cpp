@@ -643,7 +643,7 @@ namespace pble
 
     QString BrushEditing::GeometryStatus() const
     {
-        if ( m_GizmoMode == GizmoMode::Pivot && m_bPivotEditing && !m_bPickingWorkplane )
+        if ( m_bWorldBuilding && ActiveGizmo() != GizmoHandle::Bounds && m_GizmoMode == GizmoMode::Pivot && m_bPivotEditing && !m_bPickingWorkplane )
         {
             if ( const auto Point = Pivot() )
                 return tr( "Pivot   X %1   Y %2   Z %3" ).arg( Point->dblX, 0, 'g', 8 ).arg( Point->dblY, 0, 'g', 8 ).arg( Point->dblZ, 0, 'g', 8 );

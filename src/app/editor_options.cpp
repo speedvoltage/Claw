@@ -143,6 +143,7 @@ namespace pble
             { "dottedGrid", "Dotted grid", &ViewPreferences_t::bDottedGrid, Section::Grid } };
 
         constexpr Switch_t OPTIONS_3_D[] = {
+            { "worldBuilding", "Enable 3D World Building", &ViewPreferences_t::bWorldBuilding, Section::General },
             { "reverseSelection", "Reverse selection order", &ViewPreferences_t::bReverseSelection, Section::General },
             { "filterTextures", "Filter textures", &ViewPreferences_t::bFilterTextures, Section::Performance },
             { "mouseLook", "Enable mouselook", &ViewPreferences_t::bMouseLook, Section::Navigation },
@@ -394,6 +395,10 @@ namespace pble
         Views.bShowUV = Settings.value( "showUV", false ).toBool();
         Views.bVertexUVLock = Settings.value( "vertexUVLock", false ).toBool();
         Views.bSnapToVertex = Settings.value( "snapToVertex", false ).toBool();
+        Views.bShowGizmo = Settings.value( "showGizmo", true ).toBool();
+        Views.bShowHandles = Settings.value( "showHandles", false ).toBool();
+        Views.bSelectThrough = Settings.value( "selectThrough", false ).toBool();
+        Views.bLocalAxes = Settings.value( "localAxes", false ).toBool();
         Views.bSnapToEdge = Settings.value( "snapToEdge", false ).toBool();
         Views.CameraColor = QColor( Settings.value( "cameraBackground", Views.CameraColor.name() ).toString() );
 
@@ -478,6 +483,10 @@ namespace pble
         Settings.setValue( "showUV", Views.bShowUV );
         Settings.setValue( "vertexUVLock", Views.bVertexUVLock );
         Settings.setValue( "snapToVertex", Views.bSnapToVertex );
+        Settings.setValue( "showGizmo", Views.bShowGizmo );
+        Settings.setValue( "showHandles", Views.bShowHandles );
+        Settings.setValue( "selectThrough", Views.bSelectThrough );
+        Settings.setValue( "localAxes", Views.bLocalAxes );
         Settings.setValue( "snapToEdge", Views.bSnapToEdge );
         Settings.setValue( "cameraBackground", Views.CameraColor.name() );
         Settings.setValue( "gridExtent", Views.nGridExtent );

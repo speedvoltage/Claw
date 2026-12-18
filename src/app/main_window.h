@@ -291,6 +291,7 @@ namespace pble
         QToolBar *m_pMapViewBar{};
         QToolBar *m_pOperations{};
         QToolBar *m_pToolPalette{};
+        QToolBar *m_pBuildingBar{};
         QAction *m_pUndo{};
         QAction *m_pRedo{};
         QAction *m_pRepeatMapExport{};
@@ -353,7 +354,10 @@ namespace pble
         QAction *m_pGizmoRotate{};
         QAction *m_pGizmoScale{};
         QAction *m_pGizmoPivot{};
-        QAction *m_pGizmoBounds{};
+        QList<QAction *> m_BuildingActions;
+        QAction *m_pGizmoMenu{};
+        QAction *m_pShowGizmo{};
+        QAction *m_pAxesMenu{};
         QAction *m_pAutosize{};
         QAction *m_pMaximize{};
         QAction *m_pLoadLayout{};

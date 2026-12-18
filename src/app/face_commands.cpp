@@ -344,6 +344,9 @@ namespace pble
 
     void CMainWindow::SetMapTool( CMapWindow &Window, ViewTool Tool, bool bSeedFaceSelection )
     {
+        if ( Tool == ViewTool::Extrude && !m_Options.Views.bWorldBuilding )
+            return;
+
         const auto pMap = Window.Map();
 
         if ( Tool == ViewTool::Face && !bSeedFaceSelection )
