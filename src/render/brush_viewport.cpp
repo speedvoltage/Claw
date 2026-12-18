@@ -617,22 +617,28 @@ namespace pble
             return Pattern;
         }
 
-        void OutlinedGrip( Vec3 vecPosition, Vec3 vecFill, qreal dblRatio, std::vector<Vertex_t> &Handles )
+        void OutlinedGrip( Vec3 vecPosition, Vec3 vecFill, qreal dblRatio, std::vector<Vertex_t> &Handles, bool bDiamond = false )
         {
-            const auto fnSquare = [&]( double dblRadius, Vec3 vecColor )
+            const auto fnGrip = [&]( double dblRadius, Vec3 vecColor )
             {
-                const std::array<Vec2_t, 4> Corners{ { { -dblRadius, -dblRadius }, { dblRadius, -dblRadius }, { dblRadius, dblRadius }, { -dblRadius, dblRadius } } };
+                const double dblPoint = dblRadius * 1.5;
+                const std::array<Vec2_t, 4> Corners = bDiamond
+                                                          ? std::array<Vec2_t, 4>{ { { 0, -dblPoint }, { dblPoint, 0 }, { 0, dblPoint }, { -dblPoint, 0 } } }
+                                                          : std::array<Vec2_t, 4>{ { { -dblRadius, -dblRadius }, { dblRadius, -dblRadius }, { dblRadius, dblRadius }, { -dblRadius, dblRadius } } };
 
                 for ( const int iCorner : { 0, 1, 2, 0, 2, 3 } )
                 {
                     auto V = Vertex( vecPosition, Corners[iCorner], vecColor );
-                    V.flGripPixels = float( qRound( 2 * dblRadius * dblRatio ) );
+
+                    if ( !bDiamond )
+                        V.flGripPixels = float( qRound( 2 * dblRadius * dblRatio ) );
+
                     Handles.push_back( V );
                 }
             };
 
-            fnSquare( 4.5, { 0, 0, 0 } );
-            fnSquare( 3.5, vecFill );
+            fnGrip( 4.5, { 0, 0, 0 } );
+            fnGrip( 3.5, vecFill );
         }
 
         void SelectionGizmo( const CDocument &Document, const ViewState_t &State, QSize Size, bool bYUp, std::vector<Vertex_t> &Vertices )
@@ -799,6 +805,9 @@ namespace pble
                               std::vector<Vertex_t> &Lines, std::vector<Vertex_t> &Handles )
         {
             const auto &Edit = State.Overlay;
+
+            if ( Edit.BlockSnap )
+                OutlinedGrip( Edit.BlockSnap->vecPosition, { 1, 0.9, 0.15 }, dblRatio, Handles, Edit.BlockSnap->bEdge );
 
             if ( !Edit.Bounds || Edit.KindValue == OverlayKind::None )
                 return;

@@ -789,6 +789,9 @@ namespace pble
 
         m_HiddenBrushes = Hidden;
         ClearHitCycle();
+
+        SetBlockHover( {} );
+
         const auto fnIsHidden = [&]( ObjectID_t ID )
         {
             return Hidden.contains( ID );
@@ -869,6 +872,8 @@ namespace pble
             Cancel();
         else if ( m_Gesture )
             CancelPointerGesture();
+        else
+            SetBlockHover( {} );
     }
 
     void BrushEditing::Cancel()
@@ -883,7 +888,11 @@ namespace pble
         }
 
         if ( !PointerDown() && !HasDraft() && !HasGeometryDraft() )
+        {
+            SetBlockHover( {} );
+
             return;
+        }
 
         auto Mode = m_Overlay.Handles;
         const bool bVertexMarquee = m_Tool == ViewTool::Vertex &&
@@ -1244,6 +1253,78 @@ namespace pble
         return m_Gesture && ( m_Gesture->ActionValue == Action::BlockFootprint || m_Gesture->ActionValue == Action::BlockHeight );
     }
 
+    std::optional<BlockSnap_t> BrushEditing::CameraBlockSnap( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
+                                                              const BrushTransform_t &Frame ) const
+    {
+        if ( ( !View.Preferences.bSnapToVertex && !View.Preferences.bSnapToEdge ) || Modifiers.testFlag( Qt::AltModifier ) )
+            return {};
+
+        const Plane_t Plane{ Frame.vecZAxis, Dot( Frame.vecZAxis, Frame.vecOffset ) };
+        std::optional<Bounds_t> Search;
+
+        // Peter: Bound the cursor square on the workplane. Fall back to the full search if it straddles a clipping plane.
+        const QRectF Area( Pixel - QPointF( SNAP_RADIUS, SNAP_RADIUS ), Pixel + QPointF( SNAP_RADIUS, SNAP_RADIUS ) );
+
+        for ( auto Corner : { Area.topLeft(), Area.topRight(), Area.bottomLeft(), Area.bottomRight() } )
+        {
+            const auto Hit = View.BlockPlaneHit( Corner, Size, Frame );
+
+            if ( !Hit )
+            {
+                Search.reset();
+
+                break;
+            }
+
+            Include( Search, *Hit );
+        }
+
+        if ( Search )
+        {
+            constexpr Vec3 PADDING{ 0.001, 0.001, 0.001 };
+            Search->vecMins = Search->vecMins - PADDING;
+            Search->vecMaxs = Search->vecMaxs + PADDING;
+        }
+
+        const auto pSearch = Search ? &*Search : nullptr;
+
+        if ( auto Vertex = SnapTarget( View, Size, Pixel, Modifiers, &Plane, pSearch ) )
+            return BlockSnap_t{ *Vertex, false };
+
+        if ( auto Edge = SnapTarget( View, Size, Pixel, Modifiers, &Plane, pSearch, true ) )
+            return BlockSnap_t{ *Edge, true };
+
+        return {};
+    }
+
+    void BrushEditing::HoverCameraBlock( const ViewState_t &View, QSize Size, std::optional<QPointF> Pixel, Qt::KeyboardModifiers Modifiers )
+    {
+        if ( m_Tool != ViewTool::Block || m_BlockShape != BlockShape::Block || m_Gesture || View.ProjectionValue != Projection::Camera )
+            return;
+
+        std::optional<BlockSnap_t> Snap;
+
+        if ( Pixel && !m_bPickingWorkplane && ( View.Preferences.bSnapToVertex || View.Preferences.bSnapToEdge ) )
+        {
+            const auto Frame = m_Workplane ? m_Workplane->Basis : BrushTransform_t{};
+
+            if ( View.BlockPlaneHit( *Pixel, Size, Frame ) )
+                Snap = CameraBlockSnap( View, Size, *Pixel, Modifiers, Frame );
+        }
+
+        SetBlockHover( Snap );
+    }
+
+    void BrushEditing::SetBlockHover( std::optional<BlockSnap_t> Snap )
+    {
+        if ( Snap == m_Overlay.BlockSnap )
+            return;
+
+        m_Overlay.BlockSnap = Snap;
+
+        emit changed( false );
+    }
+
     void BrushEditing::UpdateCameraBlock( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bLockFootprint )
     {
         auto &Gesture = *m_Gesture;
@@ -1262,6 +1343,7 @@ namespace pble
 
         const auto &Basis = *m_Overlay.DraftFrame;
         auto Local = Gesture.Bounds;
+        m_Overlay.BlockSnap.reset();
         bool bValid = std::isfinite( Pixel.x() ) && std::isfinite( Pixel.y() ) && !Size.isEmpty();
 
         if ( bValid && Gesture.ActionValue == Action::BlockFootprint )
@@ -1271,8 +1353,19 @@ namespace pble
 
             if ( Hit )
             {
-                const auto vecPoint = ViewState_t::WorldToGrid( Basis ).Apply( *Hit );
-                const Vec3 vecCorner{ Aligned( vecPoint.dblX, View, Modifiers ), Aligned( vecPoint.dblY, View, Modifiers ), 0 };
+                const auto Snap = CameraBlockSnap( View, Size, Pixel, Modifiers, Basis );
+                const auto vecPoint = ViewState_t::WorldToGrid( Basis ).Apply( Snap ? Snap->vecPosition : *Hit );
+                Vec3 vecCorner{ vecPoint.dblX, vecPoint.dblY, 0 };
+
+                if ( !Snap )
+                {
+                    vecCorner.dblX = Aligned( vecPoint.dblX, View, Modifiers );
+                    vecCorner.dblY = Aligned( vecPoint.dblY, View, Modifiers );
+                }
+                else if ( !bLockFootprint )
+                {
+                    m_Overlay.BlockSnap = Snap;
+                }
 
                 if ( bFirst )
                     Gesture.Bounds.vecMins = vecCorner;
@@ -1789,6 +1882,7 @@ namespace pble
         Gesture.pView = &View;
         Gesture.PressPixel = Pixel;
         Gesture.PreviousOverlay = m_Overlay;
+        Gesture.PreviousOverlay.BlockSnap.reset();
         Gesture.PreviousPrimitiveProjection = m_PrimitiveProjection;
         Gesture.nPreviousRockSeed = m_nRockSeed;
         Gesture.PreviousSelection = m_Selection;

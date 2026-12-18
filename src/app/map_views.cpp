@@ -803,6 +803,13 @@ namespace pble
         auto &Overlay = Pane.State.Overlay;
         const bool bCanHover = Pixel && !m_Editing.PointerDown() && !m_bMouseLook && !m_bSpace && !m_bEntityPicking && m_iMovementPane != iIndex && m_iPaintPane < 0;
 
+        if ( m_Tool == ViewTool::Block && Pane.State.ProjectionValue == Projection::Camera )
+        {
+            m_Editing.HoverCameraBlock( Pane.State, Pane.pViewport->size(), bCanHover ? Pixel : std::nullopt, m_CursorModifiers );
+
+            return;
+        }
+
         if ( m_Tool == ViewTool::Extrude && Pane.State.ProjectionValue == Projection::Camera )
         {
             const bool bPick = bCanHover && !m_Editing.PickingWorkplane();
@@ -1488,9 +1495,14 @@ namespace pble
             if ( NextFrame && Overlay.KindValue == OverlayKind::Selection )
                 Overlay.GridBounds = m_Editing.SelectionGridBounds( Pane.State );
 
+            if ( Pane.State.ProjectionValue == Projection::Camera && iLoopIndex == ( m_iGesturePane >= 0 ? m_iGesturePane : m_iHovered ) )
+                Overlay.BlockSnap = m_Editing.Overlay().BlockSnap;
+            else
+                Overlay.BlockSnap.reset();
+
             if ( !bChangedFrame && !bChangedGrid && Pane.State.Tool == m_Tool && Pane.State.SelectionValue == m_Editing.GetSelection() && Old.KindValue == Overlay.KindValue &&
                  Old.Handles == Overlay.Handles && Old.GridBounds == Overlay.GridBounds && Old.Bounds == Overlay.Bounds && Old.Transform == Overlay.Transform && Old.bDragging == Overlay.bDragging && Old.DraftFrame == Overlay.DraftFrame &&
-                 Old.bCameraBlock == Overlay.bCameraBlock && Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot && Old.Highlight == Overlay.Highlight &&
+                 Old.bCameraBlock == Overlay.bCameraBlock && Old.BlockSnap == Overlay.BlockSnap && Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot && Old.Highlight == Overlay.Highlight &&
                  Old.ScaleHandles == Overlay.ScaleHandles && Old.bScaleTextureLock == Overlay.bScaleTextureLock &&
                  Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
             {
@@ -1521,7 +1533,7 @@ namespace pble
 
     void MapViews::CancelCameraGesture()
     {
-        if ( m_Tool == ViewTool::Extrude || m_Editing.DrawingCameraBlock() || m_Editing.ActiveGizmo() != GizmoHandle::None )
+        if ( m_Tool == ViewTool::Extrude || m_Editing.Overlay().BlockSnap || m_Editing.DrawingCameraBlock() || m_Editing.ActiveGizmo() != GizmoHandle::None )
             CancelPointer();
     }
 
@@ -1777,6 +1789,7 @@ namespace pble
     void MapViews::SetPreferences( const ViewPreferences_t &Preferences )
     {
         const auto &Prior = ActiveState().Preferences;
+        const bool bSnapChanged = Prior.bSnapToVertex != Preferences.bSnapToVertex || Prior.bSnapToEdge != Preferences.bSnapToEdge;
 
         if ( m_pTerrain && ( Prior.bShowHintSkip != Preferences.bShowHintSkip || Prior.bShowTriggers != Preferences.bShowTriggers ||
                              Prior.bShowClip != Preferences.bShowClip || Prior.bShowNullFaces != Preferences.bShowNullFaces ) )
@@ -1805,6 +1818,9 @@ namespace pble
             State.pPreviewClock->SetPlaying( Preferences.bLiveEntityPreview );
             Refresh( iLoopIndex );
         }
+
+        if ( bSnapChanged && m_Tool == ViewTool::Block && m_iHovered >= 0 )
+            UpdateCameraHover( m_iHovered, m_Panes[m_iHovered].Cursor );
 
         emit statusChanged();
     }
@@ -2742,6 +2758,33 @@ namespace pble
         {
             auto pKey = static_cast<QKeyEvent *>( pEvent );
 
+            const bool bBlockAlt = pKey->key() == Qt::Key_Alt && m_Tool == ViewTool::Block && m_Editing.GetBlockShape() == BlockShape::Block &&
+                                   Pane.State.ProjectionValue == Projection::Camera && Pane.Cursor && ( m_iHovered == iIndex || m_iGesturePane == iIndex ) &&
+                                   ( Pane.State.Preferences.bSnapToVertex || Pane.State.Preferences.bSnapToEdge );
+
+            if ( bBlockAlt )
+            {
+                // Peter: Keep a standalone Alt release from transferring focus to the menu during a footprint drag.
+                pKey->accept();
+
+                if ( Type == QEvent::ShortcutOverride )
+                    return true;
+
+                m_CursorModifiers = pKey->modifiers();
+                m_CursorModifiers.setFlag( Qt::AltModifier, Type == QEvent::KeyPress );
+
+                if ( m_iGesturePane == iIndex && m_Editing.DrawingCameraBlock() && m_Editing.PointerDown() )
+                    m_Editing.Move( Pane.State, Pane.pViewport->size(), *Pane.Cursor, m_CursorModifiers );
+                else if ( m_iHovered == iIndex )
+                    UpdateCameraHover( iIndex, Pane.Cursor );
+
+                UpdateCursor( iIndex );
+
+                emit statusChanged();
+
+                return true;
+            }
+
             if ( Type != QEvent::ShortcutOverride && m_CursorModifiers != pKey->modifiers() )
             {
                 m_CursorModifiers = pKey->modifiers();
@@ -2760,7 +2803,7 @@ namespace pble
         {
             Pane.Cursor = static_cast<QEnterEvent *>( pEvent )->position();
 
-            if ( m_Tool == ViewTool::Extrude )
+            if ( m_Tool == ViewTool::Extrude || m_Tool == ViewTool::Block )
                 UpdateCameraHover( iIndex, Pane.Cursor );
 
             if ( Pane.State.ProjectionValue == Projection::Camera && m_Tool == ViewTool::Terrain && m_iTerrainDragPane < 0 &&

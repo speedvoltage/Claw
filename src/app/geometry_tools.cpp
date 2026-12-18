@@ -226,6 +226,7 @@ namespace pble
         if ( DrawingCameraBlock() || ( ( Shape == BlockShape::Polygon || m_BlockShape == BlockShape::Polygon ) && HasDraft() ) )
             Cancel();
 
+        m_Overlay.BlockSnap.reset();
         m_BlockShape = Shape;
 
         if ( Shape == BlockShape::Rock && m_nPrimitiveSides < 4 )
@@ -422,6 +423,7 @@ namespace pble
     {
         m_PolygonNodes.clear();
         m_PolygonCursor.reset();
+        m_Overlay.BlockSnap.reset();
         m_ExtrudeFace.reset();
         m_VertexContextFace.reset();
         m_VertexAnchor.reset();
@@ -680,6 +682,9 @@ namespace pble
             return tr( "Move   X %1   Y %2   Z %3" ).arg( fnSigned( vecDelta.dblX ), fnSigned( vecDelta.dblY ), fnSigned( vecDelta.dblZ ) );
         }
 
+        if ( m_Overlay.BlockSnap && !DrawingCameraBlock() )
+            return m_Overlay.BlockSnap->bEdge ? tr( "Block - Edge" ) : tr( "Block - Vertex" );
+
         if ( DrawingCameraBlock() )
         {
             if ( !m_Overlay.GridBounds )
@@ -689,6 +694,9 @@ namespace pble
             const auto vecSize = Bounds.vecMaxs - Bounds.vecMins;
             const double dblHeight = Bounds.vecMins.dblZ + Bounds.vecMaxs.dblZ;
             const auto strDimensions = tr( "Width %1   Depth %2   Height %3" ).arg( vecSize.dblX ).arg( vecSize.dblY ).arg( dblHeight );
+
+            if ( m_Overlay.BlockSnap )
+                return strDimensions + ( m_Overlay.BlockSnap->bEdge ? tr( "   Edge" ) : tr( "   Vertex" ) );
 
             if ( m_Gesture->ActionValue == Action::BlockFootprint )
                 return strDimensions + tr( "   Drag to set the footprint." );
@@ -1067,62 +1075,119 @@ namespace pble
         return true;
     }
 
-    std::optional<Vec3> BrushEditing::SnapTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, const Plane_t *pPlane ) const
+    std::optional<Vec3> BrushEditing::SnapTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
+                                                  const Plane_t *pPlane, const Bounds_t *pSearch, bool bEdges ) const
     {
-        if ( !View.Preferences.bSnapToVertex || Modifiers.testFlag( Qt::AltModifier ) )
+        const bool bEnabled = bEdges ? View.Preferences.bSnapToEdge && pPlane : View.Preferences.bSnapToVertex;
+
+        if ( !bEnabled || Modifiers.testFlag( Qt::AltModifier ) )
             return {};
 
         const bool bCamera = View.ProjectionValue == Projection::Camera;
+        const bool bCameraBlock = bCamera && pPlane && m_BlockShape == BlockShape::Block;
         const auto vecForward = World( View.CameraForward() );
         std::map<ObjectID_t, std::set<std::size_t>> Moving;
 
         if ( m_VertexDrag && !m_VertexDrag->bScaleOrigin )
             Moving = SelectedVertexIndices( m_VerticesSelected );
 
-        constexpr double RADIUS = 7;
-        double dblBest = RADIUS * RADIUS;
+        constexpr double PLANE_TOLERANCE = 1e-5;
+        double dblBest = SNAP_RADIUS * SNAP_RADIUS;
         std::optional<Vec3> Target;
+
+        const auto fnConsider = [&]( Vec3 vecPoint )
+        {
+            const auto Screen = View.HandleScreenPosition( vecPoint, Size );
+
+            if ( !Screen || ( bCameraBlock && !QRectF( QPointF{}, Size ).contains( *Screen ) ) )
+                return;
+
+            const auto Offset = *Screen - Pixel;
+            const double dblDistance = QPointF::dotProduct( Offset, Offset );
+
+            if ( !std::isfinite( dblDistance ) || dblDistance > dblBest )
+                return;
+
+            // Peter: Brushes are visited in ID order. Keep the first match when screen distance and depth tie.
+            if ( dblDistance == dblBest )
+            {
+                if ( !Target && !bCameraBlock )
+                    return;
+
+                if ( Target && ( !bCamera || Dot( vecPoint - *Target, vecForward ) >= 0 ) )
+                    return;
+            }
+
+            if ( View.FilledCamera() )
+            {
+                const auto Obstruction = View.PickFace( m_Document, *Screen, Size, m_VertexDrag.has_value() );
+
+                if ( Obstruction && Dot( vecPoint - Obstruction->vecPoint, vecForward ) > 1e-4 )
+                    return;
+            }
+
+            dblBest = dblDistance;
+            Target = vecPoint;
+        };
 
         for ( const auto &[ID, Brush] : m_Document.Brushes() )
         {
-            if ( !bCamera && !View.GridRect( View.GridBounds( Brush.Bounds() ), Size ).adjusted( -RADIUS, -RADIUS, RADIUS, RADIUS ).contains( Pixel ) )
+            if ( pSearch && !Overlap( *pSearch, Brush.Bounds() ) )
+                continue;
+
+            if ( !bCamera && !View.GridRect( View.GridBounds( Brush.Bounds() ), Size ).adjusted( -SNAP_RADIUS, -SNAP_RADIUS, SNAP_RADIUS, SNAP_RADIUS ).contains( Pixel ) )
                 continue;
 
             if ( !VisibleViewportBrush( View, ID, Brush ) )
                 continue;
 
-            const auto Skip = Moving.find( ID );
+            const auto &Vertices = Brush.Vertices();
 
-            for ( std::size_t i = 0; i < Brush.Vertices().size(); ++i )
+            if ( !bEdges )
             {
-                if ( Skip != Moving.end() && Skip->second.contains( i ) )
-                    continue;
+                const auto Skip = Moving.find( ID );
 
-                const auto vecPoint = Brush.Vertices()[i];
-
-                if ( pPlane && std::abs( Dot( vecPoint, pPlane->vecNormal ) - pPlane->dblDistance ) > 1e-5 )
-                    continue;
-
-                const auto Screen = View.HandleScreenPosition( vecPoint, Size );
-
-                if ( !Screen )
-                    continue;
-
-                const auto Offset = *Screen - Pixel;
-                const auto dblDistance = QPointF::dotProduct( Offset, Offset );
-
-                if ( dblDistance < dblBest || ( bCamera && dblDistance == dblBest && Target && Dot( vecPoint - *Target, vecForward ) < 0 ) )
+                for ( std::size_t i = 0; i < Vertices.size(); ++i )
                 {
-                    if ( View.FilledCamera() )
+                    if ( Skip != Moving.end() && Skip->second.contains( i ) )
+                        continue;
+
+                    if ( pPlane && std::abs( Dot( Vertices[i], pPlane->vecNormal ) - pPlane->dblDistance ) > PLANE_TOLERANCE )
+                        continue;
+
+                    fnConsider( Vertices[i] );
+                }
+
+                continue;
+            }
+
+            for ( const auto &Face : Brush.Faces() )
+            {
+                const auto &Loop = Face.Winding;
+
+                for ( std::size_t i = 0; i < Loop.size(); ++i )
+                {
+                    const auto iStart = Loop[i];
+                    const auto iEnd = Loop[( i + 1 ) % Loop.size()];
+
+                    // Peter: The adjacent winding traverses the same edge in reverse.
+                    if ( iStart >= iEnd )
+                        continue;
+
+                    const auto vecA = Vertices[iStart];
+                    const auto vecB = Vertices[iEnd];
+                    const double dblA = Dot( vecA, pPlane->vecNormal ) - pPlane->dblDistance;
+                    const double dblB = Dot( vecB, pPlane->vecNormal ) - pPlane->dblDistance;
+
+                    if ( std::abs( dblA ) <= PLANE_TOLERANCE && std::abs( dblB ) <= PLANE_TOLERANCE )
                     {
-                        const auto Obstruction = View.PickFace( m_Document, *Screen, Size, m_VertexDrag.has_value() );
-
-                        if ( Obstruction && Dot( vecPoint - Obstruction->vecPoint, vecForward ) > 1e-4 )
-                            continue;
+                        if ( const auto Point = View.NearestEdgePoint( vecA, vecB, Pixel, Size ) )
+                            fnConsider( *Point );
                     }
-
-                    dblBest = dblDistance;
-                    Target = vecPoint;
+                    else if ( ( dblA <= 0 && dblB >= 0 ) || ( dblA >= 0 && dblB <= 0 ) )
+                    {
+                        fnConsider( vecA + ( vecB - vecA ) * ( dblA / ( dblA - dblB ) ) );
+                    }
                 }
             }
         }

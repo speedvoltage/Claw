@@ -33,6 +33,15 @@ namespace pble
             return { float( vecPoint.dblX ), float( vecPoint.dblY ), float( vecPoint.dblZ ) };
         }
 
+        QPointF ProjectHandle( const ViewState_t &View, Vec3 vecOffset, double dblDepth, QSize Size )
+        {
+            const auto dblHalfWidth = View.OrthoCamera() ? View.dblOrthoHalfWidth : dblDepth * PerspectiveHalfWidthAtUnitDepth( View.Preferences );
+            const auto dblScale = Size.width() * 0.5 / dblHalfWidth;
+
+            return QPointF{ Size.width() * 0.5 + Dot( vecOffset, ToWorld( View.RightAxis() ) ) * dblScale,
+                            Size.height() * 0.5 - Dot( vecOffset, ToWorld( View.UpAxis() ) ) * dblScale };
+        }
+
         struct PickRay_t
         {
             Vec3 vecOrigin;
@@ -716,6 +725,65 @@ namespace pble
         return Hit;
     }
 
+    std::optional<Vec3> ViewState_t::NearestEdgePoint( Vec3 vecStart, Vec3 vecEnd, QPointF Pixel, QSize Size ) const
+    {
+        if ( Size.isEmpty() || ProjectionValue != Projection::Camera )
+            return {};
+
+        double dblFirst = 0;
+        double dblLast = 1;
+
+        const auto fnClip = [&]( double dblA, double dblB, double dblMin, double dblMax )
+        {
+            if ( dblA == dblB )
+                return dblA >= dblMin && dblA <= dblMax;
+
+            const double dblLeft = ( dblMin - dblA ) / ( dblB - dblA );
+            const double dblRight = ( dblMax - dblA ) / ( dblB - dblA );
+            dblFirst = std::max( dblFirst, std::min( dblLeft, dblRight ) );
+            dblLast = std::min( dblLast, std::max( dblLeft, dblRight ) );
+
+            return dblFirst <= dblLast;
+        };
+
+        // Peter: Clip depth before projection. An endpoint can be behind the eye while the edge is visible.
+        const auto vecForward = ToWorld( CameraForward() );
+        const auto vecEye = ToWorld( vecCameraPosition );
+        const double dblStart = Dot( vecStart - vecEye, vecForward );
+        const double dblEnd = Dot( vecEnd - vecEye, vecForward );
+        const auto Ray = PickRay( *this, Pixel, Size );
+
+        if ( !fnClip( dblStart, dblEnd, Ray.dblNearClip, Ray.dblFarClip ) )
+            return {};
+
+        const auto vecSpan = vecEnd - vecStart;
+        const auto vecA = vecStart + vecSpan * dblFirst;
+        const auto vecB = vecStart + vecSpan * dblLast;
+        const double dblDepthA = std::clamp( Dot( vecA - vecEye, vecForward ), Ray.dblNearClip, Ray.dblFarClip );
+        const double dblDepthB = std::clamp( Dot( vecB - vecEye, vecForward ), Ray.dblNearClip, Ray.dblFarClip );
+        const auto Start = ProjectHandle( *this, vecA - vecEye, dblDepthA, Size );
+        const auto End = ProjectHandle( *this, vecB - vecEye, dblDepthB, Size );
+        dblFirst = 0;
+        dblLast = 1;
+
+        if ( !fnClip( Start.x(), End.x(), 0, Size.width() ) || !fnClip( Start.y(), End.y(), 0, Size.height() ) )
+            return {};
+
+        const auto Span = End - Start;
+        const double dblLengthSquared = QPointF::dotProduct( Span, Span );
+
+        if ( dblLengthSquared == 0 )
+            return dblDepthA <= dblDepthB ? vecA : vecB;
+
+        double dblFraction = std::clamp( QPointF::dotProduct( Pixel - Start, Span ) / dblLengthSquared, dblFirst, dblLast );
+
+        // Peter: A screen-space fraction interpolates reciprocal depth in perspective.
+        if ( !OrthoCamera() )
+            dblFraction = dblFraction * dblDepthA / ( ( 1 - dblFraction ) * dblDepthB + dblFraction * dblDepthA );
+
+        return vecA + ( vecB - vecA ) * dblFraction;
+    }
+
     QPointF ViewState_t::BlockHeightPerPixel( QPointF Pixel, QSize Size, Vec3 vecBase, Vec3 vecNormal, bool bProjectVertical ) const
     {
         const auto Ray = PickRay( *this, Pixel, Size );
@@ -753,11 +821,7 @@ namespace pble
         if ( Size.isEmpty() || dblDepth < dblNearClip || dblDepth > dblFarClip )
             return {};
 
-        const auto dblHalfWidth = OrthoCamera() ? dblOrthoHalfWidth : dblDepth * PerspectiveHalfWidthAtUnitDepth( Preferences );
-        const auto dblScale = Size.width() * 0.5 / dblHalfWidth;
-
-        return QPointF{ Size.width() * 0.5 + Dot( vecOffset, ToWorld( RightAxis() ) ) * dblScale,
-                        Size.height() * 0.5 - Dot( vecOffset, ToWorld( UpAxis() ) ) * dblScale };
+        return ProjectHandle( *this, vecOffset, dblDepth, Size );
     }
 
     std::vector<GizmoHandle_t> ViewState_t::GizmoHandles( const CDocument &Document, QSize Size ) const

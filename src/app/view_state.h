@@ -124,6 +124,14 @@ namespace pble
         QPolygonF Polygon;
     };
 
+    struct BlockSnap_t
+    {
+        Vec3 vecPosition;
+        bool bEdge{};
+
+        bool operator==( const BlockSnap_t & ) const = default;
+    };
+
     struct EditOverlay_t
     {
         OverlayKind KindValue = OverlayKind::None;
@@ -134,6 +142,7 @@ namespace pble
         std::optional<Bounds_t> GridBounds;
         std::optional<BrushTransform_t> DraftFrame;
         bool bCameraBlock = false;
+        std::optional<BlockSnap_t> BlockSnap;
         GizmoMode GizmoModeValue = GizmoMode::Move;
         std::optional<Vec3> GizmoPivot;
         GizmoHandle Highlight = GizmoHandle::None;
@@ -275,6 +284,7 @@ namespace pble
         bool bAnimateModels = true;
         bool bVertexUVLock = false;
         bool bSnapToVertex = false;
+        bool bSnapToEdge = false;
         bool bShowUV = false;
         int nGridExtent = 4096;
         QColor CameraColor{ 100, 100, 100 };
@@ -426,6 +436,7 @@ namespace pble
         Vec3 PointOnHandlePlane( QPointF Pixel, QSize Size, Vec3 vecAnchor ) const;
         std::optional<Vec3> IntersectPlane( QPointF Pixel, QSize Size, Plane_t Plane ) const;
         std::optional<Vec3> BlockPlaneHit( QPointF Pixel, QSize Size, const BrushTransform_t &Frame ) const;
+        std::optional<Vec3> NearestEdgePoint( Vec3 vecStart, Vec3 vecEnd, QPointF Pixel, QSize Size ) const;
         QPointF BlockHeightPerPixel( QPointF Pixel, QSize Size, Vec3 vecBase, Vec3 vecNormal, bool bProjectVertical = false ) const;
         std::optional<QPointF> HandleScreenPosition( Vec3 vecPosition, QSize Size ) const;
         QPointF ScreenAt( QVector3D vecWorld, QSize Size ) const;

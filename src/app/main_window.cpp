@@ -1480,6 +1480,10 @@ namespace pble
         auto pSnapToVertex = fnViewToggle( pMap, tr( "Snap to Vertex" ), "SnapToVertex", &ViewPreferences_t::bSnapToVertex );
         SetToolbarIcon( pSnapToVertex, "snap-to-vertex" );
         pSnapToVertex->setToolTip( tr( "Snap new geometry and moving handles to nearby brush vertices. Hold Alt to bypass snapping." ) );
+
+        auto pSnapToEdge = fnViewToggle( pMap, tr( "Snap to Edge" ), "SnapToEdge", &ViewPreferences_t::bSnapToEdge );
+        pSnapToEdge->setToolTip( tr( "Snap rectangular 3D block corners to brush edges on the workplane. Hold Alt to bypass snapping." ) );
+
         auto pGridMenu = pMap->addMenu( "Grid Settings" );
         auto pSmaller = MapAction( pGridMenu, "Smaller Grid", QKeySequence( "[" ),
                                    fnGridCommand( []( MapViews &Views )

@@ -394,6 +394,7 @@ namespace pble
         Views.bShowUV = Settings.value( "showUV", false ).toBool();
         Views.bVertexUVLock = Settings.value( "vertexUVLock", false ).toBool();
         Views.bSnapToVertex = Settings.value( "snapToVertex", false ).toBool();
+        Views.bSnapToEdge = Settings.value( "snapToEdge", false ).toBool();
         Views.CameraColor = QColor( Settings.value( "cameraBackground", Views.CameraColor.name() ).toString() );
 
         if ( !Views.CameraColor.isValid() )
@@ -477,6 +478,7 @@ namespace pble
         Settings.setValue( "showUV", Views.bShowUV );
         Settings.setValue( "vertexUVLock", Views.bVertexUVLock );
         Settings.setValue( "snapToVertex", Views.bSnapToVertex );
+        Settings.setValue( "snapToEdge", Views.bSnapToEdge );
         Settings.setValue( "cameraBackground", Views.CameraColor.name() );
         Settings.setValue( "gridExtent", Views.nGridExtent );
         Settings.setValue( "showModels2D", Views.bShowModels2D );

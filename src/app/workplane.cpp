@@ -55,6 +55,7 @@ namespace pble
     {
         if ( m_bPickingWorkplane != bPicking )
         {
+            m_Overlay.BlockSnap.reset();
             m_bPickingWorkplane = bPicking;
 
             emit changed( false );
@@ -103,6 +104,7 @@ namespace pble
             m_Workplane.reset();
         }
 
+        m_Overlay.BlockSnap.reset();
         m_bPickingWorkplane = false;
 
         emit changed( false );

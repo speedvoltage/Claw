@@ -335,6 +335,7 @@ namespace pble
 
         void SetVertexScale( double dblFactor, std::array<bool, 3> Locked );
         void EndVertexScale();
+        void HoverCameraBlock( const ViewState_t &View, QSize Size, std::optional<QPointF> Pixel, Qt::KeyboardModifiers Modifiers );
         void HoverExtrude( const std::optional<FaceHit> &Hit );
 
         std::optional<FaceID_t> ExtrusionFace() const
@@ -493,6 +494,8 @@ namespace pble
         };
 
         void PlacePolygonNode( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bPreview );
+        void SetBlockHover( std::optional<BlockSnap_t> Snap );
+        std::optional<BlockSnap_t> CameraBlockSnap( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, const BrushTransform_t &Frame ) const;
         void UpdateCameraBlock( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bLockFootprint );
         Bounds_t BlockDepth( const ViewState_t &View, Vec3 vecPress, Qt::KeyboardModifiers Modifiers );
         void ResetGeometryDraft( bool bKeepVertexScale = false );
@@ -503,7 +506,11 @@ namespace pble
         std::optional<Bounds_t> BlockReferenceGridBounds( const ViewState_t &View ) const;
         bool PickVertexBrush( const ViewState_t &View, QSize Size, QPointF Pixel, bool bAdditive );
         bool PressVertexHandle( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
-        std::optional<Vec3> SnapTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, const Plane_t *pPlane = nullptr ) const;
+
+        static constexpr double SNAP_RADIUS = 7;
+
+        std::optional<Vec3> SnapTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
+                                        const Plane_t *pPlane = nullptr, const Bounds_t *pSearch = nullptr, bool bEdges = false ) const;
         void GeometryMove( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         void GeometryRelease( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         bool PrepareGeometryTextures( std::vector<BrushGeometryReplacement_t> &Replacements ) const;
