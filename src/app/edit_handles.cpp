@@ -181,6 +181,9 @@ namespace pble
             return Grips;
         }
 
+        if ( Overlay.bCameraBlock )
+            return {};
+
         const auto Rect = GridRect( Overlay.GridBounds.value_or( GridBounds( *Overlay.Bounds ) ), Size );
         const auto Lower = Rect.bottomLeft() + QPointF( -6, 6 );
         const auto Upper = Rect.topRight() + QPointF( 6, -6 );

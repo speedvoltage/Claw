@@ -3769,7 +3769,12 @@ namespace pble
             }
             else if ( !bCamera && m_State.Overlay.Bounds && ( BoundsKind == OverlayKind::Selection || ( BoundsKind == OverlayKind::Block && Prefs.bDrawBrushDimensions ) ) )
             {
-                const auto Local = m_State.Overlay.GridBounds.value_or( m_State.GridBounds( *m_State.Overlay.Bounds ) );
+                const auto &Overlay = m_State.Overlay;
+                auto Local = Overlay.GridBounds.value_or( m_State.GridBounds( *Overlay.Bounds ) );
+
+                if ( Overlay.bCameraBlock && Overlay.GridBounds && Overlay.DraftFrame && Overlay.DraftFrame != m_State.OrthoWorkplane )
+                    Local = ViewState_t::TransformBounds( *Overlay.GridBounds, Overlay.DraftFrame->Then( m_State.WorldToGrid() ) );
+
                 SelectionFrame( m_State, size(), devicePixelRatioF(), Local, Res.DimensionLabels,
                                 EditLines, Sprites, SpriteVertices, BoundsKind == OverlayKind::Selection );
             }
