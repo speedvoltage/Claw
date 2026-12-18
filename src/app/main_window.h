@@ -349,6 +349,8 @@ namespace pble
         QAction *m_pSnap{};
         QAction *m_pCameraGrid{};
         QAction *m_pWorkplaneGrid{};
+        QAction *m_pGizmoMove{};
+        QAction *m_pGizmoRotate{};
         QAction *m_pAutosize{};
         QAction *m_pMaximize{};
         QAction *m_pLoadLayout{};

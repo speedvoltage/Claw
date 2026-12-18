@@ -177,7 +177,7 @@ namespace pble
         void UpdateLabel( int iIndex );
         void UpdateDiagnostics( int iIndex );
         void UpdateCursor( int iIndex );
-        void UpdateTranslationHover( int iIndex, std::optional<QPointF> Pixel );
+        void UpdateGizmoHover( int iIndex, std::optional<QPointF> Pixel );
         void UpdateCrosshair( int iIndex );
         void ZoomPane( int iIndex, double dblZoom, QPointF Anchor, bool bSynchronized );
         void CameraChanged( int iIndex, bool bMoved );

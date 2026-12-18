@@ -635,19 +635,23 @@ namespace pble
             fnSquare( 3.5, vecFill );
         }
 
-        void TranslationGizmo( const CDocument &Document, const ViewState_t &State, QSize Size, bool bYUp, std::vector<Vertex_t> &Vertices )
+        void SelectionGizmo( const CDocument &Document, const ViewState_t &State, QSize Size, bool bYUp, std::vector<Vertex_t> &Vertices )
         {
-            const auto vecPivot = *State.Overlay.TranslationPivot;
+            const auto vecPivot = *State.Overlay.GizmoPivot;
             constexpr Vec3 Border{ 0.06, 0.06, 0.06 };
+
+            const auto fnVertex = [&]( QPointF Pixel, Vec3 vecColor, float flOpacity = 1 )
+            {
+                auto V = Vertex( vecPivot, { Pixel.x(), bYUp ? -Pixel.y() : Pixel.y() }, vecColor );
+                V.flOpacity = flOpacity;
+
+                return V;
+            };
 
             const auto fnTriangle = [&]( QPointF A, QPointF B, QPointF C, Vec3 vecColor, float flOpacity = 1 )
             {
                 for ( const auto Pixel : { A, B, C } )
-                {
-                    auto V = Vertex( vecPivot, { Pixel.x(), bYUp ? -Pixel.y() : Pixel.y() }, vecColor );
-                    V.flOpacity = flOpacity;
-                    Vertices.push_back( V );
-                }
+                    Vertices.push_back( fnVertex( Pixel, vecColor, flOpacity ) );
             };
 
             const auto fnSegment = [&]( QPointF A, QPointF B, double dblWidth, Vec3 vecColor )
@@ -658,19 +662,69 @@ namespace pble
                 fnTriangle( B + Across, A - Across, B - Across, vecColor );
             };
 
-            for ( const auto &Handle : State.TranslationHandles( Document, Size ) )
+            auto Gizmos = State.GizmoHandles( Document, Size );
+            const bool bRings = State.Overlay.GizmoModeValue == GizmoMode::Rotate;
+
+            if ( bRings )
+            {
+                // Peter: Draw the highlighted ring last at crossings.
+                const auto Active = std::find_if( Gizmos.begin(), Gizmos.end(), [&]( const auto &Handle )
+                                                  {
+                                                      return Handle.Kind == State.Overlay.Highlight;
+                                                  } );
+
+                if ( Active != Gizmos.end() )
+                    std::rotate( Active, Active + 1, Gizmos.end() );
+            }
+
+            for ( const auto &Handle : Gizmos )
             {
                 const bool bActive = Handle.Kind == State.Overlay.Highlight;
                 Vec3 vecColor{ 0.18, 0.52, 1 };
 
                 if ( bActive )
                     vecColor = { 1, 0.9, 0.05 };
-                else if ( Handle.Kind == TranslationHandle::X || Handle.Kind == TranslationHandle::YZ )
+                else if ( Handle.Kind == GizmoHandle::X || Handle.Kind == GizmoHandle::YZ )
                     vecColor = { 1, 0.22, 0.19 };
-                else if ( Handle.Kind == TranslationHandle::Y || Handle.Kind == TranslationHandle::XZ )
+                else if ( Handle.Kind == GizmoHandle::Y || Handle.Kind == GizmoHandle::XZ )
                     vecColor = { 0.2, 0.95, 0.32 };
 
                 const auto &Points = Handle.Polygon;
+
+                if ( bRings )
+                {
+                    // Peter: Join the projected segments across a coloured core, dark outline and soft outer edge.
+                    const int nPoints = int( Points.size() );
+                    std::array<Vertex_t, 6> Previous{};
+                    Vertices.reserve( Vertices.size() + 30 * nPoints );
+
+                    for ( int i = 0; i <= nPoints; ++i )
+                    {
+                        const auto Center = Points[i % nPoints];
+                        const auto Tangent = Points[( i + 1 ) % nPoints] - Points[( i + nPoints - 1 ) % nPoints];
+                        const auto Across = QPointF( -Tangent.y(), Tangent.x() ) / std::hypot( Tangent.x(), Tangent.y() );
+                        const std::array Section{
+                            fnVertex( Center - Across * 3.4, Border, 0 ),
+                            fnVertex( Center - Across * 2.4, Border ),
+                            fnVertex( Center - Across * 1.4, vecColor ),
+                            fnVertex( Center + Across * 1.4, vecColor ),
+                            fnVertex( Center + Across * 2.4, Border ),
+                            fnVertex( Center + Across * 3.4, Border, 0 ) };
+
+                        if ( i > 0 )
+                        {
+                            for ( std::size_t j = 1; j < Section.size(); ++j )
+                            {
+                                Vertices.insert( Vertices.end(), { Previous[j - 1], Previous[j], Section[j],
+                                                                   Previous[j - 1], Section[j], Section[j - 1] } );
+                            }
+                        }
+
+                        Previous = Section;
+                    }
+
+                    continue;
+                }
 
                 if ( Handle.Shaft.isNull() )
                 {
@@ -701,8 +755,13 @@ namespace pble
 
         bool MovingSelection( const EditOverlay_t &Edit )
         {
-            return Edit.bDragging && Edit.Transform && Edit.Transform->vecOffset != Vec3{} &&
-                   *Edit.Transform == BrushTransform_t::Translation( Edit.Transform->vecOffset );
+            if ( !Edit.bDragging || !Edit.Transform || *Edit.Transform == BrushTransform_t{} )
+                return false;
+
+            if ( Edit.GizmoModeValue == GizmoMode::Rotate && Edit.Highlight != GizmoHandle::None )
+                return true;
+
+            return *Edit.Transform == BrushTransform_t::Translation( Edit.Transform->vecOffset );
         }
 
         void EditingGeometry( const CDocument &Document, const ViewState_t &State, QSize Size, qreal dblRatio,
@@ -3232,8 +3291,8 @@ namespace pble
             if ( !bFilled && pMask )
                 FaceMaskEdges( m_Document, m_State, *pMask, EditLines );
 
-            if ( bCamera && m_State.Overlay.TranslationPivot )
-                TranslationGizmo( m_Document, m_State, size(), Res.pDevice->isYUpInNDC(), HandleVertices );
+            if ( bCamera && m_State.Overlay.GizmoPivot )
+                SelectionGizmo( m_Document, m_State, size(), Res.pDevice->isYUpInNDC(), HandleVertices );
 
             if ( HandleVertices != Res.LastHandles )
             {

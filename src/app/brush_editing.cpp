@@ -439,6 +439,9 @@ namespace pble
 
     std::optional<Vec3> BrushEditing::Pivot() const
     {
+        if ( ActiveGizmo() != GizmoHandle::None && m_Gesture->ActionValue == Action::Rotate )
+            return m_Gesture->vecDragPivot;
+
         if ( !HasObjectSelection() )
             return {};
 
@@ -552,7 +555,7 @@ namespace pble
     {
         if ( Brushes != m_Selection || Points != m_PointSelection )
         {
-            if ( ActiveTranslation() != TranslationHandle::None )
+            if ( ActiveGizmo() != GizmoHandle::None )
                 Cancel();
 
             m_CustomPivot.reset();
@@ -1109,6 +1112,9 @@ namespace pble
             if ( m_Gesture->pView != &View )
                 return {};
 
+            if ( m_Gesture->Gizmo != GizmoHandle::None && m_Gesture->ActionValue == Action::Rotate )
+                return Qt::CrossCursor;
+
             if ( m_Gesture->ActionValue == Action::Rotate || m_Gesture->ActionValue == Action::Shear )
                 return HandleCursor( m_Gesture->PreviousOverlay.Handles, m_Gesture->Handle );
 
@@ -1454,22 +1460,35 @@ namespace pble
         emit changed();
     }
 
-    TranslationHandle BrushEditing::ActiveTranslation() const
+    void BrushEditing::SetGizmoMode( GizmoMode Mode )
     {
-        return m_Gesture ? m_Gesture->Translation : TranslationHandle::None;
+        if ( Mode == m_GizmoMode )
+            return;
+
+        if ( ActiveGizmo() != GizmoHandle::None )
+            CancelPointerGesture();
+
+        m_GizmoMode = Mode;
+
+        emit changed( false );
     }
 
-    bool BrushEditing::BeginTranslation( const ViewState_t &View, QSize Size, QPointF Pixel )
+    GizmoHandle BrushEditing::ActiveGizmo() const
     {
-        if ( m_Tool != ViewTool::Selection || PointerDown() || m_bPickingWorkplane || !View.Overlay.TranslationPivot )
+        return m_Gesture ? m_Gesture->Gizmo : GizmoHandle::None;
+    }
+
+    bool BrushEditing::BeginGizmo( const ViewState_t &View, QSize Size, QPointF Pixel )
+    {
+        if ( m_Tool != ViewTool::Selection || PointerDown() || m_bPickingWorkplane || !View.Overlay.GizmoPivot )
             return false;
 
-        const auto Handle = View.TranslationHandleAt( m_Document, Pixel, Size );
+        const auto Handle = View.GizmoHandleAt( m_Document, Pixel, Size );
 
         if ( !Handle )
             return false;
 
-        const auto Hit = View.TranslationHit( Pixel, Size, Handle->DragPlane );
+        const auto Hit = View.GizmoHit( Pixel, Size, Handle->DragPlane );
 
         if ( !Hit )
             return false;
@@ -1478,12 +1497,16 @@ namespace pble
         Gesture_t Gesture;
         Gesture.pView = &View;
         Gesture.Version = m_Document.Version();
-        Gesture.ActionValue = Action::Move;
+        Gesture.ActionValue = m_GizmoMode == GizmoMode::Rotate ? Action::Rotate : Action::Move;
         Gesture.Target = OverlayKind::Selection;
-        Gesture.Translation = Handle->Kind;
+        Gesture.Gizmo = Handle->Kind;
         Gesture.DragPlane = Handle->DragPlane;
         Gesture.vecAllowed = Handle->vecAllowed;
-        Gesture.vecDragPivot = *View.Overlay.TranslationPivot;
+        Gesture.vecDragPivot = *View.Overlay.GizmoPivot;
+
+        if ( Gesture.ActionValue == Action::Rotate )
+            Gesture.PreviousRadius = *Hit - Gesture.vecDragPivot;
+
         Gesture.PressPixel = Pixel;
         Gesture.vecPressWorld = *Hit;
         Gesture.PreviousOverlay = m_Overlay;
@@ -1494,6 +1517,55 @@ namespace pble
         emit changed( false );
 
         return true;
+    }
+
+    void BrushEditing::UpdateRingRotation( Vec3 vecRadius, bool bSnap )
+    {
+        auto &Gesture = *m_Gesture;
+
+        if ( !Gesture.PreviousRadius )
+        {
+            Gesture.PreviousRadius = vecRadius;
+
+            return;
+        }
+
+        // Peter: The signed angle between samples unwraps the turn without rotating a previously transformed solid.
+        const auto vecPrevious = *Gesture.PreviousRadius;
+        const auto vecAxis = Gesture.DragPlane.vecNormal;
+        const double dblSine = Dot( vecAxis, Cross( vecPrevious, vecRadius ) );
+        const double dblCosine = Dot( vecPrevious, vecRadius );
+        Gesture.PreviousRadius = vecRadius;
+        Gesture.dblTotalAngle += std::atan2( dblSine, dblCosine ) * 180.0 / std::numbers::pi;
+
+        if ( !std::isfinite( Gesture.dblTotalAngle ) )
+        {
+            Cancel();
+
+            return;
+        }
+
+        double dblAngle = Gesture.dblTotalAngle;
+
+        // Peter: Remove projection roundoff at exact steps before applying the editor's truncation rule.
+        const double dblNearest = std::round( dblAngle / 15.0 ) * 15.0;
+
+        if ( std::abs( dblAngle - dblNearest ) < 0.0001 )
+            dblAngle = dblNearest;
+        else if ( bSnap )
+            dblAngle = std::trunc( dblAngle / 15.0 ) * 15.0;
+
+        if ( Gesture.dblEffectiveAngle == dblAngle )
+            return;
+
+        Gesture.dblEffectiveAngle = dblAngle;
+        const double dblTurn = std::remainder( dblAngle, 360.0 );
+        const auto Rotation = BrushTransform_t::Rotation( vecAxis * dblTurn, Gesture.vecDragPivot );
+        m_Overlay.Transform = Rotation;
+        m_Overlay.Bounds = ObjectBounds( true, &Rotation );
+        m_Overlay.bDragging = true;
+
+        emit changed();
     }
 
     void BrushEditing::BeginPointDrag( EntityId ID, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
@@ -1789,17 +1861,37 @@ namespace pble
 
         Gesture.bMoved = true;
 
-        if ( View.ProjectionValue == Projection::Camera && Gesture.ActionValue == Action::Move )
+        if ( View.ProjectionValue == Projection::Camera && ( Gesture.ActionValue == Action::Move || Gesture.Gizmo != GizmoHandle::None ) )
         {
             Vec3 vecDelta;
 
-            if ( Gesture.Translation != TranslationHandle::None )
+            if ( Gesture.Gizmo != GizmoHandle::None )
             {
-                const auto Hit = View.TranslationHit( Pixel, Size, Gesture.DragPlane );
+                const auto Hit = View.GizmoHit( Pixel, Size, Gesture.DragPlane );
 
                 if ( !Hit || Gesture.pView != &View || Gesture.Version != m_Document.Version() )
                 {
                     Cancel();
+
+                    return;
+                }
+
+                if ( Gesture.ActionValue == Action::Rotate )
+                {
+                    const auto Center = View.HandleScreenPosition( Gesture.vecDragPivot, Size );
+
+                    if ( !Center )
+                    {
+                        Cancel();
+
+                        return;
+                    }
+
+                    // Peter: Crossing the centre has no well-defined direction. Resume from the next usable radius.
+                    if ( QLineF( *Center, Pixel ).length() < 8 )
+                        Gesture.PreviousRadius.reset();
+                    else
+                        UpdateRingRotation( *Hit - Gesture.vecDragPivot, View.Preferences.bSnapRotation != Modifiers.testFlag( Qt::ShiftModifier ) );
 
                     return;
                 }
@@ -1815,13 +1907,13 @@ namespace pble
 
             for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
             {
-                if ( Gesture.Translation != TranslationHandle::None && Gesture.vecAllowed.*pAxis == 0 )
+                if ( Gesture.Gizmo != GizmoHandle::None && Gesture.vecAllowed.*pAxis == 0 )
                     vecDelta.*pAxis = 0;
                 else
                     vecDelta.*pAxis = Aligned( vecDelta.*pAxis, View, Modifiers );
             }
 
-            if ( Gesture.Translation != TranslationHandle::None )
+            if ( Gesture.Gizmo != GizmoHandle::None )
             {
                 const auto vecPivot = Gesture.vecDragPivot + vecDelta;
                 const auto vecEye = View.vecCameraPosition;
@@ -2026,10 +2118,10 @@ namespace pble
             return;
         }
 
-        if ( ActiveTranslation() != TranslationHandle::None )
+        if ( ActiveGizmo() != GizmoHandle::None )
         {
-            // Peter: Commit the displayed offset even if Alt was released after the last mouse move.
-            if ( m_Gesture->pView != &View || m_Gesture->Version != m_Document.Version() || !View.TranslationHit( Pixel, Size, m_Gesture->DragPlane ) )
+            // Peter: Commit the displayed transform even if the modifiers changed after the last mouse move.
+            if ( m_Gesture->pView != &View || m_Gesture->Version != m_Document.Version() || !View.GizmoHit( Pixel, Size, m_Gesture->DragPlane ) )
             {
                 Cancel();
 
@@ -2074,8 +2166,13 @@ namespace pble
         if ( Gesture.bMoved && Gesture.Target == OverlayKind::Selection && m_Overlay.Transform )
         {
             const auto Transform = *m_Overlay.Transform;
-            const bool bCopy = Gesture.ActionValue == Action::Move && Gesture.Translation == TranslationHandle::None && Gesture.Modifiers.testFlag( Qt::ShiftModifier );
-            const auto Mode = Gesture.ActionValue == Action::Move ? std::nullopt : std::optional{ Gesture.PreviousOverlay.Handles };
+            const bool bCopy = Gesture.ActionValue == Action::Move && Gesture.Gizmo == GizmoHandle::None && Gesture.Modifiers.testFlag( Qt::ShiftModifier );
+            std::optional<HandleMode> Mode;
+
+            if ( Gesture.ActionValue == Action::Rotate )
+                Mode = HandleMode::Rotate;
+            else if ( Gesture.ActionValue != Action::Move )
+                Mode = Gesture.PreviousOverlay.Handles;
 
             if ( Transform != BrushTransform_t{} && TransformSelection( Transform, bCopy, View.Preferences.bKeepGroupWhenCloning, Mode ) )
                 return;

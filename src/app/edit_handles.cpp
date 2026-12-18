@@ -6,45 +6,66 @@
 
 namespace pble
 {
-    std::optional<TranslationHandle_t> ViewState_t::TranslationHandleAt( const CDocument &Document, QPointF Pixel, QSize Size ) const
+    std::optional<GizmoHandle_t> ViewState_t::GizmoHandleAt( const CDocument &Document, QPointF Pixel, QSize Size ) const
     {
-        if ( !Overlay.TranslationPivot )
+        if ( !Overlay.GizmoPivot )
             return {};
 
-        const auto Center = HandleScreenPosition( *Overlay.TranslationPivot, Size );
+        const auto Center = HandleScreenPosition( *Overlay.GizmoPivot, Size );
 
         if ( !Center )
             return {};
 
         const double dblDistanceToPivot = QLineF( *Center, Pixel ).length();
 
-        if ( dblDistanceToPivot < 11 || dblDistanceToPivot > 108 )
+        const bool bRotate = Overlay.GizmoModeValue == GizmoMode::Rotate;
+
+        if ( dblDistanceToPivot < 11 || dblDistanceToPivot > ( bRotate ? 155 : 108 ) )
             return {};
 
         const auto Offset = Pixel - *Center;
-        auto Handles = TranslationHandles( Document, Size );
-        const TranslationHandle_t *pBest = nullptr;
+        auto Handles = GizmoHandles( Document, Size );
+        const GizmoHandle_t *pBest = nullptr;
         double dblClosest = 7;
 
-        for ( const auto &Handle : Handles )
+        const auto fnTestSegment = [&]( const GizmoHandle_t &Handle, QPointF Start, QPointF End )
         {
-            if ( Handle.Shaft.isNull() )
-            {
-                if ( Handle.Polygon.containsPoint( Offset, Qt::OddEvenFill ) )
-                    pBest = &Handle;
+            const auto Span = End - Start;
+            const double dblLengthSquared = QPointF::dotProduct( Span, Span );
 
-                continue;
-            }
+            if ( dblLengthSquared <= 1e-8 )
+                return;
 
-            const auto Start = Handle.Shaft.p1();
-            const auto Span = Handle.Polygon[1] - Start;
-            const double dblT = std::clamp( QPointF::dotProduct( Offset - Start, Span ) / QPointF::dotProduct( Span, Span ), 0.0, 1.0 );
+            const double dblT = std::clamp( QPointF::dotProduct( Offset - Start, Span ) / dblLengthSquared, 0.0, 1.0 );
             const double dblDistance = QLineF( Offset, Start + Span * dblT ).length();
 
             if ( dblDistance < dblClosest )
             {
                 dblClosest = dblDistance;
                 pBest = &Handle;
+            }
+        };
+
+        for ( const auto &Handle : Handles )
+        {
+            if ( bRotate )
+            {
+                auto Previous = Handle.Polygon.back();
+
+                for ( const auto Point : Handle.Polygon )
+                {
+                    fnTestSegment( Handle, Previous, Point );
+                    Previous = Point;
+                }
+            }
+            else if ( Handle.Shaft.isNull() )
+            {
+                if ( Handle.Polygon.containsPoint( Offset, Qt::OddEvenFill ) )
+                    pBest = &Handle;
+            }
+            else
+            {
+                fnTestSegment( Handle, Handle.Shaft.p1(), Handle.Polygon[1] );
             }
         }
 

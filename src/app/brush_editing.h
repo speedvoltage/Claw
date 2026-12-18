@@ -184,8 +184,14 @@ namespace pble
         bool DrawingPolygon() const;
         bool ClosePolygon( const ViewState_t &View );
         void RemovePolygonNode();
-        bool BeginTranslation( const ViewState_t &View, QSize Size, QPointF Pixel );
-        TranslationHandle ActiveTranslation() const;
+        GizmoMode GetGizmoMode() const
+        {
+            return m_GizmoMode;
+        }
+
+        void SetGizmoMode( GizmoMode Mode );
+        bool BeginGizmo( const ViewState_t &View, QSize Size, QPointF Pixel );
+        GizmoHandle ActiveGizmo() const;
         void BeginPointDrag( EntityId ID, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         bool PreservingSelection() const;
         bool Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
@@ -355,6 +361,8 @@ namespace pble
             Toggle
         };
 
+        void UpdateRingRotation( Vec3 vecRadius, bool bSnap );
+
         struct Gesture_t
         {
             const ViewState_t *pView{};
@@ -363,9 +371,12 @@ namespace pble
             OverlayKind Target = OverlayKind::None;
             QPointF PressPixel;
             QPointF HeightPerPixel;
-            TranslationHandle Translation = TranslationHandle::None;
+            GizmoHandle Gizmo = GizmoHandle::None;
             Plane_t DragPlane;
             Vec3 vecDragPivot;
+            std::optional<Vec3> PreviousRadius;
+            double dblTotalAngle{};
+            double dblEffectiveAngle{};
             Vec3 vecAllowed;
             Vec3 vecPressWorld;
             Bounds_t Bounds{};
@@ -505,6 +516,7 @@ namespace pble
         EditOverlay_t m_Overlay;
         std::optional<Gesture_t> m_Gesture;
         ViewTool m_Tool = ViewTool::Selection;
+        GizmoMode m_GizmoMode = GizmoMode::Move;
         Projection m_MarqueeProjection = Projection::Top;
         bool m_bMarqueeAdd{};
         const ViewState_t *m_pHitView{};

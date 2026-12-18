@@ -368,13 +368,21 @@ namespace pble
 
     QString BrushEditing::GeometryStatus() const
     {
-        if ( ActiveTranslation() != TranslationHandle::None )
+        if ( ActiveGizmo() != GizmoHandle::None )
         {
             const auto vecDelta = m_Overlay.Transform ? m_Overlay.Transform->vecOffset : Vec3{};
             const auto fnSigned = []( double dblValue )
             {
                 return ( dblValue > 0 ? QStringLiteral( "+" ) : QString() ) + QString::number( dblValue, 'g', 8 );
             };
+
+            if ( m_Gesture->ActionValue == Action::Rotate )
+            {
+                const auto Axis = ActiveGizmo() == GizmoHandle::X ? "X" : ActiveGizmo() == GizmoHandle::Y ? "Y"
+                                                                                                          : "Z";
+
+                return tr( "Rotate %1   %2°" ).arg( Axis, fnSigned( m_Gesture->dblEffectiveAngle ) );
+            }
 
             return tr( "Move   X %1   Y %2   Z %3" ).arg( fnSigned( vecDelta.dblX ), fnSigned( vecDelta.dblY ), fnSigned( vecDelta.dblZ ) );
         }

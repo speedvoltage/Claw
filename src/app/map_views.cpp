@@ -797,19 +797,19 @@ namespace pble
         Pane.pDiagnostics->setText( tr( "%1 fps  Yaw %2°  Pitch %3°" ).arg( Pane.dblFramesPerSecond, 0, 'f', 1 ).arg( Pane.State.dblYaw, 0, 'f', 1 ).arg( Pane.State.dblPitch, 0, 'f', 1 ) );
     }
 
-    void MapViews::UpdateTranslationHover( int iIndex, std::optional<QPointF> Pixel )
+    void MapViews::UpdateGizmoHover( int iIndex, std::optional<QPointF> Pixel )
     {
         auto &Pane = m_Panes[iIndex];
         auto &Overlay = Pane.State.Overlay;
 
-        if ( !Overlay.TranslationPivot || m_Editing.ActiveTranslation() != TranslationHandle::None )
+        if ( !Overlay.GizmoPivot || m_Editing.ActiveGizmo() != GizmoHandle::None )
             return;
 
-        auto Next = TranslationHandle::None;
+        auto Next = GizmoHandle::None;
 
         if ( Pixel && !m_Editing.PointerDown() && !m_bMouseLook && !m_bSpace && !m_bEntityPicking && m_iMovementPane != iIndex && m_iPaintPane < 0 )
         {
-            if ( const auto Handle = Pane.State.TranslationHandleAt( m_Document, *Pixel, Pane.pViewport->size() ) )
+            if ( const auto Handle = Pane.State.GizmoHandleAt( m_Document, *Pixel, Pane.pViewport->size() ) )
                 Next = Handle->Kind;
         }
 
@@ -1454,10 +1454,16 @@ namespace pble
                     Overlay = {};
             }
 
-            if ( Pivot && Pane.State.ProjectionValue == Projection::Camera && Overlay.KindValue == OverlayKind::Selection && Overlay.Bounds )
+            if ( Pivot && Overlay.KindValue == OverlayKind::Selection && Overlay.Bounds )
             {
-                Overlay.TranslationPivot = Overlay.bDragging && Overlay.Transform ? Overlay.Transform->Apply( *Pivot ) : *Pivot;
-                Overlay.Highlight = m_Editing.ActiveTranslation();
+                Overlay.GizmoModeValue = m_Editing.GetGizmoMode();
+                Overlay.Highlight = m_Editing.ActiveGizmo();
+
+                if ( Pane.State.ProjectionValue == Projection::Camera )
+                {
+                    const bool bRotating = Overlay.GizmoModeValue == GizmoMode::Rotate && Overlay.Highlight != GizmoHandle::None;
+                    Overlay.GizmoPivot = !bRotating && Overlay.bDragging && Overlay.Transform ? Overlay.Transform->Apply( *Pivot ) : *Pivot;
+                }
             }
 
             const auto &Old = Pane.State.Overlay;
@@ -1467,7 +1473,7 @@ namespace pble
 
             if ( !bChangedFrame && !bChangedGrid && Pane.State.Tool == m_Tool && Pane.State.SelectionValue == m_Editing.GetSelection() && Old.KindValue == Overlay.KindValue &&
                  Old.Handles == Overlay.Handles && Old.GridBounds == Overlay.GridBounds && Old.Bounds == Overlay.Bounds && Old.Transform == Overlay.Transform && Old.bDragging == Overlay.bDragging && Old.DraftFrame == Overlay.DraftFrame &&
-                 Old.bCameraBlock == Overlay.bCameraBlock && Old.TranslationPivot == Overlay.TranslationPivot && Old.Highlight == Overlay.Highlight &&
+                 Old.bCameraBlock == Overlay.bCameraBlock && Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot && Old.Highlight == Overlay.Highlight &&
                  Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
             {
                 if ( iPreviousGesturePane == iLoopIndex || m_iHovered == iLoopIndex )
@@ -1497,7 +1503,7 @@ namespace pble
 
     void MapViews::CancelCameraGesture()
     {
-        if ( m_Editing.DrawingCameraBlock() || m_Editing.ActiveTranslation() != TranslationHandle::None )
+        if ( m_Editing.DrawingCameraBlock() || m_Editing.ActiveGizmo() != GizmoHandle::None )
             CancelPointer();
     }
 
@@ -1506,7 +1512,7 @@ namespace pble
         ClearTerrain();
 
         if ( m_iHovered >= 0 )
-            UpdateTranslationHover( m_iHovered, {} );
+            UpdateGizmoHover( m_iHovered, {} );
 
         if ( m_OriginDrag )
         {
@@ -1948,7 +1954,7 @@ namespace pble
                 HoverTerrain( iIndex, *Pane.Cursor );
         }
 
-        UpdateTranslationHover( iIndex, {} );
+        UpdateGizmoHover( iIndex, {} );
 
         emit cameraViewChanged( Pane.State.GetCameraView() );
         m_Editing.InvalidateHitCycle( Pane.State );
@@ -2294,7 +2300,7 @@ namespace pble
             return false;
         }
 
-        if ( iKey == Qt::Key_Escape && m_Editing.ActiveTranslation() != TranslationHandle::None )
+        if ( iKey == Qt::Key_Escape && m_Editing.ActiveGizmo() != GizmoHandle::None )
         {
             pEvent->accept();
 
@@ -2696,7 +2702,7 @@ namespace pble
         }
         else if ( Type == QEvent::FocusOut || Type == QEvent::Hide || Type == QEvent::UngrabMouse )
         {
-            UpdateTranslationHover( iIndex, {} );
+            UpdateGizmoHover( iIndex, {} );
 
             if ( Type == QEvent::Hide && m_iMovementPane == iIndex )
                 StopCameraMovement();
@@ -2745,7 +2751,7 @@ namespace pble
         }
         else if ( Type == QEvent::Leave )
         {
-            UpdateTranslationHover( iIndex, {} );
+            UpdateGizmoHover( iIndex, {} );
 
             if ( m_Tool == ViewTool::Terrain && m_iTerrainDragPane < 0 && Pane.State.ProjectionValue == Projection::Camera )
                 ClearTerrain();
@@ -2936,7 +2942,7 @@ namespace pble
                 return true;
 
             if ( bCamera && m_Tool == ViewTool::Selection && pMouse->button() == Qt::LeftButton && m_iMovementPane != iIndex &&
-                 !m_bEntityPicking && m_Editing.BeginTranslation( Pane.State, Pane.pViewport->size(), *Pane.Cursor ) )
+                 !m_bEntityPicking && m_Editing.BeginGizmo( Pane.State, Pane.pViewport->size(), *Pane.Cursor ) )
             {
                 m_iGesturePane = iIndex;
                 UpdateCursor( iIndex );
@@ -3296,7 +3302,7 @@ namespace pble
             const bool bRight = pMouse->buttons().testFlag( Qt::RightButton );
 
             if ( !bLeft && !bRight )
-                UpdateTranslationHover( iIndex, Pane.Cursor );
+                UpdateGizmoHover( iIndex, Pane.Cursor );
 
             const bool bAdjustHeight = m_Editing.DrawingCameraBlock() && !m_Editing.PointerDown() && pMouse->buttons() == Qt::NoButton;
 

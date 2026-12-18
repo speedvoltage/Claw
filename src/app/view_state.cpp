@@ -760,12 +760,12 @@ namespace pble
                         Size.height() * 0.5 - Dot( vecOffset, ToWorld( UpAxis() ) ) * dblScale };
     }
 
-    std::vector<TranslationHandle_t> ViewState_t::TranslationHandles( const CDocument &Document, QSize Size ) const
+    std::vector<GizmoHandle_t> ViewState_t::GizmoHandles( const CDocument &Document, QSize Size ) const
     {
-        if ( ProjectionValue != Projection::Camera || Tool != ViewTool::Selection || !Overlay.TranslationPivot )
+        if ( ProjectionValue != Projection::Camera || Tool != ViewTool::Selection || !Overlay.GizmoPivot )
             return {};
 
-        const auto vecPivot = *Overlay.TranslationPivot;
+        const auto vecPivot = *Overlay.GizmoPivot;
         const auto Center = HandleScreenPosition( vecPivot, Size );
         const auto vecForward = ToWorld( CameraForward() );
         const auto vecOffset = vecPivot - ToWorld( vecCameraPosition );
@@ -800,10 +800,50 @@ namespace pble
             return {};
 
         constexpr Vec3 Axes[] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
-        constexpr TranslationHandle Arrows[] = { TranslationHandle::X, TranslationHandle::Y, TranslationHandle::Z };
-        constexpr TranslationHandle Planes[] = { TranslationHandle::YZ, TranslationHandle::XZ, TranslationHandle::XY };
-        std::vector<TranslationHandle_t> Handles;
+        constexpr GizmoHandle AxisHandles[] = { GizmoHandle::X, GizmoHandle::Y, GizmoHandle::Z };
+        constexpr GizmoHandle Planes[] = { GizmoHandle::YZ, GizmoHandle::XZ, GizmoHandle::XY };
+        std::vector<GizmoHandle_t> Handles;
         Handles.reserve( 6 );
+
+        if ( Overlay.GizmoModeValue == GizmoMode::Rotate )
+        {
+            constexpr int SEGMENTS = 128;
+            const double dblRadius = OrthoCamera() ? 82 * dblUnit : std::min( 82 * dblUnit, 0.38 * dblDepth );
+
+            for ( int i = 0; i < 3; ++i )
+            {
+                const auto vecNormal = Axes[i];
+
+                if ( std::abs( Dot( vecSight, vecNormal ) ) < 0.20 )
+                    continue;
+
+                const auto vecU = Axes[( i + 1 ) % 3] * dblRadius;
+                const auto vecV = Axes[( i + 2 ) % 3] * dblRadius;
+                GizmoHandle_t Ring{ AxisHandles[i], { vecNormal, Dot( vecPivot, vecNormal ) }, {}, {}, {} };
+                Ring.Polygon.reserve( SEGMENTS );
+
+                for ( int j = 0; j < SEGMENTS; ++j )
+                {
+                    const double dblAngle = j * 2.0 * std::numbers::pi / SEGMENTS;
+                    const auto Pixel = HandleScreenPosition( vecPivot + vecU * std::cos( dblAngle ) + vecV * std::sin( dblAngle ), Size );
+
+                    if ( !Pixel )
+                        break;
+
+                    const double dblDistance = QLineF( *Center, *Pixel ).length();
+
+                    if ( dblDistance < 12 || dblDistance > 148 )
+                        break;
+
+                    Ring.Polygon.append( *Pixel - *Center );
+                }
+
+                if ( Ring.Polygon.size() == SEGMENTS )
+                    Handles.push_back( std::move( Ring ) );
+            }
+
+            return Handles;
+        }
 
         // Peter: The square is on the world plane. Keep its actual projected corners for picking.
         for ( int i = 0; i < 3; ++i )
@@ -818,7 +858,7 @@ namespace pble
             const auto vecU = Axes[( i + 1 ) % 3];
             const auto vecV = Axes[( i + 2 ) % 3];
             const Plane_t Plane{ vecNormal, Dot( vecPivot, vecNormal ) };
-            TranslationHandle_t Handle{ Planes[i], Plane, vecU + vecV, {}, {} };
+            GizmoHandle_t Handle{ Planes[i], Plane, vecU + vecV, {}, {} };
 
             for ( const auto Corner : { QPointF( 19, 19 ), QPointF( 43, 19 ), QPointF( 43, 43 ), QPointF( 19, 43 ) } )
             {
@@ -846,7 +886,7 @@ namespace pble
             auto vecNormal = vecSight - vecAxis * Dot( vecSight, vecAxis );
             const double dblLength = std::sqrt( Dot( vecNormal, vecNormal ) );
 
-            const double dblMinimum = Overlay.bDragging && Overlay.Highlight == Arrows[i] ? 0.08 : 0.30;
+            const double dblMinimum = Overlay.bDragging && Overlay.Highlight == AxisHandles[i] ? 0.08 : 0.30;
 
             if ( dblLength < dblMinimum )
                 continue;
@@ -870,13 +910,13 @@ namespace pble
             const auto Tip = Along * std::clamp( 100.0 * dblPixels, 48.0, 100.0 );
             const auto Base = Tip - Along * 16;
             const Plane_t Plane{ vecNormal, Dot( vecPivot, vecNormal ) };
-            Handles.push_back( { Arrows[i], Plane, vecAxis, QLineF( Along * 15, Base ), { Base + Across * 6, Tip, Base - Across * 6 } } );
+            Handles.push_back( { AxisHandles[i], Plane, vecAxis, QLineF( Along * 15, Base ), { Base + Across * 6, Tip, Base - Across * 6 } } );
         }
 
         return Handles;
     }
 
-    std::optional<Vec3> ViewState_t::TranslationHit( QPointF Pixel, QSize Size, Plane_t Plane ) const
+    std::optional<Vec3> ViewState_t::GizmoHit( QPointF Pixel, QSize Size, Plane_t Plane ) const
     {
         if ( Size.isEmpty() || !std::isfinite( Pixel.x() ) || !std::isfinite( Pixel.y() ) )
             return {};
