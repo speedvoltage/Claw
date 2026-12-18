@@ -335,6 +335,13 @@ namespace pble
 
         void SetVertexScale( double dblFactor, std::array<bool, 3> Locked );
         void EndVertexScale();
+        void HoverExtrude( const std::optional<FaceHit> &Hit );
+
+        std::optional<FaceID_t> ExtrusionFace() const
+        {
+            return m_ExtrudeFace;
+        }
+
         void CancelPointerGesture();
         bool NudgeVertices( const ViewState_t &View, int iHorizontal, int iVertical );
         QString GeometryStatus() const;
@@ -366,11 +373,14 @@ namespace pble
             Rotate,
             Shear,
             CameraPick,
+            Extrude,
             BlockFootprint,
             BlockHeight,
             Toggle
         };
 
+        void UpdateExtrusion( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        void FinishExtrusion( const ViewState_t &View, QSize Size, QPointF Pixel );
         void UpdateRingRotation( Vec3 vecRadius, bool bSnap );
         void UpdateGizmoScale( const ViewState_t &View, QPointF Pixel, Vec3 vecHit, Qt::KeyboardModifiers Modifiers );
         bool CanScalePoint( const MapEntity_t &Entity ) const;
@@ -385,6 +395,8 @@ namespace pble
             OverlayKind Target = OverlayKind::None;
             QPointF PressPixel;
             QPointF HeightPerPixel;
+            double dblExtrusionDepth{};
+            std::optional<CBrush> Extrusion;
             GizmoHandle Gizmo = GizmoHandle::None;
             Plane_t DragPlane;
             Vec3 vecDragPivot;
@@ -576,6 +588,7 @@ namespace pble
         VertexMode m_VertexMode = VertexMode::Both;
         std::set<VertexHandle_t> m_VerticesSelected;
         std::optional<VertexHandle_t> m_VertexAnchor;
+        std::optional<FaceID_t> m_ExtrudeFace;
         std::optional<FaceID_t> m_VertexContextFace;
         std::map<ObjectID_t, std::vector<MappedVertex_t>> m_VerticesInserted;
         std::optional<VertexDrag_t> m_VertexDrag;

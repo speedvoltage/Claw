@@ -1,12 +1,14 @@
 #include "brush_editing.h"
 #include "camera_material.h"
 #include "face_texture.h"
+#include "terrain_edit.h"
 
 #include <QLineF>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numeric>
 #include <tuple>
 
 namespace pble
@@ -64,6 +66,117 @@ namespace pble
                         Overlay.Lines.push_back( { Brush.Vertices()[iFirst], Brush.Vertices()[iSecond], vecColor } );
                 }
             }
+        }
+
+        std::optional<CBrush> ExtrudeFace( const CBrush &Source, std::size_t iFace, double dblDepth, bool bFaceAlign )
+        {
+            if ( !std::isfinite( dblDepth ) || dblDepth <= 0 || iFace >= Source.Faces().size() )
+                return {};
+
+            const auto &Face = Source.Faces()[iFace];
+            const auto &Vertices = Source.Vertices();
+            const auto &Winding = Face.Winding;
+            const auto nEdges = Winding.size();
+
+            if ( nEdges < 3 || nEdges > CBrush::MAX_FACES - 2 )
+                return {};
+
+            const auto vecNormal = Face.Plane.vecNormal;
+            const auto vecOffset = vecNormal * dblDepth;
+            auto Cap = Face.Texture;
+            Cap.vecOffset = Face.Texture.Texels( vecOffset * -1 );
+
+            std::vector<FacePlane_t> Planes;
+            Planes.reserve( nEdges + 2 );
+            Planes.push_back( { { vecNormal * -1, -Face.Plane.dblDistance }, Face.Texture } );
+            Planes.push_back( { { vecNormal, Face.Plane.dblDistance + dblDepth }, std::move( Cap ) } );
+
+            for ( std::size_t i = 0; i < nEdges; ++i )
+            {
+                const auto vecStart = Vertices[Winding[i]];
+                const auto vecEnd = Vertices[Winding[( i + 1 ) % nEdges]];
+                const auto vecSide = Cross( vecEnd - vecStart, vecNormal );
+                const auto Side = Plane_t{ vecSide, Dot( vecSide, vecStart ) }.Unit();
+
+                if ( !Side )
+                    return {};
+
+                auto Texture = TextureProjection_t::ForNormal( Side->vecNormal );
+                Texture.strName = Face.Texture.strName;
+                Planes.push_back( { *Side, std::move( Texture ) } );
+            }
+
+            auto Prism = CBrush::FromPlanes( Planes );
+
+            if ( !Prism || Prism->Vertices().size() != nEdges * 2 || Prism->Faces().size() != Planes.size() )
+                return {};
+
+            // Peter: Check both caps against the original polygon before accepting the plane intersection.
+            constexpr double CORNER_TOLERANCE = 1e-5;
+
+            for ( std::size_t iCap = 0; iCap < 2; ++iCap )
+            {
+                const auto &Corners = Prism->Faces()[iCap].Winding;
+
+                if ( Corners.size() != nEdges )
+                    return {};
+
+                for ( const auto iVertex : Winding )
+                {
+                    const auto vecExpected = iCap == 0 ? Vertices[iVertex] : Vertices[iVertex] + vecOffset;
+                    const auto fnMatches = [&]( std::size_t iCorner )
+                    {
+                        const auto vecError = Prism->Vertices()[iCorner] - vecExpected;
+
+                        return Dot( vecError, vecError ) <= CORNER_TOLERANCE * CORNER_TOLERANCE;
+                    };
+
+                    if ( std::none_of( Corners.begin(), Corners.end(), fnMatches ) )
+                        return {};
+                }
+            }
+
+            std::vector<FaceTextureChange_t> Changes;
+
+            for ( std::size_t i = 0; i < nEdges; ++i )
+            {
+                const auto &Side = Prism->Faces()[i + 2];
+                std::optional<TextureProjection_t> Texture;
+
+                // Peter: The adjacent face traverses the same edge in reverse. Fold its projection about that edge.
+                for ( std::size_t j = 0; j < Source.Faces().size(); ++j )
+                {
+                    const auto &Adjacent = Source.Faces()[j];
+                    const auto &Loop = Adjacent.Winding;
+                    const auto Start = std::find( Loop.begin(), Loop.end(), Winding[( i + 1 ) % nEdges] );
+
+                    if ( Start == Loop.end() )
+                        continue;
+
+                    const auto iNext = ( std::size_t( Start - Loop.begin() ) + 1 ) % Loop.size();
+
+                    if ( Loop[iNext] != Winding[i] )
+                        continue;
+
+                    if ( Adjacent.Plane.vecNormal == Side.Plane.vecNormal )
+                        Texture = Adjacent.Texture;
+                    else
+                        Texture = TransferFaceTexture( { Source, j }, { *Prism, i + 2 } );
+
+                    break;
+                }
+
+                if ( !Texture && bFaceAlign )
+                    Texture = AlignFaceTexture( Side.Texture, Side.Plane.vecNormal, TextureAlignment::Face );
+
+                if ( Texture )
+                    Changes.push_back( { i + 2, std::move( *Texture ) } );
+            }
+
+            if ( Changes.empty() )
+                return Prism;
+
+            return Prism->WithFaceTextures( Changes );
         }
 
         bool AlignNewFaceTextures( CBrush &Brush, std::span<const std::optional<std::size_t>> SourceFaces = {} )
@@ -306,6 +419,7 @@ namespace pble
     {
         m_PolygonNodes.clear();
         m_PolygonCursor.reset();
+        m_ExtrudeFace.reset();
         m_VertexContextFace.reset();
         m_VertexAnchor.reset();
         m_ClipDraft.reset();
@@ -362,6 +476,131 @@ namespace pble
     void BrushEditing::ToggleClipDimensions()
     {
         m_bClipDimensions = !m_bClipDimensions;
+
+        emit changed();
+    }
+
+    void BrushEditing::HoverExtrude( const std::optional<FaceHit> &Hit )
+    {
+        if ( m_Tool != ViewTool::Extrude || m_Gesture )
+            return;
+
+        if ( Hit && Hit->ID == m_ExtrudeFace && !Hit->BrushPose )
+            return;
+
+        std::optional<FaceID_t> Target;
+        QString strIssue;
+
+        if ( Hit )
+        {
+            const auto ID = Hit->ID.Brush;
+            const auto pBrush = m_Document.FindBrush( ID );
+
+            if ( !pBrush || Hit->ID.iFace >= pBrush->Faces().size() )
+                return;
+
+            const auto &Face = pBrush->Faces()[Hit->ID.iFace];
+
+            if ( Hit->BrushPose )
+                strIssue = tr( "Stop the entity motion preview before extruding." );
+            else if ( IsTerrainBrush( m_Document, ID ) )
+                strIssue = tr( "Terrain faces cannot be extruded." );
+            else if ( !m_Document.BrushRecord( ID ).RedundantPlanes.empty() )
+                strIssue = tr( "This solid contains redundant source planes." );
+            else if ( QString::fromStdString( Face.Texture.strName ).compare( "ORIGIN", Qt::CaseInsensitive ) == 0 )
+                strIssue = tr( "An origin brush cannot be extruded." );
+            else if ( Face.Winding.size() > CBrush::MAX_FACES - 2 || m_Document.Brushes().size() >= MAX_MAP_OBJECTS )
+                strIssue = tr( "Extrusion would exceed the face or object limit." );
+            else
+                Target = Hit->ID;
+        }
+
+        if ( Target == m_ExtrudeFace && strIssue == m_strGeometryIssue )
+            return;
+
+        m_ExtrudeFace = Target;
+        m_strGeometryIssue = strIssue;
+
+        emit changed();
+    }
+
+    void BrushEditing::UpdateExtrusion( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+    {
+        auto &Gesture = *m_Gesture;
+
+        if ( !m_ExtrudeFace || Gesture.pView != &View || View.ProjectionValue != Projection::Camera || Gesture.Version != m_Document.Version() )
+        {
+            Cancel();
+
+            return;
+        }
+
+        double dblDepth = QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.HeightPerPixel );
+
+        if ( !QRectF( QPointF{}, Size ).contains( Pixel ) || !std::isfinite( dblDepth ) || dblDepth <= 0 )
+            dblDepth = 0;
+        else if ( !Modifiers.testFlag( Qt::AltModifier ) )
+            dblDepth = View.SnapCoordinate( dblDepth );
+
+        Gesture.Modifiers = Modifiers;
+
+        if ( dblDepth == Gesture.dblExtrusionDepth )
+            return;
+
+        Gesture.Extrusion.reset();
+        Gesture.dblExtrusionDepth = dblDepth;
+        m_strGeometryIssue.clear();
+
+        if ( dblDepth > 0 )
+        {
+            const auto pSource = m_Document.FindBrush( m_ExtrudeFace->Brush );
+            Gesture.Extrusion = ExtrudeFace( *pSource, m_ExtrudeFace->iFace, dblDepth, m_bFaceAlignedNewTextures );
+
+            if ( !Gesture.Extrusion )
+                m_strGeometryIssue = tr( "Cannot make a valid solid at this depth." );
+        }
+
+        emit changed();
+    }
+
+    void BrushEditing::FinishExtrusion( const ViewState_t &View, QSize Size, QPointF Pixel )
+    {
+        auto &Gesture = *m_Gesture;
+        const double dblTravel = QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.HeightPerPixel );
+
+        if ( !m_ExtrudeFace || !Gesture.Extrusion || Gesture.pView != &View || Gesture.Version != m_Document.Version() ||
+             View.ProjectionValue != Projection::Camera || !QRectF( QPointF{}, Size ).contains( Pixel ) || !std::isfinite( dblTravel ) || dblTravel <= 0 ||
+             ( !Gesture.Modifiers.testFlag( Qt::AltModifier ) && View.SnapCoordinate( dblTravel ) <= 0 ) )
+        {
+            Cancel();
+
+            return;
+        }
+
+        // Peter: Keep the original as the first fragment so the new solid inherits its exact owner and group.
+        const auto ID = m_ExtrudeFace->Brush;
+        const auto &Source = *m_Document.FindBrush( ID );
+        BrushGeometryReplacement_t Replacement{ ID, {} };
+        auto &Original = Replacement.Parts.emplace_back( Source );
+        Original.SourceFaces.resize( Source.Faces().size() );
+        std::iota( Original.SourceFaces.begin(), Original.SourceFaces.end(), std::size_t{} );
+
+        auto &Added = Replacement.Parts.emplace_back( std::move( *Gesture.Extrusion ) );
+        Added.SourceFaces.resize( Added.Brush.Faces().size() );
+
+        std::vector<BrushGeometryReplacement_t> Replacements;
+        Replacements.push_back( std::move( Replacement ) );
+        const auto Result = ReplaceBrushGeometry( m_Document, std::move( Replacements ) );
+
+        if ( Result )
+        {
+            FinishCommit( *Result, false );
+
+            return;
+        }
+
+        Cancel();
+        m_strGeometryIssue = tr( "The document rejected the new solid." );
 
         emit changed();
     }
@@ -436,6 +675,17 @@ namespace pble
 
         if ( m_bPickingWorkplane )
             return tr( "Click a face in the 3D camera to align the 2D views. Escape cancels." );
+
+        if ( m_Tool == ViewTool::Extrude )
+        {
+            if ( !m_strGeometryIssue.isEmpty() )
+                return tr( "Extrude Face - %1" ).arg( m_strGeometryIssue );
+
+            if ( m_Gesture )
+                return tr( "Extrude Face   Depth %1 units" ).arg( m_Gesture->dblExtrusionDepth, 0, 'g', 8 );
+
+            return tr( "Extrude Face - drag a face outward in the 3D view." );
+        }
 
         if ( m_Tool == ViewTool::Clip )
         {
@@ -1784,10 +2034,28 @@ namespace pble
         const bool bEditingVertices = m_Tool == ViewTool::Vertex && !m_Selection.empty();
         const auto PivotPoint = m_Tool == ViewTool::Selection && m_bPivotEditing ? Pivot() : std::nullopt;
 
-        if ( !bPrimitive && !DrawingPolygon() && !bClipping && !bEditingVertices && !PivotPoint )
+        if ( !bPrimitive && !DrawingPolygon() && !bClipping && !bEditingVertices && !PivotPoint && !m_ExtrudeFace )
             return;
 
         auto pOverlay = std::make_shared<GeometryOverlay_t>();
+
+        if ( m_Gesture && m_Gesture->Extrusion )
+        {
+            AddOutline( *pOverlay, *m_Gesture->Extrusion, RETAINED );
+        }
+        else if ( m_ExtrudeFace )
+        {
+            const auto pBrush = m_Document.FindBrush( m_ExtrudeFace->Brush );
+
+            if ( !pBrush || m_ExtrudeFace->iFace >= pBrush->Faces().size() )
+                return;
+
+            const auto &Winding = pBrush->Faces()[m_ExtrudeFace->iFace].Winding;
+            const auto &Vertices = pBrush->Vertices();
+
+            for ( std::size_t i = 0; i < Winding.size(); ++i )
+                pOverlay->Lines.push_back( { Vertices[Winding[i]], Vertices[Winding[( i + 1 ) % Winding.size()]], CLIP_ENDPOINT } );
+        }
 
         if ( PivotPoint )
         {

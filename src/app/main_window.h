@@ -365,7 +365,7 @@ namespace pble
         QAction *m_pTriangulateFace{};
         QAction *m_pSnapVertex{};
         QPointer<QDialog> m_pVertexScaleDialog;
-        std::array<QAction *, static_cast<std::size_t>( ViewTool::Terrain ) + 1> m_Tools{};
+        std::array<QAction *, static_cast<std::size_t>( ViewTool::Extrude ) + 1> m_Tools{};
         std::array<QAction *, 3> m_TerrainAxes{};
         QAction *m_pTerrainFaceAxis{};
         QDialog *m_pTerrainPanel{};

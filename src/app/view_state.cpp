@@ -716,7 +716,7 @@ namespace pble
         return Hit;
     }
 
-    QPointF ViewState_t::BlockHeightPerPixel( QPointF Pixel, QSize Size, Vec3 vecBase, Vec3 vecNormal ) const
+    QPointF ViewState_t::BlockHeightPerPixel( QPointF Pixel, QSize Size, Vec3 vecBase, Vec3 vecNormal, bool bProjectVertical ) const
     {
         const auto Ray = PickRay( *this, Pixel, Size );
         const auto vecForward = ToWorld( CameraForward() );
@@ -725,7 +725,7 @@ namespace pble
         const double dblUnitsPerPixel = 2.0 * dblHalfWidth / Size.width();
 
         // Peter: Remove perspective motion along the release ray before projecting the normal onto the screen.
-        if ( std::abs( vecNormal.dblZ ) < 0.999999 )
+        if ( bProjectVertical || std::abs( vecNormal.dblZ ) < 0.999999 )
         {
             if ( !OrthoCamera() )
                 vecNormal = vecNormal - Ray.vecDirection * Dot( vecNormal, vecForward );

@@ -1723,11 +1723,12 @@ namespace pble
         auto fnTool = [&]( const char *pszText, const char *pszShortcut, ViewTool Type )
         {
             const bool bGeometry = Type == ViewTool::Clip || Type == ViewTool::Vertex;
-            auto pAction = MapAction( Type == ViewTool::Face ? pToolsMenu : nullptr, pszText, QKeySequence( pszShortcut ), [this, Type, bGeometry]( CMapWindow &W )
+            const bool bToggle = Type == ViewTool::Face || Type == ViewTool::Extrude;
+            auto pAction = MapAction( bToggle ? pToolsMenu : nullptr, pszText, QKeySequence( pszShortcut ), [this, Type, bGeometry, bToggle]( CMapWindow &W )
                                       {
                                           if ( bGeometry && W.Map()->Tool == Type )
                                               W.Map()->Editing.CycleGeometryMode();
-                                          else if ( Type == ViewTool::Face && W.Map()->Tool == ViewTool::Face )
+                                          else if ( bToggle && W.Map()->Tool == Type )
                                               SetMapTool( W, ViewTool::Selection );
                                           else
                                               SetMapTool( W, Type );
@@ -1735,7 +1736,7 @@ namespace pble
 
             pAction->setCheckable( true );
 
-            if ( bGeometry || Type == ViewTool::Face )
+            if ( bGeometry || bToggle )
                 pAction->setAutoRepeat( false );
 
             pGroup->addAction( pAction );
@@ -1747,6 +1748,7 @@ namespace pble
         fnTool( "Camera", "Shift+C", ViewTool::Camera );
         fnTool( "Block", "Shift+B", ViewTool::Block );
         fnTool( "Texture Application", "Shift+A", ViewTool::Face );
+        fnTool( "Extrude Face", "", ViewTool::Extrude );
         fnTool( "Entity", "Shift+E", ViewTool::Entity );
         fnTool( "Clip", "Shift+X", ViewTool::Clip );
         fnTool( "Vertex", "Shift+V", ViewTool::Vertex );

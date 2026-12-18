@@ -797,17 +797,26 @@ namespace pble
         Pane.pDiagnostics->setText( tr( "%1 fps  Yaw %2°  Pitch %3°" ).arg( Pane.dblFramesPerSecond, 0, 'f', 1 ).arg( Pane.State.dblYaw, 0, 'f', 1 ).arg( Pane.State.dblPitch, 0, 'f', 1 ) );
     }
 
-    void MapViews::UpdateGizmoHover( int iIndex, std::optional<QPointF> Pixel )
+    void MapViews::UpdateCameraHover( int iIndex, std::optional<QPointF> Pixel )
     {
         auto &Pane = m_Panes[iIndex];
         auto &Overlay = Pane.State.Overlay;
+        const bool bCanHover = Pixel && !m_Editing.PointerDown() && !m_bMouseLook && !m_bSpace && !m_bEntityPicking && m_iMovementPane != iIndex && m_iPaintPane < 0;
+
+        if ( m_Tool == ViewTool::Extrude && Pane.State.ProjectionValue == Projection::Camera )
+        {
+            const bool bPick = bCanHover && !m_Editing.PickingWorkplane();
+            m_Editing.HoverExtrude( bPick ? Pane.State.PickFace( m_Document, *Pixel, Pane.pViewport->size() ) : std::nullopt );
+
+            return;
+        }
 
         if ( !Overlay.GizmoPivot || m_Editing.ActiveGizmo() != GizmoHandle::None )
             return;
 
         auto Next = GizmoHandle::None;
 
-        if ( Pixel && !m_Editing.PointerDown() && !m_bMouseLook && !m_bSpace && !m_bEntityPicking && m_iMovementPane != iIndex && m_iPaintPane < 0 )
+        if ( bCanHover )
         {
             if ( const auto Handle = Pane.State.GizmoHandleAt( m_Document, *Pixel, Pane.pViewport->size() ) )
                 Next = Handle->Kind;
@@ -838,7 +847,7 @@ namespace pble
         {
             Cursor = Qt::OpenHandCursor;
         }
-        else if ( m_Editing.PickingWorkplane() && Pane.State.ProjectionValue == Projection::Camera )
+        else if ( ( m_Editing.PickingWorkplane() || m_Tool == ViewTool::Extrude ) && Pane.State.ProjectionValue == Projection::Camera )
         {
             Cursor = Qt::CrossCursor;
         }
@@ -955,7 +964,7 @@ namespace pble
 
         EndNavigation();
         m_Editing.SetTool( Tool );
-        const bool bUsesCamera = Tool == ViewTool::Camera || Tool == ViewTool::Face || Tool == ViewTool::Decal || Tool == ViewTool::Terrain;
+        const bool bUsesCamera = Tool == ViewTool::Camera || Tool == ViewTool::Face || Tool == ViewTool::Extrude || Tool == ViewTool::Decal || Tool == ViewTool::Terrain;
 
         if ( bActivateCamera && bUsesCamera && ActiveState().ProjectionValue != Projection::Camera )
         {
@@ -1358,6 +1367,12 @@ namespace pble
         m_Tool = m_Editing.Tool();
         UpdateTerrainGrid();
 
+        if ( m_Tool == ViewTool::Extrude )
+        {
+            const auto Face = m_Editing.ExtrusionFace();
+            SetFaceMask( Face ? std::set<FaceID_t>{ *Face } : std::set<FaceID_t>{}, true );
+        }
+
         if ( m_pTerrain && ( m_Tool != ViewTool::Terrain || m_pTerrain->Layers.front().Target.Version != m_Document.Version() ||
                              m_pTerrain->SelectionValue != m_Editing.GetSelection() ) )
             ClearTerrain();
@@ -1506,7 +1521,7 @@ namespace pble
 
     void MapViews::CancelCameraGesture()
     {
-        if ( m_Editing.DrawingCameraBlock() || m_Editing.ActiveGizmo() != GizmoHandle::None )
+        if ( m_Tool == ViewTool::Extrude || m_Editing.DrawingCameraBlock() || m_Editing.ActiveGizmo() != GizmoHandle::None )
             CancelPointer();
     }
 
@@ -1515,7 +1530,7 @@ namespace pble
         ClearTerrain();
 
         if ( m_iHovered >= 0 )
-            UpdateGizmoHover( m_iHovered, {} );
+            UpdateCameraHover( m_iHovered, {} );
 
         if ( m_OriginDrag )
         {
@@ -1958,7 +1973,7 @@ namespace pble
                 HoverTerrain( iIndex, *Pane.Cursor );
         }
 
-        UpdateGizmoHover( iIndex, {} );
+        UpdateCameraHover( iIndex, m_Tool == ViewTool::Extrude && iIndex == m_iHovered ? Pane.Cursor : std::nullopt );
 
         emit cameraViewChanged( Pane.State.GetCameraView() );
         m_Editing.InvalidateHitCycle( Pane.State );
@@ -2706,7 +2721,7 @@ namespace pble
         }
         else if ( Type == QEvent::FocusOut || Type == QEvent::Hide || Type == QEvent::UngrabMouse )
         {
-            UpdateGizmoHover( iIndex, {} );
+            UpdateCameraHover( iIndex, {} );
 
             if ( Type == QEvent::Hide && m_iMovementPane == iIndex )
                 StopCameraMovement();
@@ -2745,6 +2760,9 @@ namespace pble
         {
             Pane.Cursor = static_cast<QEnterEvent *>( pEvent )->position();
 
+            if ( m_Tool == ViewTool::Extrude )
+                UpdateCameraHover( iIndex, Pane.Cursor );
+
             if ( Pane.State.ProjectionValue == Projection::Camera && m_Tool == ViewTool::Terrain && m_iTerrainDragPane < 0 &&
                  !m_bMouseLook && !m_bSpace && !m_Editing.PickingWorkplane() && !m_bEntityPicking )
                 HoverTerrain( iIndex, *Pane.Cursor );
@@ -2755,7 +2773,7 @@ namespace pble
         }
         else if ( Type == QEvent::Leave )
         {
-            UpdateGizmoHover( iIndex, {} );
+            UpdateCameraHover( iIndex, {} );
 
             if ( m_Tool == ViewTool::Terrain && m_iTerrainDragPane < 0 && Pane.State.ProjectionValue == Projection::Camera )
                 ClearTerrain();
@@ -2896,6 +2914,9 @@ namespace pble
                 return true;
 
             if ( m_bMouseLook || m_bSpace || ( bCamera && m_Tool == ViewTool::Camera ) )
+                return true;
+
+            if ( bCamera && m_Tool == ViewTool::Extrude && ( m_iMovementPane == iIndex || m_bEntityPicking ) )
                 return true;
 
             if ( bCamera && m_Tool == ViewTool::Block && m_Editing.GetBlockShape() == BlockShape::Block )
@@ -3242,6 +3263,10 @@ namespace pble
 
                 Pane.Cursor = pMouse->position();
                 m_Editing.Release( Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() );
+
+                if ( m_Tool == ViewTool::Extrude )
+                    UpdateCameraHover( iIndex, Pane.Cursor );
+
                 UpdateCursor( iIndex );
 
                 return true;
@@ -3310,7 +3335,7 @@ namespace pble
             const bool bRight = pMouse->buttons().testFlag( Qt::RightButton );
 
             if ( !bLeft && !bRight )
-                UpdateGizmoHover( iIndex, Pane.Cursor );
+                UpdateCameraHover( iIndex, Pane.Cursor );
 
             const bool bAdjustHeight = m_Editing.DrawingCameraBlock() && !m_Editing.PointerDown() && pMouse->buttons() == Qt::NoButton;
 

@@ -21,6 +21,7 @@ namespace pble
         }
     };
 
+    bool IsTerrainBrush( const CDocument &Document, ObjectID_t ID );
     std::optional<TerrainTarget_t> TerrainTarget( const CDocument &Document, FaceID_t HitValue );
     std::vector<TerrainTarget_t> TerrainSelectedTargets( const CDocument &Document, const std::set<ObjectID_t> &SelectionValue );
     std::vector<TerrainTarget_t> TerrainGridTargets( const CDocument &Document, const std::set<ObjectID_t> &SelectedBoxes );

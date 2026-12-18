@@ -836,6 +836,12 @@ namespace pble
         if ( m_GizmoMode == GizmoMode::Pivot )
             m_GizmoMode = GizmoMode::Move;
 
+        if ( m_Tool == ViewTool::Extrude )
+        {
+            m_ExtrudeFace.reset();
+            m_strGeometryIssue.clear();
+        }
+
         if ( m_Tool == ViewTool::Block )
         {
             Deactivate();
@@ -1753,7 +1759,7 @@ namespace pble
         if ( Tool == ViewTool::Clip )
             return GeometryPress( View, Size, Pixel, Modifiers );
 
-        if ( Tool != ViewTool::Selection && Tool != ViewTool::Block && Tool != ViewTool::Vertex )
+        if ( Tool != ViewTool::Selection && Tool != ViewTool::Block && Tool != ViewTool::Vertex && !( bCamera && Tool == ViewTool::Extrude ) )
             return false;
 
         if ( Tool == ViewTool::Block && m_BlockShape == BlockShape::Polygon && ( m_PolygonNodes.empty() || DrawingPolygon() ) )
@@ -1788,6 +1794,27 @@ namespace pble
         Gesture.PreviousSelection = m_Selection;
         Gesture.PreviousBlockReference = m_BlockReference;
         Gesture.Modifiers = Modifiers;
+
+        if ( Tool == ViewTool::Extrude )
+        {
+            const auto Hit = View.PickFace( m_Document, Pixel, Size );
+            HoverExtrude( Hit );
+
+            if ( !Hit || !m_ExtrudeFace )
+                return true;
+
+            const auto &Face = m_Document.FindBrush( Hit->ID.Brush )->Faces()[Hit->ID.iFace];
+            Gesture.ActionValue = Action::Extrude;
+            Gesture.Version = m_Document.Version();
+            Gesture.DragPlane = Face.Plane;
+            Gesture.vecPressWorld = Hit->vecPoint;
+            Gesture.HeightPerPixel = View.BlockHeightPerPixel( Pixel, Size, Gesture.vecPressWorld, Gesture.DragPlane.vecNormal, true );
+            m_Gesture = std::move( Gesture );
+
+            emit changed( false );
+
+            return true;
+        }
 
         if ( Tool == ViewTool::Block && bCamera )
         {
@@ -1962,6 +1989,13 @@ namespace pble
         if ( m_ClipDrag || m_VertexDrag )
         {
             GeometryMove( View, Size, Pixel, Modifiers );
+
+            return;
+        }
+
+        if ( m_Gesture && m_Gesture->ActionValue == Action::Extrude )
+        {
+            UpdateExtrusion( View, Size, Pixel, Modifiers );
 
             return;
         }
@@ -2286,6 +2320,13 @@ namespace pble
 
         if ( !m_Gesture )
             return;
+
+        if ( m_Gesture->ActionValue == Action::Extrude )
+        {
+            FinishExtrusion( View, Size, Pixel );
+
+            return;
+        }
 
         if ( DrawingCameraBlock() )
         {

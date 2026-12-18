@@ -411,6 +411,21 @@ namespace pble
         }
     }
 
+    bool IsTerrainBrush( const CDocument &Document, ObjectID_t ID )
+    {
+        if ( Document.OwnerOf( ID ) )
+            return Document.BrushRecord( ID ).pEntityTerrain != nullptr;
+
+        if ( const auto Group = Document.GroupOf( ID ) )
+        {
+            const auto pGroup = FindTerrainGroup( Document.Metadata().Objects, *Group );
+
+            return pGroup && pGroup->iTerrainCells != 0;
+        }
+
+        return false;
+    }
+
     std::optional<TerrainTarget_t> TerrainTarget( const CDocument &Document, FaceID_t HitValue )
     {
         const auto *pBrush = Document.FindBrush( HitValue.Brush );
