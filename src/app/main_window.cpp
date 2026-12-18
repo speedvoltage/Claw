@@ -1562,6 +1562,7 @@ namespace pble
         m_pGizmoRotate = fnGizmoAction( tr( "Rotate" ), GizmoMode::Rotate );
         m_pGizmoScale = fnGizmoAction( tr( "Scale" ), GizmoMode::Scale );
         m_pGizmoPivot = fnGizmoAction( tr( "Pivot" ), GizmoMode::Pivot );
+        m_pGizmoBounds = fnGizmoAction( tr( "Bounds" ), GizmoMode::Bounds );
         m_pGizmoMove->setChecked( true );
 
         auto pViewOptions = new QMenu( tr( "More View Options" ), pView );
@@ -2851,6 +2852,7 @@ namespace pble
         m_pGizmoRotate->setChecked( M.Editing.GetGizmoMode() == GizmoMode::Rotate );
         m_pGizmoScale->setChecked( M.Editing.GetGizmoMode() == GizmoMode::Scale );
         m_pGizmoPivot->setChecked( M.Editing.GetGizmoMode() == GizmoMode::Pivot );
+        m_pGizmoBounds->setChecked( M.Editing.GetGizmoMode() == GizmoMode::Bounds );
         m_pGizmoPivot->setEnabled( M.Editing.HasObjectSelection() );
         m_pCoordinates->setText( pW->Views()->CoordinateText() );
         m_pZoom->setText( pW->Views()->ZoomText() );

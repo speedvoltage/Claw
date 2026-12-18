@@ -353,6 +353,7 @@ namespace pble
         QAction *m_pGizmoRotate{};
         QAction *m_pGizmoScale{};
         QAction *m_pGizmoPivot{};
+        QAction *m_pGizmoBounds{};
         QAction *m_pAutosize{};
         QAction *m_pMaximize{};
         QAction *m_pLoadLayout{};

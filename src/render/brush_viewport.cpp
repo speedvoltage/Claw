@@ -815,7 +815,10 @@ namespace pble
             const bool bCamera = State.ProjectionValue == Projection::Camera;
             const bool bSelected = Edit.KindValue == OverlayKind::Selection;
             const Vec3 vecOutline = bCamera || State.Preferences.bWhiteOnBlack ? Vec3{ 1, 1, 1 } : Vec3{ 0, 0, 0 };
-            const Vec3 vecColor = bCamera && Edit.bCameraBlock ? Vec3{ 1.0, 0.76, 0.12 } : vecOutline;
+            const auto BoundsFace = State.BoundsFace();
+            const Vec3 vecColor = BoundsFace                     ? Vec3{ 0.12, 0.95, 1.0 }
+                                  : bCamera && Edit.bCameraBlock ? Vec3{ 1.0, 0.76, 0.12 }
+                                                                 : vecOutline;
             const auto fnAddLine = [&]( Vec3 vecA, Vec3 vecB, bool bDashed )
             {
                 Vertex_t First = Vertex( vecA, {}, vecColor );
@@ -855,7 +858,7 @@ namespace pble
                         if ( !( iLoopIndex & iBit ) )
                             fnAddLine( fnCorner( iLoopIndex ), fnCorner( iLoopIndex | iBit ), true );
             }
-            else if ( Edit.Transform )
+            else if ( Edit.Transform && !Edit.bDuplicate )
             {
                 for ( auto ID : State.SelectionValue )
                 {
@@ -876,7 +879,7 @@ namespace pble
                             const auto vecA = pBrush->Vertices()[iA];
                             const auto vecB = pBrush->Vertices()[iB];
 
-                            if ( MovingSelection( Edit ) && !Edit.bDuplicate )
+                            if ( MovingSelection( Edit ) )
                             {
                                 Lines.push_back( Vertex( vecA, {}, MOVE_ORIGIN_COLOR ) );
                                 Lines.push_back( Vertex( vecB, {}, MOVE_ORIGIN_COLOR ) );
@@ -889,10 +892,31 @@ namespace pble
                 }
             }
 
+            if ( BoundsFace )
+            {
+                const auto fnCorner = [&]( int iX, int iY )
+                {
+                    const auto vecPoint = BoundsFace->Position( iX, iY );
+
+                    return Edit.DragFace && Edit.Transform ? Edit.Transform->Apply( vecPoint ) : vecPoint;
+                };
+
+                for ( int i : { -1, 1 } )
+                {
+                    fnAddLine( fnCorner( i, -1 ), fnCorner( i, 1 ), false );
+                    fnAddLine( fnCorner( -1, i ), fnCorner( 1, i ), false );
+                }
+            }
+
             for ( const auto &Handle : State.EditHandles( Size ) )
             {
-                const auto vecCenter = State.WorldAt( Handle.Center, Size );
-                const Vec3 vecAt{ vecCenter.x(), vecCenter.y(), vecCenter.z() };
+                auto vecAt = Handle.vecPosition;
+
+                if ( !bCamera )
+                {
+                    const auto vecCenter = State.WorldAt( Handle.Center, Size );
+                    vecAt = { vecCenter.x(), vecCenter.y(), vecCenter.z() };
+                }
 
                 if ( Edit.Handles == HandleMode::Rotate )
                 {
@@ -2918,7 +2942,9 @@ namespace pble
                 const auto Pose = bMoving ? m_State.Overlay.Transform : bCamera && m_State.pPointEntities && !bVertexBrush ? m_State.pPointEntities->BrushPose( ID, dblMotionSeconds )
                                                                                                                            : std::nullopt;
 
-                const bool bScaling = bMoving && m_State.Overlay.GizmoModeValue == GizmoMode::Scale && m_State.Overlay.Highlight != GizmoHandle::None;
+                const bool bScaling = bMoving && m_State.Overlay.Highlight != GizmoHandle::None &&
+                                      ( m_State.Overlay.GizmoModeValue == GizmoMode::Scale ||
+                                        ( m_State.Overlay.DragFace && m_State.Overlay.Handles != HandleMode::Rotate ) );
 
                 if ( Mesh.Motion != Pose )
                 {

@@ -1484,6 +1484,9 @@ namespace pble
 
                 if ( Pane.State.ProjectionValue == Projection::Camera )
                 {
+                    if ( Overlay.GizmoModeValue == GizmoMode::Bounds )
+                        Overlay.Handles = m_Editing.CameraHandles();
+
                     Overlay.ScaleHandles = ScaleHandles;
                     const bool bFreeDrag = Overlay.Highlight == GizmoHandle::None && Overlay.bDragging && Overlay.Transform;
                     Overlay.GizmoPivot = bFreeDrag ? Overlay.Transform->Apply( *Pivot ) : *Pivot;
@@ -1502,7 +1505,7 @@ namespace pble
 
             if ( !bChangedFrame && !bChangedGrid && Pane.State.Tool == m_Tool && Pane.State.SelectionValue == m_Editing.GetSelection() && Old.KindValue == Overlay.KindValue &&
                  Old.Handles == Overlay.Handles && Old.GridBounds == Overlay.GridBounds && Old.Bounds == Overlay.Bounds && Old.Transform == Overlay.Transform && Old.bDragging == Overlay.bDragging && Old.DraftFrame == Overlay.DraftFrame &&
-                 Old.bDuplicate == Overlay.bDuplicate && Old.bCameraBlock == Overlay.bCameraBlock && Old.BlockSnap == Overlay.BlockSnap && Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot && Old.Highlight == Overlay.Highlight &&
+                 Old.DragFace == Overlay.DragFace && Old.bDuplicate == Overlay.bDuplicate && Old.bCameraBlock == Overlay.bCameraBlock && Old.BlockSnap == Overlay.BlockSnap && Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot && Old.Highlight == Overlay.Highlight &&
                  Old.ScaleHandles == Overlay.ScaleHandles && Old.bScaleTextureLock == Overlay.bScaleTextureLock &&
                  Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
             {
@@ -3139,7 +3142,7 @@ namespace pble
 
                     if ( ( bCamera || ( bSelected && bMultiple ) ) && !bToggle )
                     {
-                        m_Editing.BeginPointDrag( *Point, Pane.State, Size, *Pane.Cursor, pMouse->modifiers() );
+                        m_Editing.BeginPointDrag( *Point, Pane.State, Size, *Pane.Cursor, pMouse->modifiers(), bSelected );
 
                         if ( m_Editing.PointerDown() )
                             m_iGesturePane = iIndex;

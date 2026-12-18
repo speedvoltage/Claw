@@ -93,6 +93,23 @@ namespace pble
         QPointF Center;
         int iHorizontal{};
         int iVertical{};
+        Vec3 vecPosition{};
+    };
+
+    struct BoundsFace_t
+    {
+        Projection View;
+        Plane_t Plane;
+        Vec3 vecCenter;
+        Vec3 vecHalfRight;
+        Vec3 vecHalfUp;
+
+        Vec3 Position( int iHorizontal, int iVertical ) const
+        {
+            return vecCenter + vecHalfRight * iHorizontal + vecHalfUp * iVertical;
+        }
+
+        bool operator==( const BoundsFace_t & ) const = default;
     };
 
     enum class GizmoMode
@@ -100,7 +117,8 @@ namespace pble
         Move,
         Rotate,
         Scale,
-        Pivot
+        Pivot,
+        Bounds
     };
 
     enum class GizmoHandle
@@ -112,7 +130,8 @@ namespace pble
         XY,
         XZ,
         YZ,
-        Uniform
+        Uniform,
+        Bounds
     };
 
     struct GizmoHandle_t
@@ -140,6 +159,7 @@ namespace pble
         std::optional<BrushTransform_t> Transform;
         bool bDragging = false;
         bool bDuplicate = false;
+        std::optional<BoundsFace_t> DragFace;
         std::optional<Bounds_t> GridBounds;
         std::optional<BrushTransform_t> DraftFrame;
         bool bCameraBlock = false;
@@ -463,6 +483,7 @@ namespace pble
         std::vector<GizmoHandle_t> GizmoHandles( const CDocument &Document, QSize Size ) const;
         std::optional<GizmoHandle_t> GizmoHandleAt( const CDocument &Document, QPointF Pixel, QSize Size ) const;
         std::optional<Vec3> GizmoHit( QPointF Pixel, QSize Size, Plane_t Plane ) const;
+        std::optional<BoundsFace_t> BoundsFace() const;
         std::vector<EditHandle_t> EditHandles( QSize Size ) const;
         std::optional<EditHandle_t> EditHandleAt( QPointF Pixel, QSize Size ) const;
         bool InOrthoPickBounds( const Bounds_t &Bounds, QPointF Pixel, QSize Size ) const;

@@ -826,7 +826,7 @@ namespace pble
 
     std::vector<GizmoHandle_t> ViewState_t::GizmoHandles( const CDocument &Document, QSize Size ) const
     {
-        if ( ProjectionValue != Projection::Camera || Tool != ViewTool::Selection || !Overlay.GizmoPivot )
+        if ( ProjectionValue != Projection::Camera || Tool != ViewTool::Selection || !Overlay.GizmoPivot || Overlay.GizmoModeValue == GizmoMode::Bounds )
             return {};
 
         const auto vecPivot = *Overlay.GizmoPivot;

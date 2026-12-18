@@ -657,10 +657,16 @@ namespace pble
                 return ( dblValue > 0 ? QStringLiteral( "+" ) : QString() ) + QString::number( dblValue, 'g', 8 );
             };
 
+            if ( m_Gesture->Gizmo == GizmoHandle::Bounds && m_Gesture->ActionValue == Action::Shear )
+                return tr( "Shear   Offset %1" ).arg( fnSigned( m_Gesture->dblShearOffset ) );
+
             if ( m_Gesture->ActionValue == Action::Resize && m_Overlay.Bounds )
             {
                 const auto Scale = m_Overlay.Transform.value_or( BrushTransform_t{} );
                 const auto vecSize = m_Overlay.Bounds->vecMaxs - m_Overlay.Bounds->vecMins;
+
+                if ( m_Gesture->Gizmo == GizmoHandle::Bounds )
+                    return tr( "Resize   Size %1 × %2 × %3" ).arg( vecSize.dblX ).arg( vecSize.dblY ).arg( vecSize.dblZ );
 
                 return tr( "Scale X %1   Y %2   Z %3    Size %4 × %5 × %6" )
                     .arg( Scale.vecXAxis.dblX, 0, 'g', 6 )
@@ -673,8 +679,9 @@ namespace pble
 
             if ( m_Gesture->ActionValue == Action::Rotate )
             {
-                const auto Axis = ActiveGizmo() == GizmoHandle::X ? "X" : ActiveGizmo() == GizmoHandle::Y ? "Y"
-                                                                                                          : "Z";
+                const auto vecNormal = m_Gesture->DragPlane.vecNormal;
+                const auto Axis = vecNormal.dblX != 0 ? "X" : vecNormal.dblY != 0 ? "Y"
+                                                                                  : "Z";
 
                 return tr( "Rotate %1   %2°" ).arg( Axis, fnSigned( m_Gesture->dblEffectiveAngle ) );
             }
@@ -1086,7 +1093,8 @@ namespace pble
             return {};
 
         const bool bCamera = View.ProjectionValue == Projection::Camera;
-        const bool bCameraBlock = bCamera && pPlane && m_BlockShape == BlockShape::Block;
+        const bool bBounds = ActiveGizmo() == GizmoHandle::Bounds;
+        const bool bPlaneSnap = bCamera && pPlane && ( bBounds || m_BlockShape == BlockShape::Block );
         const auto vecForward = World( View.CameraForward() );
         std::map<ObjectID_t, std::set<std::size_t>> Moving;
 
@@ -1101,7 +1109,7 @@ namespace pble
         {
             const auto Screen = View.HandleScreenPosition( vecPoint, Size );
 
-            if ( !Screen || ( bCameraBlock && !QRectF( QPointF{}, Size ).contains( *Screen ) ) )
+            if ( !Screen || ( bPlaneSnap && !QRectF( QPointF{}, Size ).contains( *Screen ) ) )
                 return;
 
             const auto Offset = *Screen - Pixel;
@@ -1113,7 +1121,7 @@ namespace pble
             // Peter: Brushes are visited in ID order. Keep the first match when screen distance and depth tie.
             if ( dblDistance == dblBest )
             {
-                if ( !Target && !bCameraBlock )
+                if ( !Target && !bPlaneSnap )
                     return;
 
                 if ( Target && ( !bCamera || Dot( vecPoint - *Target, vecForward ) >= 0 ) )
@@ -1122,7 +1130,7 @@ namespace pble
 
             if ( View.FilledCamera() )
             {
-                const auto Obstruction = View.PickFace( m_Document, *Screen, Size, m_VertexDrag.has_value() );
+                const auto Obstruction = View.PickFace( m_Document, *Screen, Size, bBounds || m_VertexDrag.has_value() );
 
                 if ( Obstruction && Dot( vecPoint - Obstruction->vecPoint, vecForward ) > 1e-4 )
                     return;
@@ -1134,6 +1142,9 @@ namespace pble
 
         for ( const auto &[ID, Brush] : m_Document.Brushes() )
         {
+            if ( bBounds && m_Selection.contains( ID ) )
+                continue;
+
             if ( pSearch && !Overlap( *pSearch, Brush.Bounds() ) )
                 continue;
 

@@ -132,7 +132,13 @@ namespace pble
             return m_bPivotEditing;
         }
 
-        void CycleSelectionHandles();
+        void CycleSelectionHandles( bool bCamera = false );
+
+        HandleMode CameraHandles() const
+        {
+            return m_CameraHandles;
+        }
+
         void SetPivotEditing( bool bEnabled );
         std::optional<Vec3> Pivot() const;
 
@@ -202,7 +208,7 @@ namespace pble
         bool BeginGizmo( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers = {} );
         GizmoHandle ActiveGizmo() const;
         std::array<bool, 4> ScaleHandles( Vec3 vecPivot ) const;
-        void BeginPointDrag( EntityId ID, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        void BeginPointDrag( EntityId ID, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bSelected );
         bool PreservingSelection() const;
         bool Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         bool SelectionHasPriorityAt( const ViewState_t &View, QSize Size, QPointF Pixel ) const;
@@ -387,6 +393,7 @@ namespace pble
         void UpdateExtrusion( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         void FinishExtrusion( const ViewState_t &View, QSize Size, QPointF Pixel );
         void UpdateRingRotation( Vec3 vecRadius, bool bSnap );
+        void PreviewGizmoTransform( const BrushTransform_t &Transform, bool bScaling, std::optional<HandleMode> PointHandle );
         void UpdateGizmoScale( const ViewState_t &View, QPointF Pixel, Vec3 vecHit, Qt::KeyboardModifiers Modifiers );
         bool CanScalePoint( const MapEntity_t &Entity ) const;
         bool StageSelectionTransform( CBrushEdit &Edit, const BrushTransform_t &Transform, bool bLockProjection,
@@ -411,7 +418,8 @@ namespace pble
             double dblTotalAngle{};
             double dblEffectiveAngle{};
             double dblReferenceSpan{};
-            std::optional<CBrushEdit> ScaleEdit;
+            std::optional<CBrushEdit> PendingEdit;
+            double dblShearOffset{};
             Vec3 vecAllowed;
             Vec3 vecPressWorld;
             Bounds_t Bounds{};
@@ -496,7 +504,7 @@ namespace pble
 
         void PlacePolygonNode( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bPreview );
         void SetBlockHover( std::optional<BlockSnap_t> Snap );
-        std::optional<BlockSnap_t> CameraBlockSnap( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, const BrushTransform_t &Frame ) const;
+        std::optional<BlockSnap_t> CameraPlaneSnap( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, Plane_t Plane ) const;
         void UpdateCameraBlock( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bLockFootprint );
         Bounds_t BlockDepth( const ViewState_t &View, Vec3 vecPress, Qt::KeyboardModifiers Modifiers );
         void ResetGeometryDraft( bool bKeepVertexScale = false );
@@ -558,6 +566,7 @@ namespace pble
         std::optional<Gesture_t> m_Gesture;
         ViewTool m_Tool = ViewTool::Selection;
         GizmoMode m_GizmoMode = GizmoMode::Move;
+        HandleMode m_CameraHandles = HandleMode::Resize;
         Projection m_MarqueeProjection = Projection::Top;
         bool m_bMarqueeAdd{};
         const ViewState_t *m_pHitView{};
