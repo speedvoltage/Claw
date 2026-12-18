@@ -447,8 +447,13 @@ namespace pble
 
     std::optional<Vec3> BrushEditing::Pivot() const
     {
-        if ( ActiveGizmo() != GizmoHandle::None && m_Gesture->ActionValue != Action::Move )
-            return m_Gesture->vecDragPivot;
+        if ( ActiveGizmo() != GizmoHandle::None )
+        {
+            if ( m_Gesture->ActionValue == Action::Move && m_Overlay.Transform )
+                return m_Overlay.Transform->Apply( m_Gesture->vecDragPivot );
+
+            return m_Gesture->PreviewPivot.value_or( m_Gesture->vecDragPivot );
+        }
 
         if ( !HasObjectSelection() )
             return {};
@@ -482,7 +487,13 @@ namespace pble
 
     void BrushEditing::SetPivotEditing( bool bEnabled )
     {
+        if ( ActiveGizmo() != GizmoHandle::None )
+            CancelPointerGesture();
+
         m_bPivotEditing = bEnabled && HasObjectSelection();
+
+        if ( !m_bPivotEditing && m_GizmoMode == GizmoMode::Pivot )
+            m_GizmoMode = GizmoMode::Move;
 
         emit changed();
     }
@@ -491,6 +502,9 @@ namespace pble
     {
         if ( Point && ( !IsFinite( *Point ) || !HasObjectSelection() ) )
             return;
+
+        if ( ActiveGizmo() != GizmoHandle::None )
+            CancelPointerGesture();
 
         m_CustomPivot = Point;
 
@@ -818,6 +832,9 @@ namespace pble
             return;
 
         m_bPivotEditing = false;
+
+        if ( m_GizmoMode == GizmoMode::Pivot )
+            m_GizmoMode = GizmoMode::Move;
 
         if ( m_Tool == ViewTool::Block )
         {
@@ -1477,7 +1494,7 @@ namespace pble
 
     void BrushEditing::SetGizmoMode( GizmoMode Mode )
     {
-        if ( Mode == m_GizmoMode )
+        if ( Mode == m_GizmoMode || ( Mode == GizmoMode::Pivot && !HasObjectSelection() ) )
             return;
 
         if ( ActiveGizmo() != GizmoHandle::None )
@@ -1485,7 +1502,10 @@ namespace pble
 
         m_GizmoMode = Mode;
 
-        emit changed( false );
+        if ( Mode == GizmoMode::Pivot )
+            SetPivotEditing( true );
+        else
+            emit changed( false );
     }
 
     GizmoHandle BrushEditing::ActiveGizmo() const
@@ -1544,7 +1564,12 @@ namespace pble
         Gesture.vecAllowed = Handle->vecAllowed;
         Gesture.vecDragPivot = *View.Overlay.GizmoPivot;
 
-        if ( m_GizmoMode == GizmoMode::Scale )
+        if ( m_GizmoMode == GizmoMode::Pivot )
+        {
+            Gesture.ActionValue = Action::Pivot;
+            Gesture.PreviewPivot = m_CustomPivot;
+        }
+        else if ( m_GizmoMode == GizmoMode::Scale )
         {
             const auto Bounds = SelectionBounds();
 
@@ -2034,17 +2059,29 @@ namespace pble
                 Gesture.Modifiers |= Modifiers & Qt::ShiftModifier;
             }
 
+            const bool bPivot = Gesture.ActionValue == Action::Pivot;
+            auto vecPivot = Gesture.vecDragPivot;
+
             for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
             {
                 if ( Gesture.Gizmo != GizmoHandle::None && Gesture.vecAllowed.*pAxis == 0 )
+                {
                     vecDelta.*pAxis = 0;
-                else
+
+                    continue;
+                }
+
+                if ( !bPivot )
                     vecDelta.*pAxis = Aligned( vecDelta.*pAxis, View, Modifiers );
+
+                vecPivot.*pAxis += vecDelta.*pAxis;
+
+                if ( bPivot && View.bSnapEnabled )
+                    vecPivot.*pAxis = Aligned( vecPivot.*pAxis, View, Modifiers );
             }
 
             if ( Gesture.Gizmo != GizmoHandle::None )
             {
-                const auto vecPivot = Gesture.vecDragPivot + vecDelta;
                 const auto vecEye = View.vecCameraPosition;
                 const auto vecForward = View.CameraForward();
 
@@ -2055,6 +2092,17 @@ namespace pble
 
                     return;
                 }
+            }
+
+            if ( bPivot )
+            {
+                // Peter: Keep the original optional pivot intact until release, including a return to the press point.
+                const bool bAtStart = ( Pixel - Gesture.PressPixel ).manhattanLength() < 3 || vecDelta == Vec3{} || vecPivot == Gesture.vecDragPivot;
+                Gesture.PreviewPivot = bAtStart ? m_CustomPivot : std::optional{ vecPivot };
+
+                emit changed();
+
+                return;
             }
 
             PreviewGroupTranslation( vecDelta );
@@ -2266,6 +2314,13 @@ namespace pble
         auto Gesture = std::move( *m_Gesture );
         m_Gesture.reset();
         m_Overlay.bDragging = false;
+
+        if ( Gesture.ActionValue == Action::Pivot )
+        {
+            SetPivot( Gesture.PreviewPivot );
+
+            return;
+        }
 
         if ( m_Tool == ViewTool::Vertex && Gesture.ActionValue == Action::CameraPick )
         {

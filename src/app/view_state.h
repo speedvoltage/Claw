@@ -98,7 +98,8 @@ namespace pble
     {
         Move,
         Rotate,
-        Scale
+        Scale,
+        Pivot
     };
 
     enum class GizmoHandle

@@ -137,7 +137,13 @@ namespace pble
 
         std::optional<Vec3> CustomPivot() const
         {
-            return m_bPivotEditing ? m_CustomPivot : std::nullopt;
+            if ( !m_bPivotEditing )
+                return {};
+
+            if ( m_Gesture && m_Gesture->ActionValue == Action::Pivot )
+                return m_Gesture->PreviewPivot;
+
+            return m_CustomPivot;
         }
 
         void SetPivot( std::optional<Vec3> Point );
@@ -355,6 +361,7 @@ namespace pble
         {
             Draw,
             Move,
+            Pivot,
             Resize,
             Rotate,
             Shear,
@@ -381,6 +388,7 @@ namespace pble
             GizmoHandle Gizmo = GizmoHandle::None;
             Plane_t DragPlane;
             Vec3 vecDragPivot;
+            std::optional<Vec3> PreviewPivot;
             std::optional<Vec3> PreviousRadius;
             double dblTotalAngle{};
             double dblEffectiveAngle{};

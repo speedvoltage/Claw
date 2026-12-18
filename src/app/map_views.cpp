@@ -1463,8 +1463,8 @@ namespace pble
                 if ( Pane.State.ProjectionValue == Projection::Camera )
                 {
                     Overlay.ScaleHandles = ScaleHandles;
-                    const bool bFixed = Overlay.GizmoModeValue != GizmoMode::Move && Overlay.Highlight != GizmoHandle::None;
-                    Overlay.GizmoPivot = !bFixed && Overlay.bDragging && Overlay.Transform ? Overlay.Transform->Apply( *Pivot ) : *Pivot;
+                    const bool bFreeDrag = Overlay.Highlight == GizmoHandle::None && Overlay.bDragging && Overlay.Transform;
+                    Overlay.GizmoPivot = bFreeDrag ? Overlay.Transform->Apply( *Pivot ) : *Pivot;
                 }
             }
 
@@ -2919,13 +2919,17 @@ namespace pble
                 return true;
             }
 
-            if ( !bCamera && m_Tool == ViewTool::Selection && m_Editing.PivotEditing() &&
-                 ( pMouse->button() == Qt::LeftButton || pMouse->button() == Qt::RightButton ) )
+            const bool bResetCameraPivot = bCamera && pMouse->button() == Qt::RightButton && Pane.State.Overlay.GizmoModeValue == GizmoMode::Pivot &&
+                                           !m_Editing.PointerDown() && !m_bEntityPicking;
+
+            if ( m_Tool == ViewTool::Selection && m_Editing.PivotEditing() &&
+                 ( bResetCameraPivot || ( !bCamera && ( pMouse->button() == Qt::LeftButton || pMouse->button() == Qt::RightButton ) ) ) )
             {
                 const auto Pivot = m_Editing.Pivot();
                 const auto Center = Pivot ? Pane.State.HandleScreenPosition( *Pivot, Pane.pViewport->size() ) : std::nullopt;
 
-                if ( Center && QLineF( *Center, *Pane.Cursor ).length() <= 6 )
+                if ( Center && QLineF( *Center, *Pane.Cursor ).length() <= ( bCamera ? 10 : 6 ) &&
+                     ( !bCamera || !Pane.State.GizmoHandles( m_Document, Pane.pViewport->size() ).empty() ) )
                 {
                     if ( pMouse->button() == Qt::RightButton )
                     {

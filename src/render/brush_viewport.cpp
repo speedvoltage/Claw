@@ -769,6 +769,17 @@ namespace pble
                 fnSegment( Handle.Shaft.p1(), Handle.Shaft.p2(), 3.5, vecColor );
                 fnTriangle( Points[0], Points[1], Points[2], vecColor );
             }
+
+            if ( State.Overlay.GizmoModeValue == GizmoMode::Pivot && !Gizmos.empty() )
+            {
+                constexpr Vec3 White{ 1, 1, 1 };
+                fnSegment( { -11, 0 }, { 11, 0 }, 5, Border );
+                fnSegment( { 0, -11 }, { 0, 11 }, 5, Border );
+                fnSegment( { -10, 0 }, { 10, 0 }, 2, White );
+                fnSegment( { 0, -10 }, { 0, 10 }, 2, White );
+                fnSegment( { -3, 0 }, { 3, 0 }, 6, Border );
+                fnSegment( { -1.5, 0 }, { 1.5, 0 }, 3, { 1, 0.9, 0.05 } );
+            }
         }
 
         constexpr Vec3 MOVE_ORIGIN_COLOR{ 1, 0.06, 0.06 };
