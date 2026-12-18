@@ -1579,6 +1579,39 @@ namespace pble
         m_pGizmoPivot = fnGizmoAction( tr( "Pivot" ), GizmoMode::Pivot );
         m_BuildingActions = { m_pGizmoMenu, m_pGizmoMove, m_pGizmoRotate, m_pGizmoScale, m_pGizmoPivot, m_pShowGizmo, pHandles,
                               m_pWorkplaneGrid, pSnapToEdge, pThrough };
+
+        m_BuildingActions.append( MapAction( pPlaneMenu, tr( "Construction grid and snapping..." ), {}, []( CMapWindow &Window )
+                                             {
+                                                 Window.Views()->OpenConstructionControls( false );
+                                             } ) );
+        m_BuildingActions.append( MapAction( pPlaneMenu, tr( "Exact dimensions..." ), {}, []( CMapWindow &Window )
+                                             {
+                                                 Window.Views()->OpenConstructionControls( true );
+                                             } ) );
+        const auto fnPickPlane = [&]( const QString &strLabel, PlanePick Pick )
+        {
+            m_BuildingActions.append( MapAction( pPlaneMenu, strLabel, {}, [Pick]( CMapWindow &Window )
+                                                 {
+                                                     Window.Views()->StartWorkplanePick( Pick );
+                                                 } ) );
+        };
+
+        fnPickPlane( tr( "Align to edge" ), PlanePick::Edge );
+        fnPickPlane( tr( "Origin at vertex" ), PlanePick::Vertex );
+        fnPickPlane( tr( "Origin at surface point" ), PlanePick::Origin );
+        m_BuildingActions.append( MapAction( pPlaneMenu, tr( "Align to selected face" ), {}, []( CMapWindow &Window )
+                                             {
+                                                 auto &Map = *Window.Map();
+
+                                                 if ( Map.FaceSelectionOrder.empty() )
+                                                     return;
+
+                                                 const auto Face = Map.FaceSelectionOrder.back();
+
+                                                 if ( const auto Frame = SurfaceWorkplane_t::FromFace( Map.Document, { Face, {} } ) )
+                                                     Map.Editing.SetWorkplane( *Frame );
+                                             } ) );
+
         m_pGizmoMove->setChecked( true );
 
         auto pViewOptions = new QMenu( tr( "More View Options" ), pView );
@@ -1733,6 +1766,45 @@ namespace pble
         pView->addMenu( pViewOptions );
 
         auto pToolsMenu = menuBar()->addMenu( "&Tools" );
+        auto pModelMenu = pToolsMenu->addMenu( tr( "3D modeling" ) );
+        m_BuildingActions.append( pModelMenu->menuAction() );
+        const auto fnModel = [&]( const QString &strName, ModelMode Mode )
+        {
+            m_BuildingActions.append( MapAction( pModelMenu, strName, {}, [Mode]( CMapWindow &Window )
+                                                 {
+                                                     Window.Views()->OpenModeling( Mode );
+                                                 } ) );
+        };
+
+        fnModel( tr( "Move..." ), ModelMode::Move );
+        fnModel( tr( "Rotate..." ), ModelMode::Rotate );
+        fnModel( tr( "Scale..." ), ModelMode::Scale );
+        fnModel( tr( "Resize by handles..." ), ModelMode::Resize );
+        pModelMenu->addSeparator();
+        fnModel( tr( "Linear array..." ), ModelMode::Linear );
+        fnModel( tr( "Grid array..." ), ModelMode::Grid );
+        fnModel( tr( "Radial array..." ), ModelMode::Radial );
+        pModelMenu->addSeparator();
+        fnModel( tr( "Bevel edges or corners..." ), ModelMode::Chamfer );
+        fnModel( tr( "Fill edges..." ), ModelMode::Fill );
+        fnModel( tr( "Convex hull..." ), ModelMode::Hull );
+        m_BuildingActions.append( MapAction( pModelMenu, tr( "Clip with active workplane" ), {}, [this]( CMapWindow &Window )
+                                             {
+                                                 auto &Editing = Window.Map()->Editing;
+                                                 const auto Frame = Editing.Workplane().value_or( SurfaceWorkplane_t{} );
+                                                 SetMapTool( Window, ViewTool::Clip );
+                                                 Editing.SetClipPlane( Frame );
+                                             } ) );
+        fnModel( tr( "Face construction..." ), ModelMode::Face );
+        m_BuildingActions.append( MapAction( pModelMenu, tr( "Repeat face operation" ), {}, []( CMapWindow &Window )
+                                             {
+                                                 auto &Editing = Window.Map()->Editing;
+                                                 const auto &View = Window.Views()->ActiveState();
+
+                                                 if ( !Editing.RepeatFaces( {} ) && View.pFaceMask )
+                                                     Editing.RepeatFaces( *View.pFaceMask );
+                                             } ) );
+
         auto pMoreTools = new QMenu( tr( "More Tools" ), pToolsMenu );
         InitializeGeometryCommands( pToolsMenu, pMoreTools );
         pToolsMenu->addSeparator();
@@ -1768,6 +1840,12 @@ namespace pble
         fnTool( "Selection", "Shift+S", ViewTool::Selection );
         fnTool( "Magnify", "Shift+G", ViewTool::Magnify );
         fnTool( "Camera", "Shift+C", ViewTool::Camera );
+        MapAction( pToolsMenu, tr( "Polygon" ), {}, [this]( CMapWindow &Window )
+                   {
+                       Window.Map()->Editing.SetBlockShape( BlockShape::Polygon );
+                       SetMapTool( Window, ViewTool::Block );
+                   } );
+
         fnTool( "Block", "Shift+B", ViewTool::Block );
         fnTool( "Texture Application", "Shift+A", ViewTool::Face );
         fnTool( "Extrude Face", "", ViewTool::Extrude );

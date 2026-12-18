@@ -4,6 +4,7 @@
 #include "workplane.h"
 #include "brush_geometry_edit.h"
 #include "brush_vertices.h"
+#include "face_construction.h"
 #include "primitives.h"
 #include "map_organization.h"
 #include "core/entity_links.h"
@@ -17,6 +18,66 @@
 
 namespace pble
 {
+    enum class ModelMode
+    {
+        Face,
+        Move,
+        Rotate,
+        Scale,
+        Resize,
+        Chamfer,
+        Fill,
+        Hull,
+        Linear,
+        Grid,
+        Radial
+    };
+
+    enum class TransformSpace
+    {
+        World,
+        Selection,
+        Workplane
+    };
+
+    struct ModelingParameters_t
+    {
+        ModelMode Mode = ModelMode::Face;
+        FaceConstruction_t Face;
+        TransformSpace Space = TransformSpace::World;
+        int iAxis{};
+        Vec3 vecAmount{ 64, 0, 0 };
+        std::array<int, 3> Counts{ 4, 2, 1 };
+        bool bRotateCopies = true;
+        bool bValid = true;
+    };
+
+    struct ModelDraft_t
+    {
+        DocumentVersion_t Version{};
+        ModelingParameters_t Parameters;
+        std::set<FaceID_t> Faces;
+        std::vector<BrushGeometryReplacement_t> Parts;
+        std::vector<Bounds_t> Points;
+        std::optional<BrushTransform_t> Transform;
+        SurfaceWorkplane_t Frame;
+        std::optional<Bounds_t> Bounds;
+        Vec3 vecStart;
+        Vec3 vecHandle;
+        Vec3 vecSides;
+        QPointF Press;
+        ModelingParameters_t Initial;
+        bool bDragging{};
+        bool bRebase{};
+        bool bPickPivot{};
+        QString strIssue;
+
+        bool HasPreview() const
+        {
+            return !Parts.empty() || !Points.empty();
+        }
+    };
+
     enum class BlockShape
     {
         Block,
@@ -28,7 +89,11 @@ namespace pble
         Torus,
         Prefab,
         Rock,
-        Polygon
+        Polygon,
+        Stairs,
+        Ramp,
+        CurvedStairs,
+        CurvedRamp
     };
     enum class SphereDetail
     {
@@ -195,10 +260,18 @@ namespace pble
             return m_pLastHoveredOrtho;
         }
 
+        bool UsesCameraFootprint() const
+        {
+            return m_BlockShape != BlockShape::Prefab && m_BlockShape != BlockShape::Polygon;
+        }
+
+        bool SetDimensions( Vec3 vecBase, Vec3 vecSize );
+        bool ConfirmDimensions();
         bool DrawingCameraBlock() const;
+        void PauseCameraDraft();
         void ReanchorBlockHeight( const ViewState_t &View, QSize Size, QPointF Pixel );
         bool DrawingPolygon() const;
-        bool ClosePolygon( const ViewState_t &View );
+        bool ClosePolygon( const ViewState_t &View, QSize Size = {}, QPointF Pixel = {} );
         void RemovePolygonNode();
         GizmoMode GetGizmoMode() const
         {
@@ -287,6 +360,12 @@ namespace pble
         }
 
         void SetBlockShape( BlockShape Shape );
+        const StairParameters_t &StairParameters() const
+        {
+            return m_Stairs;
+        }
+        void SetStairParameters( StairParameters_t Settings );
+
         void SetPrimitiveSides( std::size_t nSides );
         void SetSphereSubdivisions( std::size_t nSubdivisions );
         void SetSphereSides( std::size_t nSides );
@@ -320,7 +399,33 @@ namespace pble
         bool TriangulateFace();
         bool WeldSelectedVertices();
         bool SnapByVertex( int iGrid );
-        void SetPickingWorkplane( bool bPicking );
+        void SetPickingWorkplane( bool bPicking, PlanePick Pick = PlanePick::Face );
+        bool SetWorkplane( const SurfaceWorkplane_t &Frame );
+        const ConstructionSettings_t &ConstructionSettings() const
+        {
+            return m_ConstructionSettings;
+        }
+        void SetConstructionLimit( double dblLimit )
+        {
+            m_dblWorldLimit = dblLimit;
+        }
+
+        const std::optional<ModelDraft_t> &Model() const
+        {
+            return m_Model;
+        }
+        void BeginModel( ModelMode Mode, std::set<FaceID_t> Faces = {} );
+        void PreviewModel( ModelingParameters_t Parameters );
+        void ModelPress( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        void ModelMove( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        void EndModelDrag();
+        void PickModelPivot();
+        bool ConfirmModel();
+        bool RepeatFaces( const std::set<FaceID_t> &Faces );
+        void CancelModel();
+        bool SetClipPlane( const SurfaceWorkplane_t &Frame );
+
+        void ConfigureConstruction( ConstructionSettings_t Settings );
 
         bool PickingWorkplane() const
         {
@@ -422,6 +527,8 @@ namespace pble
             Action ActionValue = Action::Draw;
             OverlayKind Target = OverlayKind::None;
             QPointF PressPixel;
+            QPointF BlockGrabOffset;
+            bool bRebaseBlock{};
             QPointF HeightPerPixel;
             double dblStartHeight{};
             double dblExtrusionDepth{};
@@ -531,7 +638,9 @@ namespace pble
         BrushTransform_t BlockFrame( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, std::optional<FaceID_t> &Face ) const;
         double BlockHeight( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         void SnapAdjacentCorners( const ViewState_t &View, QSize Size, Vec3 vecRaw, Vec3 &vecCorner, Qt::KeyboardModifiers Modifiers );
-        std::optional<BlockSnap_t> CameraPlaneSnap( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, Plane_t Plane ) const;
+        std::optional<BlockSnap_t> CameraPlaneSnap( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, Plane_t Plane, bool bFirst = false ) const;
+        double ConstructionCoordinate( double dblValue, const ViewState_t &View, Qt::KeyboardModifiers Modifiers ) const;
+        bool FitsConstructionFace( const Bounds_t &Local, const BrushTransform_t &Frame ) const;
         void UpdateCameraBlock( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bLockFootprint );
         Bounds_t BlockDepth( const ViewState_t &View, Vec3 vecPress, Qt::KeyboardModifiers Modifiers );
         void ResetGeometryDraft( bool bKeepVertexScale = false );
@@ -549,12 +658,18 @@ namespace pble
 
         static constexpr double SNAP_RADIUS = 7;
 
+        std::optional<Vec3> ConstructionTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers ) const;
         std::optional<Vec3> SnapTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
-                                        const Plane_t *pPlane = nullptr, const Bounds_t *pSearch = nullptr, bool bEdges = false ) const;
+                                        const Plane_t *pPlane = nullptr, const Bounds_t *pSearch = nullptr, bool bEdges = false, bool bCenters = false ) const;
         void GeometryMove( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         void GeometryRelease( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         bool PrepareGeometryTextures( std::vector<BrushGeometryReplacement_t> &Replacements ) const;
         bool ApplyGeometry( std::vector<BrushGeometryReplacement_t> Replacements, bool bSelectAdded );
+        bool BuildModelParts( ModelDraft_t &Draft );
+        bool BuildSelectionParts( ModelDraft_t &Draft );
+        bool BuildEdgeParts( ModelDraft_t &Draft );
+        bool BuildHullParts( std::vector<BrushGeometryReplacement_t> &Replacements ) const;
+        void DrawModel( GeometryOverlay_t &Overlay ) const;
         void RebuildGeometryOverlay( bool bGeometryOverlayChanged );
         std::optional<std::vector<CBrush>> PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges = nullptr, PolygonFit *pFit = nullptr ) const;
         std::optional<std::vector<BrushGeometryReplacement_t>> ClipReplacements() const;
@@ -631,11 +746,20 @@ namespace pble
         std::size_t m_iSphereSuggestedFaces = 64;
         SphereDetail m_SphereDetail = SphereDetail::Sides;
         ArchParameters_t m_ArchParameters;
+        StairParameters_t m_Stairs;
         TorusParameters_t m_TorusParameters;
         bool m_bReturnToBlock{};
         Projection m_PrimitiveProjection = Projection::Top;
         bool m_bReorientPrimitives = true;
         std::optional<SurfaceWorkplane_t> m_Workplane;
+        std::optional<ModelDraft_t> m_Model;
+        std::optional<ModelingParameters_t> m_LastFaceEdit;
+        std::set<FaceID_t> m_EndFaces;
+        DocumentVersion_t m_EndVersion{};
+        PlanePick m_PlanePick = PlanePick::Face;
+        ConstructionSettings_t m_ConstructionSettings;
+        double m_dblWorldLimit = 4096;
+        std::optional<FaceID_t> m_ConstructionFace;
         bool m_bPickingWorkplane{};
         ClipKeep m_ClipKeep = ClipKeep::Behind;
         bool m_bClipDimensions = true;

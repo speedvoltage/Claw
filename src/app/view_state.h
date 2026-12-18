@@ -151,6 +151,8 @@ namespace pble
         Vec3 vecPosition;
         bool bEdge{};
 
+        bool bCenter{};
+
         bool operator==( const BlockSnap_t & ) const = default;
     };
 
@@ -207,6 +209,7 @@ namespace pble
         std::vector<GeometryHandle_t> Handles;
         std::map<ObjectID_t, CBrush> VertexPreviews;
         std::optional<Vec3> VertexScaleOrigin;
+        bool bModelPreview{};
         bool bClipping{};
         std::vector<ClipDimensions_t> ClipBounds;
     };
@@ -403,6 +406,7 @@ namespace pble
         bool bSnapEnabled = true;
         bool bCameraGridVisible = false;
         bool bWorkplaneGridVisible = false;
+        double dblWorkplaneStep{};
         BrushTransform_t WorkplaneGridBasis;
         bool bShowWorldAxes = false;
         ViewPreferences_t Preferences;

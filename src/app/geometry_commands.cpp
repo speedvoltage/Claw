@@ -79,8 +79,11 @@ namespace pble
             {
                 setAttribute( Qt::WA_ShowWithoutActivating );
                 const bool bArch = m_Shape == BlockShape::Arch;
-                setWindowTitle( bArch ? tr( "Arch" ) : tr( "Torus" ) );
-                setObjectName( bArch ? "ArchToolbox" : "TorusToolbox" );
+                const bool bStair = m_Shape >= BlockShape::Stairs && m_Shape <= BlockShape::CurvedRamp;
+                setWindowTitle( bStair ? tr( "Stairs and ramps" ) : bArch ? tr( "Arch" )
+                                                                          : tr( "Torus" ) );
+                setObjectName( bStair ? "StairToolbox" : bArch ? "ArchToolbox"
+                                                               : "TorusToolbox" );
 
                 auto pLayout = new QVBoxLayout( this );
                 pLayout->setSizeConstraint( QLayout::SetFixedSize );
@@ -90,7 +93,9 @@ namespace pble
                 pLayout->addLayout( pForm );
                 auto &Editing = Window.Map()->Editing;
 
-                if ( bArch )
+                if ( bStair )
+                    AddStairFields( *pForm, Editing );
+                else if ( bArch )
                     AddArchFields( *pForm, Editing );
                 else
                     AddTorusFields( *pForm, Editing );
@@ -155,6 +160,41 @@ namespace pble
                 Form.addRow( strLabel, pSpin );
 
                 return pSpin;
+            }
+
+            void AddStairFields( QFormLayout &Form, BrushEditing &Editing )
+            {
+                const auto &S = Editing.StairParameters();
+                const bool bCurved = m_Shape == BlockShape::CurvedStairs || m_Shape == BlockShape::CurvedRamp;
+                auto pCount = GetIntegerField( Form, tr( "Steps / segments" ), "StairCount", 1, 128, S.nSteps );
+                auto pWidth = GetDecimalField( Form, tr( "Path width" ), "StairWidth", S.dblWidth, 0.01, DISTANCE_LIMIT );
+                auto pStart = GetDecimalField( Form, tr( "Start angle" ), "StairStart", S.dblStart, -360, 360 );
+                auto pTurn = GetDecimalField( Form, tr( "Turn angle" ), "StairTurn", S.dblTurn, -1440, 1440 );
+                auto pOpen = new QCheckBox( tr( "Open underneath" ) );
+                auto pReverse = new QCheckBox( tr( "Reverse climb" ) );
+                pOpen->setChecked( S.bOpen );
+                pReverse->setChecked( S.bReverse );
+                Form.addRow( pOpen );
+                auto pThickness = GetDecimalField( Form, tr( "Thickness" ), "StairThickness", S.dblThickness, 0.01, DISTANCE_LIMIT );
+                Form.addRow( pReverse );
+                pThickness->setEnabled( S.bOpen );
+                Form.setRowVisible( pCount, m_Shape != BlockShape::Ramp );
+
+                for ( auto pField : { pWidth, pStart, pTurn } )
+                    Form.setRowVisible( pField, bCurved );
+
+                const auto fnUpdate = [=, &Editing]
+                {
+                    pThickness->setEnabled( pOpen->isChecked() );
+                    Editing.SetStairParameters( { pCount->value(), pWidth->value(), pStart->value(), pTurn->value(), pThickness->value(), pOpen->isChecked(), pReverse->isChecked() } );
+                };
+
+                connect( pCount, &QSpinBox::valueChanged, this, fnUpdate );
+                connect( pOpen, &QCheckBox::toggled, this, fnUpdate );
+                connect( pReverse, &QCheckBox::toggled, this, fnUpdate );
+
+                for ( auto pField : { pWidth, pStart, pTurn, pThickness } )
+                    connect( pField, &QDoubleSpinBox::valueChanged, this, fnUpdate );
             }
 
             void AddArchFields( QFormLayout &Form, BrushEditing &Editing )
@@ -611,7 +651,7 @@ namespace pble
             m_pPrimitiveToolbox.clear();
         }
 
-        if ( pActive && pActive->Map().get() == pMap && ( Shape == BlockShape::Arch || Shape == BlockShape::Torus ) )
+        if ( pActive && pActive->Map().get() == pMap && ( Shape == BlockShape::Arch || Shape == BlockShape::Torus || ( Shape >= BlockShape::Stairs && Shape <= BlockShape::CurvedRamp ) ) )
         {
             pToolbox = new CPrimitiveToolbox( *pActive, this );
             m_pPrimitiveToolbox = pToolbox;

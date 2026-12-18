@@ -98,6 +98,8 @@ add_library(pble-shell STATIC
     src/app/game_profiles.cpp
     src/app/map_diagnostics.cpp
     src/app/geometry_commands.cpp
+    src/app/construction_controls.cpp
+    src/app/modeling.cpp
     src/app/geometry_tools.cpp
     src/app/workplane.cpp
     src/app/object_placement.cpp

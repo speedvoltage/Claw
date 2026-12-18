@@ -126,6 +126,7 @@ namespace pble
             Map.bPointClassEntered = false;
         }
 
+        Map.Editing.SetConstructionLimit( Profile.Engine == GameEngine::Xash3D ? 32768 : 4096 );
         Map.strProfileID = Profile.strID;
         Map.ProfileDiagnostics.clear();
         Map.SpritePreviews.clear();
@@ -471,6 +472,10 @@ namespace pble
             m_pObjectTypes->addItem( "torus", int( BlockShape::Torus ) );
             m_pObjectTypes->addItem( "rock", int( BlockShape::Rock ) );
             m_pObjectTypes->addItem( "polygon", int( BlockShape::Polygon ) );
+            m_pObjectTypes->addItem( "stairs", int( BlockShape::Stairs ) );
+            m_pObjectTypes->addItem( "ramp", int( BlockShape::Ramp ) );
+            m_pObjectTypes->addItem( "curved / spiral stairs", int( BlockShape::CurvedStairs ) );
+            m_pObjectTypes->addItem( "curved / spiral ramp", int( BlockShape::CurvedRamp ) );
             m_pObjectTypes->setCurrentIndex( m_pObjectTypes->findData( int( pMap->Editing.GetBlockShape() ) ) );
 
             return;

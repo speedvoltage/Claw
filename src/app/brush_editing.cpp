@@ -793,6 +793,7 @@ namespace pble
         if ( m_HiddenBrushes == Hidden )
             return;
 
+        CancelModel();
         m_HiddenBrushes = Hidden;
         ClearHitCycle();
 
@@ -841,6 +842,8 @@ namespace pble
 
         if ( bEnabled )
             return;
+
+        CancelModel();
 
         if ( ( m_ClipDraft && m_ClipDraft->CameraVersion ) || DrawingCameraBox() || DrawingCameraBlock() || ActiveGizmo() != GizmoHandle::None || ( m_bCameraPolygon && !m_PolygonNodes.empty() ) )
             Cancel();
@@ -900,6 +903,7 @@ namespace pble
 
     void BrushEditing::Cancel()
     {
+        CancelModel();
         ClearHitCycle();
 
         if ( DrawingCameraBlock() )
@@ -1480,9 +1484,9 @@ namespace pble
         return m_Gesture && ( m_Gesture->ActionValue == Action::BlockFootprint || m_Gesture->ActionValue == Action::BlockHeight );
     }
 
-    std::optional<BlockSnap_t> BrushEditing::CameraPlaneSnap( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, Plane_t Plane ) const
+    std::optional<BlockSnap_t> BrushEditing::CameraPlaneSnap( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, Plane_t Plane, bool bFirst ) const
     {
-        if ( ( !View.Preferences.bSnapToVertex && !View.Preferences.bSnapToEdge ) || Modifiers.testFlag( Qt::AltModifier ) )
+        if ( ( !View.Preferences.bSnapToVertex && !View.Preferences.bSnapToEdge && !m_ConstructionSettings.bMidpoints && !m_ConstructionSettings.bFaces ) || Modifiers.testFlag( Qt::AltModifier ) )
             return {};
 
         std::optional<Bounds_t> Search;
@@ -1511,13 +1515,33 @@ namespace pble
             Search->vecMaxs = Search->vecMaxs + PADDING;
         }
 
-        const auto pSearch = Search ? &*Search : nullptr;
+        const auto *pPlane = m_ConstructionSettings.Space == SnapSpace::InPlane ? &Plane : nullptr;
+        const auto *pSearch = pPlane && Search ? &*Search : nullptr;
 
-        if ( auto Vertex = SnapTarget( View, Size, Pixel, Modifiers, &Plane, pSearch ) )
-            return BlockSnap_t{ *Vertex, false };
+        const auto fnTarget = [&]( Vec3 vecTarget )
+        {
+            if ( bFirst && m_ConstructionSettings.Space == SnapSpace::Spatial && !m_ConstructionSettings.bLocked && !m_ConstructionSettings.bLimitFace )
+                return vecTarget;
 
-        if ( auto Edge = SnapTarget( View, Size, Pixel, Modifiers, &Plane, pSearch, true ) )
-            return BlockSnap_t{ *Edge, true };
+            return vecTarget - Plane.vecNormal * ( Dot( vecTarget, Plane.vecNormal ) - Plane.dblDistance );
+        };
+
+        if ( auto Vertex = SnapTarget( View, Size, Pixel, Modifiers, pPlane, pSearch ) )
+            return BlockSnap_t{ fnTarget( *Vertex ), false };
+
+        if ( auto Center = SnapTarget( View, Size, Pixel, Modifiers, pPlane, pSearch, false, true ) )
+            return BlockSnap_t{ fnTarget( *Center ), false, true };
+
+        if ( auto Edge = SnapTarget( View, Size, Pixel, Modifiers, pPlane, pSearch, true ) )
+            return BlockSnap_t{ fnTarget( *Edge ), true };
+
+        if ( m_ConstructionSettings.bFaces )
+        {
+            const auto Hit = View.PickFace( m_Document, Pixel, Size );
+
+            if ( Hit && !Hit->BrushPose && ( !pPlane || std::abs( Dot( Hit->vecPoint, Plane.vecNormal ) - Plane.dblDistance ) <= 1e-5 ) )
+                return BlockSnap_t{ fnTarget( Hit->vecPoint ), false, true };
+        }
 
         return {};
     }
@@ -1526,6 +1550,9 @@ namespace pble
     {
         const auto vecAllowed = View.Preferences.AllowedAxes();
         const bool bConstrained = vecAllowed != Vec3{ 1, 1, 1 };
+
+        if ( m_ConstructionSettings.bLocked )
+            return m_Workplane ? m_Workplane->Basis : BrushTransform_t{};
 
         if ( !bConstrained && m_Workplane )
             return m_Workplane->Basis;
@@ -1550,6 +1577,9 @@ namespace pble
 
             return { { 0, 1, 0 }, { 0, 0, 1 }, { 1, 0, 0 }, { vecAnchor.dblX, 0, 0 } };
         }
+
+        if ( !m_ConstructionSettings.bAutoGrid )
+            return {};
 
         if ( bSurface )
         {
@@ -1577,7 +1607,7 @@ namespace pble
 
     void BrushEditing::HoverCameraBlock( const ViewState_t &View, QSize Size, std::optional<QPointF> Pixel, Qt::KeyboardModifiers Modifiers )
     {
-        if ( m_Tool != ViewTool::Block || m_BlockShape != BlockShape::Block || m_Gesture || View.ProjectionValue != Projection::Camera )
+        if ( m_Tool != ViewTool::Block || !UsesCameraFootprint() || m_Gesture || View.ProjectionValue != Projection::Camera )
             return;
 
         std::optional<BlockSnap_t> Snap;
@@ -1590,13 +1620,13 @@ namespace pble
 
             if ( const auto Hit = View.BlockPlaneHit( *Pixel, Size, Frame ) )
             {
-                Snap = CameraPlaneSnap( View, Size, *Pixel, Modifiers, { Frame.vecZAxis, Dot( Frame.vecZAxis, Frame.vecOffset ) } );
+                Snap = CameraPlaneSnap( View, Size, *Pixel, Modifiers, { Frame.vecZAxis, Dot( Frame.vecZAxis, Frame.vecOffset ) }, true );
 
                 if ( View.Preferences.AllowedAxes() != Vec3{ 1, 1, 1 } )
                 {
                     const auto vecLocal = ViewState_t::WorldToGrid( Frame ).Apply( *Hit );
                     Guide = Frame;
-                    Guide->vecOffset = Snap ? Snap->vecPosition : Frame.Apply( { Aligned( vecLocal.dblX, View, Modifiers ), Aligned( vecLocal.dblY, View, Modifiers ), 0 } );
+                    Guide->vecOffset = Snap ? Snap->vecPosition : Frame.Apply( { ConstructionCoordinate( vecLocal.dblX, View, Modifiers ), ConstructionCoordinate( vecLocal.dblY, View, Modifiers ), 0 } );
                 }
             }
         }
@@ -1613,6 +1643,60 @@ namespace pble
         m_Overlay.BlockSnap = Snap;
         m_Overlay.BlockGuide = Guide;
         emit changed( false );
+    }
+
+    bool BrushEditing::SetDimensions( Vec3 vecBase, Vec3 vecSize )
+    {
+        if ( !DrawingCameraBlock() || PointerDown() || !m_Overlay.DraftFrame || !m_Overlay.GridBounds ||
+             !IsFinite( vecSize ) || !IsFinite( vecBase ) || vecSize.dblX <= 0 || vecSize.dblY <= 0 || vecSize.dblZ == 0 )
+            return false;
+
+        auto Frame = *m_Overlay.DraftFrame;
+        auto Local = *m_Overlay.GridBounds;
+        Local.vecMins.dblZ = 0;
+        Frame.vecOffset = Frame.vecOffset + ( vecBase - Frame.Apply( Local.vecMins ) );
+        Local = Between( Local.vecMins, Local.vecMins + vecSize );
+
+        const auto Bounds = ViewState_t::TransformBounds( Local, Frame );
+
+        if ( !ConstructionPointValid( Bounds.vecMins, m_dblWorldLimit ) || !ConstructionPointValid( Bounds.vecMaxs, m_dblWorldLimit ) ||
+             !FitsConstructionFace( Local, Frame ) )
+            return false;
+
+        const auto Previous = m_Overlay;
+        m_Overlay.DraftFrame = Frame;
+        m_Overlay.GridBounds = Local;
+        m_Overlay.Bounds = Bounds;
+
+        if ( !PrimitiveBrushes() )
+        {
+            m_Overlay = Previous;
+
+            return false;
+        }
+
+        m_Gesture->Bounds = Local;
+        m_Gesture->vecPressWorld = vecBase;
+        m_Gesture->dblStartHeight = vecSize.dblZ;
+        m_Overlay.BlockSnap.reset();
+
+        emit changed();
+
+        return true;
+    }
+
+    bool BrushEditing::ConfirmDimensions()
+    {
+        return DrawingCameraBlock() && !PointerDown() && AcceptDraft( *m_Gesture->pView, false );
+    }
+
+    void BrushEditing::PauseCameraDraft()
+    {
+        if ( DrawingCameraBlock() )
+            m_Gesture->bRebaseBlock = true;
+
+        if ( m_Model && m_Model->bDragging )
+            m_Model->bRebase = true;
     }
 
     void BrushEditing::ReanchorBlockHeight( const ViewState_t &View, QSize Size, QPointF Pixel )
@@ -1662,6 +1746,43 @@ namespace pble
         }
     }
 
+    double BrushEditing::ConstructionCoordinate( double dblValue, const ViewState_t &View, Qt::KeyboardModifiers Modifiers ) const
+    {
+        if ( !m_ConstructionSettings.bSurfaceGrid || !View.bSnapEnabled || Modifiers.testFlag( Qt::AltModifier ) )
+            return Aligned( dblValue, View, Modifiers );
+
+        const double dblStep = m_ConstructionSettings.dblSurfaceStep;
+
+        return std::round( dblValue / dblStep ) * dblStep;
+    }
+
+    bool BrushEditing::FitsConstructionFace( const Bounds_t &Local, const BrushTransform_t &Frame ) const
+    {
+        if ( !m_ConstructionSettings.bLimitFace || !m_ConstructionFace )
+            return true;
+
+        const auto *pBrush = m_Document.FindBrush( m_ConstructionFace->Brush );
+
+        if ( !pBrush )
+            return false;
+
+        for ( double X : { Local.vecMins.dblX, Local.vecMaxs.dblX } )
+        {
+            for ( double Y : { Local.vecMins.dblY, Local.vecMaxs.dblY } )
+            {
+                const auto vecCorner = Frame.Apply( { X, Y, 0 } );
+
+                for ( const auto &Face : pBrush->Faces() )
+                {
+                    if ( Dot( vecCorner, Face.Plane.vecNormal ) > Face.Plane.dblDistance + 0.001 )
+                        return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     double BrushEditing::BlockHeight( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
     {
         const auto &Gesture = *m_Gesture;
@@ -1670,9 +1791,9 @@ namespace pble
             return Gesture.dblStartHeight;
 
         const double dblRaw = Gesture.dblStartHeight + QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.HeightPerPixel );
-        double dblHeight = Aligned( dblRaw, View, Modifiers );
+        double dblHeight = ConstructionCoordinate( dblRaw, View, Modifiers );
 
-        if ( !std::isfinite( dblRaw ) || !View.Preferences.bSnapToVertex || Modifiers.testFlag( Qt::AltModifier ) )
+        if ( !std::isfinite( dblRaw ) || ( !View.Preferences.bSnapToVertex && !View.Preferences.bSnapToEdge && !m_ConstructionSettings.bMidpoints && !m_ConstructionSettings.bFaces ) || Modifiers.testFlag( Qt::AltModifier ) )
             return dblHeight;
 
         // Peter: Bound attraction along the normal too, so looking down an edge cannot snap to a distant vertex.
@@ -1695,7 +1816,21 @@ namespace pble
                 constexpr Vec3 PADDING{ 1e-5, 1e-5, 1e-5 };
                 Search.vecMins = Search.vecMins - PADDING;
                 Search.vecMaxs = Search.vecMaxs + PADDING;
-                const auto Target = SnapTarget( View, Size, *Screen, Modifiers, nullptr, &Search );
+                auto Target = SnapTarget( View, Size, *Screen, Modifiers, nullptr, &Search );
+                bool bCenter = false;
+                bool bEdge = false;
+
+                if ( !Target )
+                {
+                    Target = SnapTarget( View, Size, *Screen, Modifiers, nullptr, &Search, false, true );
+                    bCenter = Target.has_value();
+                }
+
+                if ( !Target )
+                {
+                    Target = SnapTarget( View, Size, *Screen, Modifiers, nullptr, &Search, true );
+                    bEdge = Target.has_value();
+                }
 
                 if ( !Target )
                     continue;
@@ -1709,7 +1844,7 @@ namespace pble
 
                 dblBest = std::abs( dblAdjust );
                 dblHeight = dblRaw + dblAdjust;
-                m_Overlay.BlockSnap = BlockSnap_t{ *Target, false };
+                m_Overlay.BlockSnap = BlockSnap_t{ *Target, bEdge, bCenter };
             }
         }
 
@@ -1733,13 +1868,35 @@ namespace pble
         {
             std::optional<FaceID_t> Face;
             m_Overlay.DraftFrame = BlockFrame( View, Size, Pixel, Modifiers, Face );
+            m_ConstructionFace = Face;
+
+            if ( !Face && m_Workplane && m_Document.FindBrush( m_Workplane->Face.Brush ) && m_Workplane->Basis == *m_Overlay.DraftFrame )
+                m_ConstructionFace = m_Workplane->Face;
             m_BlockFace.reset();
         }
 
-        const auto &Basis = *m_Overlay.DraftFrame;
+        auto &Basis = *m_Overlay.DraftFrame;
         auto Local = Gesture.Bounds;
         m_Overlay.BlockSnap.reset();
         bool bValid = std::isfinite( Pixel.x() ) && std::isfinite( Pixel.y() ) && !Size.isEmpty();
+
+        // Peter: Keep the last world corner under a virtual cursor when resuming from camera navigation.
+        if ( Gesture.bRebaseBlock && bValid )
+        {
+            if ( Gesture.ActionValue == Action::BlockHeight )
+                ReanchorBlockHeight( View, Size, Pixel );
+            else if ( const auto Screen = View.HandleScreenPosition( Gesture.vecPressWorld, Size ) )
+                Gesture.BlockGrabOffset = *Screen - Pixel;
+            else
+                return;
+
+            Gesture.bRebaseBlock = false;
+            Gesture.PressPixel = Pixel;
+            Gesture.Modifiers = Modifiers;
+
+            if ( !bLockFootprint )
+                return;
+        }
 
         // Peter: A release outside the pane or after wheel navigation locks the footprint that was last drawn.
         const bool bOutside = !QRectF( QPointF{}, Size ).contains( Pixel );
@@ -1753,19 +1910,24 @@ namespace pble
         }
         else if ( bValid && Gesture.ActionValue == Action::BlockFootprint )
         {
-            const auto Hit = View.BlockPlaneHit( Pixel, Size, Basis );
+            const auto Cursor = Pixel + Gesture.BlockGrabOffset;
+            const auto Hit = View.BlockPlaneHit( Cursor, Size, Basis );
             bValid = Hit.has_value();
 
             if ( Hit )
             {
-                const auto Snap = CameraPlaneSnap( View, Size, Pixel, Modifiers, { Basis.vecZAxis, Dot( Basis.vecZAxis, Basis.vecOffset ) } );
+                const auto Snap = CameraPlaneSnap( View, Size, Cursor, Modifiers, { Basis.vecZAxis, Dot( Basis.vecZAxis, Basis.vecOffset ) }, bFirst );
+
+                if ( bFirst && Snap && m_ConstructionSettings.Space == SnapSpace::Spatial )
+                    Basis.vecOffset = Basis.vecOffset + Basis.vecZAxis * Dot( Snap->vecPosition - Basis.vecOffset, Basis.vecZAxis );
+
                 const auto vecPoint = ViewState_t::WorldToGrid( Basis ).Apply( Snap ? Snap->vecPosition : *Hit );
                 Vec3 vecCorner{ vecPoint.dblX, vecPoint.dblY, 0 };
 
                 if ( !Snap )
                 {
-                    vecCorner.dblX = Aligned( vecPoint.dblX, View, Modifiers );
-                    vecCorner.dblY = Aligned( vecPoint.dblY, View, Modifiers );
+                    vecCorner.dblX = ConstructionCoordinate( vecPoint.dblX, View, Modifiers );
+                    vecCorner.dblY = ConstructionCoordinate( vecPoint.dblY, View, Modifiers );
 
                     if ( !bFirst )
                         SnapAdjacentCorners( View, Size, vecPoint, vecCorner, Modifiers );
@@ -1777,6 +1939,14 @@ namespace pble
 
                 if ( bFirst )
                     Gesture.Bounds.vecMins = vecCorner;
+
+                if ( !bFirst && Modifiers.testFlag( Qt::ShiftModifier ) )
+                {
+                    const auto vecDelta = vecCorner - Gesture.Bounds.vecMins;
+                    const double dblSide = std::max( std::abs( vecDelta.dblX ), std::abs( vecDelta.dblY ) );
+                    vecCorner = Gesture.Bounds.vecMins + Vec3{ std::copysign( dblSide, vecDelta.dblX ), std::copysign( dblSide, vecDelta.dblY ), 0 };
+                    m_Overlay.BlockSnap.reset();
+                }
 
                 Local = Between( Gesture.Bounds.vecMins, vecCorner );
 
@@ -1792,6 +1962,9 @@ namespace pble
             Local.vecMins.dblZ = std::min( 0.0, dblHeight );
             Local.vecMaxs.dblZ = std::max( 0.0, dblHeight );
         }
+
+        if ( bValid && !FitsConstructionFace( Local, Basis ) )
+            bValid = false;
 
         if ( bLockFootprint )
             bValid = bValid && Local.vecMins.dblX < Local.vecMaxs.dblX && Local.vecMins.dblY < Local.vecMaxs.dblY;
@@ -1816,7 +1989,7 @@ namespace pble
         m_Overlay.Bounds = bValid ? std::optional( ViewState_t::TransformBounds( Local, Basis ) ) : std::nullopt;
         m_Overlay.bDragging = Gesture.ActionValue == Action::BlockFootprint;
 
-        emit changed( false );
+        emit changed( m_BlockShape != BlockShape::Block );
     }
 
     bool BrushEditing::DrawingPolygon() const
@@ -1842,19 +2015,27 @@ namespace pble
         {
             if ( m_Workplane )
                 Plane.OrthoWorkplane = m_Workplane->Basis;
-            else if ( const auto Hit = View.PickFace( m_Document, Pixel, Size ) )
+            else if ( !m_ConstructionSettings.bLocked && m_ConstructionSettings.bAutoGrid )
             {
-                const auto Surface = SurfaceWorkplane_t::FromFace( m_Document, *Hit );
+                const auto Hit = View.PickFace( m_Document, Pixel, Size );
 
-                if ( !Surface )
+                if ( Hit && !Hit->BrushPose )
                 {
-                    emit polygonNotice( tr( "Polygon - choose another face or start in a 2D view." ) );
+                    const auto Surface = SurfaceWorkplane_t::FromFace( m_Document, *Hit );
 
-                    return;
+                    if ( !Surface )
+                    {
+                        emit polygonNotice( tr( "Polygon - choose another face or start in a 2D view." ) );
+
+                        return;
+                    }
+
+                    Plane.OrthoWorkplane = Surface->Basis;
                 }
-
-                Plane.OrthoWorkplane = Surface->Basis;
             }
+
+            if ( !Plane.OrthoWorkplane )
+                Plane.OrthoWorkplane = BrushTransform_t{};
         }
         else if ( bFirst )
         {
@@ -1883,13 +2064,27 @@ namespace pble
             return;
         }
 
-        const auto Target = SnapTarget( View, Size, Pixel, Modifiers, bCamera ? &Footprint : nullptr );
+        std::optional<Vec3> Target;
+
+        if ( bCamera )
+        {
+            if ( const auto Snap = CameraPlaneSnap( View, Size, Pixel, Modifiers, Footprint, bFirst ) )
+            {
+                Target = Snap->vecPosition;
+
+                if ( bFirst && m_ConstructionSettings.Space == SnapSpace::Spatial )
+                    Plane.OrthoWorkplane->vecOffset = Plane.OrthoWorkplane->vecOffset + vecNormal * ( Dot( *Target, vecNormal ) - Footprint.dblDistance );
+            }
+        }
+        else
+            Target = SnapTarget( View, Size, Pixel, Modifiers );
+
         auto vecPoint = Plane.GridCoordinates( Target.value_or( *Hit ) );
         vecPoint.*Frame.pDepth = dblDepth;
 
         if ( !Target )
             for ( auto pAxis : { Frame.pRight, Frame.pUp } )
-                vecPoint.*pAxis = Aligned( vecPoint.*pAxis, View, Modifiers );
+                vecPoint.*pAxis = bCamera ? ConstructionCoordinate( vecPoint.*pAxis, View, Modifiers ) : Aligned( vecPoint.*pAxis, View, Modifiers );
 
         if ( m_PolygonNodes.size() >= 3 )
         {
@@ -1921,7 +2116,7 @@ namespace pble
         }
         else if ( vecPoint == m_PolygonNodes.front() )
         {
-            ClosePolygon( View );
+            ClosePolygon( View, Size, Pixel );
 
             return;
         }
@@ -1945,7 +2140,7 @@ namespace pble
         emit changed();
     }
 
-    bool BrushEditing::ClosePolygon( const ViewState_t &View )
+    bool BrushEditing::ClosePolygon( const ViewState_t &View, QSize Size, QPointF Pixel )
     {
         if ( !DrawingPolygon() )
             return false;
@@ -1976,6 +2171,23 @@ namespace pble
         if ( m_Overlay.DraftFrame )
             m_Overlay.GridBounds = Bounds;
 
+        if ( m_bCameraPolygon && View.ProjectionValue == Projection::Camera && !Size.isEmpty() && m_Overlay.DraftFrame )
+        {
+            Gesture_t Gesture;
+            Gesture.pView = &View;
+            Gesture.Target = OverlayKind::Block;
+            Gesture.ActionValue = Action::BlockHeight;
+            Gesture.Version = m_Document.Version();
+            Gesture.Bounds = *Bounds;
+            Gesture.vecPressWorld = Plane.GridPosition( m_PolygonNodes.front() );
+            Gesture.PreviousBlockReference = m_BlockReference;
+            Gesture.PreviousPrimitiveProjection = m_PrimitiveProjection;
+            Gesture.nPreviousRockSeed = m_nRockSeed;
+            m_Gesture = std::move( Gesture );
+            m_ConstructionFace.reset();
+            ReanchorBlockHeight( View, Size, Pixel );
+        }
+
         m_PolygonCursor.reset();
         emit changed();
 
@@ -1989,6 +2201,9 @@ namespace pble
     {
         if ( m_PolygonNodes.empty() || PointerDown() )
             return;
+
+        if ( DrawingCameraBlock() )
+            m_Gesture.reset();
 
         if ( DrawingPolygon() )
             m_PolygonNodes.pop_back();
@@ -2407,6 +2622,10 @@ namespace pble
         if ( Tool != ViewTool::Selection && Tool != ViewTool::Block && Tool != ViewTool::Vertex && !( bCamera && Tool == ViewTool::Extrude ) )
             return false;
 
+        // Peter: A closed polygon can also be resized by its existing orthographic grips.
+        if ( !bCamera && DrawingCameraBlock() && m_BlockShape == BlockShape::Polygon )
+            m_Gesture.reset();
+
         if ( Tool == ViewTool::Block && m_BlockShape == BlockShape::Polygon && ( m_PolygonNodes.empty() || DrawingPolygon() ) )
         {
             PlacePolygonNode( View, Size, Pixel, Modifiers, false );
@@ -2420,11 +2639,13 @@ namespace pble
                 CancelPointerGesture();
             else if ( m_Gesture->ActionValue == Action::BlockHeight )
                 AcceptDraft( View, false );
+            else if ( m_Gesture->bRebaseBlock )
+                UpdateCameraBlock( View, Size, Pixel, Modifiers, false );
 
             return true;
         }
 
-        if ( Tool == ViewTool::Block && bCamera && m_BlockShape != BlockShape::Block )
+        if ( Tool == ViewTool::Block && bCamera && !UsesCameraFootprint() )
             return false;
 
         if ( PointerDown() )
@@ -2470,6 +2691,11 @@ namespace pble
             ClearHitCycle();
             Gesture.Target = OverlayKind::Block;
             Gesture.Version = m_Document.Version();
+            m_PrimitiveProjection = Projection::Top;
+
+            if ( m_BlockShape == BlockShape::Rock )
+                m_nRockSeed = QRandomGenerator::global()->generate();
+
             Gesture.ActionValue = Action::BlockFootprint;
             m_Gesture = std::move( Gesture );
             m_Overlay = {};

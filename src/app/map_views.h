@@ -46,7 +46,9 @@ namespace pble
         void SetPaneMode( int iIndex, Projection ProjectionValue, DisplayMode Mode );
         void SetDisplayMode( DisplayMode Mode );
         void SetLightingBake( bool bEnabled );
-        void StartWorkplanePick();
+        void OpenConstructionControls( bool bDimensions );
+        void OpenModeling( ModelMode Mode );
+        void StartWorkplanePick( PlanePick Pick = PlanePick::Face );
         void SetTool( ViewTool Tool, bool bActivateCamera = true );
         void ToggleMaximized();
         void Equalize();
@@ -227,6 +229,8 @@ namespace pble
         QByteArray m_NormalSplitters;
         bool m_bSpace{};
         Qt::MouseButton m_OrthoPanButton = Qt::NoButton;
+        bool m_bReleasingMouse{};
+        bool m_bEditingDimensions{};
         bool m_bMouseLook{};
 #if defined( Q_OS_LINUX )
         std::unique_ptr<WaylandPointerLock> m_pWaylandLock;

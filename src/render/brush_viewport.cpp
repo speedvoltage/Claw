@@ -1068,7 +1068,7 @@ namespace pble
             if ( !pOverlay )
                 return;
 
-            if ( !bCamera || dblVertexGripScale == 0 || pOverlay->VertexScaleOrigin )
+            if ( !bCamera || dblVertexGripScale == 0 || pOverlay->VertexScaleOrigin || pOverlay->bModelPreview )
             {
                 for ( const auto &Line : pOverlay->Lines )
                 {
@@ -2956,7 +2956,8 @@ namespace pble
                     iDisplayStep *= 2;
             }
 
-            Uniform.Grid = { float( iDisplayStep ), Prefs.bHighlightGridLines ? float( iDisplayStep * Prefs.iHighlightEvery ) : 0.0f,
+            const auto flGridStep = bWorkplaneGrid && m_State.dblWorkplaneStep > 0 ? float( m_State.dblWorkplaneStep ) : float( iDisplayStep );
+            Uniform.Grid = { flGridStep, Prefs.bHighlightGridLines ? flGridStep * Prefs.iHighlightEvery : 0.0f,
                              Prefs.bHighlight64 && ( bCamera || 64 * m_State.dblZoom >= dblMinimumSpacing ) ? 64.0f : 0.0f, 0 };
             Uniform.Style = { flBackground, std::clamp( Prefs.iGridIntensity / 100.0f, 0.0f, 1.0f ),
                               Prefs.bDottedGrid && !bCamera ? 1.0f : 0.0f,
@@ -3924,7 +3925,7 @@ namespace pble
                 fnDrawGrid( Res.pGridPipeline.get() );
 
             auto pSurfacePipeline = bFilled ? Res.pSurfaces.get() : Res.pWireframeContours.get();
-            const bool bScaleReference = bVertexCamera && m_State.pGeometryOverlay && m_State.pGeometryOverlay->VertexScaleOrigin;
+            const bool bScaleReference = bVertexCamera && m_State.pGeometryOverlay && ( m_State.pGeometryOverlay->VertexScaleOrigin || m_State.pGeometryOverlay->bModelPreview );
 
             if ( bVertexCamera )
             {

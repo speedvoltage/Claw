@@ -237,6 +237,13 @@ namespace pble
         emit changed();
     }
 
+    void BrushEditing::SetStairParameters( StairParameters_t Settings )
+    {
+        m_Stairs = Settings;
+
+        emit changed();
+    }
+
     void BrushEditing::SetPrimitiveSides( std::size_t nSides )
     {
         nSides = std::clamp<std::size_t>( nSides, m_BlockShape == BlockShape::Rock ? 4 : 3, 64 );
@@ -329,16 +336,33 @@ namespace pble
     std::optional<std::vector<CBrush>> BrushEditing::PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges, PolygonFit *pFit ) const
     {
         const auto ProjectionValue = m_bReorientPrimitives || m_BlockShape == BlockShape::Polygon ? m_PrimitiveProjection : Projection::Top;
-        const auto &Bounds = m_Overlay.GridBounds ? *m_Overlay.GridBounds : *m_Overlay.Bounds;
+        auto Bounds = m_Overlay.GridBounds ? *m_Overlay.GridBounds : *m_Overlay.Bounds;
+        auto Frame = m_Overlay.DraftFrame;
+
+        // Peter: Build asymmetric shapes from the base toward the cap, including negative heights.
+        if ( DrawingCameraBlock() && m_BlockShape != BlockShape::Block && Frame && Bounds.vecMins.dblZ < 0 )
+        {
+            Bounds.vecMaxs.dblZ = -Bounds.vecMins.dblZ;
+            Bounds.vecMins.dblZ = 0;
+            Frame->vecZAxis = Frame->vecZAxis * -1;
+        }
+
         const auto AxisValue = ProjectionValue == Projection::Front ? BuildAxis::X : ProjectionValue == Projection::Side ? BuildAxis::Y
                                                                                                                          : BuildAxis::Z;
         std::vector<CBrush> ResultValue;
 
-        if ( m_BlockShape == BlockShape::Arch || m_BlockShape == BlockShape::Torus || m_BlockShape == BlockShape::Polygon )
+        if ( m_BlockShape == BlockShape::Arch || m_BlockShape == BlockShape::Torus || m_BlockShape == BlockShape::Polygon || m_BlockShape >= BlockShape::Stairs )
         {
             std::optional<std::vector<CBrush>> Parts;
 
-            if ( m_BlockShape == BlockShape::Polygon )
+            if ( m_BlockShape >= BlockShape::Stairs )
+            {
+                const bool bCurved = m_BlockShape == BlockShape::CurvedStairs || m_BlockShape == BlockShape::CurvedRamp;
+                const bool bRamp = m_BlockShape == BlockShape::Ramp || m_BlockShape == BlockShape::CurvedRamp;
+
+                Parts = MakeStairs( Bounds, AxisValue, m_Stairs, bCurved, bRamp, m_strCurrentTexture );
+            }
+            else if ( m_BlockShape == BlockShape::Polygon )
                 Parts = MakePolygon( Bounds, AxisValue, m_PolygonNodes, m_strCurrentTexture, pFit );
             else if ( m_BlockShape == BlockShape::Arch )
                 Parts = MakeArch( Bounds, AxisValue, m_ArchParameters, m_strCurrentTexture );
@@ -379,7 +403,7 @@ namespace pble
             ResultValue.push_back( std::move( *Brush ) );
         }
 
-        if ( m_BlockShape == BlockShape::Cylinder || m_BlockShape == BlockShape::Spike || m_BlockShape == BlockShape::Wedge || m_BlockShape == BlockShape::Arch )
+        if ( !DrawingCameraBlock() && ( m_BlockShape == BlockShape::Cylinder || m_BlockShape == BlockShape::Spike || m_BlockShape == BlockShape::Wedge || m_BlockShape == BlockShape::Arch ) )
             for ( auto &Brush : ResultValue )
             {
                 auto Snapped = SnapPrimitiveVertices( Brush );
@@ -395,11 +419,11 @@ namespace pble
                 if ( !AlignNewFaceTextures( Brush ) )
                     return {};
 
-        if ( m_Overlay.DraftFrame )
+        if ( Frame )
         {
             for ( auto &Brush : ResultValue )
             {
-                auto Placed = Brush.Transformed( *m_Overlay.DraftFrame, true );
+                auto Placed = Brush.Transformed( *Frame, true );
 
                 if ( !Placed )
                     return {};
@@ -410,7 +434,7 @@ namespace pble
             if ( pSurfaceEdges )
                 for ( auto &EdgeValue : *pSurfaceEdges )
                     for ( auto &vecPoint : EdgeValue )
-                        vecPoint = m_Overlay.DraftFrame->Apply( vecPoint );
+                        vecPoint = Frame->Apply( vecPoint );
         }
 
         return ResultValue;
@@ -423,6 +447,7 @@ namespace pble
 
     void BrushEditing::ResetGeometryDraft( bool bKeepVertexScale )
     {
+        m_Model.reset();
         m_PolygonNodes.clear();
         m_PolygonCursor.reset();
         m_Overlay.BlockSnap.reset();
@@ -647,6 +672,9 @@ namespace pble
 
     QString BrushEditing::GeometryStatus() const
     {
+        if ( m_Model )
+            return m_Model->strIssue.isEmpty() ? tr( "3D modeling. Drag to preview, Enter to apply or Escape to cancel." ) : m_Model->strIssue;
+
         if ( m_bWorldBuilding && ActiveGizmo() != GizmoHandle::Bounds && m_GizmoMode == GizmoMode::Pivot && m_bPivotEditing && !m_bPickingWorkplane )
         {
             if ( const auto Point = Pivot() )
@@ -705,13 +733,15 @@ namespace pble
             const auto Label = tr( "Block - %1 plane" ).arg( Plane );
 
             if ( m_Overlay.BlockSnap )
-                return Label + ( m_Overlay.BlockSnap->bEdge ? tr( "   Edge" ) : tr( "   Vertex" ) );
+                return Label + ( m_Overlay.BlockSnap->bCenter ? tr( "   Center" ) : m_Overlay.BlockSnap->bEdge ? tr( "   Edge" )
+                                                                                                               : tr( "   Vertex" ) );
 
             return Label;
         }
 
         if ( m_Overlay.BlockSnap && !DrawingCameraBlock() )
-            return m_Overlay.BlockSnap->bEdge ? tr( "Block - Edge" ) : tr( "Block - Vertex" );
+            return m_Overlay.BlockSnap->bCenter ? tr( "Block - Center" ) : m_Overlay.BlockSnap->bEdge ? tr( "Block - Edge" )
+                                                                                                      : tr( "Block - Vertex" );
 
         if ( DrawingCameraBlock() )
         {
@@ -724,12 +754,16 @@ namespace pble
             const auto strDimensions = tr( "Width %1   Depth %2   Height %3" ).arg( vecSize.dblX ).arg( vecSize.dblY ).arg( dblHeight );
 
             if ( m_Overlay.BlockSnap )
-                return strDimensions + ( m_Overlay.BlockSnap->bEdge ? tr( "   Edge" ) : tr( "   Vertex" ) );
+                return strDimensions + ( m_Overlay.BlockSnap->bCenter ? tr( "   Center" ) : m_Overlay.BlockSnap->bEdge ? tr( "   Edge" )
+                                                                                                                       : tr( "   Vertex" ) );
 
             if ( m_Gesture->ActionValue == Action::BlockFootprint )
                 return strDimensions + tr( "   Drag to set the footprint." );
 
-            return strDimensions + ( dblHeight == 0 ? tr( "   Move the mouse to set height." ) : tr( "   Click or press Enter to create." ) );
+            if ( dblHeight != 0 && !m_strGeometryDetail.isEmpty() )
+                return strDimensions + "   " + m_strGeometryDetail;
+
+            return strDimensions + ( dblHeight == 0 ? tr( "   Move the mouse to set height." ) : tr( "   Click or press Enter to create. Tab for exact dimensions." ) );
         }
 
         if ( m_Tool == ViewTool::Block && m_BlockShape == BlockShape::Polygon && !m_bPickingWorkplane )
@@ -918,7 +952,24 @@ namespace pble
 
         const auto Local = ViewState_t::WorldToGrid( Frame ).Apply( *Hit );
 
-        return Frame.Apply( { View.SnapCoordinate( Local.dblX ), View.SnapCoordinate( Local.dblY ), 0 } );
+        return Frame.Apply( { ConstructionCoordinate( Local.dblX, View, Modifiers ), ConstructionCoordinate( Local.dblY, View, Modifiers ), 0 } );
+    }
+
+    bool BrushEditing::SetClipPlane( const SurfaceWorkplane_t &Frame )
+    {
+        if ( !m_bWorldBuilding || m_Tool != ViewTool::Clip || m_Selection.empty() || PointerDown() )
+            return false;
+
+        const auto &Basis = Frame.Basis;
+        const auto O = Basis.vecOffset;
+        m_ClipDraft = ClipDraft_t{ Basis.vecYAxis, O, O + Basis.vecXAxis * 64, O + Basis.vecYAxis * 64 };
+        m_ClipDraft->Frame = Basis;
+        m_ClipDraft->CameraVersion = m_Document.Version();
+        m_strGeometryIssue.clear();
+
+        emit changed();
+
+        return true;
     }
 
     bool BrushEditing::PressCameraClip( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
@@ -967,6 +1018,9 @@ namespace pble
 
             if ( !Surface )
                 return false;
+
+            if ( bControl && !bContinue )
+                return SetClipPlane( *Surface );
 
             auto Frame = Surface->Basis;
 
@@ -1273,17 +1327,30 @@ namespace pble
         return true;
     }
 
-    std::optional<Vec3> BrushEditing::SnapTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
-                                                  const Plane_t *pPlane, const Bounds_t *pSearch, bool bEdges ) const
+    std::optional<Vec3> BrushEditing::ConstructionTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers ) const
     {
-        const bool bEnabled = bEdges ? View.Preferences.bSnapToEdge && pPlane : View.Preferences.bSnapToVertex;
+        if ( const auto Target = SnapTarget( View, Size, Pixel, Modifiers ) )
+            return Target;
+
+        if ( const auto Center = SnapTarget( View, Size, Pixel, Modifiers, nullptr, nullptr, false, true ) )
+            return Center;
+
+        return SnapTarget( View, Size, Pixel, Modifiers, nullptr, nullptr, true );
+    }
+
+    std::optional<Vec3> BrushEditing::SnapTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
+                                                  const Plane_t *pPlane, const Bounds_t *pSearch, bool bEdges, bool bCenters ) const
+    {
+        const bool bEnabled = bCenters ? m_ConstructionSettings.bMidpoints || m_ConstructionSettings.bFaces
+                              : bEdges ? View.Preferences.bSnapToEdge
+                                       : View.Preferences.bSnapToVertex;
 
         if ( !bEnabled || Modifiers.testFlag( Qt::AltModifier ) )
             return {};
 
         const bool bCamera = View.ProjectionValue == Projection::Camera;
         const bool bBounds = ActiveGizmo() == GizmoHandle::Bounds;
-        const bool bPlaneSnap = bCamera && pPlane && ( bBounds || m_Tool == ViewTool::Clip || m_BlockShape == BlockShape::Block );
+        const bool bPlaneSnap = bCamera && pPlane && ( bBounds || m_Tool == ViewTool::Clip || UsesCameraFootprint() );
         const auto vecForward = World( View.CameraForward() );
         std::map<ObjectID_t, std::set<std::size_t>> Moving;
 
@@ -1296,6 +1363,7 @@ namespace pble
 
         double dblBestCrossing = std::numeric_limits<double>::infinity();
         const bool bGridEdge = bEdges && View.bSnapEnabled && m_Tool == ViewTool::Block;
+        const double dblStep = m_ConstructionSettings.bSurfaceGrid ? m_ConstructionSettings.dblSurfaceStep : View.nGridSize;
         const auto fnConsider = [&]( Vec3 vecPoint, double dblEdgeDistance = -1 )
         {
             const auto Screen = View.HandleScreenPosition( vecPoint, Size );
@@ -1336,7 +1404,7 @@ namespace pble
 
         for ( const auto &[ID, Brush] : m_Document.Brushes() )
         {
-            if ( bBounds && m_Selection.contains( ID ) )
+            if ( ( bBounds || ( m_Model && m_Model->bDragging ) || ( m_VertexDrag && ( bEdges || bCenters ) ) ) && m_Selection.contains( ID ) )
                 continue;
 
             if ( pSearch && !Overlap( *pSearch, Brush.Bounds() ) )
@@ -1350,7 +1418,7 @@ namespace pble
 
             const auto &Vertices = Brush.Vertices();
 
-            if ( !bEdges )
+            if ( !bEdges && !bCenters )
             {
                 const auto Skip = Moving.find( ID );
 
@@ -1375,6 +1443,22 @@ namespace pble
             {
                 const auto &Loop = Face.Winding;
 
+                if ( bCenters && m_ConstructionSettings.bFaces )
+                {
+                    Vec3 vecCenter{};
+
+                    for ( auto i : Loop )
+                        vecCenter = vecCenter + Vertices[i];
+
+                    vecCenter = vecCenter * ( 1.0 / Loop.size() );
+
+                    if ( !pPlane || std::abs( Dot( vecCenter, pPlane->vecNormal ) - pPlane->dblDistance ) <= PLANE_TOLERANCE )
+                        fnConsider( vecCenter );
+                }
+
+                if ( bCenters && !m_ConstructionSettings.bMidpoints )
+                    continue;
+
                 for ( std::size_t i = 0; i < Loop.size(); ++i )
                 {
                     const auto iStart = Loop[i];
@@ -1386,6 +1470,24 @@ namespace pble
 
                     const auto vecA = Vertices[iStart];
                     const auto vecB = Vertices[iEnd];
+                    if ( bCenters )
+                    {
+                        const auto vecMiddle = ( vecA + vecB ) * 0.5;
+
+                        if ( !pPlane || std::abs( Dot( vecMiddle, pPlane->vecNormal ) - pPlane->dblDistance ) <= PLANE_TOLERANCE )
+                            fnConsider( vecMiddle );
+
+                        continue;
+                    }
+
+                    if ( !pPlane )
+                    {
+                        if ( const auto Point = View.NearestEdgePoint( vecA, vecB, Pixel, Size ) )
+                            fnConsider( *Point );
+
+                        continue;
+                    }
+
                     const double dblA = Dot( vecA, pPlane->vecNormal ) - pPlane->dblDistance;
                     const double dblB = Dot( vecB, pPlane->vecNormal ) - pPlane->dblDistance;
 
@@ -1422,11 +1524,11 @@ namespace pble
                             if ( std::abs( vecSpan.*pAxis ) <= PLANE_TOLERANCE )
                                 continue;
 
-                            const double dblIndex = ( *Point ).*pAxis / View.nGridSize;
+                            const double dblIndex = ( *Point ).*pAxis / dblStep;
 
                             for ( double dblLine : { std::floor( dblIndex ), std::ceil( dblIndex ) } )
                             {
-                                const double dblT = ( dblLine * View.nGridSize - vecA.*pAxis ) / ( vecSpan.*pAxis );
+                                const double dblT = ( dblLine * dblStep - vecA.*pAxis ) / ( vecSpan.*pAxis );
 
                                 if ( dblT >= -1e-10 && dblT <= 1 + 1e-10 )
                                     fnConsider( vecA + vecSpan * std::clamp( dblT, 0.0, 1.0 ), dblDistance );
@@ -1512,7 +1614,9 @@ namespace pble
             auto vecDelta = View.PointOnHandlePlane( Pixel, Size, vecAnchor ) - m_VertexDrag->vecStart;
             m_VertexDrag->vecRawDelta = vecDelta;
 
-            const auto Target = bDragging ? SnapTarget( View, Size, Pixel, Modifiers ) : std::nullopt;
+            const bool bCamera = View.ProjectionValue == Projection::Camera && m_bWorldBuilding;
+            const auto Target = !bDragging ? std::nullopt : bCamera ? ConstructionTarget( View, Size, Pixel, Modifiers )
+                                                                    : SnapTarget( View, Size, Pixel, Modifiers );
 
             if ( Target )
                 vecDelta = View.ProjectionValue == Projection::Camera ? *Target - vecAnchor : View.PlanarTranslation( *Target - vecAnchor, vecAnchor, false );
@@ -1752,10 +1856,9 @@ namespace pble
         return ApplyGeometry( std::move( Replacements ), true );
     }
 
-    bool BrushEditing::MergeSelection()
+    bool BrushEditing::BuildHullParts( std::vector<BrushGeometryReplacement_t> &Replacements ) const
     {
         std::vector<const CBrush *> Brushes;
-        std::vector<BrushGeometryReplacement_t> Replacements;
 
         for ( const auto ID : m_Selection )
         {
@@ -1769,6 +1872,17 @@ namespace pble
             return false;
 
         Replacements.front().Parts.push_back( std::move( *Merged ) );
+
+        return true;
+    }
+
+    bool BrushEditing::MergeSelection()
+    {
+        std::vector<BrushGeometryReplacement_t> Replacements;
+
+        if ( !BuildHullParts( Replacements ) )
+            return false;
+
         const auto ResultValue = ReplaceBrushGeometry( m_Document, std::move( Replacements ) );
 
         if ( !ResultValue )
@@ -2381,6 +2495,12 @@ namespace pble
     {
         if ( m_Gesture && m_Gesture->Target == OverlayKind::Block )
         {
+            if ( DrawingCameraBlock() && m_BlockShape == BlockShape::Polygon )
+            {
+                m_PolygonNodes.clear();
+                m_PolygonCursor.reset();
+            }
+
             m_Overlay = std::move( m_Gesture->PreviousOverlay );
             m_PrimitiveProjection = m_Gesture->PreviousPrimitiveProjection;
             m_nRockSeed = m_Gesture->nPreviousRockSeed;
@@ -2432,10 +2552,24 @@ namespace pble
         const bool bEditingVertices = m_Tool == ViewTool::Vertex && !m_Selection.empty();
         const auto PivotPoint = m_Tool == ViewTool::Selection && m_bPivotEditing ? Pivot() : std::nullopt;
 
-        if ( !bPrimitive && !DrawingPolygon() && !bClipping && !bEditingVertices && !PivotPoint && !m_ExtrudeFace )
+        if ( !m_Model && !bPrimitive && !DrawingPolygon() && !bClipping && !bEditingVertices && !PivotPoint && !m_ExtrudeFace )
             return;
 
         auto pOverlay = std::make_shared<GeometryOverlay_t>();
+
+        if ( m_Model )
+        {
+            pOverlay->bModelPreview = true;
+            DrawModel( *pOverlay );
+
+            for ( const auto &Bounds : m_Model->Points )
+                if ( const auto Brush = CBrush::FromBox( Bounds.vecMins, Bounds.vecMaxs ) )
+                    AddOutline( *pOverlay, *Brush, OUTLINE );
+
+            for ( const auto &Replacement : m_Model->Parts )
+                for ( const auto &Part : Replacement.Parts )
+                    AddOutline( *pOverlay, Part.Brush, OUTLINE );
+        }
 
         if ( m_ExtrudeFace && m_Gesture && m_Gesture->Extrusion )
         {

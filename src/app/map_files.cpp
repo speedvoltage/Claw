@@ -76,6 +76,65 @@ namespace pble
             return QStringLiteral( "Files/cameraViews/" ) + QString::fromLatin1( Digest );
         }
 
+        QVariantMap ConstructionValues( const BrushEditing &Editing )
+        {
+            const auto &S = Editing.ConstructionSettings();
+            QVariantMap Data{
+                { "autoGrid", S.bAutoGrid }, { "locked", S.bLocked }, { "surface", S.bSurfaceGrid }, { "limit", S.bLimitFace }, { "ortho", S.bUseIn2D }, { "spacing", S.dblSurfaceStep }, { "midpoints", S.bMidpoints }, { "faces", S.bFaces }, { "space", int( S.Space ) } };
+
+            if ( const auto &Frame = Editing.Workplane() )
+            {
+                const auto &Basis = Frame->Basis;
+                QVariantList Fields;
+
+                for ( auto V : { Basis.vecOffset, Basis.vecZAxis, Basis.vecXAxis } )
+                    Fields << V.dblX << V.dblY << V.dblZ;
+
+                Data.insert( "basis", Fields );
+            }
+
+            return Data;
+        }
+
+        void ReadConstruction( BrushEditing &Editing, const QVariantMap &Data )
+        {
+            if ( Data.isEmpty() )
+                return;
+
+            const auto Fields = Data.value( "basis" ).toList();
+
+            if ( Fields.size() == 9 )
+            {
+                std::array<double, 9> V;
+
+                for ( int i = 0; i < 9; ++i )
+                {
+                    bool bOK;
+                    V[i] = Fields[i].toDouble( &bOK );
+
+                    if ( !bOK || !std::isfinite( V[i] ) )
+                        return;
+                }
+
+                const auto Frame = SurfaceWorkplane_t::Define( { V[0], V[1], V[2] }, { V[3], V[4], V[5] }, { V[6], V[7], V[8] } );
+
+                if ( !Frame || !Editing.SetWorkplane( *Frame ) )
+                    return;
+            }
+
+            ConstructionSettings_t S;
+            S.bAutoGrid = Data.value( "autoGrid", true ).toBool();
+            S.bLocked = Data.value( "locked" ).toBool();
+            S.bSurfaceGrid = Data.value( "surface" ).toBool();
+            S.bLimitFace = Data.value( "limit" ).toBool();
+            S.bUseIn2D = Data.value( "ortho", true ).toBool();
+            S.dblSurfaceStep = Data.value( "spacing", 16 ).toDouble();
+            S.bMidpoints = Data.value( "midpoints" ).toBool();
+            S.bFaces = Data.value( "faces" ).toBool();
+            S.Space = SnapSpace( std::clamp( Data.value( "space", 1 ).toInt(), 0, 2 ) );
+            Editing.ConfigureConstruction( S );
+        }
+
         QVariantList CameraValues( const CameraPose_t &Pose )
         {
             return { Pose.vecPosition.x(), Pose.vecPosition.y(), Pose.vecPosition.z(), Pose.dblYaw, Pose.dblPitch };
@@ -385,17 +444,25 @@ namespace pble
 
     void CMainWindow::RememberCamera( const OpenMap_t &Map )
     {
-        if ( Map.strFilePath.isEmpty() || !Map.LastCameraView )
+        if ( Map.strFilePath.isEmpty() )
+            return;
+
+        const auto Key = CameraSettingsKey( Map.strFilePath );
+        m_Settings.setValue( Key + "/construction", ConstructionValues( Map.Editing ) );
+
+        if ( !Map.LastCameraView )
             return;
 
         const auto &Camera = *Map.LastCameraView;
-        m_Settings.setValue( CameraSettingsKey( Map.strFilePath ), QVariantMap{
-                                                                       { "eye", CameraValues( Camera.Pose ) }, { "mode", int( Camera.Mode ) }, { "halfWidth", Camera.dblHalfWidth }, { "perspective", CameraValues( Camera.Perspective ) } } );
+        m_Settings.setValue( Key, QVariantMap{
+                                      { "eye", CameraValues( Camera.Pose ) }, { "mode", int( Camera.Mode ) }, { "halfWidth", Camera.dblHalfWidth }, { "perspective", CameraValues( Camera.Perspective ) } } );
     }
 
     void CMainWindow::RestoreCamera( OpenMap_t &Map )
     {
-        const auto Record = m_Settings.value( CameraSettingsKey( Map.strFilePath ) ).toMap();
+        const auto Key = CameraSettingsKey( Map.strFilePath );
+        ReadConstruction( Map.Editing, m_Settings.value( Key + "/construction" ).toMap() );
+        const auto Record = m_Settings.value( Key ).toMap();
         bool bValidMode{};
         bool bValidWidth{};
         const int iMode = Record.value( "mode" ).toInt( &bValidMode );
