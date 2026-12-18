@@ -685,7 +685,8 @@ namespace pble
                      {
                          SyncOrdinarySelection( *pOwner );
 
-                         if ( pOwner->pPointDisplay && ( pOwner->pPointDisplay->RotationPreview != pOwner->Editing.PointRotationPreview() ||
+                         if ( pOwner->pPointDisplay && ( pOwner->pPointDisplay->bDuplicate != pOwner->Editing.Overlay().bDuplicate ||
+                                                         pOwner->pPointDisplay->RotationPreview != pOwner->Editing.PointRotationPreview() ||
                                                          pOwner->pPointDisplay->ScalePreview != pOwner->Editing.PointScalePreview() ) )
                              UpdatePointEntities( *pOwner );
 

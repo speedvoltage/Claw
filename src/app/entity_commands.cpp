@@ -663,6 +663,11 @@ namespace pble
         return EntityClasses.Role( pClassCatalog, Entity.strClassName, strKey );
     }
 
+    std::optional<std::string_view> OpenMap_t::ManagerTarget( const MapEntity_t &Entity, std::string_view strKey ) const
+    {
+        return ManagerTargetName( Entity, strKey, pClassCatalog ? pClassCatalog->Find( "multi_manager" ) : nullptr );
+    }
+
     const EntityTargets_t &OpenMap_t::CurrentEntityTargets()
     {
         if ( !pEntityTargets || pEntityTargets->Version != Document.Version() || pEntityTargets->pCatalog != pClassCatalog )
@@ -765,6 +770,7 @@ namespace pble
     {
         const auto nDiagnosticCount = Map.ProfileDiagnostics.size();
         auto pDisplay = std::make_shared<PointEntityDisplay_t>();
+        pDisplay->bDuplicate = Map.Editing.Overlay().bDuplicate;
         pDisplay->RotationPreview = Map.Editing.PointRotationPreview();
         pDisplay->ScalePreview = Map.Editing.PointScalePreview();
         const auto &PointTransform = pDisplay->ScalePreview ? pDisplay->ScalePreview : pDisplay->RotationPreview;
@@ -973,7 +979,10 @@ namespace pble
             {
                 pExtendedPath = pEntity;
                 vecExtension = vecOrigin;
+            }
 
+            if ( bExtending || ( bSelected && pDisplay->bDuplicate ) )
+            {
                 auto SourceValue = Point;
                 SourceValue.Bounds = Point.BoundsAt( vecBase );
                 SourceValue.vecOrigin = vecBase;

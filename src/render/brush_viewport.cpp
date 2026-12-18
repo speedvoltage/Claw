@@ -876,7 +876,7 @@ namespace pble
                             const auto vecA = pBrush->Vertices()[iA];
                             const auto vecB = pBrush->Vertices()[iB];
 
-                            if ( MovingSelection( Edit ) )
+                            if ( MovingSelection( Edit ) && !Edit.bDuplicate )
                             {
                                 Lines.push_back( Vertex( vecA, {}, MOVE_ORIGIN_COLOR ) );
                                 Lines.push_back( Vertex( vecB, {}, MOVE_ORIGIN_COLOR ) );
@@ -2079,6 +2079,7 @@ namespace pble
         std::vector<Vertex_t> LastPointLines;
         std::vector<SpriteVertex_t> LastSpriteTriangles;
         std::map<ObjectID_t, BrushMesh_t> Brushes;
+        std::map<ObjectID_t, BrushMesh_t> CopyMeshes;
         std::vector<BrushMesh_t> TerrainMeshes;
         std::shared_ptr<const std::vector<CBrush>> pTerrainGeometry;
         std::shared_ptr<const TerrainOverlay_t> pTerrainOverlay;
@@ -2895,9 +2896,9 @@ namespace pble
             };
 
             std::map<std::pair<QString, bool>, TiledMaterialFamily_t> TiledFamilies;
-            const auto fnDrawBrush = [&]( ObjectID_t ID, const CBrush &Committed, BrushMesh_t &Mesh, bool bDraft )
+            const auto fnDrawBrush = [&]( ObjectID_t ID, const CBrush &Committed, BrushMesh_t &Mesh, bool bDraft, bool bSource = false )
             {
-                const bool bSelected = bDraft || m_State.SelectionValue.contains( ID );
+                const bool bSelected = !bSource && ( bDraft || m_State.SelectionValue.contains( ID ) );
                 const bool bVertexBrush = bVertexCamera && bSelected;
                 const CBrush *pGeometry = &Committed;
                 std::shared_ptr<const GeometryOverlay_t> pPreview;
@@ -3122,13 +3123,22 @@ namespace pble
 
             const auto pGenerated = pTerrain ? pTerrain->pGenerated : nullptr;
 
+            if ( !m_State.Overlay.bDuplicate )
+                Res.CopyMeshes.clear();
+
             for ( const auto &[ID, Brush] : m_Document.Brushes() )
             {
                 if ( pGenerated && pTerrain->Members.contains( ID ) )
                     continue;
 
-                if ( VisibleViewportBrush( m_State, ID, Brush ) )
-                    fnDrawBrush( ID, Brush, Res.Brushes[ID], false );
+                if ( !VisibleViewportBrush( m_State, ID, Brush ) )
+                    continue;
+
+                const bool bCopy = m_State.Overlay.bDuplicate && m_State.SelectionValue.contains( ID );
+                fnDrawBrush( ID, Brush, Res.Brushes[ID], false, bCopy );
+
+                if ( bCopy )
+                    fnDrawBrush( ID, Brush, Res.CopyMeshes[ID], false );
             }
 
             if ( Res.pTerrainGeometry != pGenerated )
@@ -3461,7 +3471,7 @@ namespace pble
                     const auto &Original = Points[iLoopIndex];
                     std::optional<PointEntityView_t> Preview;
 
-                    if ( Original.MoveOrigin || ( Original.bSelected && MovingSelection( m_State.Overlay ) ) )
+                    if ( Original.MoveOrigin || ( Original.bSelected && !m_State.Overlay.bDuplicate && MovingSelection( m_State.Overlay ) ) )
                     {
                         auto Start = Original;
                         Start.vecOrigin = Original.MoveOrigin.value_or( Original.vecOrigin );

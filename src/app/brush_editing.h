@@ -51,7 +51,8 @@ namespace pble
 
     public:
         explicit BrushEditing( CDocument &Document, std::function<Bounds_t( const MapEntity_t & )> fnPointBounds = {},
-                               EntityLinkSchema fnLinkSchema = {}, std::function<bool( const MapEntity_t & )> fnPointScalable = {} );
+                               EntityLinkSchema fnLinkSchema = {}, std::function<bool( const MapEntity_t & )> fnPointScalable = {},
+                               ManagerKeyResolver fnManagerKey = {} );
 
         CDocument &Document() const
         {
@@ -198,7 +199,7 @@ namespace pble
         }
 
         void SetGizmoMode( GizmoMode Mode );
-        bool BeginGizmo( const ViewState_t &View, QSize Size, QPointF Pixel );
+        bool BeginGizmo( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers = {} );
         GizmoHandle ActiveGizmo() const;
         std::array<bool, 4> ScaleHandles( Vec3 vecPivot ) const;
         void BeginPointDrag( EntityId ID, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
@@ -547,6 +548,7 @@ namespace pble
         CDocument &m_Document;
         std::function<Bounds_t( const MapEntity_t & )> m_fnPointBounds;
         EntityLinkSchema m_fnLinkSchema;
+        ManagerKeyResolver m_fnManagerKey;
         std::function<bool( const MapEntity_t & )> m_fnPointScalable;
         BlockReference_t m_BlockReference;
         DocumentVersion_t m_SeenVersion;

@@ -139,6 +139,7 @@ namespace pble
         std::optional<Bounds_t> Bounds;
         std::optional<BrushTransform_t> Transform;
         bool bDragging = false;
+        bool bDuplicate = false;
         std::optional<Bounds_t> GridBounds;
         std::optional<BrushTransform_t> DraftFrame;
         bool bCameraBlock = false;

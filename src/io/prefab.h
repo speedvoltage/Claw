@@ -74,7 +74,8 @@ namespace pble
                              const std::set<EntityId> &SelectedPoints );
     std::optional<EditResult> DuplicateSelection( CDocument &Document, const std::set<ObjectID_t> &Brushes,
                                                   const std::set<EntityId> &Points, const BrushTransform_t &Transform,
-                                                  bool bTextureLock, bool bKeepGroups, const EntityLinkSchema &fnSchema = {} );
+                                                  bool bTextureLock, bool bKeepGroups, const EntityLinkSchema &fnSchema = {},
+                                                  const ManagerKeyResolver &fnManagerKey = {} );
     std::optional<Bounds_t> PrefabBounds( const MapFile_t &Map, const PrefabPointBounds &fnPointBounds = {} );
     std::optional<MapFile_t> TransformPrefabMap( MapFile_t Prefab, const BrushTransform_t &Transform, bool bTextureLock );
     std::optional<EditResult> PastePrefabCopies( CDocument &Document, MapFile_t SourceValue, const PasteSettings_t &Settings,

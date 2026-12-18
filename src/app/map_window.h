@@ -39,6 +39,7 @@ namespace pble
         Bounds_t PointEntityBounds( const MapEntity_t &Entity ) const;
         bool PointEntityScalable( const MapEntity_t &Entity ) const;
         EntityLinkRole FGDLinkRole( const MapEntity_t &Entity, std::string_view strKey ) const;
+        std::optional<std::string_view> ManagerTarget( const MapEntity_t &Entity, std::string_view strKey ) const;
         const EntityTargets_t &CurrentEntityTargets();
         BrushEditing Editing{ Document, [this]( const MapEntity_t &Entity )
                               {
@@ -51,6 +52,10 @@ namespace pble
                               [this]( const MapEntity_t &Entity )
                               {
                                   return PointEntityScalable( Entity );
+                              },
+                              [this]( const MapEntity_t &Entity, std::string_view strKey )
+                              {
+                                  return ManagerTarget( Entity, strKey );
                               } };
         bool bHistoryDisabled{};
         QString strTitle;

@@ -118,6 +118,7 @@ namespace pble
         double dblMotionStartSeconds{};
         bool bVisibleMotion{};
         std::map<EntityId, Vec3> LightingDrag;
+        bool bDuplicate{};
         std::optional<BrushTransform_t> RotationPreview;
         std::optional<BrushTransform_t> ScalePreview;
         std::vector<EntityBeam_t> Beams;

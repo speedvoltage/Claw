@@ -676,9 +676,9 @@ namespace pble
             {
                 return M.FGDLinkRole( Entity, strKey );
             };
-            Settings.fnManagerKey = [pDefinition = pCatalog ? pCatalog->Find( "multi_manager" ) : nullptr]( const MapEntity_t &Entity, std::string_view strKey )
+            Settings.fnManagerKey = [&M]( const MapEntity_t &Entity, std::string_view strKey )
             {
-                return ManagerTargetName( Entity, strKey, pDefinition );
+                return M.ManagerTarget( Entity, strKey );
             };
 
             return true;

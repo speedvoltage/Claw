@@ -627,7 +627,7 @@ namespace pble
 
                 for ( auto &[strKey, strValue] : pEntity->Properties )
                 {
-                    if ( strValue.empty() || ( !pNetwork && !IsLiteralEntityName( strValue ) ) || GetEntityLinkRole( *pEntity, strKey, fnSchema ) != EntityLinkRole::Name )
+                    if ( !IsLiteralEntityName( strValue ) || GetEntityLinkRole( *pEntity, strKey, fnSchema ) != EntityLinkRole::Name )
                         continue;
 
                     auto [Entry, bAdded] = Renamed.try_emplace( FoldedEntityName( strValue ) );
@@ -635,7 +635,7 @@ namespace pble
                     if ( bAdded )
                         Entry->second = Names.Next( strValue );
 
-                    if ( !pNetwork && Entry->second.size() > 254 )
+                    if ( Entry->second.size() > 254 )
                         return false;
 
                     strValue = Entry->second;
@@ -651,9 +651,6 @@ namespace pble
                         if ( const auto Found = Renamed.find( FoldedEntityName( strValue ) ); Found != Renamed.end() )
                             strValue = Found->second;
                     }
-
-                    if ( pNetwork )
-                        continue;
 
                     const auto Target = fnManagerKey ? fnManagerKey( *pEntity, strKey ) : ManagerTargetName( *pEntity, strKey );
 
@@ -748,7 +745,7 @@ namespace pble
 
     std::optional<EditResult> DuplicateSelection( CDocument &Document, const std::set<ObjectID_t> &Brushes,
                                                   const std::set<EntityId> &Points, const BrushTransform_t &Transform,
-                                                  bool bTextureLock, bool bKeepGroups, const EntityLinkSchema &fnSchema )
+                                                  bool bTextureLock, bool bKeepGroups, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
     {
         auto SelectionValue = CaptureSelection( Document, Brushes, Points );
 
@@ -802,10 +799,15 @@ namespace pble
 
             for ( const auto &[strKey, strValue] : pEntity->Properties )
             {
-                if ( strValue.empty() || GetEntityLinkRole( *pEntity, strKey, fnSchema ) != EntityLinkRole::Target )
+                auto Target = fnManagerKey ? fnManagerKey( *pEntity, strKey ) : ManagerTargetName( *pEntity, strKey );
+
+                if ( !Target && GetEntityLinkRole( *pEntity, strKey, fnSchema ) == EntityLinkRole::Target )
+                    Target = strValue;
+
+                if ( !Target || !IsLiteralEntityName( *Target ) )
                     continue;
 
-                if ( const auto Found = Destinations.find( FoldedEntityName( strValue ) ); Found != Destinations.end() )
+                if ( const auto Found = Destinations.find( FoldedEntityName( *Target ) ); Found != Destinations.end() )
                 {
                     Network.insert( pEntity );
                     Network.insert( Found->second.begin(), Found->second.end() );
@@ -816,8 +818,10 @@ namespace pble
         if ( Network.empty() )
             return InsertObjects( Document, std::move( SelectionValue.Objects ), false );
 
-        CEntityNameAllocator Names( ReservedEntityNames( Document, fnSchema ) );
-        RemapEntityLinks( Copies, Names, fnSchema, &Network );
+        CEntityNameAllocator Names( ReservedLinkNames( Document, fnSchema, fnManagerKey ) );
+
+        if ( !RemapEntityLinks( Copies, Names, fnSchema, &Network, fnManagerKey ) )
+            return {};
 
         return InsertObjects( Document, std::move( SelectionValue.Objects ), false );
     }

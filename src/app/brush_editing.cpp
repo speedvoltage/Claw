@@ -222,9 +222,9 @@ namespace pble
     }
 
     BrushEditing::BrushEditing( CDocument &Document, std::function<Bounds_t( const MapEntity_t & )> fnPointBounds, EntityLinkSchema fnLinkSchema,
-                                std::function<bool( const MapEntity_t & )> fnPointScalable )
+                                std::function<bool( const MapEntity_t & )> fnPointScalable, ManagerKeyResolver fnManagerKey )
         : m_Document( Document ), m_fnPointBounds( std::move( fnPointBounds ) ), m_fnLinkSchema( std::move( fnLinkSchema ) ),
-          m_fnPointScalable( std::move( fnPointScalable ) ), m_SeenVersion( Document.Version() )
+          m_fnManagerKey( std::move( fnManagerKey ) ), m_fnPointScalable( std::move( fnPointScalable ) ), m_SeenVersion( Document.Version() )
     {
         connect( this, &BrushEditing::changed, this, &BrushEditing::RebuildGeometryOverlay );
     }
@@ -621,6 +621,7 @@ namespace pble
 
         if ( Delta && HasObjectSelection() )
         {
+            m_Overlay.bDuplicate = m_Gesture && m_Gesture->Gizmo != GizmoHandle::None && m_Gesture->Modifiers.testFlag( Qt::ShiftModifier ) && *Delta != Vec3{};
             m_Overlay.Transform = BrushTransform_t::Translation( *Delta );
             m_Overlay.Bounds = ObjectBounds( true, &*m_Overlay.Transform );
             m_Overlay.bDragging = true;
@@ -681,13 +682,17 @@ namespace pble
 
         if ( bCopy )
         {
-            auto ResultValue = DuplicateSelection( m_Document, m_Selection, m_PointSelection, Transform, bLockProjection, bKeepGroup, m_fnLinkSchema );
+            const auto PivotValue = CustomPivot();
+            auto ResultValue = DuplicateSelection( m_Document, m_Selection, m_PointSelection, Transform, bLockProjection, bKeepGroup, m_fnLinkSchema, m_fnManagerKey );
 
             if ( ResultValue )
             {
                 FinishCommit( *ResultValue, true );
 
                 emit selectedPointCopies( ResultValue->AddedEntities );
+
+                if ( PivotValue )
+                    SetPivot( Transform.Apply( *PivotValue ) );
             }
 
             return ResultValue;
@@ -1637,7 +1642,7 @@ namespace pble
         return Handles;
     }
 
-    bool BrushEditing::BeginGizmo( const ViewState_t &View, QSize Size, QPointF Pixel )
+    bool BrushEditing::BeginGizmo( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
     {
         if ( m_Tool != ViewTool::Selection || PointerDown() || m_bPickingWorkplane || !View.Overlay.GizmoPivot )
             return false;
@@ -1659,6 +1664,7 @@ namespace pble
         Gesture.ActionValue = m_GizmoMode == GizmoMode::Rotate ? Action::Rotate : Action::Move;
         Gesture.Target = OverlayKind::Selection;
         Gesture.Gizmo = Handle->Kind;
+        Gesture.Modifiers = Modifiers;
         Gesture.DragPlane = Handle->DragPlane;
         Gesture.vecAllowed = Handle->vecAllowed;
         Gesture.vecDragPivot = *View.Overlay.GizmoPivot;
@@ -2505,7 +2511,7 @@ namespace pble
         if ( Gesture.bMoved && Gesture.Target == OverlayKind::Selection && m_Overlay.Transform )
         {
             const auto Transform = *m_Overlay.Transform;
-            const bool bCopy = Gesture.ActionValue == Action::Move && Gesture.Gizmo == GizmoHandle::None && Gesture.Modifiers.testFlag( Qt::ShiftModifier );
+            const bool bCopy = Gesture.ActionValue == Action::Move && Gesture.Modifiers.testFlag( Qt::ShiftModifier );
             std::optional<HandleMode> Mode;
 
             if ( Gesture.ActionValue == Action::Rotate )

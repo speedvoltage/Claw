@@ -679,7 +679,9 @@ namespace pble
                 return tr( "Rotate %1   %2°" ).arg( Axis, fnSigned( m_Gesture->dblEffectiveAngle ) );
             }
 
-            return tr( "Move   X %1   Y %2   Z %3" ).arg( fnSigned( vecDelta.dblX ), fnSigned( vecDelta.dblY ), fnSigned( vecDelta.dblZ ) );
+            const auto strAction = m_Gesture->Modifiers.testFlag( Qt::ShiftModifier ) ? tr( "Duplicate   X %1   Y %2   Z %3" ) : tr( "Move   X %1   Y %2   Z %3" );
+
+            return strAction.arg( fnSigned( vecDelta.dblX ), fnSigned( vecDelta.dblY ), fnSigned( vecDelta.dblZ ) );
         }
 
         if ( m_Overlay.BlockSnap && !DrawingCameraBlock() )

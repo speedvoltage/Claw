@@ -1502,7 +1502,7 @@ namespace pble
 
             if ( !bChangedFrame && !bChangedGrid && Pane.State.Tool == m_Tool && Pane.State.SelectionValue == m_Editing.GetSelection() && Old.KindValue == Overlay.KindValue &&
                  Old.Handles == Overlay.Handles && Old.GridBounds == Overlay.GridBounds && Old.Bounds == Overlay.Bounds && Old.Transform == Overlay.Transform && Old.bDragging == Overlay.bDragging && Old.DraftFrame == Overlay.DraftFrame &&
-                 Old.bCameraBlock == Overlay.bCameraBlock && Old.BlockSnap == Overlay.BlockSnap && Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot && Old.Highlight == Overlay.Highlight &&
+                 Old.bDuplicate == Overlay.bDuplicate && Old.bCameraBlock == Overlay.bCameraBlock && Old.BlockSnap == Overlay.BlockSnap && Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot && Old.Highlight == Overlay.Highlight &&
                  Old.ScaleHandles == Overlay.ScaleHandles && Old.bScaleTextureLock == Overlay.bScaleTextureLock &&
                  Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
             {
@@ -3014,7 +3014,7 @@ namespace pble
                 return true;
 
             if ( bCamera && m_Tool == ViewTool::Selection && pMouse->button() == Qt::LeftButton && m_iMovementPane != iIndex &&
-                 !m_bEntityPicking && m_Editing.BeginGizmo( Pane.State, Pane.pViewport->size(), *Pane.Cursor ) )
+                 !m_bEntityPicking && m_Editing.BeginGizmo( Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() ) )
             {
                 m_iGesturePane = iIndex;
                 UpdateCursor( iIndex );
