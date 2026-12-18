@@ -79,6 +79,8 @@ namespace pble
         }
 
         std::optional<BrushTransform_t> PointRotationPreview() const;
+        std::optional<BrushTransform_t> PointScalePreview() const;
+        bool TransformPointHandle( MapEntity_t &Entity, const BrushTransform_t &Transform, HandleMode Handle ) const;
 
         Projection MarqueeProjection() const
         {
@@ -192,6 +194,7 @@ namespace pble
         void SetGizmoMode( GizmoMode Mode );
         bool BeginGizmo( const ViewState_t &View, QSize Size, QPointF Pixel );
         GizmoHandle ActiveGizmo() const;
+        std::array<bool, 4> ScaleHandles( Vec3 vecPivot ) const;
         void BeginPointDrag( EntityId ID, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         bool PreservingSelection() const;
         bool Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
@@ -362,6 +365,10 @@ namespace pble
         };
 
         void UpdateRingRotation( Vec3 vecRadius, bool bSnap );
+        void UpdateGizmoScale( const ViewState_t &View, QPointF Pixel, Vec3 vecHit, Qt::KeyboardModifiers Modifiers );
+        bool CanScalePoint( const MapEntity_t &Entity ) const;
+        bool StageSelectionTransform( CBrushEdit &Edit, const BrushTransform_t &Transform, bool bLockProjection,
+                                      bool bAdjustTextureScale, std::optional<HandleMode> PointHandle ) const;
 
         struct Gesture_t
         {
@@ -377,6 +384,8 @@ namespace pble
             std::optional<Vec3> PreviousRadius;
             double dblTotalAngle{};
             double dblEffectiveAngle{};
+            double dblReferenceSpan{};
+            std::optional<CBrushEdit> ScaleEdit;
             Vec3 vecAllowed;
             Vec3 vecPressWorld;
             Bounds_t Bounds{};
@@ -496,7 +505,6 @@ namespace pble
         void RefreshBlockReference();
         std::optional<Bounds_t> SelectedBrushBounds( bool bVisibleOnly, const BrushTransform_t *pTransform = nullptr ) const;
         Bounds_t PointBounds( const MapEntity_t &Entity ) const;
-        void TransformPointHandle( MapEntity_t &Entity, const BrushTransform_t &Transform, HandleMode Handle ) const;
         std::optional<Bounds_t> ObjectBounds( bool bVisibleOnly, const BrushTransform_t *pTransform = nullptr ) const;
         void ClearHitCycle();
         void ChooseHit( ObjectID_t ID );

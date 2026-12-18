@@ -376,6 +376,20 @@ namespace pble
                 return ( dblValue > 0 ? QStringLiteral( "+" ) : QString() ) + QString::number( dblValue, 'g', 8 );
             };
 
+            if ( m_Gesture->ActionValue == Action::Resize && m_Overlay.Bounds )
+            {
+                const auto Scale = m_Overlay.Transform.value_or( BrushTransform_t{} );
+                const auto vecSize = m_Overlay.Bounds->vecMaxs - m_Overlay.Bounds->vecMins;
+
+                return tr( "Scale X %1   Y %2   Z %3    Size %4 × %5 × %6" )
+                    .arg( Scale.vecXAxis.dblX, 0, 'g', 6 )
+                    .arg( Scale.vecYAxis.dblY, 0, 'g', 6 )
+                    .arg( Scale.vecZAxis.dblZ, 0, 'g', 6 )
+                    .arg( vecSize.dblX, 0, 'g', 7 )
+                    .arg( vecSize.dblY, 0, 'g', 7 )
+                    .arg( vecSize.dblZ, 0, 'g', 7 );
+            }
+
             if ( m_Gesture->ActionValue == Action::Rotate )
             {
                 const auto Axis = ActiveGizmo() == GizmoHandle::X ? "X" : ActiveGizmo() == GizmoHandle::Y ? "Y"

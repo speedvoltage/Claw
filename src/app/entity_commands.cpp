@@ -766,6 +766,8 @@ namespace pble
         const auto nDiagnosticCount = Map.ProfileDiagnostics.size();
         auto pDisplay = std::make_shared<PointEntityDisplay_t>();
         pDisplay->RotationPreview = Map.Editing.PointRotationPreview();
+        pDisplay->ScalePreview = Map.Editing.PointScalePreview();
+        const auto &PointTransform = pDisplay->ScalePreview ? pDisplay->ScalePreview : pDisplay->RotationPreview;
         pDisplay->dblMotionStartSeconds = Map.Annotations.dblMotionStartSeconds;
         const auto &Targets = Map.CurrentEntityTargets();
         const auto &DragValue = Map.Annotations.DragValue;
@@ -810,7 +812,7 @@ namespace pble
             pDisplay->pMotion = Map.pEntityMotion;
         }
 
-        if ( pDisplay->RotationPreview )
+        if ( PointTransform )
         {
             for ( const auto ID : Map.PointSelection )
             {
@@ -821,7 +823,7 @@ namespace pble
 
                 if ( const auto Origin = pEntity ? EntityOrigin( *pEntity ) : std::nullopt )
                 {
-                    const auto vecMoved = pDisplay->RotationPreview->Apply( *Origin );
+                    const auto vecMoved = PointTransform->Apply( *Origin );
 
                     if ( vecMoved != *Origin )
                         pDisplay->LightingDrag.emplace( ID, vecMoved );
@@ -904,17 +906,21 @@ namespace pble
             const auto vecOrigin = bMoving ? vecBase + ( DragValue->vecCurrent - DragValue->vecStart ) : vecBase;
             const bool bExtending = bMoving && DragValue->bClone && !DragValue->bGroupMove && vecBase != vecOrigin && !PathLinkKey( *pEntity ).empty();
             const bool bSelected = Map.PointSelection.contains( ID );
-            std::optional<MapEntity_t> Rotated;
+            std::optional<MapEntity_t> Preview;
             auto vecDisplayOrigin = vecOrigin;
 
-            if ( bSelected && pDisplay->RotationPreview )
+            if ( bSelected && PointTransform )
             {
-                Rotated = *pEntity;
-                RotatePointHandle( *Rotated, *pDisplay->RotationPreview );
-                vecDisplayOrigin = pDisplay->RotationPreview->Apply( vecOrigin );
+                Preview = *pEntity;
+                vecDisplayOrigin = PointTransform->Apply( vecOrigin );
+
+                if ( pDisplay->RotationPreview )
+                    RotatePointHandle( *Preview, *PointTransform );
+                else if ( Map.Editing.ActiveGizmo() == GizmoHandle::Uniform )
+                    Map.Editing.TransformPointHandle( *Preview, *PointTransform, HandleMode::Resize );
             }
 
-            const auto &Posed = Rotated ? *Rotated : *pEntity;
+            const auto &Posed = Preview ? *Preview : *pEntity;
             Positions.emplace( pEntity, bExtending ? vecBase : vecDisplayOrigin );
             const auto *pDefinition = EntityClass( Map, pEntity->strClassName );
             const auto Asset = ResolvePointEntityAsset( *pEntity, pDefinition );
@@ -942,7 +948,7 @@ namespace pble
                 Map.DecalOrigins.push_back( vecOrigin );
                 auto Presentation = Posed;
 
-                if ( bMoving || Rotated )
+                if ( bMoving || Preview )
                     SetEntityOrigin( Presentation, vecDisplayOrigin );
 
                 if ( auto Projected = ProjectDecal( Presentation, pDefinition, Map.TextureCatalog, Map.Document, Map.Hidden ) )
@@ -950,7 +956,13 @@ namespace pble
             }
             else if ( pProfile && Asset.strPath.endsWith( ".mdl", Qt::CaseInsensitive ) )
             {
-                Point.Studio = PointStudio( Map, Posed, *pProfile, Asset );
+                Point.Studio = PointStudio( Map, pDisplay->ScalePreview ? *pEntity : Posed, *pProfile, Asset );
+
+                if ( Point.Studio && pDisplay->ScalePreview && Preview && EntityProperty( Posed, "scale" ) != EntityProperty( *pEntity, "scale" ) )
+                {
+                    Point.OriginalStudioScale = Point.Studio->dblScale;
+                    Point.Studio->dblScale = EntityNumber( Posed, "scale", *Point.OriginalStudioScale );
+                }
             }
             else if ( pProfile && Asset.strPath.endsWith( ".spr", Qt::CaseInsensitive ) )
             {

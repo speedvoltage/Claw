@@ -19,8 +19,9 @@ namespace pble
         const double dblDistanceToPivot = QLineF( *Center, Pixel ).length();
 
         const bool bRotate = Overlay.GizmoModeValue == GizmoMode::Rotate;
+        const bool bScale = Overlay.GizmoModeValue == GizmoMode::Scale;
 
-        if ( dblDistanceToPivot < 11 || dblDistanceToPivot > ( bRotate ? 155 : 108 ) )
+        if ( ( !bScale && dblDistanceToPivot < 11 ) || dblDistanceToPivot > ( bRotate ? 155 : 115 ) )
             return {};
 
         const auto Offset = Pixel - *Center;
@@ -57,6 +58,19 @@ namespace pble
                     fnTestSegment( Handle, Previous, Point );
                     Previous = Point;
                 }
+            }
+            else if ( bScale )
+            {
+                if ( Handle.Polygon.boundingRect().adjusted( -3, -3, 3, 3 ).contains( Offset ) )
+                {
+                    if ( Handle.Kind == GizmoHandle::Uniform )
+                        return Handle;
+
+                    pBest = &Handle;
+                    dblClosest = 0;
+                }
+                else if ( !Handle.Shaft.isNull() )
+                    fnTestSegment( Handle, Handle.Shaft.p1(), Handle.Shaft.p2() );
             }
             else if ( Handle.Shaft.isNull() )
             {

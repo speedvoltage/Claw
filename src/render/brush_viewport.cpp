@@ -726,6 +726,26 @@ namespace pble
                     continue;
                 }
 
+                if ( State.Overlay.GizmoModeValue == GizmoMode::Scale )
+                {
+                    if ( Handle.Kind == GizmoHandle::Uniform && !bActive )
+                        vecColor = { 0.94, 0.94, 0.94 };
+
+                    if ( !Handle.Shaft.isNull() )
+                    {
+                        fnSegment( Handle.Shaft.p1(), Handle.Shaft.p2(), 6, Border );
+                        fnSegment( Handle.Shaft.p1(), Handle.Shaft.p2(), 3.5, vecColor );
+                    }
+
+                    fnTriangle( Points[0], Points[1], Points[2], vecColor );
+                    fnTriangle( Points[0], Points[2], Points[3], vecColor );
+
+                    for ( int i = 0; i < 4; ++i )
+                        fnSegment( Points[i], Points[( i + 1 ) % 4], 2, Border );
+
+                    continue;
+                }
+
                 if ( Handle.Shaft.isNull() )
                 {
                     const float flOpacity = bActive ? 0.55f : 0.3f;
@@ -758,7 +778,7 @@ namespace pble
             if ( !Edit.bDragging || !Edit.Transform || *Edit.Transform == BrushTransform_t{} )
                 return false;
 
-            if ( Edit.GizmoModeValue == GizmoMode::Rotate && Edit.Highlight != GizmoHandle::None )
+            if ( Edit.GizmoModeValue != GizmoMode::Move && Edit.Highlight != GizmoHandle::None )
                 return true;
 
             return *Edit.Transform == BrushTransform_t::Translation( Edit.Transform->vecOffset );
@@ -2877,10 +2897,13 @@ namespace pble
                 const auto Pose = bMoving ? m_State.Overlay.Transform : bCamera && m_State.pPointEntities && !bVertexBrush ? m_State.pPointEntities->BrushPose( ID, dblMotionSeconds )
                                                                                                                            : std::nullopt;
 
+                const bool bScaling = bMoving && m_State.Overlay.GizmoModeValue == GizmoMode::Scale && m_State.Overlay.Highlight != GizmoHandle::None;
+
                 if ( Mesh.Motion != Pose )
                 {
                     Mesh.Motion = Pose;
-                    Mesh.Posed = Pose ? Committed.Transformed( *Pose, !bMoving || Prefs.bTextureLock ) : std::nullopt;
+                    const bool bLock = bScaling ? m_State.Overlay.bScaleTextureLock : !bMoving || Prefs.bTextureLock;
+                    Mesh.Posed = Pose ? Committed.Transformed( *Pose, bLock, bScaling && bLock ) : std::nullopt;
                     Mesh.Triangles.nCount = Mesh.Edges.nCount = 0;
                 }
 
@@ -2915,7 +2938,7 @@ namespace pble
                     PrepareTriangles( *Res.pDevice, *pUpdates, Mesh, ID, Brush, pMask.get(), Highlight, Style,
                                       Prefs.bTransparentToolTextures && bFilled, bTextured && Prefs.bPreviewSky && bool( Res.Sky.pTexture ),
                                       bDirectionalShade, bLit && !bDraft, bDraft ? nullptr : pLighting.get(),
-                                      !bDraft && pLighting && pLighting->Version == m_Document.Version() );
+                                      !bDraft && !bScaling && pLighting && pLighting->Version == m_Document.Version() );
 
                     for ( const auto &Face : Mesh.Faces )
                     {
@@ -3424,6 +3447,9 @@ namespace pble
                         Start.vecOrigin = Original.MoveOrigin.value_or( Original.vecOrigin );
                         Start.Bounds = Original.BoundsAt( Start.vecOrigin );
 
+                        if ( Start.Studio && Original.OriginalStudioScale )
+                            Start.Studio->dblScale = *Original.OriginalStudioScale;
+
                         if ( Start.Studio && ( bCamera ? m_State.ModelInRange( Start.vecOrigin ) : bOrthoModels ) && !Start.SpotLight )
                             AppendStudioWireframe( Start, MOVE_ORIGIN_COLOR, dblModelTime, StudioEdges );
                         else
@@ -3436,7 +3462,7 @@ namespace pble
                         Preview->vecOrigin = m_State.Overlay.Transform->Apply( Original.vecOrigin );
                         Preview->Bounds = Original.BoundsAt( Preview->vecOrigin );
 
-                        if ( !m_State.pPointEntities->RotationPreview )
+                        if ( !m_State.pPointEntities->RotationPreview && !m_State.pPointEntities->ScalePreview )
                             Preview->pDecal.reset();
                     }
 

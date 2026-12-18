@@ -1365,6 +1365,7 @@ namespace pble
         const int iPreviousGesturePane = m_iGesturePane;
         const auto Pivot = m_Tool == ViewTool::Selection && !m_Editing.PickingWorkplane() ? m_Editing.Pivot() : std::nullopt;
         const auto GridBasis = m_Editing.Workplane() ? m_Editing.Workplane()->Basis : BrushTransform_t{};
+        const auto ScaleHandles = Pivot && m_Editing.GetGizmoMode() == GizmoMode::Scale ? m_Editing.ScaleHandles( *Pivot ) : std::array<bool, 4>{};
 
         if ( !m_Editing.PointerDown() && !m_Editing.DrawingCameraBlock() )
         {
@@ -1461,8 +1462,9 @@ namespace pble
 
                 if ( Pane.State.ProjectionValue == Projection::Camera )
                 {
-                    const bool bRotating = Overlay.GizmoModeValue == GizmoMode::Rotate && Overlay.Highlight != GizmoHandle::None;
-                    Overlay.GizmoPivot = !bRotating && Overlay.bDragging && Overlay.Transform ? Overlay.Transform->Apply( *Pivot ) : *Pivot;
+                    Overlay.ScaleHandles = ScaleHandles;
+                    const bool bFixed = Overlay.GizmoModeValue != GizmoMode::Move && Overlay.Highlight != GizmoHandle::None;
+                    Overlay.GizmoPivot = !bFixed && Overlay.bDragging && Overlay.Transform ? Overlay.Transform->Apply( *Pivot ) : *Pivot;
                 }
             }
 
@@ -1474,6 +1476,7 @@ namespace pble
             if ( !bChangedFrame && !bChangedGrid && Pane.State.Tool == m_Tool && Pane.State.SelectionValue == m_Editing.GetSelection() && Old.KindValue == Overlay.KindValue &&
                  Old.Handles == Overlay.Handles && Old.GridBounds == Overlay.GridBounds && Old.Bounds == Overlay.Bounds && Old.Transform == Overlay.Transform && Old.bDragging == Overlay.bDragging && Old.DraftFrame == Overlay.DraftFrame &&
                  Old.bCameraBlock == Overlay.bCameraBlock && Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot && Old.Highlight == Overlay.Highlight &&
+                 Old.ScaleHandles == Overlay.ScaleHandles && Old.bScaleTextureLock == Overlay.bScaleTextureLock &&
                  Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
             {
                 if ( iPreviousGesturePane == iLoopIndex || m_iHovered == iLoopIndex )
@@ -1765,6 +1768,7 @@ namespace pble
             ClearTerrain();
 
         m_Editing.SetTextureLock( Preferences.bTextureLock );
+        m_Editing.SetScaleTextureLock( Preferences.bScaleTextureLock );
         m_Editing.SetPrimitiveReorientation( Preferences.bReorientPrimitives );
 
         if ( !Preferences.bMouseLook )

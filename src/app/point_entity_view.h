@@ -19,6 +19,8 @@ namespace pble
 {
     inline constexpr Bounds_t DEFAULT_POINT_ENTITY_BOUNDS{ { -8, -8, -8 }, { 8, 8, 8 } };
     inline constexpr Bounds_t SPRITE_ENTITY_BOUNDS{ { -16, -16, -16 }, { 16, 16, 16 } };
+    inline constexpr double MIN_POINT_SCALE = 0.01;
+    inline constexpr double MAX_POINT_SCALE = 1024.0;
 
     enum class SpriteBlend
     {
@@ -81,6 +83,7 @@ namespace pble
         std::optional<Vec3> Direction{};
         std::optional<SpotLightGuide_t> SpotLight{};
         std::optional<Vec3> MoveOrigin{};
+        std::optional<double> OriginalStudioScale{};
 
         Bounds_t BoundsAt( Vec3 vecPosition ) const
         {
@@ -116,6 +119,7 @@ namespace pble
         bool bVisibleMotion{};
         std::map<EntityId, Vec3> LightingDrag;
         std::optional<BrushTransform_t> RotationPreview;
+        std::optional<BrushTransform_t> ScalePreview;
         std::vector<EntityBeam_t> Beams;
 
         bool HasMotion() const

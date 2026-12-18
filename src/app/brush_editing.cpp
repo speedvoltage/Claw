@@ -265,6 +265,14 @@ namespace pble
         return m_Overlay.Transform;
     }
 
+    std::optional<BrushTransform_t> BrushEditing::PointScalePreview() const
+    {
+        if ( m_PointSelection.empty() || ActiveGizmo() == GizmoHandle::None || m_Gesture->ActionValue != Action::Resize )
+            return {};
+
+        return m_Overlay.Transform;
+    }
+
     std::optional<Bounds_t> BrushEditing::SelectionBounds() const
     {
         return ObjectBounds( false );
@@ -439,7 +447,7 @@ namespace pble
 
     std::optional<Vec3> BrushEditing::Pivot() const
     {
-        if ( ActiveGizmo() != GizmoHandle::None && m_Gesture->ActionValue == Action::Rotate )
+        if ( ActiveGizmo() != GizmoHandle::None && m_Gesture->ActionValue != Action::Move )
             return m_Gesture->vecDragPivot;
 
         if ( !HasObjectSelection() )
@@ -672,6 +680,26 @@ namespace pble
         }
 
         auto Edit = m_Document.BeginEdit();
+
+        if ( !StageSelectionTransform( Edit, Transform, bLockProjection, bResizing && m_bScaleTextureLock, PointHandle ) )
+            return {};
+
+        auto ResultValue = m_Document.Commit( Edit );
+
+        if ( ResultValue )
+        {
+            if ( m_CustomPivot )
+                m_CustomPivot = Transform.Apply( *m_CustomPivot );
+
+            FinishCommit( *ResultValue, false );
+        }
+
+        return ResultValue;
+    }
+
+    bool BrushEditing::StageSelectionTransform( CBrushEdit &Edit, const BrushTransform_t &Transform, bool bLockProjection,
+                                                bool bAdjustTextureScale, std::optional<HandleMode> PointHandle ) const
+    {
         std::map<ObjectID_t, BrushTransform_t> BrushTransforms;
 
         for ( auto ID : m_Selection )
@@ -679,12 +707,12 @@ namespace pble
             const auto *pBrush = m_Document.FindBrush( ID );
 
             if ( !pBrush )
-                return {};
+                return false;
 
-            auto ResultValue = pBrush->Transformed( Transform, bLockProjection, bResizing && m_bScaleTextureLock );
+            auto ResultValue = pBrush->Transformed( Transform, bLockProjection, bAdjustTextureScale );
 
             if ( !ResultValue )
-                return {};
+                return false;
 
             Edit.Replace( ID, std::move( *ResultValue ) );
 
@@ -700,32 +728,19 @@ namespace pble
             const auto Origin = pEntity ? EntityOrigin( *pEntity ) : std::nullopt;
 
             if ( !Origin || !pEntity->IsPoint() )
-                return {};
+                return false;
 
             auto &Changed = Entities.emplace( ID, *pEntity ).first->second;
             const auto vecDestination = Transform.Apply( *Origin );
 
             if ( vecDestination != *Origin && !SetEntityOrigin( Changed, vecDestination ) )
-                return {};
+                return false;
 
-            if ( PointHandle )
-                TransformPointHandle( Changed, Transform, *PointHandle );
+            if ( PointHandle && !TransformPointHandle( Changed, Transform, *PointHandle ) )
+                return false;
         }
 
-        if ( !StageEntityTransforms( m_Document, Edit, BrushTransforms, std::move( Entities ) ) )
-            return {};
-
-        auto ResultValue = m_Document.Commit( Edit );
-
-        if ( ResultValue )
-        {
-            if ( m_CustomPivot )
-                m_CustomPivot = Transform.Apply( *m_CustomPivot );
-
-            FinishCommit( *ResultValue, false );
-        }
-
-        return ResultValue;
+        return StageEntityTransforms( m_Document, Edit, BrushTransforms, std::move( Entities ) );
     }
 
     void BrushEditing::Reconcile( const EditResult &ResultValue )
@@ -1112,8 +1127,8 @@ namespace pble
             if ( m_Gesture->pView != &View )
                 return {};
 
-            if ( m_Gesture->Gizmo != GizmoHandle::None && m_Gesture->ActionValue == Action::Rotate )
-                return Qt::CrossCursor;
+            if ( m_Gesture->Gizmo != GizmoHandle::None && m_Gesture->ActionValue != Action::Move )
+                return m_Gesture->Gizmo == GizmoHandle::Uniform ? Qt::SizeVerCursor : Qt::CrossCursor;
 
             if ( m_Gesture->ActionValue == Action::Rotate || m_Gesture->ActionValue == Action::Shear )
                 return HandleCursor( m_Gesture->PreviousOverlay.Handles, m_Gesture->Handle );
@@ -1478,6 +1493,31 @@ namespace pble
         return m_Gesture ? m_Gesture->Gizmo : GizmoHandle::None;
     }
 
+    std::array<bool, 4> BrushEditing::ScaleHandles( Vec3 vecPivot ) const
+    {
+        if ( !m_Selection.empty() )
+            return { true, true, true, true };
+
+        // Peter: Axis handles can move point origins but cannot stretch a scalar model or sprite.
+        std::array<bool, 4> Handles{};
+
+        for ( auto ID : m_PointSelection )
+        {
+            const auto *pEntity = m_Document.FindEntity( ID );
+            const auto Origin = pEntity ? EntityOrigin( *pEntity ) : std::nullopt;
+
+            if ( !Origin )
+                continue;
+
+            Handles[0] |= Origin->dblX != vecPivot.dblX;
+            Handles[1] |= Origin->dblY != vecPivot.dblY;
+            Handles[2] |= Origin->dblZ != vecPivot.dblZ;
+            Handles[3] |= *Origin != vecPivot || CanScalePoint( *pEntity );
+        }
+
+        return Handles;
+    }
+
     bool BrushEditing::BeginGizmo( const ViewState_t &View, QSize Size, QPointF Pixel )
     {
         if ( m_Tool != ViewTool::Selection || PointerDown() || m_bPickingWorkplane || !View.Overlay.GizmoPivot )
@@ -1504,8 +1544,33 @@ namespace pble
         Gesture.vecAllowed = Handle->vecAllowed;
         Gesture.vecDragPivot = *View.Overlay.GizmoPivot;
 
-        if ( Gesture.ActionValue == Action::Rotate )
+        if ( m_GizmoMode == GizmoMode::Scale )
+        {
+            const auto Bounds = SelectionBounds();
+
+            if ( !Bounds )
+                return false;
+
+            Gesture.ActionValue = Action::Resize;
+            Gesture.Bounds = *Bounds;
+
+            for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+            {
+                if ( Gesture.vecAllowed.*pAxis == 0 )
+                    continue;
+
+                const double dblPivot = Gesture.vecDragPivot.*pAxis;
+                Gesture.dblReferenceSpan = std::max( { Gesture.dblReferenceSpan, std::abs( dblPivot - Gesture.Bounds.vecMins.*pAxis ),
+                                                       std::abs( Gesture.Bounds.vecMaxs.*pAxis - dblPivot ) } );
+            }
+
+            if ( !std::isfinite( Gesture.dblReferenceSpan ) || Gesture.dblReferenceSpan <= 1e-7 )
+                return false;
+        }
+        else if ( Gesture.ActionValue == Action::Rotate )
+        {
             Gesture.PreviousRadius = *Hit - Gesture.vecDragPivot;
+        }
 
         Gesture.PressPixel = Pixel;
         Gesture.vecPressWorld = *Hit;
@@ -1517,6 +1582,63 @@ namespace pble
         emit changed( false );
 
         return true;
+    }
+
+    void BrushEditing::UpdateGizmoScale( const ViewState_t &View, QPointF Pixel, Vec3 vecHit, Qt::KeyboardModifiers Modifiers )
+    {
+        auto &Gesture = *m_Gesture;
+        constexpr double PIXELS_PER_DOUBLING = 90;
+        constexpr double MAX_FACTOR = 1024;
+
+        const double dblSpan = Gesture.dblReferenceSpan;
+        double dblChange = Dot( vecHit - Gesture.vecPressWorld, Gesture.vecAllowed );
+
+        if ( Gesture.Gizmo == GizmoHandle::Uniform )
+        {
+            const double dblSteps = ( Gesture.PressPixel.y() - Pixel.y() ) / PIXELS_PER_DOUBLING;
+
+            if ( !std::isfinite( dblSteps ) || dblSteps > std::log2( MAX_FACTOR ) )
+                return;
+
+            dblChange = dblSpan * ( std::exp2( dblSteps ) - 1 );
+        }
+
+        if ( View.bSnapEnabled )
+            dblChange = Aligned( dblChange, View, Modifiers );
+
+        const double dblFactor = 1 + dblChange / dblSpan;
+
+        if ( !std::isfinite( dblFactor ) || dblFactor <= 1e-7 || dblFactor > MAX_FACTOR )
+            return;
+
+        const auto vecFactors = Vec3{ 1, 1, 1 } + Gesture.vecAllowed * ( dblFactor - 1 );
+        const auto Scale = BrushTransform_t::Scaling( vecFactors, Gesture.vecDragPivot );
+
+        if ( m_Overlay.Transform == Scale )
+            return;
+
+        // Peter: Replace the pending edit only after the whole selection accepts the new scale.
+        if ( Scale == BrushTransform_t{} )
+        {
+            Gesture.ScaleEdit.reset();
+        }
+        else
+        {
+            auto Edit = m_Document.BeginEdit();
+            const auto PointHandle = Gesture.Gizmo == GizmoHandle::Uniform ? std::optional{ HandleMode::Resize } : std::nullopt;
+
+            if ( !StageSelectionTransform( Edit, Scale, m_bScaleTextureLock, m_bScaleTextureLock, PointHandle ) )
+                return;
+
+            Gesture.ScaleEdit = std::move( Edit );
+        }
+
+        m_Overlay.bScaleTextureLock = m_bScaleTextureLock;
+        m_Overlay.Transform = Scale;
+        m_Overlay.Bounds = ObjectBounds( true, &Scale );
+        m_Overlay.bDragging = true;
+
+        emit changed();
     }
 
     void BrushEditing::UpdateRingRotation( Vec3 vecRadius, bool bSnap )
@@ -1867,11 +1989,18 @@ namespace pble
 
             if ( Gesture.Gizmo != GizmoHandle::None )
             {
-                const auto Hit = View.GizmoHit( Pixel, Size, Gesture.DragPlane );
+                const auto Hit = Gesture.Gizmo == GizmoHandle::Uniform ? std::optional{ Gesture.vecPressWorld } : View.GizmoHit( Pixel, Size, Gesture.DragPlane );
 
                 if ( !Hit || Gesture.pView != &View || Gesture.Version != m_Document.Version() )
                 {
                     Cancel();
+
+                    return;
+                }
+
+                if ( Gesture.ActionValue == Action::Resize )
+                {
+                    UpdateGizmoScale( View, Pixel, *Hit, Modifiers );
 
                     return;
                 }
@@ -2121,7 +2250,8 @@ namespace pble
         if ( ActiveGizmo() != GizmoHandle::None )
         {
             // Peter: Commit the displayed transform even if the modifiers changed after the last mouse move.
-            if ( m_Gesture->pView != &View || m_Gesture->Version != m_Document.Version() || !View.GizmoHit( Pixel, Size, m_Gesture->DragPlane ) )
+            if ( m_Gesture->pView != &View || m_Gesture->Version != m_Document.Version() ||
+                 ( m_Gesture->ActionValue != Action::Resize && !View.GizmoHit( Pixel, Size, m_Gesture->DragPlane ) ) )
             {
                 Cancel();
 
@@ -2161,6 +2291,24 @@ namespace pble
 
                 return;
             }
+        }
+
+        if ( Gesture.Gizmo != GizmoHandle::None && Gesture.ActionValue == Action::Resize )
+        {
+            const auto Result = Gesture.ScaleEdit ? m_Document.Commit( *Gesture.ScaleEdit ) : std::nullopt;
+
+            if ( Result )
+            {
+                FinishCommit( *Result, false );
+
+                return;
+            }
+
+            m_Overlay = Gesture.PreviousOverlay;
+
+            emit changed();
+
+            return;
         }
 
         if ( Gesture.bMoved && Gesture.Target == OverlayKind::Selection && m_Overlay.Transform )

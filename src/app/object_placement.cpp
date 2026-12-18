@@ -134,15 +134,21 @@ namespace pble
         }
     }
 
-    void BrushEditing::TransformPointHandle( MapEntity_t &Entity, const BrushTransform_t &Transform, HandleMode Handle ) const
+    bool BrushEditing::CanScalePoint( const MapEntity_t &Entity ) const
     {
         const auto strType = FoldedEntityName( Entity.strClassName );
 
+        return strType == "env_sprite" || strType == "env_glow" || ( m_fnPointScalable && m_fnPointScalable( Entity ) );
+    }
+
+    bool BrushEditing::TransformPointHandle( MapEntity_t &Entity, const BrushTransform_t &Transform, HandleMode Handle ) const
+    {
         if ( Handle == HandleMode::Resize )
         {
-            if ( EntityProperty( Entity, "scale" ).empty() && strType != "env_sprite" && strType != "env_glow" &&
-                 !( m_fnPointScalable && m_fnPointScalable( Entity ) ) )
-                return;
+            const bool bUniform = ActiveGizmo() == GizmoHandle::Uniform;
+
+            if ( !CanScalePoint( Entity ) && ( bUniform || EntityProperty( Entity, "scale" ).empty() ) )
+                return true;
 
             const std::array Factors{ std::abs( Transform.vecXAxis.dblX ), std::abs( Transform.vecYAxis.dblY ), std::abs( Transform.vecZAxis.dblZ ) };
             const double dblFactor = *std::ranges::max_element( Factors, {}, []( double dblValue )
@@ -153,6 +159,10 @@ namespace pble
             const double dblOriginal = EntityNumber( Entity, "scale", 1 );
             const double dblScale = ( dblOriginal > 0 ? dblOriginal : 1 ) * dblFactor;
 
+            // Peter: Keep a uniform drag within the scale range shown by the sprite and studio previews.
+            if ( bUniform && ( !std::isfinite( dblScale ) || dblScale < MIN_POINT_SCALE || dblScale > MAX_POINT_SCALE ) )
+                return false;
+
             if ( dblFactor != 1 && dblScale > TOLERANCE )
                 AssignEntityProperty( Entity, "scale", QString::number( dblScale, 'g', 14 ).toStdString() );
         }
@@ -160,6 +170,8 @@ namespace pble
         {
             RotatePointHandle( Entity, Transform );
         }
+
+        return true;
     }
 
     bool BrushEditing::DropSelection( const ViewState_t &View, bool bAlign )

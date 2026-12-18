@@ -845,8 +845,17 @@ namespace pble
             return Handles;
         }
 
+        const bool bScaling = Overlay.GizmoModeValue == GizmoMode::Scale;
+        const auto fnSquare = []( QPointF At )
+        {
+            return QPolygonF{ At + QPointF( -7, -7 ), At + QPointF( 7, -7 ), At + QPointF( 7, 7 ), At + QPointF( -7, 7 ) };
+        };
+
+        if ( bScaling && Overlay.ScaleHandles[3] )
+            Handles.push_back( { GizmoHandle::Uniform, { vecSight, Dot( vecPivot, vecSight ) }, { 1, 1, 1 }, {}, fnSquare( {} ) } );
+
         // Peter: The square is on the world plane. Keep its actual projected corners for picking.
-        for ( int i = 0; i < 3; ++i )
+        for ( int i = 0; !bScaling && i < 3; ++i )
         {
             const auto vecNormal = Axes[i];
 
@@ -882,6 +891,9 @@ namespace pble
 
         for ( int i = 0; i < 3; ++i )
         {
+            if ( bScaling && !Overlay.ScaleHandles[i] )
+                continue;
+
             const auto vecAxis = Axes[i];
             auto vecNormal = vecSight - vecAxis * Dot( vecSight, vecAxis );
             const double dblLength = std::sqrt( Dot( vecNormal, vecNormal ) );
@@ -908,8 +920,15 @@ namespace pble
             const auto Along = Direction / dblPixels;
             const QPointF Across( -Along.y(), Along.x() );
             const auto Tip = Along * std::clamp( 100.0 * dblPixels, 48.0, 100.0 );
-            const auto Base = Tip - Along * 16;
             const Plane_t Plane{ vecNormal, Dot( vecPivot, vecNormal ) };
+
+            if ( bScaling )
+            {
+                Handles.push_back( { AxisHandles[i], Plane, vecAxis, QLineF( Along * 15, Tip ), fnSquare( Tip ) } );
+                continue;
+            }
+
+            const auto Base = Tip - Along * 16;
             Handles.push_back( { AxisHandles[i], Plane, vecAxis, QLineF( Along * 15, Base ), { Base + Across * 6, Tip, Base - Across * 6 } } );
         }
 

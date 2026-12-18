@@ -351,6 +351,7 @@ namespace pble
         QAction *m_pWorkplaneGrid{};
         QAction *m_pGizmoMove{};
         QAction *m_pGizmoRotate{};
+        QAction *m_pGizmoScale{};
         QAction *m_pAutosize{};
         QAction *m_pMaximize{};
         QAction *m_pLoadLayout{};

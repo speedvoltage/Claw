@@ -97,7 +97,8 @@ namespace pble
     enum class GizmoMode
     {
         Move,
-        Rotate
+        Rotate,
+        Scale
     };
 
     enum class GizmoHandle
@@ -108,7 +109,8 @@ namespace pble
         Z,
         XY,
         XZ,
-        YZ
+        YZ,
+        Uniform
     };
 
     struct GizmoHandle_t
@@ -133,6 +135,8 @@ namespace pble
         GizmoMode GizmoModeValue = GizmoMode::Move;
         std::optional<Vec3> GizmoPivot;
         GizmoHandle Highlight = GizmoHandle::None;
+        std::array<bool, 4> ScaleHandles{};
+        bool bScaleTextureLock = false;
     };
 
     struct GeometryLine_t

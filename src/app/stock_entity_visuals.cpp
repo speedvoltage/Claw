@@ -128,7 +128,7 @@ namespace pble
         {
             const auto dblValue = NumericProperty( Entity, "scale", 1 );
 
-            return dblValue > 0 ? std::clamp( dblValue, 0.01, 1024.0 ) : 1;
+            return dblValue > 0 ? std::clamp( dblValue, MIN_POINT_SCALE, MAX_POINT_SCALE ) : 1;
         }
 
         struct StockIcon_t

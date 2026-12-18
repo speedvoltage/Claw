@@ -685,7 +685,8 @@ namespace pble
                      {
                          SyncOrdinarySelection( *pOwner );
 
-                         if ( pOwner->pPointDisplay && pOwner->pPointDisplay->RotationPreview != pOwner->Editing.PointRotationPreview() )
+                         if ( pOwner->pPointDisplay && ( pOwner->pPointDisplay->RotationPreview != pOwner->Editing.PointRotationPreview() ||
+                                                         pOwner->pPointDisplay->ScalePreview != pOwner->Editing.PointScalePreview() ) )
                              UpdatePointEntities( *pOwner );
 
                          if ( const auto *pCurrent = CurrentMapWindow(); pCurrent && pCurrent->Map().get() == pOwner )
@@ -1551,6 +1552,7 @@ namespace pble
 
         m_pGizmoMove = fnGizmoAction( tr( "Move" ), GizmoMode::Move );
         m_pGizmoRotate = fnGizmoAction( tr( "Rotate" ), GizmoMode::Rotate );
+        m_pGizmoScale = fnGizmoAction( tr( "Scale" ), GizmoMode::Scale );
         m_pGizmoMove->setChecked( true );
 
         auto pViewOptions = new QMenu( tr( "More View Options" ), pView );
@@ -2836,6 +2838,7 @@ namespace pble
         m_pWorkplaneGrid->setChecked( bPerspective && State.bWorkplaneGridVisible );
         m_pGizmoMove->setChecked( M.Editing.GetGizmoMode() == GizmoMode::Move );
         m_pGizmoRotate->setChecked( M.Editing.GetGizmoMode() == GizmoMode::Rotate );
+        m_pGizmoScale->setChecked( M.Editing.GetGizmoMode() == GizmoMode::Scale );
         m_pCoordinates->setText( pW->Views()->CoordinateText() );
         m_pZoom->setText( pW->Views()->ZoomText() );
         m_pGridStatus->setText( tr( "Grid %1   Snap %2" ).arg( State.nGridSize ).arg( State.bSnapEnabled ? tr( "On" ) : tr( "Off (1 unit)" ) ) );
