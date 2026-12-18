@@ -1108,7 +1108,9 @@ namespace pble
         double dblBest = SNAP_RADIUS * SNAP_RADIUS;
         std::optional<Vec3> Target;
 
-        const auto fnConsider = [&]( Vec3 vecPoint )
+        double dblBestCrossing = std::numeric_limits<double>::infinity();
+        const bool bGridEdge = bEdges && View.bSnapEnabled && m_Tool == ViewTool::Block;
+        const auto fnConsider = [&]( Vec3 vecPoint, double dblEdgeDistance = -1 )
         {
             const auto Screen = View.HandleScreenPosition( vecPoint, Size );
 
@@ -1116,7 +1118,8 @@ namespace pble
                 return;
 
             const auto Offset = *Screen - Pixel;
-            const double dblDistance = QPointF::dotProduct( Offset, Offset );
+            const double dblCrossing = QPointF::dotProduct( Offset, Offset );
+            const double dblDistance = dblEdgeDistance >= 0 ? dblEdgeDistance : dblCrossing;
 
             if ( !std::isfinite( dblDistance ) || dblDistance > dblBest )
                 return;
@@ -1127,7 +1130,8 @@ namespace pble
                 if ( !Target && !bPlaneSnap )
                     return;
 
-                if ( Target && ( !bCamera || Dot( vecPoint - *Target, vecForward ) >= 0 ) )
+                if ( Target && ( dblCrossing > dblBestCrossing || ( dblCrossing == dblBestCrossing &&
+                                                                    ( !bCamera || Dot( vecPoint - *Target, vecForward ) >= 0 ) ) ) )
                     return;
             }
 
@@ -1140,6 +1144,7 @@ namespace pble
             }
 
             dblBest = dblDistance;
+            dblBestCrossing = dblCrossing;
             Target = vecPoint;
         };
 
@@ -1197,12 +1202,73 @@ namespace pble
 
                     if ( std::abs( dblA ) <= PLANE_TOLERANCE && std::abs( dblB ) <= PLANE_TOLERANCE )
                     {
-                        if ( const auto Point = View.NearestEdgePoint( vecA, vecB, Pixel, Size ) )
+                        const auto Point = View.NearestEdgePoint( vecA, vecB, Pixel, Size );
+
+                        if ( !Point )
+                            continue;
+
+                        if ( !bGridEdge )
+                        {
                             fnConsider( *Point );
+
+                            continue;
+                        }
+
+                        const auto Screen = View.HandleScreenPosition( *Point, Size );
+
+                        if ( !Screen )
+                            continue;
+
+                        const auto Offset = *Screen - Pixel;
+                        const double dblDistance = QPointF::dotProduct( Offset, Offset );
+
+                        if ( dblDistance > dblBest )
+                            continue;
+
+                        // Peter: Measure proximity to the finite edge, then compare the crossings bracketing that point.
+                        const auto vecSpan = vecB - vecA;
+
+                        for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+                        {
+                            if ( std::abs( vecSpan.*pAxis ) <= PLANE_TOLERANCE )
+                                continue;
+
+                            const double dblIndex = ( *Point ).*pAxis / View.nGridSize;
+
+                            for ( double dblLine : { std::floor( dblIndex ), std::ceil( dblIndex ) } )
+                            {
+                                const double dblT = ( dblLine * View.nGridSize - vecA.*pAxis ) / ( vecSpan.*pAxis );
+
+                                if ( dblT >= -1e-10 && dblT <= 1 + 1e-10 )
+                                    fnConsider( vecA + vecSpan * std::clamp( dblT, 0.0, 1.0 ), dblDistance );
+                            }
+                        }
                     }
                     else if ( ( dblA <= 0 && dblB >= 0 ) || ( dblA >= 0 && dblB <= 0 ) )
                     {
-                        fnConsider( vecA + ( vecB - vecA ) * ( dblA / ( dblA - dblB ) ) );
+                        // Peter: A touching endpoint must not turn a short off-grid edge into a grid crossing.
+                        if ( bGridEdge && ( std::abs( dblA ) <= PLANE_TOLERANCE || std::abs( dblB ) <= PLANE_TOLERANCE ) )
+                            continue;
+
+                        const auto vecCrossing = vecA + ( vecB - vecA ) * ( dblA / ( dblA - dblB ) );
+
+                        if ( !bGridEdge )
+                        {
+                            fnConsider( vecCrossing );
+
+                            continue;
+                        }
+
+                        for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+                        {
+                            if ( std::abs( vecA.*pAxis - vecB.*pAxis ) > PLANE_TOLERANCE &&
+                                 std::abs( View.SnapCoordinate( vecCrossing.*pAxis ) - vecCrossing.*pAxis ) <= PLANE_TOLERANCE )
+                            {
+                                fnConsider( vecCrossing );
+
+                                break;
+                            }
+                        }
                     }
                 }
             }
