@@ -823,14 +823,17 @@ namespace pble
 
         auto Next = GizmoHandle::None;
 
-        if ( bCanHover )
+        const auto Grip = bCanHover ? Pane.State.EditHandleAt( *Pixel, Pane.pViewport->size() ) : std::nullopt;
+
+        if ( bCanHover && !Grip )
         {
             if ( const auto Handle = Pane.State.GizmoHandleAt( m_Document, *Pixel, Pane.pViewport->size() ) )
                 Next = Handle->Kind;
         }
 
-        if ( Overlay.Highlight != Next )
+        if ( Overlay.Highlight != Next || Overlay.Grip != Grip )
         {
+            Overlay.Grip = Grip;
             Overlay.Highlight = Next;
             Pane.pViewport->RequestFrame();
         }
@@ -2377,6 +2380,40 @@ namespace pble
         }
 
         const auto Modifiers = pEvent->modifiers();
+        const auto &Camera = m_Panes[iIndex].State;
+
+        if ( Modifiers == Qt::NoModifier && m_Tool == ViewTool::Selection && Camera.ProjectionValue == Projection::Camera &&
+             Camera.Preferences.bWorldBuilding && m_Panes[iIndex].pViewport->hasFocus() && !m_bMouseLook && !m_bSpace &&
+             !m_bEntityPicking && !m_Editing.PickingWorkplane() && !m_Editing.PointerDown() && m_iMovementPane < 0 && m_iPaintPane < 0 &&
+             !QApplication::activeModalWidget() && !QApplication::activePopupWidget() && iKey == Qt::Key_X && Camera.Preferences.bShowGizmo )
+        {
+            pEvent->accept();
+
+            if ( Type == QEvent::KeyPress && !pEvent->isAutoRepeat() )
+            {
+                const auto Mode = m_Editing.GetGizmoMode();
+                m_Editing.SetGizmoMode( Mode == GizmoMode::Move ? GizmoMode::Rotate : Mode == GizmoMode::Rotate ? GizmoMode::Scale
+                                                                                                                : GizmoMode::Move );
+            }
+
+            return true;
+        }
+
+        if ( ( iKey == Qt::Key_PageUp || iKey == Qt::Key_PageDown ) && Modifiers == Qt::NoModifier &&
+             Camera.ShowBounds() && !m_Editing.PointerDown() && Camera.Overlay.Grip && m_Panes[iIndex].Cursor )
+        {
+            pEvent->accept();
+
+            if ( Type == QEvent::KeyPress )
+            {
+                auto &Pane = m_Panes[iIndex];
+                Pane.State.Overlay.Grip = Camera.EditHandleAt( *Pane.Cursor, Pane.pViewport->size(), iKey == Qt::Key_PageUp ? 1 : -1 );
+                Pane.pViewport->RequestFrame();
+            }
+
+            return true;
+        }
+
         const bool bTerrainAxisKey = ( Modifiers == Qt::NoModifier && ( iKey == Qt::Key_X || iKey == Qt::Key_Y ) ) ||
                                      ( Modifiers == Qt::AltModifier && iKey == Qt::Key_Z );
 

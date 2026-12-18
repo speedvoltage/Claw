@@ -1751,7 +1751,16 @@ namespace pble
             Gesture.ActionValue = m_GizmoMode == GizmoMode::Rotate ? Action::Rotate : Action::Move;
         }
 
-        const auto Hit = View.GizmoHit( Pixel, Size, Gesture.DragPlane );
+        auto Hit = View.GizmoHit( Pixel, Size, Gesture.DragPlane );
+
+        if ( !Hit && Grip && Gesture.ActionValue != Action::Rotate )
+        {
+            // Peter: An end-on grip still has a useful screen drag when its editing plane is edge-on.
+            const auto Forward = View.CameraForward();
+            const Vec3 vecNormal{ Forward.x(), Forward.y(), Forward.z() };
+            Gesture.DragPlane = { vecNormal, Dot( vecNormal, Grip->vecPosition ) };
+            Hit = View.GizmoHit( Pixel, Size, Gesture.DragPlane );
+        }
 
         if ( !Hit )
             return false;
@@ -2433,7 +2442,25 @@ namespace pble
             vecStart = Gesture.Handle.vecPosition;
             vecEnd = vecStart + ( *Hit - Gesture.vecPressWorld );
 
-            if ( const auto Snap = CameraPlaneSnap( View, Size, Pixel, Modifiers, Gesture.DragPlane ) )
+            if ( Gesture.DragPlane != Gesture.Handle.Face->Plane )
+            {
+                // Peter: Follow the visible axis. Perpendicular motion controls the foreshortened one.
+                const auto Right = View.RightAxis();
+                const auto Up = View.UpAxis();
+                const Vec3 vecRight{ Right.x(), Right.y(), Right.z() };
+                const Vec3 vecUp{ Up.x(), Up.y(), Up.z() };
+                auto pVisible = Frame.pRight;
+                auto pHidden = Frame.pUp;
+                const auto vecNormal = Gesture.DragPlane.vecNormal;
+
+                if ( std::abs( vecNormal.*pVisible ) > std::abs( vecNormal.*pHidden ) )
+                    std::swap( pVisible, pHidden );
+
+                const auto vecMotion = *Hit - Gesture.vecPressWorld;
+                const auto vecAcross = vecRight * ( -( vecUp.*pVisible ) ) + vecUp * ( vecRight.*pVisible );
+                vecEnd.*pHidden = vecStart.*pHidden + Dot( vecMotion, vecAcross );
+            }
+            else if ( const auto Snap = CameraPlaneSnap( View, Size, Pixel, Modifiers, Gesture.DragPlane ) )
             {
                 Target = Snap->vecPosition;
                 vecEnd = *Target;

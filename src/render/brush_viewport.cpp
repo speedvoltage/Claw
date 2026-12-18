@@ -892,6 +892,27 @@ namespace pble
                 }
             }
 
+            if ( State.ShowBounds() && !Edit.bDragging )
+            {
+                const auto &[vecLo, vecHi] = *Edit.Bounds;
+
+                for ( int i = 0; i < 8; ++i )
+                {
+                    const Vec3 vecAt{ i & 1 ? vecHi.dblX : vecLo.dblX, i & 2 ? vecHi.dblY : vecLo.dblY, i & 4 ? vecHi.dblZ : vecLo.dblZ };
+
+                    for ( const auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+                    {
+                        if ( vecAt.*pAxis != vecLo.*pAxis )
+                            continue;
+
+                        auto vecTo = vecAt;
+                        vecTo.*pAxis = vecHi.*pAxis;
+                        Lines.push_back( Vertex( vecAt, {}, { 0.18, 0.78, 0.95 } ) );
+                        Lines.push_back( Vertex( vecTo, {}, { 0.18, 0.78, 0.95 } ) );
+                    }
+                }
+            }
+
             if ( BoundsFace )
             {
                 const auto fnCorner = [&]( int iX, int iY )
@@ -910,6 +931,9 @@ namespace pble
 
             for ( const auto &Handle : State.EditHandles( Size ) )
             {
+                if ( bCamera && Edit.Grip && QLineF( Edit.Grip->Center, Handle.Center ).length() < 3 )
+                    continue;
+
                 auto vecAt = Handle.vecPosition;
 
                 if ( !bCamera )
@@ -3370,8 +3394,15 @@ namespace pble
             if ( !bFilled && pMask )
                 FaceMaskEdges( m_Document, m_State, *pMask, EditLines );
 
-            if ( bCamera && m_State.Overlay.GizmoPivot )
+            if ( bCamera && ( m_State.Overlay.GizmoPivot || m_State.Overlay.CameraBox ) )
                 SelectionGizmo( m_Document, m_State, size(), Res.pDevice->isYUpInNDC(), HandleVertices );
+
+            if ( bCamera && m_State.Overlay.Grip )
+            {
+                const auto &Edit = m_State.Overlay;
+                const auto vecAt = Edit.Grip->vecPosition;
+                OutlinedGrip( Edit.Transform ? Edit.Transform->Apply( vecAt ) : vecAt, { 1, 0.93, 0 }, devicePixelRatioF(), HandleVertices );
+            }
 
             if ( HandleVertices != Res.LastHandles )
             {
