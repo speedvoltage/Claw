@@ -464,6 +464,8 @@ namespace pble
             Vec3 vecFirst;
             Vec3 vecSecond;
             std::optional<Vec3> Third{};
+            std::optional<DocumentVersion_t> CameraVersion;
+            BrushTransform_t Frame;
         };
         enum class ClipHandle
         {
@@ -478,6 +480,9 @@ namespace pble
             Vec3 vecPressWorld;
             ClipDraft_t Initial;
             bool bMoveAll{};
+            const ViewState_t *pCamera{};
+            QPointF Press;
+            bool bAdjustDepth{};
         };
         enum class VertexMode
         {
@@ -529,6 +534,10 @@ namespace pble
         bool GeometryPress( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         std::optional<Bounds_t> BlockReferenceGridBounds( const ViewState_t &View ) const;
         bool PickVertexBrush( const ViewState_t &View, QSize Size, QPointF Pixel, bool bAdditive );
+        bool PressCameraClip( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        void MoveCameraClip( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        std::optional<Vec3> ClipPoint( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
+                                       const BrushTransform_t &Frame ) const;
         bool PressVertexHandle( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
 
         static constexpr double SNAP_RADIUS = 7;

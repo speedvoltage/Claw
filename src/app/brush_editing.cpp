@@ -842,7 +842,7 @@ namespace pble
         if ( bEnabled )
             return;
 
-        if ( DrawingCameraBox() || DrawingCameraBlock() || ActiveGizmo() != GizmoHandle::None || ( m_bCameraPolygon && !m_PolygonNodes.empty() ) )
+        if ( ( m_ClipDraft && m_ClipDraft->CameraVersion ) || DrawingCameraBox() || DrawingCameraBlock() || ActiveGizmo() != GizmoHandle::None || ( m_bCameraPolygon && !m_PolygonNodes.empty() ) )
             Cancel();
 
         SetBlockHover( {} );

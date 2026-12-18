@@ -2908,7 +2908,8 @@ namespace pble
 
             const bool bDirectionalShade = !bLit && m_State.DisplayModeValue != DisplayMode::Textured;
             const bool bObjectSelection = m_State.Tool != ViewTool::Face && m_State.Tool != ViewTool::Vertex;
-            const bool bCameraClip = false;
+            const bool bCameraClip = bCamera && m_State.Tool == ViewTool::Clip && Prefs.bWorldBuilding &&
+                                     m_State.pGeometryOverlay && m_State.pGeometryOverlay->bClipping;
             const bool bFillSelection = bFilled && bObjectSelection && !bCameraClip;
             const bool bShowGrid = !bCamera && m_State.bGridVisible;
             const bool bSurfaceGrid = bCamera && m_State.bCameraGridVisible;
@@ -3201,7 +3202,7 @@ namespace pble
 
                         Draw_t Draw{ &Mesh.Triangles, pMaterial->Bindings[iFilter].get(), Face.iFirst, Face.nCount };
 
-                        if ( bSelected && Prefs.bSelectionOutline && bObjectSelection )
+                        if ( bSelected && Prefs.bSelectionOutline && bObjectSelection && !bCameraClip )
                             SelectedSurfaces.push_back( Draw );
 
                         auto Blend = Prefs.bBrushEntityOpacity ? Style.Blend() : SpriteBlend::Opaque;
