@@ -1093,9 +1093,8 @@ namespace pble
         SelectMembers( View, Hits, true );
     }
 
-    void BrushEditing::SelectCameraBox( const ViewState_t &View, QSize Size, QRectF Box, bool bToggle )
+    void BrushEditing::SelectCameraBox( const ViewState_t &View, QSize Size, QRectF Box, bool bToggle, bool bContained )
     {
-        const bool bContained = Box.width() >= 0;
         const bool bThrough = View.Preferences.bSelectThrough;
         const QRectF Area = Box.normalized().intersected( QRectF( QPointF{}, Size ) );
         const auto Forward = View.CameraForward();
@@ -2583,7 +2582,8 @@ namespace pble
             }
 
             Gesture.bMoved = true;
-            m_Overlay.CameraBox = QRectF( Gesture.PressPixel, Pixel );
+            m_Overlay.CameraBox = QRectF( Gesture.PressPixel, Pixel ).normalized();
+            m_Overlay.bEnclose = Modifiers.testFlag( Qt::ShiftModifier );
             emit changed( false );
 
             return;
@@ -3048,7 +3048,7 @@ namespace pble
             const bool bToggle = Gesture.Modifiers.testFlag( Qt::ControlModifier );
 
             if ( Gesture.bMoved )
-                SelectCameraBox( View, Size, QRectF( Gesture.PressPixel, Pixel ), bToggle );
+                SelectCameraBox( View, Size, QRectF( Gesture.PressPixel, Pixel ), bToggle, Modifiers.testFlag( Qt::ShiftModifier ) );
             else if ( m_Tool == ViewTool::Vertex )
                 PickVertexBrush( View, Size, Pixel, bToggle );
             else if ( !bToggle )

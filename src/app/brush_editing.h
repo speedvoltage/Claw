@@ -575,7 +575,7 @@ namespace pble
         std::optional<Bounds_t> ObjectBounds( bool bVisibleOnly, const BrushTransform_t *pTransform = nullptr ) const;
         void ClearHitCycle();
         void ChooseHit( ObjectID_t ID );
-        void SelectCameraBox( const ViewState_t &View, QSize Size, QRectF Box, bool bToggle );
+        void SelectCameraBox( const ViewState_t &View, QSize Size, QRectF Box, bool bToggle, bool bContained );
         void SelectMembers( const ViewState_t &View, const std::set<MapMemberID> &Hits, bool bAdditive );
         std::set<ObjectID_t> VisibleGroup( ObjectID_t ID, const std::set<ObjectID_t> &Hidden ) const;
         void FinishCommit( const EditResult &ResultValue, bool bSelectAdded );

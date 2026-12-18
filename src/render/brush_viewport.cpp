@@ -674,7 +674,7 @@ namespace pble
             {
                 const auto Box = *State.Overlay.CameraBox;
                 const auto Area = Box.normalized().translated( -Size.width() * 0.5, -Size.height() * 0.5 );
-                const Vec3 vecTint = Box.width() >= 0 ? Vec3{ 0.2, 0.75, 1 } : Vec3{ 0.3, 1, 0.52 };
+                const Vec3 vecTint = State.Overlay.bEnclose ? Vec3{ 0.2, 0.75, 1 } : Vec3{ 0.3, 1, 0.52 };
                 fnTriangle( Area.topLeft(), Area.topRight(), Area.bottomRight(), vecTint, 0.12f );
                 fnTriangle( Area.topLeft(), Area.bottomRight(), Area.bottomLeft(), vecTint, 0.12f );
 

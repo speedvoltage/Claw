@@ -163,6 +163,7 @@ namespace pble
         bool bDragging = false;
         bool bDuplicate = false;
         std::optional<QRectF> CameraBox;
+        bool bEnclose = false;
         std::optional<BoundsFace_t> DragFace;
         std::optional<Bounds_t> GridBounds;
         std::optional<BrushTransform_t> DraftFrame;
