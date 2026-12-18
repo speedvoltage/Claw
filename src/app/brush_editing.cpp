@@ -2171,12 +2171,7 @@ namespace pble
             auto Edit = m_Document.BeginEdit();
 
             if ( !StageSelectionTransform( Edit, Transform, bLock, bScaling && bLock, PointHandle ) )
-            {
-                if ( Gesture.Gizmo == GizmoHandle::Bounds )
-                    Cancel();
-
                 return;
-            }
 
             Gesture.PendingEdit = std::move( Edit );
         }
@@ -2935,17 +2930,14 @@ namespace pble
                         dblTarget += std::copysign( std::min( dblStep, std::abs( dblSpan ) ), dblSpan );
                     }
 
-                    if ( bEditSide && !Target && std::abs( vecDelta.*pAxis ) < 1e-6 )
+                    // Peter: Keep an off-grid starting face reachable even on brushes thinner than one grid step.
+                    if ( bEditSide && !Target && std::abs( vecDelta.*pAxis ) <= std::abs( dblTarget - vecEnd.*pAxis ) + 1e-6 )
                         dblTarget = dblEdge;
 
                     const double dblFactor = ( dblTarget - vecPivot.*pAxis ) / dblSpan;
 
                     if ( bEditSide && ( !std::isfinite( dblFactor ) || dblFactor <= 1e-7 ) )
-                    {
-                        Cancel();
-
                         return;
-                    }
 
                     Basis( Transform, pAxis ).*pAxis = dblFactor;
                 }
