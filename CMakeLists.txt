@@ -42,6 +42,7 @@ add_library(pble-core STATIC ${core_sources}
     src/core/map_organization.cpp
     src/core/map_path_camera.cpp
     src/core/construction_primitives.cpp
+    src/core/face_construction.cpp
     src/core/primitives.cpp
 )
 target_include_directories(pble-core PUBLIC src/core)
