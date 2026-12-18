@@ -529,6 +529,8 @@ namespace pble
         void PlacePolygonNode( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bPreview );
         void SetBlockHover( std::optional<BlockSnap_t> Snap, std::optional<FaceID_t> Face = {}, std::optional<BrushTransform_t> Guide = {} );
         BrushTransform_t BlockFrame( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, std::optional<FaceID_t> &Face ) const;
+        double BlockHeight( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        void SnapAdjacentCorners( const ViewState_t &View, QSize Size, Vec3 vecRaw, Vec3 &vecCorner, Qt::KeyboardModifiers Modifiers );
         std::optional<BlockSnap_t> CameraPlaneSnap( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, Plane_t Plane ) const;
         void UpdateCameraBlock( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bLockFootprint );
         Bounds_t BlockDepth( const ViewState_t &View, Vec3 vecPress, Qt::KeyboardModifiers Modifiers );

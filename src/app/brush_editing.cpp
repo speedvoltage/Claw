@@ -1627,6 +1627,95 @@ namespace pble
         Gesture.HeightPerPixel = View.BlockHeightPerPixel( Pixel, Size, Gesture.vecPressWorld, Frame.vecZAxis );
     }
 
+    void BrushEditing::SnapAdjacentCorners( const ViewState_t &View, QSize Size, Vec3 vecRaw, Vec3 &vecCorner, Qt::KeyboardModifiers Modifiers )
+    {
+        if ( !View.Preferences.bSnapToVertex || Modifiers.testFlag( Qt::AltModifier ) )
+            return;
+
+        const auto &Frame = *m_Overlay.DraftFrame;
+        const auto Inverse = ViewState_t::WorldToGrid( Frame );
+        const Plane_t Plane{ Frame.vecZAxis, Dot( Frame.vecZAxis, Frame.vecOffset ) };
+        const auto vecStart = m_Gesture->Bounds.vecMins;
+
+        for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY } )
+        {
+            auto vecAdjacent = vecStart;
+            vecAdjacent.*pAxis = vecRaw.*pAxis;
+            const auto Pixel = View.HandleScreenPosition( Frame.Apply( vecAdjacent ), Size );
+
+            if ( !Pixel || !QRectF( QPointF{}, Size ).contains( *Pixel ) )
+                continue;
+
+            const auto Target = CameraPlaneSnap( View, Size, *Pixel, Modifiers, Plane );
+
+            if ( !Target || Target->bEdge )
+                continue;
+
+            const auto vecVertex = Inverse.Apply( Target->vecPosition );
+            vecAdjacent.*pAxis = vecVertex.*pAxis;
+
+            if ( Dot( vecAdjacent - vecVertex, vecAdjacent - vecVertex ) > 1e-10 || std::abs( vecAdjacent.*pAxis - vecStart.*pAxis ) < 1e-6 )
+                continue;
+
+            vecCorner.*pAxis = vecAdjacent.*pAxis;
+            m_Overlay.BlockSnap = Target;
+        }
+    }
+
+    double BrushEditing::BlockHeight( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+    {
+        const auto &Gesture = *m_Gesture;
+
+        if ( Pixel == Gesture.PressPixel )
+            return Gesture.dblStartHeight;
+
+        const double dblRaw = Gesture.dblStartHeight + QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.HeightPerPixel );
+        double dblHeight = Aligned( dblRaw, View, Modifiers );
+
+        if ( !std::isfinite( dblRaw ) || !View.Preferences.bSnapToVertex || Modifiers.testFlag( Qt::AltModifier ) )
+            return dblHeight;
+
+        // Peter: Bound attraction along the normal too, so looking down an edge cannot snap to a distant vertex.
+        const auto &Frame = *m_Overlay.DraftFrame;
+        const auto &Bounds = Gesture.Bounds;
+        double dblBest = SNAP_RADIUS * std::hypot( Gesture.HeightPerPixel.x(), Gesture.HeightPerPixel.y() );
+
+        for ( double dblX : { Bounds.vecMins.dblX, Bounds.vecMaxs.dblX } )
+        {
+            for ( double dblY : { Bounds.vecMins.dblY, Bounds.vecMaxs.dblY } )
+            {
+                const auto vecEnd = Frame.Apply( { dblX, dblY, dblRaw } );
+                const auto Screen = View.HandleScreenPosition( vecEnd, Size );
+
+                if ( !Screen || !QRectF( QPointF{}, Size ).contains( *Screen ) )
+                    continue;
+
+                const auto vecRange = Frame.vecZAxis * dblBest;
+                auto Search = Between( vecEnd - vecRange, vecEnd + vecRange );
+                constexpr Vec3 PADDING{ 1e-5, 1e-5, 1e-5 };
+                Search.vecMins = Search.vecMins - PADDING;
+                Search.vecMaxs = Search.vecMaxs + PADDING;
+                const auto Target = SnapTarget( View, Size, *Screen, Modifiers, nullptr, &Search );
+
+                if ( !Target )
+                    continue;
+
+                const auto vecDelta = *Target - vecEnd;
+                const double dblAdjust = Dot( vecDelta, Frame.vecZAxis );
+                const auto vecSideways = vecDelta - Frame.vecZAxis * dblAdjust;
+
+                if ( Dot( vecSideways, vecSideways ) > 1e-10 || std::abs( dblAdjust ) >= dblBest || ( dblRaw + dblAdjust ) * dblRaw <= 0 )
+                    continue;
+
+                dblBest = std::abs( dblAdjust );
+                dblHeight = dblRaw + dblAdjust;
+                m_Overlay.BlockSnap = BlockSnap_t{ *Target, false };
+            }
+        }
+
+        return dblHeight;
+    }
+
     void BrushEditing::UpdateCameraBlock( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bLockFootprint )
     {
         auto &Gesture = *m_Gesture;
@@ -1677,6 +1766,9 @@ namespace pble
                 {
                     vecCorner.dblX = Aligned( vecPoint.dblX, View, Modifiers );
                     vecCorner.dblY = Aligned( vecPoint.dblY, View, Modifiers );
+
+                    if ( !bFirst )
+                        SnapAdjacentCorners( View, Size, vecPoint, vecCorner, Modifiers );
                 }
                 else if ( !bLockFootprint )
                 {
@@ -1695,7 +1787,7 @@ namespace pble
         }
         else if ( bValid )
         {
-            const double dblHeight = Aligned( Gesture.dblStartHeight + QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.HeightPerPixel ), View, Modifiers );
+            const double dblHeight = BlockHeight( View, Size, Pixel, Modifiers );
             bValid = std::isfinite( dblHeight );
             Local.vecMins.dblZ = std::min( 0.0, dblHeight );
             Local.vecMaxs.dblZ = std::max( 0.0, dblHeight );

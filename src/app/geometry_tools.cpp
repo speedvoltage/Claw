@@ -1362,6 +1362,9 @@ namespace pble
                     if ( pPlane && std::abs( Dot( Vertices[i], pPlane->vecNormal ) - pPlane->dblDistance ) > PLANE_TOLERANCE )
                         continue;
 
+                    if ( pSearch && !Overlap( *pSearch, { Vertices[i], Vertices[i] } ) )
+                        continue;
+
                     fnConsider( Vertices[i] );
                 }
 
