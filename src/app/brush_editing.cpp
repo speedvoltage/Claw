@@ -1116,14 +1116,6 @@ namespace pble
                 if ( !Pixel || !Area.contains( *Pixel ) )
                     continue;
 
-                if ( !bThrough )
-                {
-                    const auto Hit = View.PickFace( m_Document, *Pixel, Size );
-
-                    if ( Hit && Dot( vecAt - Hit->vecPoint, vecForward ) > 1e-4 )
-                        continue;
-                }
-
                 if ( !Handles.erase( Handle ) )
                     Handles.insert( Handle );
             }

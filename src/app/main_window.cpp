@@ -1550,7 +1550,7 @@ namespace pble
         auto pThrough = fnViewToggle( pMap, tr( "Select Through" ), "SelectThrough", &ViewPreferences_t::bSelectThrough );
         m_pShowGizmo->setToolTip( tr( "Show the selection gizmo. Press X in the camera to cycle Move, Rotate and Scale." ) );
         pHandles->setToolTip( tr( "Show box handles. Click the selection to cycle Resize, Rotate and Skew. Page Up and Page Down cycle overlapping handles." ) );
-        pThrough->setToolTip( tr( "Include occluded objects and vertices in camera rectangle selections." ) );
+        pThrough->setToolTip( tr( "Include occluded objects in camera rectangle selections. Vertex selection always goes through." ) );
         pGizmoMenu->addSeparator();
         auto pGizmoGroup = new QActionGroup( pGizmoMenu );
         const auto fnGizmoAction = [&]( const QString &strLabel, GizmoMode Mode )

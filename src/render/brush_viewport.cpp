@@ -2833,7 +2833,7 @@ namespace pble
 
             const auto &pTerrain = m_State.pTerrainOverlay;
 
-            if ( ( bVertexCamera || ( pTerrain && bCamera ) ) && !Res.pDepthHandles )
+            if ( pTerrain && bCamera && !Res.pDepthHandles )
                 Res.pDepthHandles = Res.CreatePipeline( Pipeline::DepthHandles, renderTarget()->renderPassDescriptor() );
 
             const bool bFilled = m_State.FilledCamera();
@@ -3929,13 +3929,6 @@ namespace pble
                     fnDrawList( Res.pOrthoEdges.get(), { { &Res.EditLines, Res.pOverlayBindings.get(), 0, Res.EditLines.nCount } } );
 
                 fnDrawList( Res.pEdges.get(), SelectedEdges );
-
-                if ( Res.EditHandles.nCount )
-                {
-                    const std::vector<Draw_t> Grips{ { &Res.EditHandles, Res.pOverlayBindings.get(), 0, Res.EditHandles.nCount } };
-                    fnDrawList( Res.pDepthHandles.get(), Grips );
-                    fnDrawList( Res.pHandles.get(), Grips );
-                }
             }
 
             fnDrawList( pSurfacePipeline, Faces );
@@ -4034,7 +4027,7 @@ namespace pble
             if ( !bScaleReference && Res.EditLines.nCount )
                 fnDrawList( Res.pOrthoEdges.get(), { { &Res.EditLines, Res.pOverlayBindings.get(), 0, Res.EditLines.nCount } } );
 
-            if ( !bVertexCamera && Res.EditHandles.nCount )
+            if ( Res.EditHandles.nCount )
                 fnDrawList( Res.pHandles.get(), { { &Res.EditHandles, Res.pOverlayBindings.get(), 0, Res.EditHandles.nCount } } );
 
             pCommands->endPass();

@@ -1148,7 +1148,6 @@ namespace pble
         const bool bSingle = bCamera || Modifiers.testFlag( Qt::ShiftModifier );
         const auto vecNormal = World( bCamera ? View.CameraForward() : QVector3D::crossProduct( View.UpAxis(), View.RightAxis() ) );
         const auto Handles = VertexHandles();
-        const auto Obstruction = View.FilledCamera() && !Handles.empty() ? View.PickFace( m_Document, Pixel, Size, true ) : std::nullopt;
         const std::pair<VertexHandle_t, Vec3> *pHit = nullptr;
         QPointF HitPixel;
         const auto fnPriority = [&]( const auto &Entry )
@@ -1163,9 +1162,6 @@ namespace pble
 
         for ( const auto &Entry : Handles )
         {
-            if ( Obstruction && Dot( Entry.second - Obstruction->vecPoint, vecNormal ) > 1e-5 )
-                continue;
-
             const auto Screen = View.HandleScreenPosition( Entry.second, Size );
 
             if ( !Screen )
