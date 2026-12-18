@@ -2591,7 +2591,7 @@ namespace pble
 
         if ( Gesture.ActionValue == Action::CameraPick )
         {
-            if ( Gesture.Target != OverlayKind::Selection || Gesture.Modifiers.testFlag( Qt::ControlModifier ) )
+            if ( !m_bWorldBuilding || !View.Preferences.bWorldBuilding || Gesture.Target != OverlayKind::Selection || Gesture.Modifiers.testFlag( Qt::ControlModifier ) )
                 return;
 
             const auto Bounds = SelectionBounds();
