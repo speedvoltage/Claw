@@ -196,6 +196,7 @@ namespace pble
         }
 
         bool DrawingCameraBlock() const;
+        void ReanchorBlockHeight( const ViewState_t &View, QSize Size, QPointF Pixel );
         bool DrawingPolygon() const;
         bool ClosePolygon( const ViewState_t &View );
         void RemovePolygonNode();
@@ -422,6 +423,7 @@ namespace pble
             OverlayKind Target = OverlayKind::None;
             QPointF PressPixel;
             QPointF HeightPerPixel;
+            double dblStartHeight{};
             double dblExtrusionDepth{};
             bool bExtendBrush{};
             std::optional<BrushFragment_t> Extrusion;

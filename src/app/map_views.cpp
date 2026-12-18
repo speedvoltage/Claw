@@ -2746,7 +2746,7 @@ namespace pble
 
             if ( Type == QEvent::MouseMove && !Pane.pViewport->hasFocus() &&
                  !QApplication::activeModalWidget() && !QApplication::activePopupWidget() &&
-                 !m_bMouseLook && !m_bSpace && !m_Editing.PointerDown() &&
+                 !m_bMouseLook && !m_bSpace && !m_Editing.PointerDown() && !m_Editing.DrawingCameraBlock() &&
                  static_cast<QMouseEvent *>( pEvent )->buttons() == Qt::NoButton && m_iAnnotationPane < 0 &&
                  m_iTerrainDragPane < 0 && m_iPivotPane < 0 && m_iPaintPane < 0 && m_iEntityPlacementPane < 0 )
             {
@@ -2882,6 +2882,9 @@ namespace pble
         {
             Pane.Cursor = static_cast<QEnterEvent *>( pEvent )->position();
 
+            if ( m_iGesturePane == iIndex )
+                m_Editing.ReanchorBlockHeight( Pane.State, Pane.pViewport->size(), *Pane.Cursor );
+
             if ( m_Tool == ViewTool::Extrude || m_Tool == ViewTool::Block )
                 UpdateCameraHover( iIndex, Pane.Cursor );
 
@@ -2984,7 +2987,8 @@ namespace pble
                 if ( pWheel->modifiers() != Qt::NoModifier )
                     return false;
 
-                CancelCameraGesture();
+                if ( !m_Editing.DrawingCameraBlock() )
+                    CancelCameraGesture();
 
                 if ( Pane.State.OrthoCamera() )
                     Pane.State.ZoomOrthoCamera( Pane.State.dblOrthoHalfWidth / std::pow( 1.2, dblNotches ) );
@@ -2992,7 +2996,12 @@ namespace pble
                     Pane.State.MoveBy( 0, 0, dblNotches * Pane.State.Preferences.dblForwardSpeed * 0.1 );
 
                 if ( m_iGesturePane == iIndex )
-                    m_Editing.ReanchorVertexDrag( Pane.State, Pane.pViewport->size(), *Pane.Cursor );
+                {
+                    if ( m_Editing.DrawingCameraBlock() )
+                        m_Editing.ReanchorBlockHeight( Pane.State, Pane.pViewport->size(), *Pane.Cursor );
+                    else
+                        m_Editing.ReanchorVertexDrag( Pane.State, Pane.pViewport->size(), *Pane.Cursor );
+                }
 
                 CameraChanged( iIndex, true );
             }
@@ -3497,7 +3506,8 @@ namespace pble
             }
             else if ( ( m_iGesturePane == iIndex && ( bLeft || bAdjustHeight ) ) || m_Editing.DrawingPolygon() )
             {
-                m_Editing.Move( Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() );
+                if ( !m_Editing.DrawingCameraBlock() || Pane.pViewport->rect().contains( Pane.Cursor->toPoint() ) )
+                    m_Editing.Move( Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() );
             }
             else
             {
