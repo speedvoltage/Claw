@@ -1489,6 +1489,9 @@ namespace pble
                     if ( Pane.State.Preferences.bShowHandles )
                         Overlay.Handles = m_Editing.CameraHandles();
 
+                    if ( Pane.State.Preferences.bLocalAxes && Overlay.GizmoModeValue != GizmoMode::Pivot )
+                        Overlay.GizmoBasis = m_Editing.GizmoBasis();
+
                     if ( Overlay.GizmoModeValue == GizmoMode::Scale )
                         Overlay.ScaleHandles = m_Editing.ScaleHandles( *Pivot, Overlay.GizmoBasis );
                     const bool bFreeDrag = Overlay.Highlight == GizmoHandle::None && Overlay.bDragging && Overlay.Transform;

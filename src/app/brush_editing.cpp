@@ -1762,13 +1762,14 @@ namespace pble
         Gesture.Target = OverlayKind::Selection;
         Gesture.Modifiers = Modifiers;
         Gesture.vecDragPivot = *View.Overlay.GizmoPivot;
+        Gesture.Basis = View.Overlay.GizmoBasis;
 
-        if ( m_GizmoMode == GizmoMode::Pivot )
+        if ( Gesture.Gizmo != GizmoHandle::Bounds && m_GizmoMode == GizmoMode::Pivot )
         {
             Gesture.ActionValue = Action::Pivot;
             Gesture.PreviewPivot = m_CustomPivot;
         }
-        else if ( m_GizmoMode == GizmoMode::Scale )
+        else if ( Gesture.Gizmo != GizmoHandle::Bounds && m_GizmoMode == GizmoMode::Scale )
         {
             const auto Bounds = SelectionBounds();
 
@@ -1776,14 +1777,35 @@ namespace pble
                 return false;
 
             Gesture.ActionValue = Action::Resize;
+            const auto Inverse = ViewState_t::WorldToGrid( Gesture.Basis );
             Gesture.Bounds = *Bounds;
+
+            if ( Gesture.Basis != BrushTransform_t{} )
+            {
+                auto Local = SelectedBrushBounds( true, &Inverse );
+
+                for ( auto ID : m_PointSelection )
+                {
+                    if ( const auto *pEntity = m_Document.FindEntity( ID ) )
+                    {
+                        const auto Box = ViewState_t::TransformBounds( PointBounds( *pEntity ), Inverse );
+                        Include( Local, Box.vecMins );
+                        Include( Local, Box.vecMaxs );
+                    }
+                }
+
+                if ( !Local )
+                    return false;
+
+                Gesture.Bounds = *Local;
+            }
 
             for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
             {
                 if ( Gesture.vecAllowed.*pAxis == 0 )
                     continue;
 
-                const double dblPivot = Gesture.vecDragPivot.*pAxis;
+                const double dblPivot = Inverse.Apply( Gesture.vecDragPivot ).*pAxis;
                 Gesture.dblReferenceSpan = std::max( { Gesture.dblReferenceSpan, std::abs( dblPivot - Gesture.Bounds.vecMins.*pAxis ),
                                                        std::abs( Gesture.Bounds.vecMaxs.*pAxis - dblPivot ) } );
             }
@@ -1822,7 +1844,7 @@ namespace pble
         constexpr double MAX_FACTOR = 1024;
 
         const double dblSpan = Gesture.dblReferenceSpan;
-        double dblChange = Dot( vecHit - Gesture.vecPressWorld, Gesture.vecAllowed );
+        double dblChange = Dot( vecHit - Gesture.vecPressWorld, Gesture.Basis.Apply( Gesture.vecAllowed ) );
 
         if ( Gesture.Gizmo == GizmoHandle::Uniform )
         {
@@ -1843,7 +1865,7 @@ namespace pble
             return;
 
         const auto vecFactors = Vec3{ 1, 1, 1 } + Gesture.vecAllowed * ( dblFactor - 1 );
-        const auto Scale = BrushTransform_t::Scaling( vecFactors, Gesture.vecDragPivot );
+        const auto Scale = dblFactor == 1 ? BrushTransform_t{} : ViewState_t::WorldToGrid( Gesture.Basis ).Then( BrushTransform_t::Scaling( vecFactors ) ).Then( Gesture.Basis ).Around( Gesture.vecDragPivot );
 
         const auto PointHandle = Gesture.Gizmo == GizmoHandle::Uniform ? std::optional{ HandleMode::Resize } : std::nullopt;
         PreviewGizmoTransform( Scale, true, PointHandle );
@@ -1925,7 +1947,9 @@ namespace pble
 
         Gesture.dblEffectiveAngle = dblAngle;
         const double dblTurn = std::remainder( dblAngle, 360.0 );
-        const auto Rotation = BrushTransform_t::Rotation( vecAxis * dblTurn, Gesture.vecDragPivot );
+        const auto Rotation = Gesture.Gizmo == GizmoHandle::Bounds ? BrushTransform_t::Rotation( vecAxis * dblTurn, Gesture.vecDragPivot )
+                              : dblTurn == 0                       ? BrushTransform_t{}
+                                                                   : ViewState_t::WorldToGrid( Gesture.Basis ).Then( BrushTransform_t::Rotation( Gesture.vecAllowed * dblTurn ) ).Then( Gesture.Basis ).Around( Gesture.vecDragPivot );
         if ( Gesture.Gizmo == GizmoHandle::Bounds )
         {
             PreviewGizmoTransform( Rotation, false, HandleMode::Rotate );
@@ -2329,6 +2353,11 @@ namespace pble
             }
 
             const bool bPivot = Gesture.ActionValue == Action::Pivot;
+            const bool bLocal = Gesture.Basis != BrushTransform_t{} && !bPivot;
+
+            if ( bLocal )
+                vecDelta = ViewState_t::WorldToGrid( Gesture.Basis ).Apply( vecDelta );
+
             auto vecPivot = Gesture.vecDragPivot;
 
             for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
@@ -2351,6 +2380,12 @@ namespace pble
 
             if ( Gesture.Gizmo != GizmoHandle::None )
             {
+                if ( bLocal )
+                {
+                    vecDelta = Gesture.Basis.Apply( vecDelta );
+                    vecPivot = Gesture.vecDragPivot + vecDelta;
+                }
+
                 const auto vecEye = View.vecCameraPosition;
                 const auto vecForward = View.CameraForward();
 

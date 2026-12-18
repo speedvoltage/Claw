@@ -662,7 +662,8 @@ namespace pble
 
             if ( m_Gesture->ActionValue == Action::Resize && m_Overlay.Bounds )
             {
-                const auto Scale = m_Overlay.Transform.value_or( BrushTransform_t{} );
+                const auto &Basis = m_Gesture->Basis;
+                const auto Scale = Basis.Then( m_Overlay.Transform.value_or( BrushTransform_t{} ) ).Then( ViewState_t::WorldToGrid( Basis ) );
                 const auto vecSize = m_Overlay.Bounds->vecMaxs - m_Overlay.Bounds->vecMins;
 
                 if ( m_Gesture->Gizmo == GizmoHandle::Bounds )
@@ -679,7 +680,7 @@ namespace pble
 
             if ( m_Gesture->ActionValue == Action::Rotate )
             {
-                const auto vecNormal = m_Gesture->DragPlane.vecNormal;
+                const auto vecNormal = m_Gesture->Gizmo == GizmoHandle::Bounds ? m_Gesture->DragPlane.vecNormal : m_Gesture->vecAllowed;
                 const auto Axis = vecNormal.dblX != 0 ? "X" : vecNormal.dblY != 0 ? "Y"
                                                                                   : "Z";
 

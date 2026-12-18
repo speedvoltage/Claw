@@ -846,7 +846,9 @@ namespace pble
         if ( !std::isfinite( dblUnit ) || dblUnit <= 0 )
             return {};
 
-        constexpr Vec3 Axes[] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+        constexpr Vec3 Mask[] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+        const auto &Basis = Overlay.GizmoBasis;
+        const Vec3 Axes[] = { Basis.vecXAxis, Basis.vecYAxis, Basis.vecZAxis };
         constexpr GizmoHandle AxisHandles[] = { GizmoHandle::X, GizmoHandle::Y, GizmoHandle::Z };
         constexpr GizmoHandle Planes[] = { GizmoHandle::YZ, GizmoHandle::XZ, GizmoHandle::XY };
         std::vector<GizmoHandle_t> Handles;
@@ -866,7 +868,7 @@ namespace pble
 
                 const auto vecU = Axes[( i + 1 ) % 3] * dblRadius;
                 const auto vecV = Axes[( i + 2 ) % 3] * dblRadius;
-                GizmoHandle_t Ring{ AxisHandles[i], { vecNormal, Dot( vecPivot, vecNormal ) }, {}, {}, {} };
+                GizmoHandle_t Ring{ AxisHandles[i], { vecNormal, Dot( vecPivot, vecNormal ) }, Mask[i], {}, {} };
                 Ring.Polygon.reserve( SEGMENTS );
 
                 for ( int j = 0; j < SEGMENTS; ++j )
@@ -914,7 +916,7 @@ namespace pble
             const auto vecU = Axes[( i + 1 ) % 3];
             const auto vecV = Axes[( i + 2 ) % 3];
             const Plane_t Plane{ vecNormal, Dot( vecPivot, vecNormal ) };
-            GizmoHandle_t Handle{ Planes[i], Plane, vecU + vecV, {}, {} };
+            GizmoHandle_t Handle{ Planes[i], Plane, Mask[( i + 1 ) % 3] + Mask[( i + 2 ) % 3], {}, {} };
 
             for ( const auto Corner : { QPointF( 19, 19 ), QPointF( 43, 19 ), QPointF( 43, 43 ), QPointF( 19, 43 ) } )
             {
@@ -971,12 +973,12 @@ namespace pble
 
             if ( bScaling )
             {
-                Handles.push_back( { AxisHandles[i], Plane, vecAxis, QLineF( Along * 15, Tip ), fnSquare( Tip ) } );
+                Handles.push_back( { AxisHandles[i], Plane, Mask[i], QLineF( Along * 15, Tip ), fnSquare( Tip ) } );
                 continue;
             }
 
             const auto Base = Tip - Along * 16;
-            Handles.push_back( { AxisHandles[i], Plane, vecAxis, QLineF( Along * 15, Base ), { Base + Across * 6, Tip, Base - Across * 6 } } );
+            Handles.push_back( { AxisHandles[i], Plane, Mask[i], QLineF( Along * 15, Base ), { Base + Across * 6, Tip, Base - Across * 6 } } );
         }
 
         return Handles;
