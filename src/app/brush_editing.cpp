@@ -1531,31 +1531,58 @@ namespace pble
         return {};
     }
 
+    std::optional<SurfaceWorkplane_t> BrushEditing::BlockSurface( const ViewState_t &View, QSize Size, QPointF Pixel ) const
+    {
+        if ( m_Workplane )
+            return m_Workplane;
+
+        const auto Hit = View.PickFace( m_Document, Pixel, Size );
+
+        if ( !Hit || Hit->BrushPose )
+            return {};
+
+        auto Surface = SurfaceWorkplane_t::FromFace( m_Document, *Hit );
+
+        if ( Surface )
+        {
+            // Peter: Keep a temporary grid anchored as the nearest face corner changes.
+            auto &Frame = Surface->Basis;
+            Frame.vecOffset = Frame.vecZAxis * Dot( Frame.vecOffset, Frame.vecZAxis );
+        }
+
+        return Surface;
+    }
+
     void BrushEditing::HoverCameraBlock( const ViewState_t &View, QSize Size, std::optional<QPointF> Pixel, Qt::KeyboardModifiers Modifiers )
     {
         if ( m_Tool != ViewTool::Block || m_BlockShape != BlockShape::Block || m_Gesture || View.ProjectionValue != Projection::Camera )
             return;
 
         std::optional<BlockSnap_t> Snap;
+        std::optional<FaceID_t> Face;
 
-        if ( Pixel && !m_bPickingWorkplane && ( View.Preferences.bSnapToVertex || View.Preferences.bSnapToEdge ) )
+        if ( m_bWorldBuilding && View.Preferences.bWorldBuilding && Pixel && !m_bPickingWorkplane )
         {
-            const auto Frame = m_Workplane ? m_Workplane->Basis : BrushTransform_t{};
+            const auto Surface = BlockSurface( View, Size, *Pixel );
+            const auto Frame = Surface ? Surface->Basis : BrushTransform_t{};
+
+            if ( Surface && !m_Workplane )
+                Face = Surface->Face;
 
             if ( View.BlockPlaneHit( *Pixel, Size, Frame ) )
                 Snap = CameraPlaneSnap( View, Size, *Pixel, Modifiers, { Frame.vecZAxis, Dot( Frame.vecZAxis, Frame.vecOffset ) } );
         }
 
-        SetBlockHover( Snap );
+        SetBlockHover( Snap, Face );
     }
 
-    void BrushEditing::SetBlockHover( std::optional<BlockSnap_t> Snap )
+    void BrushEditing::SetBlockHover( std::optional<BlockSnap_t> Snap, std::optional<FaceID_t> Face )
     {
-        if ( Snap == m_Overlay.BlockSnap )
+        if ( Snap == m_Overlay.BlockSnap && Face == m_BlockFace )
             return;
 
+        m_BlockFace = Face;
         m_Overlay.BlockSnap = Snap;
-
         emit changed( false );
     }
 
@@ -1573,7 +1600,11 @@ namespace pble
         const bool bFirst = !m_Overlay.DraftFrame;
 
         if ( bFirst )
-            m_Overlay.DraftFrame = m_Workplane ? m_Workplane->Basis : BrushTransform_t{};
+        {
+            const auto Surface = BlockSurface( View, Size, Pixel );
+            m_BlockFace.reset();
+            m_Overlay.DraftFrame = Surface ? Surface->Basis : BrushTransform_t{};
+        }
 
         const auto &Basis = *m_Overlay.DraftFrame;
         auto Local = Gesture.Bounds;

@@ -1380,9 +1380,9 @@ namespace pble
         m_Tool = m_Editing.Tool();
         UpdateTerrainGrid();
 
-        if ( m_Tool == ViewTool::Extrude )
+        if ( m_Tool == ViewTool::Extrude || m_Tool == ViewTool::Block )
         {
-            const auto Face = m_Editing.ExtrusionFace();
+            const auto Face = m_Tool == ViewTool::Block ? m_Editing.BlockFace() : m_Editing.ExtrusionFace();
             SetFaceMask( Face ? std::set<FaceID_t>{ *Face } : std::set<FaceID_t>{}, true );
         }
 

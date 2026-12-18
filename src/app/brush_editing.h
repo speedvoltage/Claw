@@ -350,6 +350,11 @@ namespace pble
         void SetVertexScale( double dblFactor, std::array<bool, 3> Locked );
         void EndVertexScale();
         void HoverCameraBlock( const ViewState_t &View, QSize Size, std::optional<QPointF> Pixel, Qt::KeyboardModifiers Modifiers );
+        std::optional<FaceID_t> BlockFace() const
+        {
+            return m_BlockFace;
+        }
+
         void HoverExtrude( const std::optional<FaceHit> &Hit );
 
         std::optional<FaceID_t> ExtrusionFace() const
@@ -512,7 +517,8 @@ namespace pble
         };
 
         void PlacePolygonNode( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bPreview );
-        void SetBlockHover( std::optional<BlockSnap_t> Snap );
+        void SetBlockHover( std::optional<BlockSnap_t> Snap, std::optional<FaceID_t> Face = {} );
+        std::optional<SurfaceWorkplane_t> BlockSurface( const ViewState_t &View, QSize Size, QPointF Pixel ) const;
         std::optional<BlockSnap_t> CameraPlaneSnap( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, Plane_t Plane ) const;
         void UpdateCameraBlock( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bLockFootprint );
         Bounds_t BlockDepth( const ViewState_t &View, Vec3 vecPress, Qt::KeyboardModifiers Modifiers );
@@ -622,6 +628,7 @@ namespace pble
         VertexMode m_VertexMode = VertexMode::Both;
         std::set<VertexHandle_t> m_VerticesSelected;
         std::optional<VertexHandle_t> m_VertexAnchor;
+        std::optional<FaceID_t> m_BlockFace;
         std::optional<FaceID_t> m_ExtrudeFace;
         std::optional<FaceID_t> m_VertexContextFace;
         std::map<ObjectID_t, std::vector<MappedVertex_t>> m_VerticesInserted;

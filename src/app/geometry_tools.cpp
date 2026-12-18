@@ -227,6 +227,7 @@ namespace pble
             Cancel();
 
         m_Overlay.BlockSnap.reset();
+        m_BlockFace.reset();
         m_BlockShape = Shape;
 
         if ( Shape == BlockShape::Rock && m_nPrimitiveSides < 4 )
@@ -424,6 +425,7 @@ namespace pble
         m_PolygonNodes.clear();
         m_PolygonCursor.reset();
         m_Overlay.BlockSnap.reset();
+        m_BlockFace.reset();
         m_ExtrudeFace.reset();
         m_VertexContextFace.reset();
         m_VertexAnchor.reset();
