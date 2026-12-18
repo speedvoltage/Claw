@@ -168,6 +168,7 @@ namespace pble
         std::optional<BrushTransform_t> DraftFrame;
         bool bCameraBlock = false;
         std::optional<BlockSnap_t> BlockSnap;
+        std::optional<BrushTransform_t> BlockGuide;
         GizmoMode GizmoModeValue = GizmoMode::Move;
         BrushTransform_t GizmoBasis;
         std::optional<EditHandle_t> Grip;
@@ -315,7 +316,11 @@ namespace pble
         bool bShowGizmo = true;
         bool bShowHandles = false;
         bool bLocalAxes = false;
+        bool bAxisX = false;
+        bool bAxisY = false;
+        bool bAxisZ = false;
         bool bSelectThrough = false;
+
         bool bSnapToEdge = false;
         bool bShowUV = false;
         int nGridExtent = 4096;
@@ -352,6 +357,14 @@ namespace pble
         double dblMouseSensitivity = 1.0;
         double dblForwardSpeed = 1000.0;
         double dblTimeToTopSpeed = 0.5;
+
+        Vec3 AllowedAxes() const
+        {
+            if ( !bWorldBuilding || !( bAxisX || bAxisY || bAxisZ ) )
+                return { 1, 1, 1 };
+
+            return { double( bAxisX ), double( bAxisY ), double( bAxisZ ) };
+        }
     };
 
     struct CameraPose_t

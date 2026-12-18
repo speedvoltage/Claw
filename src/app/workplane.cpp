@@ -57,6 +57,7 @@ namespace pble
         {
             m_BlockFace.reset();
             m_Overlay.BlockSnap.reset();
+            m_Overlay.BlockGuide.reset();
             m_bPickingWorkplane = bPicking;
 
             emit changed( false );

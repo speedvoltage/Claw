@@ -2000,6 +2000,24 @@ namespace pble
         m_pBuildingBar->addAction( m_pShowGizmo );
         m_pBuildingBar->addAction( pHandles );
 
+        auto pAxes = fnViewToggle( pGizmoMenu, tr( "Local" ), "LocalAxes", &ViewPreferences_t::bLocalAxes );
+        pAxes->setToolTip( tr( "Use the active object's axes for the gizmo and resize handles. Turn off to use world axes." ) );
+        m_pBuildingBar->addAction( pAxes );
+        m_BuildingActions.append( pAxes );
+
+        pGizmoMenu->addSeparator();
+        const auto fnAxis = [&]( const char *pszAxis, const char *pszName, bool ViewPreferences_t::*pMember )
+        {
+            auto pAxis = fnViewToggle( pGizmoMenu, tr( pszAxis ), pszName, pMember );
+            pAxis->setToolTip( tr( "Allow %1 for 3D transforms. Choose two axes for the drawing plane. Clear all for free editing." ).arg( pszAxis ) );
+            m_pBuildingBar->addAction( pAxis );
+            m_BuildingActions.append( pAxis );
+        };
+
+        fnAxis( "X", "AxisX", &ViewPreferences_t::bAxisX );
+        fnAxis( "Y", "AxisY", &ViewPreferences_t::bAxisY );
+        fnAxis( "Z", "AxisZ", &ViewPreferences_t::bAxisZ );
+
         // Peter: The shared map actions and their original toolbar icons must survive hiding the camera controls.
         for ( auto pShared : { m_pSnap, pSnapToVertex } )
         {
@@ -2014,31 +2032,6 @@ namespace pble
 
         m_pBuildingBar->addAction( pSnapToEdge );
         m_pBuildingBar->addAction( pThrough );
-
-        auto pAxes = new QMenu( m_pBuildingBar );
-        m_pAxesMenu = m_pBuildingBar->addAction( tr( "World" ) );
-        m_pAxesMenu->setMenu( pAxes );
-        auto pAxesGroup = new QActionGroup( pAxes );
-
-        for ( bool bLocal : { false, true } )
-        {
-            auto pChoice = pAxes->addAction( bLocal ? tr( "Local" ) : tr( "World" ) );
-            pChoice->setCheckable( true );
-            pAxesGroup->addAction( pChoice );
-            pChoice->setChecked( bLocal == m_Options.Views.bLocalAxes );
-            m_BuildingActions.append( pChoice );
-            connect( pChoice, &QAction::triggered, this, [this, bLocal]
-                     {
-                         m_Options.Views.bLocalAxes = bLocal;
-                         m_Options.Save( m_Settings );
-                         SetPreferences();
-                     } );
-        }
-
-        if ( auto pButton = qobject_cast<QToolButton *>( m_pBuildingBar->widgetForAction( m_pAxesMenu ) ) )
-            pButton->setPopupMode( QToolButton::InstantPopup );
-
-        m_BuildingActions.append( m_pAxesMenu );
 
         m_pToolPalette = new QToolBar( "Map Tools", this );
         addToolBar( Qt::LeftToolBarArea, m_pToolPalette );
@@ -2797,8 +2790,6 @@ namespace pble
             pAction->setVisible( bBuilding );
             pAction->setEnabled( bBuilding && pW );
         }
-
-        m_pAxesMenu->setText( m_Options.Views.bLocalAxes ? tr( "Local" ) : tr( "World" ) );
 
         m_pCreatePrefabAction->setEnabled( pW && pW->Map()->Editing.HasObjectSelection() );
         m_pCreatePrefab->setEnabled( m_pCreatePrefabAction->isEnabled() );

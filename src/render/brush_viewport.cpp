@@ -852,6 +852,23 @@ namespace pble
         {
             const auto &Edit = State.Overlay;
 
+            if ( Edit.BlockGuide )
+            {
+                const auto &Frame = *Edit.BlockGuide;
+                const auto vecAt = Frame.vecOffset;
+                const double dblSpan = std::clamp( double( State.SnapStep() ), 16.0, 64.0 );
+                const auto vecX = Frame.vecXAxis * dblSpan;
+                const auto vecY = Frame.vecYAxis * dblSpan;
+
+                for ( double dblSign : { -1.0, 1.0 } )
+                {
+                    const auto vecA = vecAt + vecX * dblSign;
+                    const auto vecB = vecAt + vecY * dblSign;
+                    CameraEdge( State, Size, bYUp, vecA - vecY, vecA + vecY, { 0.27, 0.86, 1 }, dblRatio, Handles );
+                    CameraEdge( State, Size, bYUp, vecB - vecX, vecB + vecX, { 0.27, 0.86, 1 }, dblRatio, Handles );
+                }
+            }
+
             if ( Edit.BlockSnap )
                 OutlinedGrip( Edit.BlockSnap->vecPosition, { 1, 0.9, 0.15 }, dblRatio, Handles, Edit.BlockSnap->bEdge );
 

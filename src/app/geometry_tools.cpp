@@ -227,6 +227,7 @@ namespace pble
             Cancel();
 
         m_Overlay.BlockSnap.reset();
+        m_Overlay.BlockGuide.reset();
         m_BlockFace.reset();
         m_BlockShape = Shape;
 
@@ -425,6 +426,7 @@ namespace pble
         m_PolygonNodes.clear();
         m_PolygonCursor.reset();
         m_Overlay.BlockSnap.reset();
+        m_Overlay.BlockGuide.reset();
         m_BlockFace.reset();
         m_ExtrudeFace.reset();
         m_VertexContextFace.reset();
@@ -692,6 +694,19 @@ namespace pble
             const auto strAction = m_Gesture->Modifiers.testFlag( Qt::ShiftModifier ) ? tr( "Duplicate   X %1   Y %2   Z %3" ) : tr( "Move   X %1   Y %2   Z %3" );
 
             return strAction.arg( fnSigned( vecDelta.dblX ), fnSigned( vecDelta.dblY ), fnSigned( vecDelta.dblZ ) );
+        }
+
+        if ( m_Overlay.BlockGuide )
+        {
+            const auto vecNormal = m_Overlay.BlockGuide->vecZAxis;
+            const auto Plane = vecNormal.dblZ ? "XY" : vecNormal.dblX ? "YZ"
+                                                                      : "XZ";
+            const auto Label = tr( "Block - %1 plane" ).arg( Plane );
+
+            if ( m_Overlay.BlockSnap )
+                return Label + ( m_Overlay.BlockSnap->bEdge ? tr( "   Edge" ) : tr( "   Vertex" ) );
+
+            return Label;
         }
 
         if ( m_Overlay.BlockSnap && !DrawingCameraBlock() )

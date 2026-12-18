@@ -104,9 +104,11 @@ namespace pble
             if ( !ShowBounds() )
                 return {};
 
-            const auto &[vecMin, vecMax] = *Overlay.Bounds;
+            const auto &[vecMin, vecMax] = Overlay.GridBounds ? *Overlay.GridBounds : *Overlay.Bounds;
+            const auto Basis = Overlay.GridBounds ? Overlay.GizmoBasis : BrushTransform_t{};
+            const auto vecAllowed = Preferences.AllowedAxes();
             const auto vecHalf = ( vecMax - vecMin ) * 0.5;
-            const auto vecCenter = ( vecMin + vecMax ) * 0.5;
+            const auto vecMiddlePoint = ( vecMin + vecMax ) * 0.5;
             const Vec3 vecEye{ vecCameraPosition.x(), vecCameraPosition.y(), vecCameraPosition.z() };
             const auto Forward = CameraForward();
             const Vec3 vecForward{ Forward.x(), Forward.y(), Forward.z() };
@@ -125,7 +127,11 @@ namespace pble
                              ( Overlay.Handles == HandleMode::Shear && nAxes == 3 ) )
                             continue;
 
-                        const auto vecAt = vecCenter + Vec3{ x * vecHalf.dblX, y * vecHalf.dblY, z * vecHalf.dblZ };
+                        if ( Overlay.Handles == HandleMode::Resize &&
+                             ( ( x && !vecAllowed.dblX ) || ( y && !vecAllowed.dblY ) || ( z && !vecAllowed.dblZ ) ) )
+                            continue;
+
+                        const auto vecAt = Basis.Apply( vecMiddlePoint + Vec3{ x * vecHalf.dblX, y * vecHalf.dblY, z * vecHalf.dblZ } );
                         const auto Pixel = HandleScreenPosition( vecAt, Size );
 
                         if ( !Pixel || !QRectF( QPointF{}, Size ).contains( *Pixel ) )
@@ -144,6 +150,12 @@ namespace pble
                             if ( std::abs( iH ) + std::abs( iV ) != nNeeded || dblScore <= dblBest )
                                 return;
 
+                            if ( Overlay.Handles == HandleMode::Rotate && !Dot( vecAllowed, vecNormal ) )
+                                return;
+
+                            if ( Overlay.Handles == HandleMode::Shear && !Dot( vecAllowed, iH ? vecUp : vecRight ) )
+                                return;
+
                             const Plane_t Plane{ vecNormal, Dot( vecAt, vecNormal ) };
 
                             const auto vecMiddle = vecAt - vecRight * iH - vecUp * iV;
@@ -153,12 +165,12 @@ namespace pble
                             dblBest = dblScore;
                         };
 
-                        const Vec3 vecX{ vecHalf.dblX, 0, 0 };
-                        const Vec3 vecY{ 0, vecHalf.dblY, 0 };
-                        const Vec3 vecZ{ 0, 0, vecHalf.dblZ };
-                        fnTry( Projection::Top, { 0, 0, 1 }, vecX, vecY, x, y );
-                        fnTry( Projection::Side, { 0, 1, 0 }, vecX, vecZ, x, z );
-                        fnTry( Projection::Front, { 1, 0, 0 }, vecY, vecZ, y, z );
+                        const auto vecX = Basis.vecXAxis * vecHalf.dblX;
+                        const auto vecY = Basis.vecYAxis * vecHalf.dblY;
+                        const auto vecZ = Basis.vecZAxis * vecHalf.dblZ;
+                        fnTry( Projection::Top, Basis.vecZAxis, vecX, vecY, x, y );
+                        fnTry( Projection::Side, Basis.vecYAxis, vecX, vecZ, x, z );
+                        fnTry( Projection::Front, Basis.vecXAxis, vecY, vecZ, y, z );
 
                         if ( Grip.Face )
                             Grips.push_back( Grip );

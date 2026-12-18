@@ -1405,6 +1405,10 @@ namespace pble
             auto &Pane = m_Panes[iLoopIndex];
             auto Overlay = m_Editing.Overlay();
             Overlay.bCameraBlock = m_Editing.DrawingCameraBlock();
+
+            if ( iLoopIndex != m_iHovered )
+                Overlay.BlockGuide.reset();
+
             const bool bPolygon = Overlay.KindValue == OverlayKind::Block && m_Editing.GetBlockShape() == BlockShape::Polygon;
             std::optional<BrushTransform_t> NextFrame;
 
@@ -1520,7 +1524,7 @@ namespace pble
 
             if ( !bChangedFrame && !bChangedGrid && Pane.State.Tool == m_Tool && Pane.State.SelectionValue == m_Editing.GetSelection() && Old.KindValue == Overlay.KindValue &&
                  Old.Handles == Overlay.Handles && Old.GridBounds == Overlay.GridBounds && Old.Bounds == Overlay.Bounds && Old.Transform == Overlay.Transform && Old.bDragging == Overlay.bDragging && Old.DraftFrame == Overlay.DraftFrame &&
-                 Old.CameraBox == Overlay.CameraBox && Old.Grip == Overlay.Grip && Old.DragFace == Overlay.DragFace && Old.bDuplicate == Overlay.bDuplicate && Old.bCameraBlock == Overlay.bCameraBlock && Old.BlockSnap == Overlay.BlockSnap && Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot && Old.Highlight == Overlay.Highlight &&
+                 Old.CameraBox == Overlay.CameraBox && Old.Grip == Overlay.Grip && Old.DragFace == Overlay.DragFace && Old.bDuplicate == Overlay.bDuplicate && Old.bCameraBlock == Overlay.bCameraBlock && Old.BlockSnap == Overlay.BlockSnap && Old.BlockGuide == Overlay.BlockGuide && Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot && Old.Highlight == Overlay.Highlight &&
                  Old.GizmoBasis == Overlay.GizmoBasis && Old.ScaleHandles == Overlay.ScaleHandles && Old.bScaleTextureLock == Overlay.bScaleTextureLock &&
                  Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
             {
@@ -1809,11 +1813,15 @@ namespace pble
     {
         const auto &Prior = ActiveState().Preferences;
         const bool bControlsChanged = Prior.bWorldBuilding != Preferences.bWorldBuilding || Prior.bShowGizmo != Preferences.bShowGizmo ||
-                                      Prior.bShowHandles != Preferences.bShowHandles || Prior.bLocalAxes != Preferences.bLocalAxes;
+                                      Prior.bShowHandles != Preferences.bShowHandles || Prior.bLocalAxes != Preferences.bLocalAxes ||
+                                      Prior.AllowedAxes() != Preferences.AllowedAxes();
 
         if ( bControlsChanged )
         {
-            CancelCameraGesture();
+            if ( m_iGesturePane >= 0 && m_Panes[m_iGesturePane].State.ProjectionValue == Projection::Camera )
+                CancelPointer();
+            else
+                CancelCameraGesture();
 
             if ( !Preferences.bWorldBuilding && m_Tool == ViewTool::Extrude )
                 SetTool( ViewTool::Selection );
@@ -1853,7 +1861,7 @@ namespace pble
         if ( bControlsChanged )
             SyncEditing();
 
-        if ( bSnapChanged && m_Tool == ViewTool::Block && m_iHovered >= 0 )
+        if ( ( bSnapChanged || bControlsChanged ) && m_Tool == ViewTool::Block && m_iHovered >= 0 )
             UpdateCameraHover( m_iHovered, m_Panes[m_iHovered].Cursor );
 
         emit statusChanged();

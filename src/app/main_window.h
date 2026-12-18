@@ -357,7 +357,6 @@ namespace pble
         QList<QAction *> m_BuildingActions;
         QAction *m_pGizmoMenu{};
         QAction *m_pShowGizmo{};
-        QAction *m_pAxesMenu{};
         QAction *m_pAutosize{};
         QAction *m_pMaximize{};
         QAction *m_pLoadLayout{};

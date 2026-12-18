@@ -833,7 +833,7 @@ namespace pble
         const auto Center = HandleScreenPosition( vecPivot, Size );
         const double dblLengthPixels = std::clamp( 0.40 * std::min( Size.width(), Size.height() ), 96.0, 300.0 );
         constexpr double dblMargin = 112;
-        const auto vecAllowed = Vec3{ 1, 1, 1 };
+        const auto vecAllowed = Overlay.GizmoModeValue == GizmoMode::Pivot ? Vec3{ 1, 1, 1 } : Preferences.AllowedAxes();
         const auto vecForward = ToWorld( CameraForward() );
         const auto vecOffset = vecPivot - ToWorld( vecCameraPosition );
         const double dblDepth = Dot( vecOffset, vecForward );
@@ -866,7 +866,7 @@ namespace pble
             {
                 const auto vecNormal = Axes[i];
 
-                if ( std::abs( Dot( vecSight, vecNormal ) ) < 0.20 )
+                if ( !Dot( vecAllowed, Mask[i] ) )
                     continue;
 
                 const auto vecU = Axes[( i + 1 ) % 3] * dblRadius;
@@ -906,13 +906,16 @@ namespace pble
             return QPolygonF{ At + QPointF( -7, -7 ), At + QPointF( 7, -7 ), At + QPointF( 7, 7 ), At + QPointF( -7, 7 ) };
         };
 
-        if ( bScaling && Overlay.ScaleHandles[3] )
+        if ( bScaling && Overlay.ScaleHandles[3] && vecAllowed == Vec3{ 1, 1, 1 } )
             Handles.push_back( { GizmoHandle::Uniform, { vecSight, Dot( vecPivot, vecSight ) }, { 1, 1, 1 }, {}, fnSquare( {} ) } );
 
         // Peter: The square is on the world plane. Keep its actual projected corners for picking.
         for ( int i = 0; !bScaling && i < 3; ++i )
         {
             const auto vecNormal = Axes[i];
+
+            if ( !Dot( vecAllowed, Mask[( i + 1 ) % 3] ) || !Dot( vecAllowed, Mask[( i + 2 ) % 3] ) )
+                continue;
 
             const bool bDragging = Overlay.bDragging && Overlay.Highlight == Planes[i];
 
@@ -946,7 +949,7 @@ namespace pble
 
         for ( int i = 0; i < 3; ++i )
         {
-            if ( bScaling && !Overlay.ScaleHandles[i] )
+            if ( !Dot( vecAllowed, Mask[i] ) || ( bScaling && !Overlay.ScaleHandles[i] ) )
                 continue;
 
             const auto vecAxis = Axes[i];

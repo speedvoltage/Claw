@@ -399,6 +399,9 @@ namespace pble
         Views.bShowHandles = Settings.value( "showHandles", false ).toBool();
         Views.bSelectThrough = Settings.value( "selectThrough", false ).toBool();
         Views.bLocalAxes = Settings.value( "localAxes", false ).toBool();
+        Views.bAxisX = Settings.value( "axisX", false ).toBool();
+        Views.bAxisY = Settings.value( "axisY", false ).toBool();
+        Views.bAxisZ = Settings.value( "axisZ", false ).toBool();
         Views.bSnapToEdge = Settings.value( "snapToEdge", false ).toBool();
         Views.CameraColor = QColor( Settings.value( "cameraBackground", Views.CameraColor.name() ).toString() );
 
@@ -487,6 +490,9 @@ namespace pble
         Settings.setValue( "showHandles", Views.bShowHandles );
         Settings.setValue( "selectThrough", Views.bSelectThrough );
         Settings.setValue( "localAxes", Views.bLocalAxes );
+        Settings.setValue( "axisX", Views.bAxisX );
+        Settings.setValue( "axisY", Views.bAxisY );
+        Settings.setValue( "axisZ", Views.bAxisZ );
         Settings.setValue( "snapToEdge", Views.bSnapToEdge );
         Settings.setValue( "cameraBackground", Views.CameraColor.name() );
         Settings.setValue( "gridExtent", Views.nGridExtent );

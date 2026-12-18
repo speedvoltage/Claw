@@ -1531,26 +1531,57 @@ namespace pble
         return {};
     }
 
-    std::optional<SurfaceWorkplane_t> BrushEditing::BlockSurface( const ViewState_t &View, QSize Size, QPointF Pixel ) const
+    BrushTransform_t BrushEditing::BlockFrame( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, std::optional<FaceID_t> &Face ) const
     {
-        if ( m_Workplane )
-            return m_Workplane;
+        const auto vecAllowed = View.Preferences.AllowedAxes();
+        const bool bConstrained = vecAllowed != Vec3{ 1, 1, 1 };
+
+        if ( !bConstrained && m_Workplane )
+            return m_Workplane->Basis;
 
         const auto Hit = View.PickFace( m_Document, Pixel, Size );
+        const bool bSurface = Hit && !Hit->BrushPose;
 
-        if ( !Hit || Hit->BrushPose )
-            return {};
-
-        auto Surface = SurfaceWorkplane_t::FromFace( m_Document, *Hit );
-
-        if ( Surface )
+        if ( bConstrained )
         {
-            // Peter: Keep a temporary grid anchored as the nearest face corner changes.
-            auto &Frame = Surface->Basis;
-            Frame.vecOffset = Frame.vecZAxis * Dot( Frame.vecOffset, Frame.vecZAxis );
+            // Peter: The unchecked axis is the normal. For a single axis use the better projected of its two planes.
+            const auto Forward = View.CameraForward();
+            const Vec3 vecAnchor = SnapTarget( View, Size, Pixel, Modifiers ).value_or( bSurface ? Hit->vecPoint : Vec3{} );
+            const double dblX = vecAllowed.dblX ? -1 : std::abs( Forward.x() );
+            const double dblY = vecAllowed.dblY ? -1 : std::abs( Forward.y() );
+            const double dblZ = vecAllowed.dblZ ? -1 : std::abs( Forward.z() );
+
+            if ( dblZ >= dblX && dblZ >= dblY )
+                return { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0, 0, vecAnchor.dblZ } };
+
+            if ( dblY >= dblX )
+                return { { 1, 0, 0 }, { 0, 0, 1 }, { 0, -1, 0 }, { 0, vecAnchor.dblY, 0 } };
+
+            return { { 0, 1, 0 }, { 0, 0, 1 }, { 1, 0, 0 }, { vecAnchor.dblX, 0, 0 } };
         }
 
-        return Surface;
+        if ( bSurface )
+        {
+            if ( auto Surface = SurfaceWorkplane_t::FromFace( m_Document, *Hit ) )
+            {
+                Face = Surface->Face;
+                auto Frame = Surface->Basis;
+                Frame.vecOffset = Frame.vecZAxis * Dot( Frame.vecOffset, Frame.vecZAxis );
+
+                return Frame;
+            }
+        }
+
+        // Peter: Just outside a silhouette the ray misses the face but the visible corner is still a valid anchor.
+        if ( const auto Vertex = SnapTarget( View, Size, Pixel, Modifiers ) )
+        {
+            BrushTransform_t Frame;
+            Frame.vecOffset.dblZ = Vertex->dblZ;
+
+            return Frame;
+        }
+
+        return {};
     }
 
     void BrushEditing::HoverCameraBlock( const ViewState_t &View, QSize Size, std::optional<QPointF> Pixel, Qt::KeyboardModifiers Modifiers )
@@ -1560,29 +1591,36 @@ namespace pble
 
         std::optional<BlockSnap_t> Snap;
         std::optional<FaceID_t> Face;
+        std::optional<BrushTransform_t> Guide;
 
         if ( m_bWorldBuilding && View.Preferences.bWorldBuilding && Pixel && !m_bPickingWorkplane )
         {
-            const auto Surface = BlockSurface( View, Size, *Pixel );
-            const auto Frame = Surface ? Surface->Basis : BrushTransform_t{};
+            const auto Frame = BlockFrame( View, Size, *Pixel, Modifiers, Face );
 
-            if ( Surface && !m_Workplane )
-                Face = Surface->Face;
-
-            if ( View.BlockPlaneHit( *Pixel, Size, Frame ) )
+            if ( const auto Hit = View.BlockPlaneHit( *Pixel, Size, Frame ) )
+            {
                 Snap = CameraPlaneSnap( View, Size, *Pixel, Modifiers, { Frame.vecZAxis, Dot( Frame.vecZAxis, Frame.vecOffset ) } );
+
+                if ( View.Preferences.AllowedAxes() != Vec3{ 1, 1, 1 } )
+                {
+                    const auto vecLocal = ViewState_t::WorldToGrid( Frame ).Apply( *Hit );
+                    Guide = Frame;
+                    Guide->vecOffset = Snap ? Snap->vecPosition : Frame.Apply( { Aligned( vecLocal.dblX, View, Modifiers ), Aligned( vecLocal.dblY, View, Modifiers ), 0 } );
+                }
+            }
         }
 
-        SetBlockHover( Snap, Face );
+        SetBlockHover( Snap, Face, Guide );
     }
 
-    void BrushEditing::SetBlockHover( std::optional<BlockSnap_t> Snap, std::optional<FaceID_t> Face )
+    void BrushEditing::SetBlockHover( std::optional<BlockSnap_t> Snap, std::optional<FaceID_t> Face, std::optional<BrushTransform_t> Guide )
     {
-        if ( Snap == m_Overlay.BlockSnap && Face == m_BlockFace )
+        if ( Snap == m_Overlay.BlockSnap && Face == m_BlockFace && Guide == m_Overlay.BlockGuide )
             return;
 
         m_BlockFace = Face;
         m_Overlay.BlockSnap = Snap;
+        m_Overlay.BlockGuide = Guide;
         emit changed( false );
     }
 
@@ -1601,9 +1639,9 @@ namespace pble
 
         if ( bFirst )
         {
-            const auto Surface = BlockSurface( View, Size, Pixel );
+            std::optional<FaceID_t> Face;
+            m_Overlay.DraftFrame = BlockFrame( View, Size, Pixel, Modifiers, Face );
             m_BlockFace.reset();
-            m_Overlay.DraftFrame = Surface ? Surface->Basis : BrushTransform_t{};
         }
 
         const auto &Basis = *m_Overlay.DraftFrame;
@@ -2294,6 +2332,7 @@ namespace pble
         Gesture.PressPixel = Pixel;
         Gesture.PreviousOverlay = m_Overlay;
         Gesture.PreviousOverlay.BlockSnap.reset();
+        Gesture.PreviousOverlay.BlockGuide.reset();
         Gesture.PreviousPrimitiveProjection = m_PrimitiveProjection;
         Gesture.nPreviousRockSeed = m_nRockSeed;
         Gesture.PreviousSelection = m_Selection;
@@ -2567,6 +2606,11 @@ namespace pble
 
             ClearHitCycle();
             Gesture.Bounds = *Bounds;
+            Gesture.vecAllowed = View.Preferences.AllowedAxes();
+
+            if ( View.Preferences.bLocalAxes && Gesture.vecAllowed != Vec3{ 1, 1, 1 } )
+                Gesture.Basis = GizmoBasis();
+
             Gesture.ActionValue = Action::Move;
         }
 
@@ -2649,7 +2693,7 @@ namespace pble
 
             for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
             {
-                if ( Gesture.Gizmo != GizmoHandle::None && Gesture.vecAllowed.*pAxis == 0 )
+                if ( Gesture.vecAllowed.*pAxis == 0 )
                 {
                     vecDelta.*pAxis = 0;
 
@@ -2665,14 +2709,14 @@ namespace pble
                     vecPivot.*pAxis = Aligned( vecPivot.*pAxis, View, Modifiers );
             }
 
+            if ( bLocal )
+            {
+                vecDelta = Gesture.Basis.Apply( vecDelta );
+                vecPivot = Gesture.vecDragPivot + vecDelta;
+            }
+
             if ( Gesture.Gizmo != GizmoHandle::None )
             {
-                if ( bLocal )
-                {
-                    vecDelta = Gesture.Basis.Apply( vecDelta );
-                    vecPivot = Gesture.vecDragPivot + vecDelta;
-                }
-
                 const auto vecEye = View.vecCameraPosition;
                 const auto vecForward = View.CameraForward();
 
