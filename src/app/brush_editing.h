@@ -205,6 +205,7 @@ namespace pble
         }
 
         BrushTransform_t GizmoBasis() const;
+        std::optional<Bounds_t> LocalSelectionBounds( const BrushTransform_t &Basis ) const;
         void SetWorldBuilding( bool bEnabled );
         void SetGizmoMode( GizmoMode Mode );
         bool BeginGizmo( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers = {} );

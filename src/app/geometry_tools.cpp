@@ -668,7 +668,8 @@ namespace pble
             {
                 const auto &Basis = m_Gesture->Basis;
                 const auto Scale = Basis.Then( m_Overlay.Transform.value_or( BrushTransform_t{} ) ).Then( ViewState_t::WorldToGrid( Basis ) );
-                const auto vecSize = m_Overlay.Bounds->vecMaxs - m_Overlay.Bounds->vecMins;
+                const auto vecSize = Basis == BrushTransform_t{} ? m_Overlay.Bounds->vecMaxs - m_Overlay.Bounds->vecMins
+                                                                 : Scale.Apply( m_Gesture->Bounds.vecMaxs ) - Scale.Apply( m_Gesture->Bounds.vecMins );
 
                 if ( m_Gesture->Gizmo == GizmoHandle::Bounds )
                     return tr( "Resize   Size %1 × %2 × %3" ).arg( vecSize.dblX ).arg( vecSize.dblY ).arg( vecSize.dblZ );

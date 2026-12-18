@@ -1919,6 +1919,24 @@ namespace pble
         return m_Gesture ? m_Gesture->Gizmo : GizmoHandle::None;
     }
 
+    std::optional<Bounds_t> BrushEditing::LocalSelectionBounds( const BrushTransform_t &Basis ) const
+    {
+        const auto Inverse = ViewState_t::WorldToGrid( Basis );
+        auto Local = SelectedBrushBounds( true, &Inverse );
+
+        for ( auto ID : m_PointSelection )
+        {
+            if ( const auto *pEntity = m_Document.FindEntity( ID ) )
+            {
+                const auto Box = ViewState_t::TransformBounds( PointBounds( *pEntity ), Inverse );
+                Include( Local, Box.vecMins );
+                Include( Local, Box.vecMaxs );
+            }
+        }
+
+        return Local;
+    }
+
     BrushTransform_t BrushEditing::GizmoBasis() const
     {
         if ( ActiveGizmo() != GizmoHandle::None )
@@ -2003,7 +2021,7 @@ namespace pble
 
         if ( Grip )
         {
-            Gesture.Bounds = *View.Overlay.Bounds;
+            Gesture.Bounds = View.Overlay.GridBounds.value_or( *View.Overlay.Bounds );
             Gesture.Handle = *Grip;
             Gesture.Gizmo = GizmoHandle::Bounds;
             Gesture.DragPlane = Grip->Face->Plane;
@@ -2045,7 +2063,9 @@ namespace pble
         Gesture.Target = OverlayKind::Selection;
         Gesture.Modifiers = Modifiers;
         Gesture.vecDragPivot = *View.Overlay.GizmoPivot;
-        Gesture.Basis = View.Overlay.GizmoBasis;
+
+        if ( !Grip || View.Overlay.GridBounds )
+            Gesture.Basis = View.Overlay.GizmoBasis;
 
         if ( Gesture.Gizmo != GizmoHandle::Bounds && m_GizmoMode == GizmoMode::Pivot )
         {
@@ -2054,7 +2074,7 @@ namespace pble
         }
         else if ( Gesture.Gizmo != GizmoHandle::Bounds && m_GizmoMode == GizmoMode::Scale )
         {
-            const auto Bounds = SelectionBounds();
+            const auto Bounds = Gesture.Basis == BrushTransform_t{} ? SelectionBounds() : LocalSelectionBounds( Gesture.Basis );
 
             if ( !Bounds )
                 return false;
@@ -2062,26 +2082,6 @@ namespace pble
             Gesture.ActionValue = Action::Resize;
             const auto Inverse = ViewState_t::WorldToGrid( Gesture.Basis );
             Gesture.Bounds = *Bounds;
-
-            if ( Gesture.Basis != BrushTransform_t{} )
-            {
-                auto Local = SelectedBrushBounds( true, &Inverse );
-
-                for ( auto ID : m_PointSelection )
-                {
-                    if ( const auto *pEntity = m_Document.FindEntity( ID ) )
-                    {
-                        const auto Box = ViewState_t::TransformBounds( PointBounds( *pEntity ), Inverse );
-                        Include( Local, Box.vecMins );
-                        Include( Local, Box.vecMaxs );
-                    }
-                }
-
-                if ( !Local )
-                    return false;
-
-                Gesture.Bounds = *Local;
-            }
 
             for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
             {
@@ -2761,30 +2761,31 @@ namespace pble
                 return;
             }
 
-            vecStart = Gesture.Handle.vecPosition;
-            vecEnd = vecStart + ( *Hit - Gesture.vecPressWorld );
+            const auto Inverse = ViewState_t::WorldToGrid( Gesture.Basis );
+            vecStart = Inverse.Apply( Gesture.Handle.vecPosition );
+            vecEnd = vecStart + Inverse.Apply( *Hit - Gesture.vecPressWorld );
 
             if ( Gesture.DragPlane != Gesture.Handle.Face->Plane )
             {
                 // Peter: Follow the visible axis. Perpendicular motion controls the foreshortened one.
                 const auto Right = View.RightAxis();
                 const auto Up = View.UpAxis();
-                const Vec3 vecRight{ Right.x(), Right.y(), Right.z() };
-                const Vec3 vecUp{ Up.x(), Up.y(), Up.z() };
+                const auto vecRight = Inverse.Apply( { Right.x(), Right.y(), Right.z() } );
+                const auto vecUp = Inverse.Apply( { Up.x(), Up.y(), Up.z() } );
                 auto pVisible = Frame.pRight;
                 auto pHidden = Frame.pUp;
-                const auto vecNormal = Gesture.DragPlane.vecNormal;
+                const auto vecNormal = Inverse.Apply( Gesture.DragPlane.vecNormal );
 
                 if ( std::abs( vecNormal.*pVisible ) > std::abs( vecNormal.*pHidden ) )
                     std::swap( pVisible, pHidden );
 
-                const auto vecMotion = *Hit - Gesture.vecPressWorld;
+                const auto vecMotion = Inverse.Apply( *Hit - Gesture.vecPressWorld );
                 const auto vecAcross = vecRight * ( -( vecUp.*pVisible ) ) + vecUp * ( vecRight.*pVisible );
                 vecEnd.*pHidden = vecStart.*pHidden + Dot( vecMotion, vecAcross );
             }
             else if ( const auto Snap = CameraPlaneSnap( View, Size, Pixel, Modifiers, Gesture.DragPlane ) )
             {
-                Target = Snap->vecPosition;
+                Target = Inverse.Apply( Snap->vecPosition );
                 vecEnd = *Target;
             }
         }
@@ -2854,7 +2855,7 @@ namespace pble
         auto Custom = Gesture.Target == OverlayKind::Selection ? CustomPivot() : std::nullopt;
 
         if ( Custom )
-            Custom = View.GridCoordinates( *Custom );
+            Custom = bEditSide ? ViewState_t::WorldToGrid( Gesture.Basis ).Apply( *Custom ) : View.GridCoordinates( *Custom );
 
         const Vec3 vecCenter = Gesture.ActionValue == Action::Rotate && Gesture.Target == OverlayKind::Selection
                                    ? View.GridCoordinates( Pivot().value_or( View.GridPosition( ( Box.vecMins + Box.vecMaxs ) * 0.5 ) ) )
@@ -2923,7 +2924,10 @@ namespace pble
                 }
                 else
                 {
-                    double dblTarget = Target ? vecEnd.*pAxis : fnAlign( dblEdge + vecDelta.*pAxis );
+                    double dblTarget = vecEnd.*pAxis;
+
+                    if ( !Target )
+                        dblTarget = bEditSide && Gesture.Basis != BrushTransform_t{} ? dblEdge + fnAlign( vecDelta.*pAxis ) : fnAlign( dblEdge + vecDelta.*pAxis );
 
                     if ( Gesture.Target == OverlayKind::Block && m_BlockShape == BlockShape::Polygon && dblTarget == vecPivot.*pAxis )
                     {
@@ -2960,6 +2964,9 @@ namespace pble
 
         if ( bEditSide )
         {
+            if ( Gesture.Basis != BrushTransform_t{} && Transform != BrushTransform_t{} )
+                Transform = ViewState_t::WorldToGrid( Gesture.Basis ).Then( Transform ).Then( Gesture.Basis );
+
             PreviewGizmoTransform( Transform, true, {} );
 
             return;

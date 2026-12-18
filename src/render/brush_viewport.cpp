@@ -985,7 +985,8 @@ namespace pble
 
             if ( State.ShowBounds() && !Edit.bDragging )
             {
-                const auto &[vecLo, vecHi] = *Edit.Bounds;
+                const auto &[vecLo, vecHi] = Edit.GridBounds ? *Edit.GridBounds : *Edit.Bounds;
+                const auto Basis = Edit.GridBounds ? Edit.GizmoBasis : BrushTransform_t{};
 
                 for ( int i = 0; i < 8; ++i )
                 {
@@ -998,8 +999,8 @@ namespace pble
 
                         auto vecTo = vecAt;
                         vecTo.*pAxis = vecHi.*pAxis;
-                        Lines.push_back( Vertex( vecAt, {}, { 0.18, 0.78, 0.95 } ) );
-                        Lines.push_back( Vertex( vecTo, {}, { 0.18, 0.78, 0.95 } ) );
+                        Lines.push_back( Vertex( Basis.Apply( vecAt ), {}, { 0.18, 0.78, 0.95 } ) );
+                        Lines.push_back( Vertex( Basis.Apply( vecTo ), {}, { 0.18, 0.78, 0.95 } ) );
                     }
                 }
             }

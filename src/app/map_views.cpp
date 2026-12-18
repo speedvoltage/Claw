@@ -1499,6 +1499,9 @@ namespace pble
                     if ( Pane.State.Preferences.bLocalAxes && Overlay.GizmoModeValue != GizmoMode::Pivot )
                         Overlay.GizmoBasis = m_Editing.GizmoBasis();
 
+                    if ( Pane.State.Preferences.bShowHandles && Overlay.Handles == HandleMode::Resize && Overlay.GizmoBasis != BrushTransform_t{} && !Overlay.bDragging )
+                        Overlay.GridBounds = m_Editing.LocalSelectionBounds( Overlay.GizmoBasis );
+
                     if ( Overlay.GizmoModeValue == GizmoMode::Scale )
                         Overlay.ScaleHandles = m_Editing.ScaleHandles( *Pivot, Overlay.GizmoBasis );
                     const bool bFreeDrag = Overlay.Highlight == GizmoHandle::None && Overlay.bDragging && Overlay.Transform;
