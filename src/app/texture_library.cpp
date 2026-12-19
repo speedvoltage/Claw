@@ -285,8 +285,8 @@ namespace pble
         {
         public:
             CTextureLibraryDialog( QWidget &Parent, QSettings &Settings, CTextureCatalog &Catalog, const QString &strCurrent,
-                                   const QStringList &Used, const QStringList &Recent, const QString &strGroup )
-                : QDialog( &Parent ), m_Settings( Settings ), m_Catalog( Catalog ), m_RecentNames( Recent )
+                                   const QStringList &Used, const QStringList &Recent, const QString &strGroup, bool bChooseOnly )
+                : QDialog( &Parent ), m_Settings( Settings ), m_Catalog( Catalog ), m_RecentNames( Recent ), m_bChooseOnly( bChooseOnly )
             {
                 setObjectName( "TextureLibrary" );
                 setWindowTitle( tr( "Textures" ) );
@@ -374,7 +374,11 @@ namespace pble
                 m_pName->setObjectName( "TextureNameFilter" );
                 m_pName->setAccessibleName( tr( "Texture name filter" ) );
                 m_pName->setClearButtonEnabled( true );
-                m_pName->setText( m_Settings.value( "TextureLibrary/nameFilter" ).toString() );
+                if ( !m_bChooseOnly )
+                    m_pName->setText( m_Settings.value( "TextureLibrary/nameFilter" ).toString() );
+                else if ( !m_Catalog.Find( strCurrent ) )
+                    m_pName->setText( strCurrent );
+
                 pFilterLabel->setBuddy( m_pName );
                 pFilterRow->addWidget( m_pName, 1 );
 
@@ -443,6 +447,14 @@ namespace pble
                 m_pReplace->setAutoDefault( false );
                 pControls->addWidget( m_pReplace, 0, 4 );
 
+                if ( m_bChooseOnly )
+                {
+                    pArchives->hide();
+                    pMenu->setEnabled( false );
+                    m_pMark->hide();
+                    m_pReplace->hide();
+                }
+
                 m_pChoose = new QPushButton( tr( "Choose" ) );
                 m_pChoose->setObjectName( "TextureChoose" );
                 m_pChoose->setDefault( true );
@@ -507,7 +519,7 @@ namespace pble
 
             ~CTextureLibraryDialog() override
             {
-                if ( m_EditedFilter )
+                if ( !m_bChooseOnly && m_EditedFilter )
                     m_Settings.setValue( "TextureLibrary/nameFilter", *m_EditedFilter );
             }
 
@@ -529,7 +541,7 @@ namespace pble
                 const QString strArchive = m_pArchive->currentData().toString();
                 const int iEdge = m_pThumbnail->currentData().toInt();
                 const bool bLocal = m_Catalog.LocalArchivePaths().contains( strArchive );
-                m_pRemove->setEnabled( bLocal );
+                m_pRemove->setEnabled( !m_bChooseOnly && bLocal );
                 m_pRemove->setToolTip( strArchive.isEmpty() || bLocal ? QString{} : tr( "Manage configured WADs in Options > Textures." ) );
                 m_pArchive->setToolTip( QDir::toNativeSeparators( strArchive ) );
                 m_pList->setUniformItemSizes( iEdge != 0 );
@@ -544,8 +556,8 @@ namespace pble
                 const auto *pTexture = m_pModel->Texture( m_pList->currentIndex() );
                 const bool bAvailable = pTexture != nullptr;
                 m_pChoose->setEnabled( bAvailable );
-                m_pMark->setEnabled( bAvailable );
-                m_pReplace->setEnabled( bAvailable );
+                m_pMark->setEnabled( bAvailable && !m_bChooseOnly );
+                m_pReplace->setEnabled( bAvailable && !m_bChooseOnly );
                 m_pMaterial->setText( bAvailable ? pTexture->strName : tr( "No matching textures" ) );
                 m_pMaterial->setToolTip( bAvailable ? QDir::toNativeSeparators( pTexture->strArchivePath ) : QString{} );
                 m_pDimensions->setText( bAvailable ? tr( "%1 × %2 px" ).arg( pTexture->Image.width() ).arg( pTexture->Image.height() )
@@ -639,6 +651,9 @@ namespace pble
 
             void Confirm( const QModelIndex &IndexValue, TextureLibraryAction ActionValue )
             {
+                if ( m_bChooseOnly && ActionValue != TextureLibraryAction::Choose )
+                    return;
+
                 if ( const auto *pTexture = m_pModel->Texture( IndexValue ) )
                 {
                     m_Choice = TextureLibraryResult_t{ pTexture->strName, ActionValue, m_pArchive->currentData().toString() };
@@ -650,6 +665,7 @@ namespace pble
             std::optional<QString> m_EditedFilter;
             CTextureCatalog &m_Catalog;
             QStringList m_RecentNames;
+            bool m_bChooseOnly;
             QComboBox *m_pArchive{};
             QComboBox *m_pThumbnail{};
             QComboBox *m_pRecent{};
@@ -695,9 +711,9 @@ namespace pble
     }
 
     std::optional<TextureLibraryResult_t> BrowseTextures( QWidget &Parent, QSettings &Settings, CTextureCatalog &Catalog,
-                                                          const QString &strCurrent, const QStringList &Used, const QStringList &Recent, const QString &strGroup )
+                                                          const QString &strCurrent, const QStringList &Used, const QStringList &Recent, const QString &strGroup, bool bChooseOnly )
     {
-        CTextureLibraryDialog Dialog( Parent, Settings, Catalog, strCurrent, Used, Recent, strGroup );
+        CTextureLibraryDialog Dialog( Parent, Settings, Catalog, strCurrent, Used, Recent, strGroup, bChooseOnly );
         ApplyDialogStyle( Dialog );
 
         return Dialog.exec() == QDialog::Accepted ? Dialog.Choice() : std::nullopt;

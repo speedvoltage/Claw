@@ -11,7 +11,11 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
-#include <QFormLayout>
+#include <QDoubleSpinBox>
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QPushButton>
+#include <QRadioButton>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -56,6 +60,210 @@ namespace pble
 
             return Textures.first().strName;
         }
+
+        QStringList UsedMaterials( const CDocument &Document )
+        {
+            QStringList Used;
+
+            for ( const auto &[ID, Brush] : Document.Brushes() )
+                for ( const auto &Face : Brush.Faces() )
+                    if ( !Face.Texture.strName.empty() )
+                        Used.push_back( QString::fromStdString( Face.Texture.strName ) );
+
+            return Used;
+        }
+
+        QLineEdit *TextureField( QGroupBox &Group, const QString &strID, OpenMap_t &Map, QSettings &Settings )
+        {
+            auto pLayout = new QGridLayout( &Group );
+            auto pName = new QLineEdit;
+            pName->setObjectName( strID );
+            pName->setAccessibleName( Group.title() );
+            pLayout->addWidget( pName, 0, 0 );
+
+            auto pBrowse = new QPushButton( "..." );
+            pBrowse->setObjectName( strID + "Browse" );
+            pBrowse->setAccessibleName( QObject::tr( "Browse textures for %1" ).arg( Group.title() ) );
+            pBrowse->setAutoDefault( false );
+            pBrowse->setFixedWidth( pBrowse->sizeHint().height() + 4 );
+            pLayout->addWidget( pBrowse, 0, 1 );
+
+            auto pImage = new QLabel;
+            pImage->setObjectName( strID + "Preview" );
+            pImage->setAlignment( Qt::AlignCenter );
+            const int iExtent = 7 * Group.fontMetrics().height();
+            pImage->setMinimumSize( iExtent, iExtent );
+            pLayout->addWidget( pImage, 1, 0, 1, 2 );
+
+            QObject::connect( pName, &QLineEdit::textChanged, pImage, [pImage, iExtent, &Map]( const QString &strName )
+                              {
+                                  const auto *pTexture = Map.TextureCatalog.Find( strName );
+
+                                  if ( !pTexture || pTexture->Image.isNull() )
+                                  {
+                                      pImage->clear();
+
+                                      return;
+                                  }
+
+                                  const auto &Image = pTexture->Image;
+                                  const auto Size = Image.size().boundedTo( QSize( iExtent, iExtent ) );
+                                  pImage->setPixmap( QPixmap::fromImage( Image.scaled( Size, Qt::KeepAspectRatio, Qt::SmoothTransformation ) ) );
+                              } );
+            QObject::connect( pBrowse, &QPushButton::clicked, pName, [pName, &Settings, &Map]
+                              {
+                                  const auto Choice = BrowseTextures( *pName->window(), Settings, Map.TextureCatalog, pName->text(),
+                                                                      UsedMaterials( Map.Document ), Map.RecentTextures, {}, true );
+
+                                  if ( Choice )
+                                      pName->setText( Choice->strMaterial );
+
+                                  pName->setFocus();
+                              } );
+
+            return pName;
+        }
+
+        struct TextureReplacement_t
+        {
+            QString strFind;
+            QString strReplace;
+            bool bSelectedOnly;
+            bool bHidden;
+            bool bExact;
+            bool bSubstitute;
+            bool bMark;
+            double dblFactor;
+        };
+
+        class CReplaceTexturesDialog final : public QDialog
+        {
+        public:
+            CReplaceTexturesDialog( QWidget *pParent, OpenMap_t &Map, QSettings &Settings, const QString &strMatch,
+                                    bool bVisibleSelection, bool bHiddenSelection )
+                : QDialog( pParent )
+            {
+                setWindowTitle( tr( "Replace Textures" ) );
+                auto pLayout = new QGridLayout( this );
+                pLayout->setColumnStretch( 0, 1 );
+                pLayout->setColumnStretch( 1, 1 );
+
+                auto pFind = new QGroupBox( tr( "Find" ) );
+                auto pReplace = new QGroupBox( tr( "Replace" ) );
+                pLayout->addWidget( pFind, 0, 0 );
+                pLayout->addWidget( pReplace, 0, 1 );
+                m_pFind = TextureField( *pFind, "TextureMatch", Map, Settings );
+                m_pReplacement = TextureField( *pReplace, "TextureReplacement", Map, Settings );
+
+                auto pScope = new QGroupBox( tr( "Replace in" ) );
+                pLayout->addWidget( pScope, 1, 0 );
+                auto pScopeLayout = new QVBoxLayout( pScope );
+                m_pMarked = new QRadioButton( tr( "Marked Objects" ) );
+                m_pMarked->setObjectName( "TextureReplaceSelectedOnly" );
+                auto pAll = new QRadioButton( tr( "Everything" ) );
+                pAll->setObjectName( "TextureReplaceEverything" );
+                pAll->setChecked( true );
+                m_pHidden = new QCheckBox( tr( "Hidden objects too" ) );
+                m_pHidden->setObjectName( "TextureReplaceHidden" );
+                pScopeLayout->addWidget( m_pMarked );
+                pScopeLayout->addWidget( pAll );
+                pScopeLayout->addWidget( m_pHidden );
+
+                auto pAction = new QGroupBox( tr( "Action" ) );
+                pLayout->addWidget( pAction, 1, 1 );
+                auto pActionLayout = new QVBoxLayout( pAction );
+                m_pExact = new QRadioButton( tr( "Replace Exact Matches" ) );
+                m_pExact->setObjectName( "TextureReplaceExact" );
+                m_pExact->setChecked( true );
+                auto pPartial = new QRadioButton( tr( "Replace Partial Matches" ) );
+                pPartial->setObjectName( "TextureReplacePartial" );
+                m_pSubstitute = new QRadioButton( tr( "Substitute Partial Matches" ) );
+                m_pSubstitute->setObjectName( "TextureReplaceSubstitute" );
+                pActionLayout->addWidget( m_pExact );
+                pActionLayout->addWidget( pPartial );
+                pActionLayout->addWidget( m_pSubstitute );
+
+                m_pMark = new QCheckBox( tr( "Do not replace textures (mark found solids)" ) );
+                m_pMark->setObjectName( "TextureReplaceMarkOnly" );
+                pLayout->addWidget( m_pMark, 2, 0, 1, 2 );
+                auto pScale = new QCheckBox( tr( "Modify texture scale by factor:" ) );
+                pScale->setObjectName( "TextureReplaceScale" );
+                pLayout->addWidget( pScale, 3, 0 );
+                const auto strTip = tr( "Marking with scaling changes every matching face in the Face Tool, or only the first matching face of each marked solid in object mode." );
+                m_pMark->setToolTip( strTip );
+                pScale->setToolTip( strTip );
+                m_pFactor = new QDoubleSpinBox;
+                m_pFactor->setObjectName( "TextureReplaceFactor" );
+                m_pFactor->setDecimals( 4 );
+                m_pFactor->setRange( 0.0001, 10.0 );
+                m_pFactor->setSingleStep( 0.5 );
+                m_pFactor->setValue( 1 );
+                m_pFactor->setEnabled( false );
+                pLayout->addWidget( m_pFactor, 3, 1, Qt::AlignLeft );
+
+                auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
+                pLayout->addWidget( pButtons, 4, 0, 1, 2 );
+                auto pOK = pButtons->button( QDialogButtonBox::Ok );
+                pOK->setDefault( true );
+                connect( pButtons, &QDialogButtonBox::accepted, this, &CReplaceTexturesDialog::accept );
+                connect( pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject );
+                connect( pScale, &QCheckBox::toggled, m_pFactor, &QWidget::setEnabled );
+                connect( m_pMark, &QCheckBox::toggled, pReplace, &QWidget::setDisabled );
+
+                const auto fnUpdate = [this, pOK, pAll, bVisibleSelection, bHiddenSelection]
+                {
+                    const bool bEligible = bVisibleSelection || ( bHiddenSelection && m_pHidden->isChecked() );
+                    m_pMarked->setEnabled( bEligible );
+
+                    if ( !bEligible )
+                        pAll->setChecked( true );
+
+                    pOK->setEnabled( Valid() );
+                };
+
+                connect( m_pFind, &QLineEdit::textChanged, this, fnUpdate );
+                connect( m_pReplacement, &QLineEdit::textChanged, this, fnUpdate );
+                connect( m_pHidden, &QCheckBox::toggled, this, fnUpdate );
+                connect( m_pMark, &QCheckBox::toggled, this, fnUpdate );
+                m_pFind->setText( strMatch );
+                m_pFind->selectAll();
+                m_pFind->setFocus();
+                fnUpdate();
+                ApplyDialogStyle( *this );
+            }
+
+            void accept() override
+            {
+                if ( Valid() )
+                    QDialog::accept();
+            }
+
+            TextureReplacement_t Options() const
+            {
+                const double dblFactor = m_pFactor->isEnabled() ? m_pFactor->value() : 1;
+
+                return { m_pFind->text(), m_pReplacement->text(), m_pMarked->isChecked(), m_pHidden->isChecked(),
+                         m_pExact->isChecked(), m_pSubstitute->isChecked(), m_pMark->isChecked(), dblFactor < 0.001 ? 1 : dblFactor };
+            }
+
+        private:
+            QLineEdit *m_pFind;
+            QLineEdit *m_pReplacement;
+            QRadioButton *m_pMarked;
+            QRadioButton *m_pExact;
+            QRadioButton *m_pSubstitute;
+            QCheckBox *m_pHidden;
+            QCheckBox *m_pMark;
+            QDoubleSpinBox *m_pFactor;
+
+            bool Valid() const
+            {
+                const QString strFind = m_pFind->text();
+                const QString strReplace = m_pReplacement->text();
+
+                return !strFind.trimmed().isEmpty() && ( m_pMark->isChecked() || ( !strReplace.trimmed().isEmpty() && strReplace != strFind ) );
+            }
+        };
     }
 
     void CMainWindow::InitializeTextureCommands( QMenu *pMenu, QMenu *pAdditional )
@@ -269,13 +477,7 @@ namespace pble
     void CMainWindow::BrowseMapTextures( CMapWindow &Window, TextureBrowseTarget Target )
     {
         const auto pMap = Window.Map();
-        QStringList Used;
-
-        for ( const auto &Entry : pMap->Document.Brushes() )
-            for ( const auto &Face : Entry.second.Faces() )
-                if ( !Face.Texture.strName.empty() )
-                    Used.push_back( QString::fromStdString( Face.Texture.strName ) );
-
+        const auto Used = UsedMaterials( pMap->Document );
         const auto MountedBefore = pMap->TextureCatalog.LocalArchivePaths();
         const bool bCurrentWasLoaded = pMap->TextureCatalog.Find( pMap->strCurrentTexture ) != nullptr;
         const auto strCurrent = Target == TextureBrowseTarget::Faces ? pMap->FaceMaterial() : pMap->strCurrentTexture;
@@ -348,108 +550,126 @@ namespace pble
     void CMainWindow::ReplaceTextures( CMapWindow &Window, const QString &strInitialMatch )
     {
         const auto pMap = Window.Map();
-        QDialog Dialog( pMap->Tool == ViewTool::Face && m_pFaceSheet->isVisible() ? static_cast<QWidget *>( m_pFaceSheet ) : this );
-        Dialog.setWindowTitle( "Replace Textures" );
-        QFormLayout Form( &Dialog );
-        auto pMatch = new QLineEdit( strInitialMatch, &Dialog );
-        pMatch->setObjectName( "TextureMatch" );
+        const bool bFaceMode = pMap->Tool == ViewTool::Face;
+        const auto Faces = bFaceMode ? pMap->SelectedFaces : std::set<FaceID_t>{};
+        const auto Brushes = bFaceMode ? std::set<ObjectID_t>{} : pMap->Editing.GetSelection();
+        const auto &Document = pMap->Document;
+        bool bVisibleSelection = false;
+        bool bHiddenSelection = false;
 
-        auto pReplacement = new QLineEdit( &Dialog );
-        pReplacement->setObjectName( "TextureReplacement" );
+        const auto fnCheckVisibility = [&]( ObjectID_t ID )
+        {
+            if ( pMap->Hidden.contains( ID ) )
+                bHiddenSelection = true;
+            else
+                bVisibleSelection = true;
+        };
 
-        auto pApproach = new QComboBox( &Dialog );
-        pApproach->setObjectName( "TextureReplaceMode" );
-        pApproach->addItems( { "Exact Name", "Replace Full Name if It Contains Match", "Replace Matching Part of Name" } );
+        if ( bFaceMode )
+        {
+            for ( const auto Face : Faces )
+                if ( const auto *pBrush = Document.FindBrush( Face.Brush ); pBrush && Face.iFace < pBrush->Faces().size() )
+                    fnCheckVisibility( Face.Brush );
+        }
+        else
+        {
+            for ( const auto ID : Brushes )
+                if ( Document.FindBrush( ID ) )
+                    fnCheckVisibility( ID );
+        }
 
-        auto pSelectedOnly = new QCheckBox( "Selected Faces or Solids Only", &Dialog );
-        pSelectedOnly->setObjectName( "TextureReplaceSelectedOnly" );
-
-        auto pIncludeHidden = new QCheckBox( "Include Hidden Solids", &Dialog );
-        pIncludeHidden->setObjectName( "TextureReplaceHidden" );
-
-        auto pMarkOnly = new QCheckBox( "Mark Matches Without Changing Materials", &Dialog );
-        pMarkOnly->setObjectName( "TextureReplaceMarkOnly" );
-        connect( pMarkOnly, &QCheckBox::toggled, pReplacement, &QWidget::setDisabled );
-        Form.addRow( "Find", pMatch );
-        Form.addRow( "Replace With", pReplacement );
-        Form.addRow( "Match", pApproach );
-        Form.addRow( pSelectedOnly );
-        Form.addRow( pIncludeHidden );
-        Form.addRow( pMarkOnly );
-
-        auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
-        connect( pButtons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );
-        connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
-        Form.addRow( pButtons );
-        ApplyDialogStyle( Dialog );
+        auto pParent = bFaceMode && m_pFaceSheet->isVisible() ? static_cast<QWidget *>( m_pFaceSheet ) : this;
+        CReplaceTexturesDialog Dialog( pParent, *pMap, m_Settings, strInitialMatch, bVisibleSelection, bHiddenSelection );
 
         if ( Dialog.exec() != QDialog::Accepted )
             return;
 
-        if ( pMatch->text().isEmpty() || ( !pMarkOnly->isChecked() && pReplacement->text().isEmpty() ) )
-        {
-            statusBar()->showMessage( "Enter a texture name and a replacement, or choose Mark Matches.", 5000 );
-
-            return;
-        }
-
-        std::vector<FaceID_t> Marked;
+        const auto Options = Dialog.Options();
+        const auto *pMaterial = pMap->TextureCatalog.Find( Options.strReplace );
+        const auto strWholeName = ( pMaterial ? pMaterial->strName : Options.strReplace ).toStdString();
         std::vector<std::pair<FaceID_t, TextureProjection_t>> Changes;
-        const bool bFaceMode = pMap->Tool == ViewTool::Face;
+        std::set<ObjectID_t> MarkedBrushes;
+        std::vector<FaceID_t> MarkedFaces;
+        std::size_t nMatches = 0;
 
-        for ( const auto &[ID, Brush] : pMap->Document.Brushes() )
+        for ( const auto &[ID, Brush] : Document.Brushes() )
         {
-            if ( !pIncludeHidden->isChecked() && pMap->Hidden.contains( ID ) )
+            if ( !Options.bHidden && pMap->Hidden.contains( ID ) )
                 continue;
 
-            for ( std::size_t iLoopIndex = 0; iLoopIndex < Brush.Faces().size(); ++iLoopIndex )
+            if ( Options.bSelectedOnly && !bFaceMode && !Brushes.contains( ID ) )
+                continue;
+
+            for ( std::size_t i = 0; i < Brush.Faces().size(); ++i )
             {
-                const FaceID_t Face{ ID, iLoopIndex };
+                const FaceID_t Face{ ID, i };
 
-                if ( pSelectedOnly->isChecked() && !( bFaceMode ? pMap->SelectedFaces.contains( Face )
-                                                                : pMap->Editing.GetSelection().contains( ID ) ) )
+                if ( Options.bSelectedOnly && bFaceMode && !Faces.contains( Face ) )
                     continue;
 
-                auto Texture = Brush.Faces()[iLoopIndex].Texture;
-                auto strName = QString::fromStdString( Texture.strName );
-                const bool bExact = pApproach->currentIndex() == 0;
+                const auto &Original = Brush.Faces()[i].Texture;
+                auto strName = QString::fromStdString( Original.strName );
 
-                if ( bExact ? strName.compare( pMatch->text(), Qt::CaseInsensitive ) != 0
-                            : !strName.contains( pMatch->text(), Qt::CaseInsensitive ) )
+                if ( Options.bExact ? strName.compare( Options.strFind, Qt::CaseInsensitive ) != 0 : !strName.contains( Options.strFind, Qt::CaseInsensitive ) )
                     continue;
 
-                if ( pMarkOnly->isChecked() )
+                ++nMatches;
+                auto Texture = Original;
+
+                if ( !Options.bMark )
                 {
-                    Marked.push_back( Face );
-
-                    continue;
+                    if ( Options.bSubstitute )
+                        Texture.strName = strName.replace( Options.strFind, Options.strReplace, Qt::CaseInsensitive ).toStdString();
+                    else
+                        Texture.strName = strWholeName;
                 }
 
-                if ( pApproach->currentIndex() == 2 )
-                    strName.replace( pMatch->text(), pReplacement->text(), Qt::CaseInsensitive );
-                else
-                    strName = pReplacement->text();
+                if ( Options.dblFactor != 1 )
+                {
+                    Texture.vecScale.dblX *= Options.dblFactor;
+                    Texture.vecScale.dblY *= Options.dblFactor;
+                    Texture.vecOffset.dblX /= Options.dblFactor;
+                    Texture.vecOffset.dblY /= Options.dblFactor;
+                }
 
-                Texture.strName = strName.toStdString();
-                Changes.emplace_back( Face, std::move( Texture ) );
+                if ( Texture != Original )
+                    Changes.emplace_back( Face, std::move( Texture ) );
+
+                // Peter: J.A.C.K. finishes marking a solid on its first match, so only that face receives the scale change.
+                if ( Options.bMark && !bFaceMode )
+                {
+                    MarkedBrushes.insert( ID );
+
+                    break;
+                }
+
+                if ( Options.bMark )
+                    MarkedFaces.push_back( Face );
             }
         }
 
-        if ( pMarkOnly->isChecked() )
+        if ( !Changes.empty() && !CommitFaceTextures( *pMap, Changes ) )
+            return;
+
+        if ( Options.bMark && bFaceMode )
         {
             pMap->ResetFaceSelection();
 
-            for ( const auto ID : Marked )
+            for ( auto ID : MarkedFaces )
                 pMap->SelectFace( ID );
 
-            if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map() == pMap )
-                SetMapTool( *pActive, ViewTool::Face, false );
-            else
-                UpdateFaceViews( *pMap );
+            UpdateFaceViews( *pMap );
         }
-        else
+        else if ( Options.bMark )
         {
-            CommitFaceTextures( *pMap, Changes );
+            SetMapSelection( *pMap, std::move( MarkedBrushes ), {}, Options.bHidden );
         }
+
+        QString strCount = tr( "%1 matching faces" );
+
+        if ( Options.bMark )
+            strCount = bFaceMode ? tr( "%1 matching faces selected" ) : tr( "%1 matching brushes selected" );
+
+        statusBar()->showMessage( strCount.arg( nMatches ), 5000 );
     }
 }
