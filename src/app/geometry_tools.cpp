@@ -806,10 +806,12 @@ namespace pble
                                                                                                                       : "Keep both sides";
             auto strStatus = QStringLiteral( "Clip   %1%2" ).arg( QString::fromLatin1( pszMode ), m_strGeometryDetail );
 
-            if ( m_ClipDraft && m_ClipDraft->CameraVersion )
+            if ( m_ClipDraft && m_ClipDraft->vecFirst == m_ClipDraft->vecSecond && !m_ClipDraft->Third )
+                strStatus += tr( "   Place the second point" );
+            else if ( m_ClipDraft && m_ClipDraft->CameraVersion )
                 strStatus += tr( "   Drag points on faces. %1-drag point 3 for depth. %2 clips, %3 cancels." ).arg( ShortcutLabel( "drag.clipDepth" ), ShortcutLabel( "viewport.confirm" ), ShortcutLabel( "viewport.cancel" ) );
             else if ( m_ClipDraft && !m_ClipDraft->Third )
-                strStatus += m_ClipDraft->vecFirst == m_ClipDraft->vecSecond ? tr( "   Place the second point" ) : tr( "   Click another view for a third point or press %1 to clip" ).arg( ShortcutLabel( "viewport.confirm" ) );
+                strStatus += tr( "   Click another view for a third point or press %1 to clip" ).arg( ShortcutLabel( "viewport.confirm" ) );
 
             if ( !m_strGeometryIssue.isEmpty() )
                 strStatus += QStringLiteral( "   %1" ).arg( m_strGeometryIssue );
@@ -1074,7 +1076,10 @@ namespace pble
                 }
             };
 
-            fnTest( m_ClipDraft->vecFirst, ClipHandle::First );
+            // Peter: A click leaves both grips together. Dragging there should place the second point.
+            if ( m_ClipDraft->vecFirst != m_ClipDraft->vecSecond )
+                fnTest( m_ClipDraft->vecFirst, ClipHandle::First );
+
             fnTest( m_ClipDraft->vecSecond, ClipHandle::Second );
 
             if ( m_ClipDraft->Third )
@@ -1083,23 +1088,28 @@ namespace pble
 
         if ( !bGrip )
         {
-            const auto Hit = View.PickFace( m_Document, Pixel, Size );
+            const bool bSecond = bContinue && m_ClipDraft->vecFirst == m_ClipDraft->vecSecond;
+            BrushTransform_t Frame;
 
-            if ( !Hit || Hit->BrushPose )
-                return false;
-
-            const auto Surface = SurfaceWorkplane_t::FromFace( m_Document, *Hit );
-
-            if ( !Surface )
-                return false;
-
-            if ( bControl && !bContinue )
-                return SetClipPlane( *Surface );
-
-            auto Frame = Surface->Basis;
-
-            if ( bContinue && m_ClipDraft->vecFirst == m_ClipDraft->vecSecond )
+            if ( bSecond )
                 Frame = m_ClipDraft->Frame;
+            else
+            {
+                const auto Hit = View.PickFace( m_Document, Pixel, Size );
+
+                if ( !Hit || Hit->BrushPose )
+                    return false;
+
+                const auto Surface = SurfaceWorkplane_t::FromFace( m_Document, *Hit );
+
+                if ( !Surface )
+                    return false;
+
+                if ( bControl && !bContinue )
+                    return SetClipPlane( *Surface );
+
+                Frame = Surface->Basis;
+            }
 
             Frame.vecOffset = Frame.vecZAxis * Dot( Frame.vecOffset, Frame.vecZAxis );
             const auto Point = ClipPoint( View, Size, Pixel, Modifiers, Frame );
@@ -1112,7 +1122,7 @@ namespace pble
                 m_ClipDraft = ClipDraft_t{ Frame.vecZAxis, *Point, *Point };
                 m_ClipDraft->Frame = Frame;
             }
-            else if ( m_ClipDraft->vecFirst == m_ClipDraft->vecSecond )
+            else if ( bSecond )
             {
                 m_ClipDraft->vecSecond = *Point;
             }
@@ -1141,16 +1151,12 @@ namespace pble
             return;
         }
 
-        m_ClipDraft = Drag.Initial;
-
-        if ( QLineF( Drag.Press, Pixel ).length() < 3 )
-        {
-            emit changed();
-
+        // Peter: Release also sends a final move. Keep the last placed points while the cursor is outside or the ray misses the plane.
+        if ( !std::isfinite( Pixel.x() ) || !std::isfinite( Pixel.y() ) || Pixel.x() < 0 || Pixel.y() < 0 ||
+             Pixel.x() >= Size.width() || Pixel.y() >= Size.height() || QLineF( Drag.Press, Pixel ).length() < 3 )
             return;
-        }
 
-        auto &Draft = *m_ClipDraft;
+        auto Draft = Drag.Initial;
         auto Frame = Draft.Frame;
 
         if ( Drag.bAdjustDepth )
@@ -1162,6 +1168,9 @@ namespace pble
                 dblDepth = View.SnapCoordinate( dblDepth );
 
             Draft.Third = *Draft.Third + Draft.vecDepth * dblDepth;
+
+            if ( !IsFinite( *Draft.Third ) )
+                return;
         }
         else
         {
@@ -1179,11 +1188,7 @@ namespace pble
             const auto Point = ClipPoint( View, Size, Pixel, Modifiers, Frame );
 
             if ( !Point )
-            {
-                Cancel();
-
                 return;
-            }
 
             if ( Drag.Handle == ClipHandle::First )
                 Draft.vecFirst = *Point;
@@ -1192,6 +1197,9 @@ namespace pble
             else
                 Draft.Third = *Point;
         }
+
+        m_ClipDraft = Draft;
+        m_strGeometryIssue.clear();
 
         emit changed();
     }
