@@ -18,6 +18,7 @@
 #include <QRadioButton>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QMenu>
 #include <QPixmap>
 #include <QSignalBlocker>
@@ -669,6 +670,12 @@ namespace pble
 
         if ( Options.bMark )
             strCount = bFaceMode ? tr( "%1 matching faces selected" ) : tr( "%1 matching brushes selected" );
+
+        if ( !Options.bMark && !Changes.empty() )
+        {
+            const auto strResult = Changes.size() == 1 ? tr( "1 texture replaced." ) : tr( "%1 textures replaced." ).arg( Changes.size() );
+            QMessageBox::information( pParent, tr( "P.B.L.E." ), strResult );
+        }
 
         statusBar()->showMessage( strCount.arg( nMatches ), 5000 );
     }
