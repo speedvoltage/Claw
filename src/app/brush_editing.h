@@ -384,6 +384,12 @@ namespace pble
 
         void SetPrimitiveReorientation( bool bEnabled );
         void CycleGeometryMode();
+        bool CanToggleClipPoints() const;
+        bool ThreePointClip() const;
+        void ToggleCameraClipPoints();
+        void RemoveClipPoint();
+        bool CancelClipDrag();
+        std::optional<Vec3> CameraClipMarker( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers ) const;
         bool ConfirmClip();
         void ToggleClipDimensions();
         bool CarveSelection( const std::set<ObjectID_t> &Hidden );
@@ -584,6 +590,8 @@ namespace pble
             std::optional<Vec3> Third{};
             std::optional<DocumentVersion_t> CameraVersion;
             BrushTransform_t Frame;
+            bool bThreePoint{};
+            bool bHasSecond{};
         };
         enum class ClipHandle
         {
@@ -591,6 +599,16 @@ namespace pble
             Second,
             Third
         };
+
+        struct ClipPlacement_t
+        {
+            ClipHandle Handle;
+            Vec3 vecPoint;
+            BrushTransform_t Frame;
+            bool bGrip{};
+        };
+
+        std::optional<ClipPlacement_t> CameraClipPlacement( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers ) const;
 
         struct ClipDrag_t
         {
@@ -601,6 +619,7 @@ namespace pble
             const ViewState_t *pCamera{};
             QPointF Press;
             bool bAdjustDepth{};
+            std::optional<ClipDraft_t> Before;
         };
         enum class VertexMode
         {
@@ -661,6 +680,7 @@ namespace pble
         bool GeometryPress( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         std::optional<Bounds_t> BlockReferenceGridBounds( const ViewState_t &View ) const;
         bool PickVertexBrush( const ViewState_t &View, QSize Size, QPointF Pixel, bool bAdditive );
+        bool NeedsThirdClipPoint() const;
         bool PressCameraClip( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         void MoveCameraClip( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         std::optional<Vec3> ClipPoint( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,

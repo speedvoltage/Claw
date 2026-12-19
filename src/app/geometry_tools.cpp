@@ -37,9 +37,11 @@ namespace pble
 
         std::optional<Plane_t> ClipPlane( Vec3 vecDepth, Vec3 vecFirst, Vec3 vecSecond, std::optional<Vec3> Third )
         {
-            const auto vecNormal = Cross( vecSecond - vecFirst, Third ? *Third - vecFirst : vecDepth );
+            const auto Line = vecSecond - vecFirst;
+            const auto Across = Third ? *Third - vecFirst : vecDepth;
+            const auto vecNormal = Cross( Line, Across );
 
-            if ( !IsFinite( vecNormal ) || vecNormal == Vec3{} )
+            if ( !IsFinite( vecNormal ) || Dot( vecNormal, vecNormal ) <= 1e-20 * Dot( Line, Line ) * Dot( Across, Across ) )
                 return {};
 
             return Plane_t{ vecNormal, Dot( vecNormal, vecFirst ) };
@@ -508,6 +510,72 @@ namespace pble
         emit changed();
     }
 
+    bool BrushEditing::CanToggleClipPoints() const
+    {
+        return m_bWorldBuilding && m_Tool == ViewTool::Clip && !PointerDown() && m_ClipDraft &&
+               m_ClipDraft->CameraVersion && m_ClipDraft->vecFirst != m_ClipDraft->vecSecond;
+    }
+
+    bool BrushEditing::ThreePointClip() const
+    {
+        return m_ClipDraft && ( m_ClipDraft->bThreePoint || m_ClipDraft->Third );
+    }
+
+    bool BrushEditing::NeedsThirdClipPoint() const
+    {
+        return ThreePointClip() && !m_ClipDraft->Third;
+    }
+
+    void BrushEditing::ToggleCameraClipPoints()
+    {
+        if ( !CanToggleClipPoints() )
+            return;
+
+        m_ClipDraft->bThreePoint = !ThreePointClip();
+        m_ClipDraft->Third.reset();
+        m_strGeometryIssue.clear();
+
+        emit changed();
+    }
+
+    void BrushEditing::RemoveClipPoint()
+    {
+        if ( !m_ClipDraft || !m_ClipDraft->CameraVersion || PointerDown() )
+            return;
+
+        if ( m_ClipDraft->Third )
+        {
+            m_ClipDraft->Third.reset();
+            m_ClipDraft->bThreePoint = true;
+        }
+        else if ( m_ClipDraft->bHasSecond )
+        {
+            m_ClipDraft->vecSecond = m_ClipDraft->vecFirst;
+            m_ClipDraft->bThreePoint = false;
+            m_ClipDraft->bHasSecond = false;
+        }
+        else
+            m_ClipDraft.reset();
+
+        m_strGeometryIssue.clear();
+
+        emit changed();
+    }
+
+    bool BrushEditing::CancelClipDrag()
+    {
+        if ( !m_ClipDrag || !m_ClipDrag->pCamera )
+            return false;
+
+        m_ClipDraft = m_ClipDrag->Before;
+        m_ClipDrag.reset();
+        m_strGeometryIssue.clear();
+
+        emit changed();
+
+        return true;
+    }
+
     void BrushEditing::ToggleClipDimensions()
     {
         m_bClipDimensions = !m_bClipDimensions;
@@ -819,8 +887,28 @@ namespace pble
                                                                                                                       : "Keep both sides";
             auto strStatus = QStringLiteral( "Clip   %1%2" ).arg( QString::fromLatin1( pszMode ), m_strGeometryDetail );
 
+            if ( m_bWorldBuilding && ( !m_ClipDraft || m_ClipDraft->CameraVersion ) )
+            {
+                strStatus += ThreePointClip() ? tr( "   3-point" ) : tr( "   2-point" );
+                if ( !m_ClipDraft )
+                    strStatus += tr( "   Click to place point 1." );
+                else
+                {
+                    if ( m_ClipDraft->bHasSecond )
+                        strStatus += tr( "   %1 toggles 2/3 points." ).arg( ShortcutLabel( "clip.points" ) );
+
+                    strStatus += tr( "   %1 removes the last point." ).arg( ShortcutLabel( "clip.remove" ) );
+                }
+            }
+
             if ( m_ClipDraft && m_ClipDraft->vecFirst == m_ClipDraft->vecSecond && !m_ClipDraft->Third )
-                strStatus += tr( "   Place the second point" );
+                strStatus += m_ClipDraft->bHasSecond ? tr( "   Coincident points. Drag a point apart." ) : tr( "   Place the second point" );
+            else if ( NeedsThirdClipPoint() )
+                strStatus += tr( "   Place the third point on a face or workplane." );
+            else if ( m_ClipDraft && m_ClipDraft->Third && !ClipPlane( m_ClipDraft->vecDepth, m_ClipDraft->vecFirst, m_ClipDraft->vecSecond, m_ClipDraft->Third ) )
+                strStatus += tr( "   Collinear points. Drag a point off the line." );
+            else if ( m_ClipDraft && m_ClipDraft->CameraVersion && !m_ClipDraft->Third )
+                strStatus += tr( "   Drag endpoints. %1 clips, %2 cancels." ).arg( ShortcutLabel( "viewport.confirm" ), ShortcutLabel( "viewport.cancel" ) );
             else if ( m_ClipDraft && m_ClipDraft->CameraVersion )
                 strStatus += tr( "   Drag points on faces. %1-drag point 3 for depth. %2 clips, %3 cancels." ).arg( ShortcutLabel( "drag.clipDepth" ), ShortcutLabel( "viewport.confirm" ), ShortcutLabel( "viewport.cancel" ) );
             else if ( m_ClipDraft && !m_ClipDraft->Third )
@@ -1053,6 +1141,7 @@ namespace pble
         const auto O = Basis.vecOffset;
         m_ClipDraft = ClipDraft_t{ Basis.vecYAxis, O, O + Basis.vecXAxis * 64, O + Basis.vecYAxis * 64 };
         m_ClipDraft->Frame = Basis;
+        m_ClipDraft->bHasSecond = true;
         m_ClipDraft->CameraVersion = m_Document.Version();
         m_strGeometryIssue.clear();
 
@@ -1061,17 +1150,18 @@ namespace pble
         return true;
     }
 
-    bool BrushEditing::PressCameraClip( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+    std::optional<BrushEditing::ClipPlacement_t> BrushEditing::CameraClipPlacement( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers ) const
     {
-        m_strGeometryIssue.clear();
+        if ( m_Selection.empty() || !InsideViewport( Pixel, Size ) || !View.Preferences.bWorldBuilding )
+            return {};
+
         const bool bContinue = m_ClipDraft && !GestureActive( "drag.clipRestart", Modifiers );
-        auto Handle = ClipHandle::Second;
-        const bool bControl = GestureActive( "drag.clipDepth", Modifiers );
-        double dblBest = 8;
-        bool bGrip = false;
+        const bool bSecond = bContinue && !m_ClipDraft->bHasSecond && m_ClipDraft->vecFirst == m_ClipDraft->vecSecond;
 
         if ( bContinue )
         {
+            double dblBest = 8;
+            std::optional<ClipPlacement_t> Grip;
             const auto fnTest = [&]( Vec3 vecAt, ClipHandle Kind )
             {
                 const auto Screen = View.HandleScreenPosition( vecAt, Size );
@@ -1084,70 +1174,107 @@ namespace pble
                 if ( dblDistance < dblBest )
                 {
                     dblBest = dblDistance;
-                    bGrip = true;
-                    Handle = Kind;
+                    Grip = ClipPlacement_t{ Kind, vecAt, m_ClipDraft->Frame, true };
                 }
             };
 
-            // Peter: A click leaves both grips together. Dragging there should place the second point.
-            if ( m_ClipDraft->vecFirst != m_ClipDraft->vecSecond )
-                fnTest( m_ClipDraft->vecFirst, ClipHandle::First );
+            fnTest( m_ClipDraft->vecFirst, ClipHandle::First );
 
-            fnTest( m_ClipDraft->vecSecond, ClipHandle::Second );
+            if ( !bSecond )
+                fnTest( m_ClipDraft->vecSecond, ClipHandle::Second );
 
             if ( m_ClipDraft->Third )
                 fnTest( *m_ClipDraft->Third, ClipHandle::Third );
+
+            if ( Grip || ( !bSecond && !NeedsThirdClipPoint() ) )
+                return Grip;
         }
+
+        BrushTransform_t Frame;
+
+        if ( bSecond )
+            Frame = m_ClipDraft->Frame;
+        else if ( m_Workplane && !bContinue && !GestureActive( "drag.clipDepth", Modifiers ) )
+            Frame = m_Workplane->Basis;
+        else
+        {
+            const auto Hit = View.PickFace( m_Document, Pixel, Size );
+            const auto Surface = Hit && !Hit->BrushPose ? SurfaceWorkplane_t::FromFace( m_Document, *Hit ) : std::nullopt;
+
+            if ( Surface )
+            {
+                Frame = Surface->Basis;
+                Frame.vecOffset = Frame.vecZAxis * Dot( Frame.vecOffset, Frame.vecZAxis );
+            }
+            else if ( bContinue && m_Workplane )
+                Frame = m_Workplane->Basis;
+            else
+                return {};
+        }
+
+        const auto Point = ClipPoint( View, Size, Pixel, Modifiers, Frame );
+
+        if ( !Point )
+            return {};
+
+        return ClipPlacement_t{ bContinue && !bSecond ? ClipHandle::Third : ClipHandle::Second, *Point, Frame };
+    }
+
+    std::optional<Vec3> BrushEditing::CameraClipMarker( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers ) const
+    {
+        const auto Placement = CameraClipPlacement( View, Size, Pixel, Modifiers );
+
+        return Placement ? std::optional( Placement->vecPoint ) : std::nullopt;
+    }
+
+    bool BrushEditing::PressCameraClip( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+    {
+        const auto Placement = CameraClipPlacement( View, Size, Pixel, Modifiers );
+
+        if ( !Placement )
+            return false;
+
+        const auto Before = m_ClipDraft;
+        const auto &[Handle, vecPoint, Frame, bGrip] = *Placement;
+        const bool bControl = GestureActive( "drag.clipDepth", Modifiers );
+        m_strGeometryIssue.clear();
 
         if ( !bGrip )
         {
-            const bool bSecond = bContinue && m_ClipDraft->vecFirst == m_ClipDraft->vecSecond;
-            BrushTransform_t Frame;
-
-            if ( bSecond )
-                Frame = m_ClipDraft->Frame;
-            else
+            if ( !m_ClipDraft || GestureActive( "drag.clipRestart", Modifiers ) )
             {
-                const auto Hit = View.PickFace( m_Document, Pixel, Size );
+                if ( bControl )
+                {
+                    const auto Hit = View.PickFace( m_Document, Pixel, Size );
+                    const auto Surface = Hit ? SurfaceWorkplane_t::FromFace( m_Document, *Hit ) : std::nullopt;
 
-                if ( !Hit || Hit->BrushPose )
-                    return false;
+                    return Surface && SetClipPlane( *Surface );
+                }
 
-                const auto Surface = SurfaceWorkplane_t::FromFace( m_Document, *Hit );
-
-                if ( !Surface )
-                    return false;
-
-                if ( bControl && !bContinue )
-                    return SetClipPlane( *Surface );
-
-                Frame = Surface->Basis;
-            }
-
-            Frame.vecOffset = Frame.vecZAxis * Dot( Frame.vecOffset, Frame.vecZAxis );
-            const auto Point = ClipPoint( View, Size, Pixel, Modifiers, Frame );
-
-            if ( !Point )
-                return false;
-
-            if ( !bContinue )
-            {
-                m_ClipDraft = ClipDraft_t{ Frame.vecZAxis, *Point, *Point };
+                m_ClipDraft = ClipDraft_t{ Frame.vecZAxis, vecPoint, vecPoint };
                 m_ClipDraft->Frame = Frame;
             }
-            else if ( bSecond )
+            else if ( Handle == ClipHandle::Second )
             {
-                m_ClipDraft->vecSecond = *Point;
+                m_ClipDraft->vecSecond = vecPoint;
+                m_ClipDraft->bHasSecond = vecPoint != m_ClipDraft->vecFirst;
             }
             else
             {
-                Handle = ClipHandle::Third;
-                m_ClipDraft->Third = *Point;
+                if ( !ClipPlane( m_ClipDraft->vecDepth, m_ClipDraft->vecFirst, m_ClipDraft->vecSecond, vecPoint ) )
+                {
+                    m_strGeometryIssue = tr( "Place point 3 away from the line." );
+                    emit changed();
+
+                    return false;
+                }
+
+                m_ClipDraft->Third = vecPoint;
             }
         }
 
         m_ClipDraft->CameraVersion = m_Document.Version();
-        m_ClipDrag = ClipDrag_t{ Handle, {}, *m_ClipDraft, false, &View, Pixel, bControl && Handle == ClipHandle::Third };
+        m_ClipDrag = ClipDrag_t{ Handle, {}, *m_ClipDraft, false, &View, Pixel, bControl && Handle == ClipHandle::Third, Before };
         emit changed();
 
         return true;
@@ -1211,6 +1338,10 @@ namespace pble
                 Draft.Third = *Point;
         }
 
+        if ( Drag.Handle == ClipHandle::First && !Draft.bHasSecond )
+            Draft.vecSecond = Draft.vecFirst;
+
+        Draft.bHasSecond |= Draft.vecFirst != Draft.vecSecond;
         m_ClipDraft = Draft;
         m_strGeometryIssue.clear();
 
@@ -1272,8 +1403,11 @@ namespace pble
                 if ( bSecond )
                     m_ClipDraft->vecSecond = vecAt;
                 else
+                {
                     m_ClipDraft->Third = vecAt;
+                }
 
+                m_ClipDraft->bHasSecond = m_ClipDraft->vecFirst != m_ClipDraft->vecSecond;
                 m_ClipDrag = ClipDrag_t{ bSecond ? ClipHandle::Second : ClipHandle::Third, vecAt, *m_ClipDraft };
 
                 emit changed();
@@ -1672,7 +1806,7 @@ namespace pble
                 return;
             }
 
-            const auto &[Handle, vecPressWorld, Initial, bMoveAll, pCamera, Press, bAdjustDepth] = *m_ClipDrag;
+            const auto &[Handle, vecPressWorld, Initial, bMoveAll, pCamera, Press, bAdjustDepth, Before] = *m_ClipDrag;
             const auto vecAnchor = Handle == ClipHandle::Third ? *Initial.Third : Handle == ClipHandle::Second ? Initial.vecSecond
                                                                                                                : Initial.vecFirst;
             const auto vecMotion = World( View.WorldAt( Pixel, Size ) ) - vecPressWorld;
@@ -1695,6 +1829,8 @@ namespace pble
 
             if ( Initial.Third && ( Handle == ClipHandle::Third || bMoveAll ) )
                 m_ClipDraft->Third = *Initial.Third + vecDelta;
+
+            m_ClipDraft->bHasSecond = m_ClipDraft->vecFirst != m_ClipDraft->vecSecond;
         }
         else if ( m_VertexDrag )
         {
@@ -1881,6 +2017,10 @@ namespace pble
 
             return false;
         }
+
+        if ( NeedsThirdClipPoint() || ( m_ClipDraft && m_ClipDraft->CameraVersion &&
+                                        !ClipPlane( m_ClipDraft->vecDepth, m_ClipDraft->vecFirst, m_ClipDraft->vecSecond, m_ClipDraft->Third ) ) )
+            return false;
 
         auto Replacements = ClipReplacements();
 
@@ -2775,19 +2915,30 @@ namespace pble
         if ( bClipping )
         {
             pOverlay->bClipping = true;
-            const auto &[vecDepth, vecFirst, vecSecond, Third, CameraVersion, Frame] = *m_ClipDraft;
-            pOverlay->Handles.push_back( { vecFirst, CLIP_ENDPOINT } );
-            pOverlay->Handles.push_back( { vecSecond, CLIP_ENDPOINT } );
-            pOverlay->Lines.push_back( { vecFirst, vecSecond, OUTLINE } );
+            const auto &[vecDepth, vecFirst, vecSecond, Third, CameraVersion, Frame, bThreePoint, bHasSecond] = *m_ClipDraft;
+            const auto fnColor = [&]( ClipHandle Handle )
+            {
+                return m_ClipDrag && m_ClipDrag->Handle == Handle ? RETAINED : CLIP_ENDPOINT;
+            };
+
+            pOverlay->Handles.push_back( { vecFirst, fnColor( ClipHandle::First ) } );
+
+            if ( bHasSecond || !CameraVersion )
+            {
+                pOverlay->Handles.push_back( { vecSecond, fnColor( ClipHandle::Second ) } );
+                pOverlay->Lines.push_back( { vecFirst, vecSecond, OUTLINE } );
+            }
 
             if ( Third )
             {
-                pOverlay->Handles.push_back( { *Third, CLIP_ENDPOINT } );
+                pOverlay->Handles.push_back( { *Third, fnColor( ClipHandle::Third ) } );
                 pOverlay->Lines.push_back( { vecFirst, *Third, OUTLINE } );
                 pOverlay->Lines.push_back( { vecSecond, *Third, OUTLINE } );
             }
 
-            if ( const auto Plane = ClipPlane( vecDepth, vecFirst, vecSecond, Third ) )
+            const auto Plane = NeedsThirdClipPoint() ? std::nullopt : ClipPlane( vecDepth, vecFirst, vecSecond, Third );
+
+            if ( Plane )
             {
                 auto ID = m_Selection.begin();
                 int iCoincident{};

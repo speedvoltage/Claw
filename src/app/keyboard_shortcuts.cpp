@@ -57,6 +57,7 @@ namespace pble
             fnKey( "viewport.enclose", "Confirm fully enclosed selection", "Map views", "Shift+Return; Shift+Enter" );
             fnKey( "viewport.dimensions", "Exact construction dimensions", "3D construction", "Tab" );
             fnKey( "selection.gizmo", "Cycle 3D gizmo", "Selection", "X" );
+            fnKey( "clip.points", "Toggle two-point and three-point clipping", "3D Clip", "X" );
             fnKey( "selection.previous", "Previous overlapping grip or object", "Selection", "PgUp" );
             fnKey( "selection.next", "Next overlapping grip or object", "Selection", "PgDown" );
             fnKey( "terrain.x", "Terrain X axis", "Terrain", "X" );
@@ -289,7 +290,7 @@ namespace pble
 
             const auto fnViews = []( const Command_t &Item )
             {
-                if ( Item.strID.startsWith( "camera." ) || Item.strID == "selection.gizmo" || Item.strID == "viewport.dimensions" )
+                if ( Item.strID.startsWith( "camera." ) || Item.strID == "selection.gizmo" || Item.strID == "clip.points" || Item.strID == "viewport.dimensions" )
                     return 1;
 
                 if ( Item.strID.startsWith( "ortho." ) )
@@ -308,7 +309,7 @@ namespace pble
                 if ( strSection == "terrain" || strSection == "selection" || strSection == "annotation" || strSection == "block" || strSection == "face" )
                     return strSection;
 
-                if ( Item.strID == "ortho.clip" )
+                if ( Item.strID == "ortho.clip" || Item.strID == "clip.points" )
                     return "clip";
 
                 if ( Item.strID == "tools.snapVertex" || Item.strID == "tools.weld" || Item.strID == "tools.split" ||

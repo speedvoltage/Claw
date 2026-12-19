@@ -2509,10 +2509,22 @@ namespace pble
 
         const auto &Camera = m_Panes[iIndex].State;
 
-        if ( m_Tool == ViewTool::Selection && Camera.ProjectionValue == Projection::Camera &&
-             Camera.Preferences.bWorldBuilding && m_Panes[iIndex].pViewport->hasFocus() && !m_bMouseLook && !m_bSpace &&
-             !m_bEntityPicking && !m_Editing.PickingWorkplane() && !m_Editing.PointerDown() && m_iMovementPane < 0 && m_iPaintPane < 0 &&
-             !QApplication::activeModalWidget() && !QApplication::activePopupWidget() && fnKey( "selection.gizmo" ) && Camera.Preferences.bShowGizmo )
+        const bool bCameraToolKey = Camera.ProjectionValue == Projection::Camera && Camera.Preferences.bWorldBuilding &&
+                                    m_Panes[iIndex].pViewport->hasFocus() && !m_bMouseLook && !m_bSpace &&
+                                    !m_bEntityPicking && !m_Editing.PickingWorkplane() && !m_Editing.PointerDown() &&
+                                    m_iMovementPane < 0 && m_iPaintPane < 0 && !QApplication::activeModalWidget() && !QApplication::activePopupWidget();
+
+        if ( bCameraToolKey && m_Tool == ViewTool::Clip && fnKey( "clip.points" ) )
+        {
+            pEvent->accept();
+
+            if ( Type == QEvent::KeyPress && !pEvent->isAutoRepeat() )
+                m_Editing.ToggleCameraClipPoints();
+
+            return true;
+        }
+
+        if ( bCameraToolKey && m_Tool == ViewTool::Selection && Camera.Preferences.bShowGizmo && fnKey( "selection.gizmo" ) )
         {
             pEvent->accept();
 
