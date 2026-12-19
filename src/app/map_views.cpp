@@ -742,6 +742,9 @@ namespace pble
         auto &Pane = m_Panes[iIndex];
         QString strLabel = ProjectionName( Pane.State.ProjectionValue );
 
+        if ( Pane.State.ProjectionValue != Projection::Camera && Pane.State.OrthoWorkplane )
+            strLabel += tr( " [workplane]" );
+
         if ( Pane.State.ProjectionValue == Projection::Camera && Pane.State.DisplayModeValue == DisplayMode::LightingPreview )
             Pane.pLabel->setText( tr( "Camers - Lighting Preview" ) );
         else
