@@ -1283,7 +1283,7 @@ namespace pble
             const auto &[Handle, Center] = Entry;
             const auto Depth = Dot( Center, vecNormal );
 
-            return std::tuple{ bCamera ? Depth : 0.0, !m_VerticesSelected.contains( Handle ), Handle.iFirst != Handle.iSecond, Depth, Handle };
+            return std::tuple{ !m_VerticesSelected.contains( Handle ), Depth, Handle };
         };
 
         double dblBest = 49;
@@ -1316,7 +1316,7 @@ namespace pble
             {
                 for ( const auto &[Handle, vecCenter] : Handles )
                 {
-                    if ( ( Handle.iFirst == Handle.iSecond ) != ( pHit->first.iFirst == pHit->first.iSecond ) )
+                    if ( Handle.IsEdge() != pHit->first.IsEdge() )
                         continue;
 
                     if ( ( Projected( View, vecCenter, Size ) - HitPixel ).manhattanLength() <= 0.001 )
@@ -1325,9 +1325,10 @@ namespace pble
             }
         }
 
-        const bool bControl = Modifiers.testFlag( Qt::ControlModifier );
-        const bool bDragSelection = !bControl && !Modifiers.testFlag( Qt::ShiftModifier ) && pHit &&
-                                    m_VerticesSelected.contains( pHit->first ) && !std::ranges::includes( Stack, m_VerticesSelected );
+        const bool bControl = GestureActive( "drag.toggle", Modifiers );
+        // Peter: The scale origin can project onto edge midpoints even when the box selected only vertices.
+        const bool bDragSelection = !bControl && !bSingle && pHit && !std::ranges::includes( Stack, m_VerticesSelected ) &&
+                                    ( m_VerticesSelected.contains( pHit->first ) || Stack.size() > 1 );
 
         if ( !bCamera && m_VertexScale && !m_VertexScale->Handles.empty() )
         {
@@ -1369,29 +1370,26 @@ namespace pble
         if ( HasDraft() )
             RestoreSelectionOverlay();
 
-        const bool bAlreadySelected = std::ranges::includes( m_VerticesSelected, Stack );
+        const bool bAlreadySelected = m_VerticesSelected.contains( pHit->first );
         auto SelectionValue = m_VerticesSelected;
 
         if ( bControl && bAlreadySelected )
-        {
-            for ( const auto &Handle : Stack )
-                SelectionValue.erase( Handle );
-        }
+            SelectionValue.erase( pHit->first );
         else
         {
-            if ( !bControl && !bDragSelection && ( !bAlreadySelected || Modifiers.testFlag( Qt::ShiftModifier ) ) )
-                SelectionValue.clear();
-
-            if ( !bDragSelection )
-                SelectionValue.insert( Stack.begin(), Stack.end() );
+            if ( !SelectionValue.empty() && SelectionValue.begin()->IsEdge() != pHit->first.IsEdge() )
+                SelectionValue = { pHit->first };
+            else if ( bControl )
+                SelectionValue.insert( pHit->first );
+            else if ( !bAlreadySelected )
+                SelectionValue = std::move( Stack );
 
             m_VertexDrag = VertexDrag_t{ View.PointOnHandlePlane( Pixel, Size, pHit->second ), pHit->second, {} };
+            m_VertexDrag->ClickPixel = Pixel;
 
-            if ( Modifiers == Qt::NoModifier && m_VerticesSelected.size() > 1 && m_VerticesSelected.contains( pHit->first ) )
-            {
+            // Peter: Keep a selected group or a projected stack intact until the pointer distinguishes a click from a drag.
+            if ( !bControl )
                 m_VertexDrag->IsolateOnClick = pHit->first;
-                m_VertexDrag->ClickPixel = Pixel;
-            }
         }
 
         SelectVertexHandles( std::move( SelectionValue ) );
@@ -1683,6 +1681,8 @@ namespace pble
 
             if ( bDragging )
                 m_VertexDrag->IsolateOnClick.reset();
+            else if ( m_VertexDrag->IsolateOnClick )
+                return;
 
             const auto vecAnchor = m_VertexDrag->vecAnchor;
             auto vecDelta = View.PointOnHandlePlane( Pixel, Size, vecAnchor ) - m_VertexDrag->vecStart;
