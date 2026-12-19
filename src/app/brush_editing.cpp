@@ -2443,7 +2443,11 @@ namespace pble
             const double dblSteps = ( Gesture.PressPixel.y() - Pixel.y() ) / PIXELS_PER_DOUBLING;
 
             if ( !std::isfinite( dblSteps ) || dblSteps > std::log2( MAX_FACTOR ) )
+            {
+                Gesture.bGizmoSampleValid = false;
+
                 return;
+            }
 
             dblChange = dblSpan * ( std::exp2( dblSteps ) - 1 );
         }
@@ -2454,7 +2458,11 @@ namespace pble
         const double dblFactor = 1 + dblChange / dblSpan;
 
         if ( !std::isfinite( dblFactor ) || dblFactor <= 1e-7 || dblFactor > MAX_FACTOR )
+        {
+            Gesture.bGizmoSampleValid = false;
+
             return;
+        }
 
         const auto vecFactors = Vec3{ 1, 1, 1 } + Gesture.vecAllowed * ( dblFactor - 1 );
         const auto Scale = dblFactor == 1 ? BrushTransform_t{} : ViewState_t::WorldToGrid( Gesture.Basis ).Then( BrushTransform_t::Scaling( vecFactors ) ).Then( Gesture.Basis ).Around( Gesture.vecDragPivot );
@@ -2467,7 +2475,7 @@ namespace pble
     {
         auto &Gesture = *m_Gesture;
 
-        if ( m_Overlay.Transform == Transform )
+        if ( m_Overlay.Transform == Transform && ( Gesture.PendingEdit || Transform == BrushTransform_t{} ) )
             return;
 
         const bool bLock = bScaling ? m_bScaleTextureLock : m_bTextureLock;
@@ -2480,7 +2488,13 @@ namespace pble
             auto Edit = m_Document.BeginEdit();
 
             if ( !StageSelectionTransform( Edit, Transform, bLock, bScaling && bLock, PointHandle ) )
+            {
+                // Peter: Keep the outline visible, but don't leave a previous edit available for release.
+                Gesture.PendingEdit.reset();
+                Gesture.bGizmoSampleValid = false;
+
                 return;
+            }
 
             Gesture.PendingEdit = std::move( Edit );
         }
@@ -2566,6 +2580,7 @@ namespace pble
         ClearHitCycle();
         Gesture_t Gesture;
         Gesture.pView = &View;
+        Gesture.Version = m_Document.Version();
         Gesture.PressPixel = Pixel;
         Gesture.PreviousOverlay = m_Overlay;
         Gesture.PreviousSelection = m_Selection;
@@ -2639,6 +2654,7 @@ namespace pble
 
         Gesture_t Gesture;
         Gesture.pView = &View;
+        Gesture.Version = m_Document.Version();
         Gesture.PressPixel = Pixel;
         Gesture.PreviousOverlay = m_Overlay;
         Gesture.PreviousOverlay.BlockSnap.reset();
@@ -2660,7 +2676,6 @@ namespace pble
             const auto &Face = m_Document.FindBrush( Hit->ID.Brush )->Faces()[Hit->ID.iFace];
             Gesture.ActionValue = Action::Extrude;
             Gesture.bExtendBrush = GestureActive( "drag.extend", Modifiers );
-            Gesture.Version = m_Document.Version();
             Gesture.DragPlane = Face.Plane;
             Gesture.vecPressWorld = Hit->vecPoint;
             const auto vecNormal = Gesture.DragPlane.vecNormal;
@@ -2676,7 +2691,6 @@ namespace pble
         {
             ClearHitCycle();
             Gesture.Target = OverlayKind::Block;
-            Gesture.Version = m_Document.Version();
             m_PrimitiveProjection = Projection::Top;
 
             if ( m_BlockShape == BlockShape::Rock )
@@ -2745,7 +2759,6 @@ namespace pble
         if ( Tool == ViewTool::Vertex && bCamera )
         {
             Gesture.ActionValue = m_bWorldBuilding && View.Preferences.bWorldBuilding ? Action::CameraBox : Action::CameraPick;
-            Gesture.Version = m_Document.Version();
             Gesture.Target = OverlayKind::Marquee;
             m_Gesture = std::move( Gesture );
 
@@ -2779,7 +2792,6 @@ namespace pble
             if ( bCamera && m_bWorldBuilding && View.Preferences.bWorldBuilding && m_Hits.empty() )
             {
                 Gesture.ActionValue = Action::CameraBox;
-                Gesture.Version = m_Document.Version();
                 m_Gesture = std::move( Gesture );
 
                 return true;
@@ -2891,18 +2903,59 @@ namespace pble
 
         auto &Gesture = *m_Gesture;
 
+        const bool bCamera = View.ProjectionValue == Projection::Camera;
+
+        if ( ( bCamera && ( Gesture.pView != &View || Gesture.Version != m_Document.Version() ) ) ||
+             ( Gesture.Gizmo != GizmoHandle::None && ( !bCamera || !m_bWorldBuilding || !View.Preferences.bWorldBuilding ) ) )
+        {
+            CancelPointerGesture();
+
+            return;
+        }
+
+        if ( bCamera && Gesture.Gizmo == GizmoHandle::None && !InsideViewport( Pixel, Size ) )
+            return;
+
+        std::optional<Vec3> GizmoHit;
+
+        if ( Gesture.Gizmo != GizmoHandle::None )
+        {
+            // Peter: A missing sample pauses the drag. Only a usable preview can be committed on release.
+            const bool bResumeRotation = Gesture.ActionValue == Action::Rotate && !Gesture.bGizmoSampleValid;
+            Gesture.bGizmoSampleValid = false;
+
+            if ( !InsideViewport( Pixel, Size ) )
+                return;
+
+            if ( Gesture.RotationPerPixel.isNull() && Gesture.Gizmo != GizmoHandle::Uniform )
+            {
+                GizmoHit = View.GizmoHit( Pixel, Size, Gesture.DragPlane );
+
+                if ( !GizmoHit )
+                    return;
+            }
+
+            Gesture.bGizmoSampleValid = true;
+
+            // Peter: The angle travelled while the cursor was unavailable is unknown. Keep the accumulated turn.
+            if ( bResumeRotation )
+            {
+                Gesture.PreviousRadius.reset();
+
+                if ( !Gesture.RotationPerPixel.isNull() )
+                {
+                    Gesture.PressPixel = Pixel;
+
+                    return;
+                }
+            }
+        }
+
         if ( !Gesture.bMoved && ( Pixel - Gesture.PressPixel ).manhattanLength() < 3 )
             return;
 
         if ( Gesture.ActionValue == Action::CameraBox )
         {
-            if ( Gesture.pView != &View || Gesture.Version != m_Document.Version() )
-            {
-                Cancel();
-
-                return;
-            }
-
             Gesture.bMoved = true;
             m_Overlay.CameraBox = QRectF( Gesture.PressPixel, Pixel ).normalized();
             m_Overlay.bEnclose = GestureActive( "drag.inside", Modifiers );
@@ -2945,26 +2998,18 @@ namespace pble
 
             if ( Gesture.Gizmo != GizmoHandle::None )
             {
-                if ( !Gesture.RotationPerPixel.isNull() && Gesture.pView == &View && Gesture.Version == m_Document.Version() )
+                if ( !Gesture.RotationPerPixel.isNull() )
                 {
-                    Gesture.dblTotalAngle = QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.RotationPerPixel );
+                    Gesture.dblTotalAngle += QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.RotationPerPixel );
+                    Gesture.PressPixel = Pixel;
                     PreviewRotation( View.Preferences.bSnapRotation != GestureActive( "drag.rotate", Modifiers ) );
-
-                    return;
-                }
-
-                const auto Hit = Gesture.Gizmo == GizmoHandle::Uniform ? std::optional{ Gesture.vecPressWorld } : View.GizmoHit( Pixel, Size, Gesture.DragPlane );
-
-                if ( !Hit || Gesture.pView != &View || Gesture.Version != m_Document.Version() )
-                {
-                    Cancel();
 
                     return;
                 }
 
                 if ( Gesture.ActionValue == Action::Resize )
                 {
-                    UpdateGizmoScale( View, Pixel, *Hit, Modifiers );
+                    UpdateGizmoScale( View, Pixel, GizmoHit.value_or( Gesture.vecPressWorld ), Modifiers );
 
                     return;
                 }
@@ -2977,7 +3022,7 @@ namespace pble
 
                     if ( !Center )
                     {
-                        Cancel();
+                        Gesture.bGizmoSampleValid = false;
 
                         return;
                     }
@@ -2986,12 +3031,12 @@ namespace pble
                     if ( QLineF( *Center, Pixel ).length() < 8 )
                         Gesture.PreviousRadius.reset();
                     else
-                        UpdateRingRotation( *Hit - vecPivot, View.Preferences.bSnapRotation != GestureActive( "drag.rotate", Modifiers ) );
+                        UpdateRingRotation( *GizmoHit - vecPivot, View.Preferences.bSnapRotation != GestureActive( "drag.rotate", Modifiers ) );
 
                     return;
                 }
 
-                vecDelta = *Hit - Gesture.vecPressWorld;
+                vecDelta = *GizmoHit - Gesture.vecPressWorld;
             }
             else
             {
@@ -3041,7 +3086,7 @@ namespace pble
                 if ( !IsFinite( vecDelta ) || !View.HandleScreenPosition( vecPivot, Size ) ||
                      Dot( vecPivot - Vec3{ vecEye.x(), vecEye.y(), vecEye.z() }, { vecForward.x(), vecForward.y(), vecForward.z() } ) <= 0 )
                 {
-                    Cancel();
+                    Gesture.bGizmoSampleValid = false;
 
                     return;
                 }
@@ -3070,18 +3115,9 @@ namespace pble
 
         if ( bEditSide )
         {
-            const auto Hit = View.GizmoHit( Pixel, Size, Gesture.DragPlane );
-
-            if ( !Hit || Gesture.pView != &View || Gesture.Version != m_Document.Version() )
-            {
-                Cancel();
-
-                return;
-            }
-
             const auto Inverse = ViewState_t::WorldToGrid( Gesture.Basis );
             vecStart = Inverse.Apply( Gesture.Handle.vecPosition );
-            vecEnd = vecStart + Inverse.Apply( *Hit - Gesture.vecPressWorld );
+            vecEnd = vecStart + Inverse.Apply( *GizmoHit - Gesture.vecPressWorld );
 
             if ( Gesture.DragPlane != Gesture.Handle.Face->Plane )
             {
@@ -3097,7 +3133,7 @@ namespace pble
                 if ( std::abs( vecNormal.*pVisible ) > std::abs( vecNormal.*pHidden ) )
                     std::swap( pVisible, pHidden );
 
-                const auto vecMotion = Inverse.Apply( *Hit - Gesture.vecPressWorld );
+                const auto vecMotion = Inverse.Apply( *GizmoHit - Gesture.vecPressWorld );
                 const auto vecAcross = vecRight * ( -( vecUp.*pVisible ) ) + vecUp * ( vecRight.*pVisible );
                 vecEnd.*pHidden = vecStart.*pHidden + Dot( vecMotion, vecAcross );
             }
@@ -3261,7 +3297,11 @@ namespace pble
                     const double dblFactor = ( dblTarget - vecPivot.*pAxis ) / dblSpan;
 
                     if ( bEditSide && ( !std::isfinite( dblFactor ) || dblFactor <= 1e-7 ) )
+                    {
+                        Gesture.bGizmoSampleValid = false;
+
                         return;
+                    }
 
                     Basis( Transform, pAxis ).*pAxis = dblFactor;
                 }
@@ -3334,20 +3374,30 @@ namespace pble
             return;
         }
 
-        if ( ActiveGizmo() != GizmoHandle::None )
+        const bool bCamera = View.ProjectionValue == Projection::Camera;
+
+        if ( bCamera && ( m_Gesture->pView != &View || m_Gesture->Version != m_Document.Version() || !InsideViewport( Pixel, Size ) ) )
+        {
+            CancelPointerGesture();
+
+            return;
+        }
+
+        if ( ActiveGizmo() != GizmoHandle::None || ( bCamera && m_Gesture->ActionValue == Action::Move ) )
         {
             // Peter: Commit the displayed transform even if the modifiers changed after the last mouse move.
-            const bool bCheckPlane = m_Gesture->RotationPerPixel.isNull() && ( m_Gesture->ActionValue != Action::Resize || m_Gesture->Gizmo == GizmoHandle::Bounds );
+            const auto &Gesture = *m_Gesture;
+            const bool bCheckPlane = Gesture.Gizmo != GizmoHandle::None && Gesture.Gizmo != GizmoHandle::Uniform && Gesture.RotationPerPixel.isNull();
 
-            if ( m_Gesture->pView != &View || m_Gesture->Version != m_Document.Version() ||
-                 ( bCheckPlane && !View.GizmoHit( Pixel, Size, m_Gesture->DragPlane ) ) )
+            if ( !bCamera || !m_bWorldBuilding || !View.Preferences.bWorldBuilding || !Gesture.bGizmoSampleValid || ( bCheckPlane && !View.GizmoHit( Pixel, Size, Gesture.DragPlane ) ) ||
+                 ( Gesture.ActionValue != Action::Rotate && Pixel == Gesture.PressPixel ) )
             {
                 Cancel();
 
                 return;
             }
         }
-        else
+        else if ( m_Gesture->ActionValue != Action::CameraPick )
         {
             Move( View, Size, Pixel, Modifiers );
         }
@@ -3383,12 +3433,18 @@ namespace pble
             return;
         }
 
-        if ( m_Tool == ViewTool::Vertex && Gesture.ActionValue == Action::CameraPick )
+        if ( Gesture.ActionValue == Action::CameraPick )
         {
-            if ( ( Pixel - Gesture.PressPixel ).manhattanLength() < 3 )
+            // Peter: A fast drag can deliver only a press and a release. It isn't a click and has no move preview.
+            if ( ( Pixel - Gesture.PressPixel ).manhattanLength() >= 3 )
+                return;
+
+            if ( m_Tool == ViewTool::Vertex )
+            {
                 PickVertexBrush( View, Size, Pixel, GestureActive( "drag.toggle", Modifiers ) );
 
-            return;
+                return;
+            }
         }
 
         if ( !Gesture.bMoved && Gesture.PressedMember && Gesture.Modifiers == Qt::NoModifier )

@@ -545,6 +545,7 @@ namespace pble
             double dblEffectiveAngle{};
             double dblReferenceSpan{};
             std::optional<CBrushEdit> PendingEdit;
+            bool bGizmoSampleValid = true;
             double dblShearOffset{};
             Vec3 vecAllowed;
             Vec3 vecPressWorld;
