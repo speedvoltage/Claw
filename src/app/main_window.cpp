@@ -2107,22 +2107,19 @@ namespace pble
         fnAxis( "Y", "AxisY", &ViewPreferences_t::bAxisY );
         fnAxis( "Z", "AxisZ", &ViewPreferences_t::bAxisZ );
 
-        // Peter: The shared map actions and their original toolbar icons must survive hiding the camera controls.
-        for ( auto pShared : { m_pSnap, pSnapToVertex } )
-        {
-            auto pButton = m_pBuildingBar->addAction( pShared->text() );
-            pButton->setProperty( "sharedMapAction", true );
-            pButton->setToolTip( pShared->toolTip() );
-            connect( pShared, &QAction::changed, pButton, [pShared, pButton]
-                     {
-                         pButton->setToolTip( pShared->toolTip() );
-                     } );
-            pButton->setCheckable( true );
-            pButton->setChecked( pShared->isChecked() );
-            connect( pButton, &QAction::triggered, pShared, &QAction::trigger );
-            connect( pShared, &QAction::toggled, pButton, &QAction::setChecked );
-            m_BuildingActions.append( pButton );
-        }
+        // Peter: The Map action and its original grid icon stay available when the camera toolbar is hidden.
+        auto pGridButton = m_pBuildingBar->addAction( m_pSnap->text() );
+        pGridButton->setProperty( "sharedMapAction", true );
+        pGridButton->setToolTip( m_pSnap->toolTip() );
+        connect( m_pSnap, &QAction::changed, pGridButton, [this, pGridButton]
+                 {
+                     pGridButton->setToolTip( m_pSnap->toolTip() );
+                 } );
+        pGridButton->setCheckable( true );
+        pGridButton->setChecked( m_pSnap->isChecked() );
+        connect( pGridButton, &QAction::triggered, m_pSnap, &QAction::trigger );
+        connect( m_pSnap, &QAction::toggled, pGridButton, &QAction::setChecked );
+        m_BuildingActions.append( pGridButton );
 
         m_pBuildingBar->addAction( pSnapToEdge );
         m_pBuildingBar->addAction( pThrough );
