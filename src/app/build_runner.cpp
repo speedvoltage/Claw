@@ -112,6 +112,113 @@ namespace pble
 
             return {};
         }
+
+        class CBuildTranscript
+        {
+        public:
+            QString Visible() const
+            {
+                return m_bTruncated ? QStringLiteral( "[Earlier output truncated]\n" ) + m_strLog : m_strLog;
+            }
+
+            QString Read( quint64 &iPosition, qsizetype iMaxCharacters ) const
+            {
+                if ( iMaxCharacters < 2 )
+                    return {};
+
+                const auto iFirst = m_iRecorded - static_cast<quint64>( m_strLog.size() );
+                const bool bSkipped = iPosition < iFirst;
+
+                if ( bSkipped && m_pArchive )
+                {
+                    const auto nCount = static_cast<qsizetype>( std::min( iFirst - iPosition, static_cast<quint64>( iMaxCharacters ) ) );
+                    QString strPart( nCount, Qt::Uninitialized );
+                    const auto nBytes = static_cast<qint64>( nCount ) * 2;
+
+                    if ( m_pArchive->seek( static_cast<qint64>( iPosition ) * 2 ) && m_pArchive->read( reinterpret_cast<char *>( strPart.data() ), nBytes ) == nBytes )
+                    {
+                        if ( strPart.back().isHighSurrogate() )
+                            strPart.chop( 1 );
+
+                        iPosition += static_cast<quint64>( strPart.size() );
+
+                        return strPart;
+                    }
+                }
+
+                iPosition = std::clamp( iPosition, iFirst, m_iRecorded );
+                const auto iStart = static_cast<qsizetype>( iPosition - iFirst );
+                auto nCount = std::min( iMaxCharacters, m_strLog.size() - iStart );
+
+                if ( nCount && iStart + nCount < m_strLog.size() && m_strLog.at( iStart + nCount ).isLowSurrogate() )
+                    --nCount;
+
+                iPosition += static_cast<quint64>( nCount );
+                const auto strPart = m_strLog.mid( iStart, nCount );
+
+                if ( !bSkipped )
+                    return strPart;
+
+                const auto strError = m_pArchive ? m_pArchive->errorString() : m_strArchiveError;
+
+                return ( strError.isEmpty() ? QStringLiteral( "\n[Earlier output truncated]\n" ) : QStringLiteral( "\n[Earlier output truncated: %1]\n" ).arg( strError ) ) + strPart;
+            }
+
+            BuildRunner::TranscriptReader RetainedReader() const
+            {
+                // Peter: The terminal can still be draining this build when the next one starts.
+                // Capture the visible tail by value and share ownership of its archive.
+                return [*this]( quint64 &iPosition, qsizetype nCount )
+                {
+                    return Read( iPosition, nCount );
+                };
+            }
+
+            void Append( const QString &strText, bool bRetainFullTranscript )
+            {
+                m_iRecorded += static_cast<quint64>( strText.size() );
+                m_strLog += strText;
+
+                if ( m_strLog.size() > TRANSCRIPT_LIMIT )
+                {
+                    auto iRemove = m_strLog.size() - TRANSCRIPT_LIMIT;
+
+                    if ( m_strLog.at( iRemove ).isLowSurrogate() )
+                        ++iRemove;
+
+                    if ( bRetainFullTranscript && m_strArchiveError.isEmpty() )
+                    {
+                        if ( !m_pArchive )
+                        {
+                            m_pArchive = std::make_shared<QTemporaryFile>( QDir::temp().filePath( "pble-compile-XXXXXX.log" ) );
+
+                            if ( !m_pArchive->open() )
+                                m_strArchiveError = m_pArchive->errorString();
+                        }
+
+                        const auto iOffset = static_cast<qint64>( m_iRecorded - static_cast<quint64>( m_strLog.size() ) ) * 2;
+                        const auto nBytes = static_cast<qint64>( iRemove ) * 2;
+
+                        if ( m_strArchiveError.isEmpty() && ( !m_pArchive->seek( iOffset ) ||
+                                                              m_pArchive->write( reinterpret_cast<const char *>( m_strLog.constData() ), nBytes ) != nBytes ) )
+                            m_strArchiveError = m_pArchive->errorString();
+
+                        if ( !m_strArchiveError.isEmpty() )
+                            m_pArchive.reset();
+                    }
+
+                    m_strLog.remove( 0, iRemove );
+                    m_bTruncated = true;
+                }
+            }
+
+        private:
+            QString m_strLog;
+            std::shared_ptr<QTemporaryFile> m_pArchive;
+            QString m_strArchiveError;
+            quint64 m_iRecorded{};
+            bool m_bTruncated{};
+        };
     }
 
     struct BuildRunner::State_t
@@ -205,11 +312,7 @@ namespace pble
                 return false;
 
             ++iGeneration;
-            strLog.clear();
-            pArchive.reset();
-            strArchiveError.clear();
-            iRecorded = 0;
-            bTruncated = false;
+            TranscriptBuffer = {};
             Run.emplace( Run_t{} );
             Elapsed.start();
             Run->Plan = std::move( Plan );
@@ -240,60 +343,6 @@ namespace pble
             }
         }
 
-        QString Transcript() const
-        {
-            return bTruncated ? QStringLiteral( "[Earlier output truncated]\n" ) + strLog : strLog;
-        }
-
-        static QString ReadTranscript( const QString &strLog, quint64 iRecorded, QTemporaryFile *pArchive, const QString &strArchiveError,
-                                       quint64 &iPosition, qsizetype iMaxCharacters )
-        {
-            if ( iMaxCharacters < 2 )
-                return {};
-
-            const auto iFirst = iRecorded - static_cast<quint64>( strLog.size() );
-            const bool bSkipped = iPosition < iFirst;
-
-            if ( bSkipped && pArchive )
-            {
-                const auto nCount = static_cast<qsizetype>( std::min( iFirst - iPosition, static_cast<quint64>( iMaxCharacters ) ) );
-                QString strPart( nCount, Qt::Uninitialized );
-                const auto nBytes = static_cast<qint64>( nCount ) * 2;
-
-                if ( pArchive->seek( static_cast<qint64>( iPosition ) * 2 ) && pArchive->read( reinterpret_cast<char *>( strPart.data() ), nBytes ) == nBytes )
-                {
-                    if ( strPart.back().isHighSurrogate() )
-                        strPart.chop( 1 );
-
-                    iPosition += static_cast<quint64>( strPart.size() );
-
-                    return strPart;
-                }
-            }
-
-            iPosition = std::clamp( iPosition, iFirst, iRecorded );
-            const auto iStart = static_cast<qsizetype>( iPosition - iFirst );
-            auto nCount = std::min( iMaxCharacters, strLog.size() - iStart );
-
-            if ( nCount && iStart + nCount < strLog.size() && strLog.at( iStart + nCount ).isLowSurrogate() )
-                --nCount;
-
-            iPosition += static_cast<quint64>( nCount );
-            const auto strPart = strLog.mid( iStart, nCount );
-
-            if ( !bSkipped )
-                return strPart;
-
-            const auto strError = pArchive ? pArchive->errorString() : strArchiveError;
-
-            return ( strError.isEmpty() ? QStringLiteral( "\n[Earlier output truncated]\n" ) : QStringLiteral( "\n[Earlier output truncated: %1]\n" ).arg( strError ) ) + strPart;
-        }
-
-        QString ReadTranscript( quint64 &iPosition, qsizetype iMaxCharacters ) const
-        {
-            return ReadTranscript( strLog, iRecorded, pArchive.get(), strArchiveError, iPosition, iMaxCharacters );
-        }
-
         void NotifyTranscript()
         {
             if ( bNotificationPending )
@@ -313,41 +362,7 @@ namespace pble
             if ( strText.isEmpty() )
                 return;
 
-            iRecorded += static_cast<quint64>( strText.size() );
-            strLog += strText;
-
-            if ( strLog.size() > TRANSCRIPT_LIMIT )
-            {
-                auto iRemove = strLog.size() - TRANSCRIPT_LIMIT;
-
-                if ( strLog.at( iRemove ).isLowSurrogate() )
-                    ++iRemove;
-
-                if ( Run->Plan.bRetainFullTranscript && strArchiveError.isEmpty() )
-                {
-                    if ( !pArchive )
-                    {
-                        pArchive = std::make_shared<QTemporaryFile>( QDir::temp().filePath( "pble-compile-XXXXXX.log" ) );
-
-                        if ( !pArchive->open() )
-                            strArchiveError = pArchive->errorString();
-                    }
-
-                    const auto iOffset = static_cast<qint64>( iRecorded - static_cast<quint64>( strLog.size() ) ) * 2;
-                    const auto nBytes = static_cast<qint64>( iRemove ) * 2;
-
-                    if ( strArchiveError.isEmpty() && ( !pArchive->seek( iOffset ) ||
-                                                        pArchive->write( reinterpret_cast<const char *>( strLog.constData() ), nBytes ) != nBytes ) )
-                        strArchiveError = pArchive->errorString();
-
-                    if ( !strArchiveError.isEmpty() )
-                        pArchive.reset();
-                }
-
-                strLog.remove( 0, iRemove );
-                bTruncated = true;
-            }
-
+            TranscriptBuffer.Append( strText, Run->Plan.bRetainFullTranscript );
             NotifyTranscript();
         }
 
@@ -1015,12 +1030,8 @@ namespace pble
         std::optional<Run_t> Run;
         std::unique_ptr<Transfer_t> pTransfer;
         QString strReadFailure;
-        QString strLog;
-        std::shared_ptr<QTemporaryFile> pArchive;
-        QString strArchiveError;
-        quint64 iRecorded{};
+        CBuildTranscript TranscriptBuffer;
         quint64 iGeneration{};
-        bool bTruncated{};
         bool bNotificationPending{};
 #if defined( Q_OS_WIN )
         HANDLE pJob{};
@@ -1056,19 +1067,16 @@ namespace pble
 
     QString BuildRunner::Transcript() const
     {
-        return m_pState->Transcript();
+        return m_pState->TranscriptBuffer.Visible();
     }
 
     QString BuildRunner::ReadTranscript( quint64 &iPosition, qsizetype iMaxCharacters ) const
     {
-        return m_pState->ReadTranscript( iPosition, iMaxCharacters );
+        return m_pState->TranscriptBuffer.Read( iPosition, iMaxCharacters );
     }
 
     BuildRunner::TranscriptReader BuildRunner::RetainedTranscript() const
     {
-        return [strLog = m_pState->strLog, iRecorded = m_pState->iRecorded, pArchive = m_pState->pArchive, strError = m_pState->strArchiveError]( quint64 &iPosition, qsizetype nCount )
-        {
-            return State_t::ReadTranscript( strLog, iRecorded, pArchive.get(), strError, iPosition, nCount );
-        };
+        return m_pState->TranscriptBuffer.RetainedReader();
     }
 }
