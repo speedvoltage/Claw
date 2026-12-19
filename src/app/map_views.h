@@ -89,6 +89,7 @@ namespace pble
         void SetPreferences( const ViewPreferences_t &Preferences );
         QString CoordinateText() const;
         QString TerrainStatus() const;
+        QString HitStatus() const;
 
         BuildAxis TerrainAxis() const
         {
@@ -242,6 +243,33 @@ namespace pble
         int m_iNavigationKey{};
         int m_iMovementPane = -1;
         QTimer m_MovementTimer;
+        struct ObjectHit_t
+        {
+            std::vector<MapMemberID> Members;
+            QString strLabel;
+            Vec3 vecCenter;
+            bool bEntity{};
+        };
+
+        struct HitCycle_t
+        {
+            int iPane{};
+            std::shared_ptr<QMouseEvent> Press;
+            DocumentVersion_t Version;
+            std::vector<ObjectHit_t> Hits;
+            int iIndex{};
+            int iWheel{};
+            bool bToggle{};
+            bool bStarted{};
+            bool bBrushPick{};
+        };
+
+        std::vector<ObjectHit_t> ObjectsAt( int iPane, QPointF Pixel ) const;
+        void SelectHits( const std::vector<ObjectHit_t> &Hits, const std::vector<int> &Indices, bool bAdd, bool bToggle );
+        bool RouteViewportEvent( QObject *pObject, QEvent *pEvent, bool bDeferred );
+        void StepHit( int iStep );
+        void EndHitCycle( bool bConfirm );
+        std::optional<HitCycle_t> m_HitCycle;
         QTimer m_HitTimer;
         int m_iGesturePane = -1;
         int m_iPaintPane = -1;

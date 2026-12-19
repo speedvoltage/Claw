@@ -3027,7 +3027,10 @@ namespace pble
         m_pCoordinates->setText( pW->Views()->CoordinateText() );
         m_pZoom->setText( pW->Views()->ZoomText() );
         m_pGridStatus->setText( tr( "Grid %1   Snap %2" ).arg( State.nGridSize ).arg( State.bSnapEnabled ? tr( "On" ) : tr( "Off (1 unit)" ) ) );
-        const auto strGeometryStatus = M.Tool == ViewTool::Terrain ? pW->Views()->TerrainStatus() : M.Editing.GeometryStatus();
+        auto strGeometryStatus = pW->Views()->HitStatus();
+
+        if ( strGeometryStatus.isEmpty() )
+            strGeometryStatus = M.Tool == ViewTool::Terrain ? pW->Views()->TerrainStatus() : M.Editing.GeometryStatus();
 
         if ( !strGeometryStatus.isEmpty() )
         {

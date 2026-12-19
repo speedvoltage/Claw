@@ -1,6 +1,7 @@
 #include "keyboard_shortcuts.h"
 #include "map_views.h"
 #include "camera_material.h"
+#include "entity_editing.h"
 #include "object_properties.h"
 #include "terrain_interaction.h"
 
@@ -486,7 +487,9 @@ namespace pble
         m_HitTimer.setTimerType( Qt::PreciseTimer );
         connect( &m_HitTimer, &QTimer::timeout, this, [this]
                  {
-                     if ( m_iGesturePane >= 0 && m_Editing.CyclingHits() )
+                     if ( m_HitCycle )
+                         StepHit( 1 );
+                     else if ( m_iGesturePane >= 0 && m_Editing.CyclingHits() )
                          m_Editing.CycleHit( m_Panes[m_iGesturePane].State, 1 );
                      else
                          m_HitTimer.stop();
@@ -1383,6 +1386,12 @@ namespace pble
 
     void MapViews::SyncEditing()
     {
+        if ( m_HitCycle && !m_Editing.PointerDown() )
+        {
+            m_HitCycle->bBrushPick = false;
+            EndHitCycle( false );
+        }
+
         m_Tool = m_Editing.Tool();
         UpdateTerrainGrid();
 
@@ -1583,6 +1592,7 @@ namespace pble
 
     void MapViews::CancelPointer()
     {
+        EndHitCycle( false );
         ClearTerrain();
 
         if ( m_iHovered >= 0 )
@@ -2048,6 +2058,7 @@ namespace pble
 
     void MapViews::CameraChanged( int iIndex, bool bMoved )
     {
+        EndHitCycle( false );
         auto &Pane = m_Panes[iIndex];
 
         if ( m_Tool == ViewTool::Terrain && iIndex == m_iHovered )
@@ -2533,6 +2544,23 @@ namespace pble
             return true;
         }
 
+        if ( m_HitCycle && ( bPrevious || bNext || bCancelKey ) )
+        {
+            pEvent->accept();
+
+            if ( Type == QEvent::KeyPress )
+            {
+                m_HitTimer.stop();
+
+                if ( bCancelKey )
+                    EndHitCycle( false );
+                else
+                    StepHit( bPrevious ? -1 : 1 );
+            }
+
+            return true;
+        }
+
         const bool bTerrainX = fnKey( "terrain.x" );
         const bool bTerrainY = fnKey( "terrain.y" );
         const bool bTerrainAxisKey = bTerrainX || bTerrainY || fnKey( "terrain.z" );
@@ -2841,7 +2869,205 @@ namespace pble
         return false;
     }
 
+    std::vector<MapViews::ObjectHit_t> MapViews::ObjectsAt( int iPane, QPointF Pixel ) const
+    {
+        const auto &Pane = m_Panes[iPane];
+        const auto &View = Pane.State;
+        const auto Size = Pane.pViewport->size();
+        ObjectDepths Depths;
+        View.Hits( m_Document, Pixel, Size, false, &Depths );
+        View.PickPointEntity( m_Document, Pixel, Size, Pane.pViewport->SpriteSeconds(), false, nullptr, &Depths );
+        std::sort( Depths.begin(), Depths.end() );
+
+        if ( View.Preferences.bReverseSelection )
+            std::reverse( Depths.begin(), Depths.end() );
+
+        std::vector<MapMemberID> Members;
+
+        for ( const auto &Entry : Depths )
+            Members.push_back( Entry.second );
+
+        const auto Level = m_Editing.GetSelectionLevel();
+        std::map<MapMemberID, MapMemberID> Roots;
+        std::map<MapMemberID, std::vector<MapMemberID>> Units;
+
+        if ( Level != SelectionLevel::Solids && !Members.empty() )
+        {
+            Units = SelectionUnits( m_Document, Members, Level == SelectionLevel::Groups ? GroupFocus::WholeGroup : GroupFocus::Individual );
+
+            for ( auto &[Key, Unit] : Units )
+            {
+                std::erase_if( Unit, [&]( MapMemberID Member )
+                               {
+                                   if ( auto pID = std::get_if<ObjectID_t>( &Member ) )
+                                   {
+                                       const auto pBrush = m_Document.FindBrush( *pID );
+
+                                       return !pBrush || !VisibleViewportBrush( View, *pID, *pBrush );
+                                   }
+
+                                   return !View.pPointEntities || std::ranges::find( View.pPointEntities->Points, std::get<EntityId>( Member ), &PointEntityView_t::ID ) == View.pPointEntities->Points.end();
+                               } );
+
+                for ( auto Member : Unit )
+                    Roots[Member] = Key;
+            }
+        }
+
+        std::vector<ObjectHit_t> Result;
+        std::set<MapMemberID> Seen;
+
+        for ( const auto Member : Members )
+        {
+            const auto Key = Roots.contains( Member ) ? Roots.at( Member ) : Member;
+
+            if ( !Seen.insert( Key ).second )
+                continue;
+
+            ObjectHit_t Hit;
+            Hit.Members = Units.contains( Key ) ? std::move( Units.at( Key ) ) : std::vector<MapMemberID>{ Member };
+            const auto pSolid = std::get_if<ObjectID_t>( &Member );
+            auto Owner = pSolid ? m_Document.OwnerOf( *pSolid ) : std::optional{ std::get<EntityId>( Member ) };
+            const auto pEntity = Owner ? m_Document.FindEntity( *Owner ) : nullptr;
+            Hit.bEntity = pEntity != nullptr;
+
+            if ( pSolid )
+            {
+                const auto Bounds = m_Document.FindBrush( *pSolid )->Bounds();
+                Hit.vecCenter = ( Bounds.vecMins + Bounds.vecMaxs ) * 0.5;
+            }
+            else if ( pEntity )
+                Hit.vecCenter = EntityOrigin( *pEntity ).value_or( Vec3{} );
+
+            Hit.strLabel = pEntity ? QString::fromStdString( pEntity->strClassName ) : tr( "Brush" );
+
+            if ( pEntity )
+            {
+                const auto strName = QString::fromUtf8( EntityProperty( *pEntity, "targetname" ) );
+
+                if ( !strName.isEmpty() )
+                    Hit.strLabel += " - " + strName;
+            }
+
+            if ( Key != Member && std::holds_alternative<ObjectID_t>( Key ) )
+                Hit.strLabel.prepend( tr( "Group - " ) );
+
+            Hit.strLabel += QStringLiteral( " #%1" ).arg( std::visit( []( auto ID )
+                                                                      {
+                                                                          return ID.nNumber;
+                                                                      },
+                                                                      Key ) );
+            Result.push_back( std::move( Hit ) );
+        }
+
+        return Result;
+    }
+
+    void MapViews::SelectHits( const std::vector<ObjectHit_t> &Hits, const std::vector<int> &Indices, bool bAdd, bool bToggle )
+    {
+        auto Brushes = bAdd ? m_Editing.GetSelection() : std::set<ObjectID_t>{};
+        auto Points = bAdd ? m_Editing.SelectedPoints() : std::set<EntityId>{};
+
+        for ( int i : Indices )
+        {
+            const auto &Members = Hits[i].Members;
+            const bool bRemove = bToggle && std::ranges::all_of( Members, [&]( auto Member )
+                                                                 {
+                                                                     if ( auto pID = std::get_if<ObjectID_t>( &Member ) )
+                                                                         return Brushes.contains( *pID );
+
+                                                                     return Points.contains( std::get<EntityId>( Member ) );
+                                                                 } );
+
+            for ( auto Member : Members )
+            {
+                if ( auto pID = std::get_if<ObjectID_t>( &Member ) )
+                {
+                    if ( bRemove )
+                        Brushes.erase( *pID );
+                    else
+                        Brushes.insert( *pID );
+                }
+                else if ( bRemove )
+                    Points.erase( std::get<EntityId>( Member ) );
+                else
+                    Points.insert( std::get<EntityId>( Member ) );
+            }
+        }
+
+        m_Editing.SetSelection( std::move( Brushes ), bAdd, std::move( Points ) );
+    }
+
+    QString MapViews::HitStatus() const
+    {
+        if ( !m_HitCycle || !m_HitCycle->bStarted )
+            return {};
+
+        const auto &Cycle = *m_HitCycle;
+
+        return tr( "%1 / %2 - %3" ).arg( Cycle.iIndex + 1 ).arg( Cycle.Hits.size() ).arg( Cycle.Hits[Cycle.iIndex].strLabel );
+    }
+
+    void MapViews::StepHit( int iStep )
+    {
+        if ( m_HitCycle->Version != m_Document.Version() )
+        {
+            EndHitCycle( false );
+
+            return;
+        }
+
+        if ( m_HitCycle->bBrushPick )
+        {
+            auto Pending = std::exchange( m_HitCycle, std::nullopt );
+
+            for ( int i = 0; i < std::abs( iStep ); ++i )
+                m_Editing.CycleHit( m_Panes[Pending->iPane].State, iStep );
+
+            m_HitCycle = std::move( Pending );
+        }
+
+        auto &Cycle = *m_HitCycle;
+        const int nCount = int( Cycle.Hits.size() );
+        Cycle.iIndex = ( Cycle.iIndex + iStep % nCount + nCount ) % nCount;
+        Cycle.bStarted = true;
+        auto &Pane = m_Panes[Cycle.iPane];
+        Pane.State.OutlineMembers( m_Document, Cycle.Hits[Cycle.iIndex].Members, Pane.pViewport->size() );
+        Pane.pViewport->RequestFrame();
+        emit statusChanged();
+    }
+
+    void MapViews::EndHitCycle( bool bConfirm )
+    {
+        if ( !m_HitCycle )
+            return;
+
+        auto Cycle = std::move( *m_HitCycle );
+        m_HitCycle.reset();
+        m_HitTimer.stop();
+        auto &Pane = m_Panes[Cycle.iPane];
+        Pane.State.CandidateOutline.clear();
+        Pane.pViewport->RequestFrame();
+
+        if ( Cycle.bBrushPick )
+        {
+            if ( bConfirm )
+                m_Editing.Release( Pane.State, Pane.pViewport->size(), Cycle.Press->position(), Cycle.Press->modifiers() );
+            else
+                m_Editing.CancelPointerGesture();
+        }
+        else if ( bConfirm && Cycle.Version == m_Document.Version() )
+            SelectHits( Cycle.Hits, { Cycle.iIndex }, Cycle.bToggle, Cycle.bToggle );
+
+        emit statusChanged();
+    }
+
     bool MapViews::eventFilter( QObject *pObject, QEvent *pEvent )
+    {
+        return RouteViewportEvent( pObject, pEvent, false );
+    }
+
+    bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, bool bDeferred )
     {
         int iIndex = 0;
 
@@ -2854,6 +3080,64 @@ namespace pble
         auto &Pane = m_Panes[iIndex];
         Pane.State.dblPixelRatio = Pane.pViewport->devicePixelRatioF();
         const auto Type = pEvent->type();
+
+        if ( m_HitCycle && m_HitCycle->iPane == iIndex )
+        {
+            if ( Type == QEvent::Leave || Type == QEvent::FocusOut || Type == QEvent::UngrabMouse || Type == QEvent::Hide ||
+                 Type == QEvent::Resize || m_HitCycle->Version != m_Document.Version() )
+                EndHitCycle( false );
+            else if ( Type == QEvent::Wheel )
+            {
+                const auto pWheel = static_cast<QWheelEvent *>( pEvent );
+                m_HitTimer.stop();
+                auto &Cycle = *m_HitCycle;
+                Cycle.iWheel -= pWheel->angleDelta().y() ? pWheel->angleDelta().y() : pWheel->pixelDelta().y();
+                const int iStep = Cycle.iWheel / 120;
+                Cycle.iWheel %= 120;
+
+                if ( iStep )
+                    StepHit( iStep );
+
+                return true;
+            }
+            else if ( Type == QEvent::MouseButtonDblClick || Type == QEvent::MouseButtonPress )
+                return true;
+            else if ( Type == QEvent::MouseMove || Type == QEvent::MouseButtonRelease )
+            {
+                const auto pMouse = static_cast<QMouseEvent *>( pEvent );
+                const bool bRelease = Type == QEvent::MouseButtonRelease && pMouse->button() == Qt::LeftButton;
+
+                if ( !InsideViewport( pMouse->position(), Pane.pViewport->size() ) )
+                {
+                    EndHitCycle( false );
+
+                    return true;
+                }
+
+                if ( m_HitCycle->bStarted )
+                {
+                    if ( bRelease )
+                        EndHitCycle( true );
+
+                    return true;
+                }
+
+                const auto Press = m_HitCycle->Press;
+                const int nThreshold = m_HitCycle->bToggle ? QApplication::startDragDistance() : 3;
+
+                if ( !bRelease && ( pMouse->position() - Press->position() ).manhattanLength() < nThreshold )
+                    return true;
+
+                // Peter: Defer the ordinary press until we know this is a click or drag.
+                // Cycling leaves the original selection, pivot and paint gesture untouched.
+                const bool bBrushPick = m_HitCycle->bBrushPick;
+                m_HitCycle.reset();
+                m_HitTimer.stop();
+
+                if ( !bBrushPick )
+                    RouteViewportEvent( pObject, Press.get(), true );
+            }
+        }
 
         if ( DragBrushOrigin( iIndex, *pEvent ) )
             return true;
@@ -3268,6 +3552,41 @@ namespace pble
                 return true;
             }
 
+            if ( !bDeferred && bCamera && m_Tool == ViewTool::Selection && Type == QEvent::MouseButtonPress &&
+                 pMouse->buttons() == Qt::LeftButton && !m_bEntityPicking && m_iMovementPane < 0 && !m_Editing.PointerDown() &&
+                 !Pane.State.EditHandleAt( *Pane.Cursor, Pane.pViewport->size() ) )
+            {
+                auto Hits = ObjectsAt( iIndex, *Pane.Cursor );
+
+                if ( Hits.size() > 1 )
+                {
+                    const bool bBrushPick = pMouse->modifiers() == Qt::NoModifier && m_Editing.SelectedPoints().empty() &&
+                                            !m_Editing.CustomPivot() && m_Editing.GetSelection().size() <= 1 &&
+                                            std::ranges::all_of( Hits, []( const auto &Hit )
+                                                                 {
+                                                                     return Hit.Members.size() == 1 && std::holds_alternative<ObjectID_t>( Hit.Members.front() );
+                                                                 } );
+
+                    if ( bBrushPick )
+                    {
+                        m_Editing.Press( m_Tool, Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() );
+                        m_iGesturePane = iIndex;
+                        UpdateCursor( iIndex );
+                    }
+
+                    auto &Cycle = m_HitCycle.emplace();
+                    Cycle.bBrushPick = bBrushPick;
+                    Cycle.iPane = iIndex;
+                    Cycle.Press.reset( pMouse->clone() );
+                    Cycle.Version = m_Document.Version();
+                    Cycle.Hits = std::move( Hits );
+                    Cycle.bToggle = GestureActive( "drag.toggle", pMouse->modifiers() );
+                    m_HitTimer.start();
+
+                    return true;
+                }
+            }
+
             if ( m_Tool == ViewTool::Selection && pMouse->button() == Qt::LeftButton && GestureActive( "drag.toggle", pMouse->modifiers() ) && !GestureActive( "drag.inside", pMouse->modifiers() ) )
             {
                 const auto Size = Pane.pViewport->size();
@@ -3428,7 +3747,7 @@ namespace pble
 
                 UpdateCursor( iIndex );
 
-                if ( m_Editing.CyclingHits() )
+                if ( !bDeferred && m_Editing.CyclingHits() )
                     m_HitTimer.start();
             }
             else if ( pMouse->button() == Qt::RightButton && Type == QEvent::MouseButtonPress && m_Tool == ViewTool::Vertex )

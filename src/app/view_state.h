@@ -1,6 +1,6 @@
 #pragma once
 
-#include "document.h"
+#include "map_organization.h"
 #include "point_entity_view.h"
 
 #include <QColor>
@@ -14,6 +14,7 @@
 #include <QSize>
 #include <QVector3D>
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <optional>
@@ -21,6 +22,8 @@
 
 namespace pble
 {
+    using ObjectDepths = std::vector<std::pair<double, MapMemberID>>;
+
     struct SkyboxPreview_t;
     struct TextureLights_t;
 
@@ -397,6 +400,9 @@ namespace pble
     {
         static constexpr int DEFAULT_GRID_SIZE = 64;
 
+        std::vector<QLineF> CandidateOutline;
+        void OutlineMembers( const CDocument &Document, const std::vector<MapMemberID> &Members, QSize Size );
+
         Projection ProjectionValue = Projection::Camera;
         std::optional<BrushTransform_t> OrthoWorkplane;
         ViewTool Tool = ViewTool::Selection;
@@ -524,11 +530,11 @@ namespace pble
         std::vector<EditHandle_t> EditHandles( QSize Size ) const;
         std::optional<EditHandle_t> EditHandleAt( QPointF Pixel, QSize Size, int iCycle = 0 ) const;
         bool InOrthoPickBounds( const Bounds_t &Bounds, QPointF Pixel, QSize Size ) const;
-        std::vector<ObjectID_t> Hits( const CDocument &Document, QPointF Pixel, QSize Size, bool bIncludeInteriors = false ) const;
+        std::vector<ObjectID_t> Hits( const CDocument &Document, QPointF Pixel, QSize Size, bool bIncludeInteriors = false, ObjectDepths *pDepths = nullptr ) const;
         std::optional<ObjectID_t> Pick( const CDocument &Document, QPointF Pixel, QSize Size ) const;
         std::optional<FaceHit> PickFace( const CDocument &Document, QPointF Pixel, QSize Size, bool bSkipSelected = false ) const;
         std::optional<EntityId> PickPointEntity( const CDocument &Document, QPointF Pixel, QSize Size,
-                                                 double dblSpriteSeconds = 0, bool bPreferSelected = false, double *pHitDepth = nullptr ) const;
+                                                 double dblSpriteSeconds = 0, bool bPreferSelected = false, double *pHitDepth = nullptr, ObjectDepths *pDepths = nullptr ) const;
     };
 
     struct SpriteViewportFrame_t

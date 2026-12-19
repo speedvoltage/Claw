@@ -1246,7 +1246,58 @@ namespace pble
         return GridRect( GridBounds( Bounds ), Size ).adjusted( -4, -4, 4, 4 ).contains( Pixel );
     }
 
-    std::vector<ObjectID_t> ViewState_t::Hits( const CDocument &Document, QPointF Pixel, QSize Size, bool bIncludeInteriors ) const
+    void ViewState_t::OutlineMembers( const CDocument &Document, const std::vector<MapMemberID> &Members, QSize Size )
+    {
+        CandidateOutline.clear();
+        const double dblTime = RenderedMotionSeconds.value_or( EntityMotionSeconds() );
+
+        for ( auto Member : Members )
+        {
+            const CBrush *pBrush = nullptr;
+            std::optional<CBrush> Box;
+            std::optional<BrushTransform_t> Pose;
+
+            if ( auto pID = std::get_if<ObjectID_t>( &Member ) )
+            {
+                pBrush = Document.FindBrush( *pID );
+                Pose = PickPose( *this, *pID, dblTime );
+            }
+            else if ( pPointEntities )
+            {
+                const auto &Points = pPointEntities->Points;
+                const auto Point = std::ranges::find( Points, std::get<EntityId>( Member ), &PointEntityView_t::ID );
+
+                if ( Point != Points.end() )
+                {
+                    Box = CBrush::FromBox( Point->Bounds.vecMins, Point->Bounds.vecMaxs );
+
+                    if ( Box )
+                        pBrush = &*Box;
+                }
+            }
+
+            if ( !pBrush )
+                continue;
+
+            for ( const auto &Face : pBrush->Faces() )
+            {
+                std::optional<QPointF> Last;
+
+                for ( std::size_t i = 0; i <= Face.Winding.size(); ++i )
+                {
+                    const auto vecPoint = pBrush->Vertices()[Face.Winding[i % Face.Winding.size()]];
+                    const auto Pixel = HandleScreenPosition( Pose ? Pose->Apply( vecPoint ) : vecPoint, Size );
+
+                    if ( Last && Pixel && *Pixel != *Last )
+                        CandidateOutline.emplace_back( *Last, *Pixel );
+
+                    Last = Pixel;
+                }
+            }
+        }
+    }
+
+    std::vector<ObjectID_t> ViewState_t::Hits( const CDocument &Document, QPointF Pixel, QSize Size, bool bIncludeInteriors, ObjectDepths *pDepths ) const
     {
         if ( Size.isEmpty() )
             return {};
@@ -1314,6 +1365,13 @@ namespace pble
             if ( !bCentersOnly )
                 if ( auto EdgeValue = EdgeDepth( Brush, *this, Pixel, Size, Ray ) )
                     Ordered.emplace_back( *EdgeValue, ID );
+        }
+
+        if ( pDepths )
+        {
+            pDepths->insert( pDepths->end(), Ordered.begin(), Ordered.end() );
+
+            return {};
         }
 
         std::sort( Ordered.begin(), Ordered.end() );
@@ -1412,7 +1470,7 @@ namespace pble
     }
 
     std::optional<EntityId> ViewState_t::PickPointEntity( const CDocument &Document, QPointF Pixel, QSize Size,
-                                                          double dblSpriteSeconds, bool bPreferSelected, double *pHitDepth ) const
+                                                          double dblSpriteSeconds, bool bPreferSelected, double *pHitDepth, ObjectDepths *pDepths ) const
     {
         if ( !pPointEntities || Size.isEmpty() || !QRectF( QPointF{}, QSizeF( Size ) ).contains( Pixel ) )
             return {};
@@ -1464,6 +1522,13 @@ namespace pble
                             Candidate = dblDistance;
                     }
                 }
+            }
+
+            if ( pDepths && Candidate )
+            {
+                pDepths->emplace_back( *Candidate, Point.ID );
+
+                continue;
             }
 
             const bool bPreferred = !bCamera && bPreferSelected && Point.bSelected;

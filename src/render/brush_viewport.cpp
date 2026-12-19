@@ -645,7 +645,7 @@ namespace pble
         void SelectionGizmo( const CDocument &Document, const ViewState_t &State, QSize Size, bool bYUp, std::vector<Vertex_t> &Vertices )
         {
             const auto Camera = State.vecCameraPosition + State.CameraForward() * 32;
-            const auto vecPivot = State.Overlay.CameraBox ? Vec3{ Camera.x(), Camera.y(), Camera.z() } : *State.Overlay.GizmoPivot;
+            const auto vecPivot = ( State.Overlay.CameraBox || !State.CandidateOutline.empty() ) ? Vec3{ Camera.x(), Camera.y(), Camera.z() } : *State.Overlay.GizmoPivot;
             constexpr Vec3 Border{ 0.06, 0.06, 0.06 };
 
             const auto fnVertex = [&]( QPointF Pixel, Vec3 vecColor, float flOpacity = 1 )
@@ -669,6 +669,16 @@ namespace pble
                 fnTriangle( A + Across, A - Across, B + Across, vecColor );
                 fnTriangle( B + Across, A - Across, B - Across, vecColor );
             };
+
+            if ( !State.CandidateOutline.empty() )
+            {
+                const QPointF Center( Size.width() * 0.5, Size.height() * 0.5 );
+
+                for ( const auto &Line : State.CandidateOutline )
+                    fnSegment( Line.p1() - Center, Line.p2() - Center, 2, { 1, 0.82, 0.12 } );
+
+                return;
+            }
 
             if ( State.Overlay.CameraBox )
             {
@@ -3511,7 +3521,7 @@ namespace pble
             if ( !bFilled && pMask )
                 FaceMaskEdges( m_Document, m_State, *pMask, EditLines );
 
-            if ( bCamera && ( m_State.Overlay.GizmoPivot || m_State.Overlay.CameraBox ) )
+            if ( bCamera && ( m_State.Overlay.GizmoPivot || m_State.Overlay.CameraBox || !m_State.CandidateOutline.empty() ) )
                 SelectionGizmo( m_Document, m_State, size(), Res.pDevice->isYUpInNDC(), HandleVertices );
 
             if ( bCamera && m_State.Overlay.Grip )
