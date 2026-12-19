@@ -1,4 +1,5 @@
 #include "control_sizes.h"
+#include "keyboard_shortcuts.h"
 #include "main_window.h"
 #include "compile_staging.h"
 
@@ -647,7 +648,9 @@ namespace pble
     {
         auto &M = *Window.Map();
         auto &Annotations = M.Annotations;
-        const bool bCreating = Modifiers.testFlag( Qt::ShiftModifier );
+        const auto strCreate = M.Tool == ViewTool::Cordon ? "drag.newCordon" : M.Tool == ViewTool::Path ? "drag.newPath"
+                                                                                                        : "drag.newCamera";
+        const bool bCreating = GestureActive( strCreate, Modifiers );
         Annotations.DragValue.reset();
         const auto &RMF = M.Document.Metadata().RMF;
 
@@ -695,7 +698,7 @@ namespace pble
             }
             else if ( RMF )
             {
-                const bool bInserting = Modifiers.testFlag( Qt::ControlModifier );
+                const bool bInserting = GestureActive( "drag.insert", Modifiers );
 
                 if ( const auto HitValue = NearestPathNode( *RMF, ProjectionValue, vecPoint, dblRadius, Annotations.ActiveCordon() ) )
                 {

@@ -1,4 +1,5 @@
 #include "application_identity.h"
+#include "keyboard_shortcuts.h"
 #include "control_sizes.h"
 #include "main_window.h"
 #include "object_properties.h"
@@ -124,15 +125,19 @@ namespace pble
 
                 auto pKey = static_cast<QKeyEvent *>( pEvent );
 
+                const bool bPrevious = ShortcutMatches( "window.previous", *pKey );
+                const bool bNext = ShortcutMatches( "window.next", *pKey );
+
                 if ( pEvent->type() != QEvent::KeyRelease && ( pKey->key() == Qt::Key_Tab || pKey->key() == Qt::Key_Backtab ) &&
-                     ( pKey->modifiers() & ~Qt::ShiftModifier ) == Qt::ControlModifier && !QApplication::activePopupWidget() && !QApplication::activeModalWidget() )
+                     ( bPrevious || bNext ) &&
+                     !QApplication::activePopupWidget() && !QApplication::activeModalWidget() )
                 {
                     const auto pWidget = qobject_cast<QWidget *>( pReceiver );
 
                     if ( pWidget && pWidget->window() == &m_Editor )
                     {
                         if ( pEvent->type() == QEvent::KeyPress )
-                            m_Editor.CycleMap( pKey->key() == Qt::Key_Backtab || pKey->modifiers().testFlag( Qt::ShiftModifier ) ? -1 : 1 );
+                            m_Editor.CycleMap( bPrevious ? -1 : 1 );
 
                         pEvent->accept();
 
@@ -140,7 +145,8 @@ namespace pble
                     }
                 }
 
-                if ( pKey->key() != Qt::Key_Left && pKey->key() != Qt::Key_Right && pKey->key() != Qt::Key_Up && pKey->key() != Qt::Key_Down )
+                if ( pEvent->type() != QEvent::KeyRelease && !ShortcutMatches( "camera.turnLeft", *pKey ) && !ShortcutMatches( "camera.turnRight", *pKey ) &&
+                     !ShortcutMatches( "camera.up", *pKey ) && !ShortcutMatches( "camera.down", *pKey ) )
                     return false;
 
                 auto pFocus = QApplication::focusWidget();
@@ -367,6 +373,7 @@ namespace pble
 #endif
         InitializeMenus();
         InitializeBars();
+        RegisterEditorShortcuts( *this, m_Options.Shortcuts );
 #ifdef Q_OS_WIN
         m_pMapControlStyle = QStyleFactory::create( "windows11" );
 #endif
@@ -753,13 +760,13 @@ namespace pble
                      auto &Map = *pWindow->Map();
                      const auto Mode = Map.FaceClickModeValue;
 
-                     if ( !( Modifiers & ( Qt::ControlModifier | Qt::ShiftModifier ) ) &&
+                     if ( !GestureActive( "drag.faceToggle", Modifiers ) && !GestureActive( "drag.whole", Modifiers ) &&
                           ( Mode == FaceClickMode::Select || Mode == FaceClickMode::LiftAndSelect ) )
                          ClearFaceSelection( Map );
                  } );
         connect( pViews, &MapViews::pointEntityClicked, this, [this, pWindow]( EntityId ID, Qt::KeyboardModifiers Modifiers )
                  {
-                     SelectPointInMap( *pWindow->Map(), ID, Modifiers.testFlag( Qt::ControlModifier ) );
+                     SelectPointInMap( *pWindow->Map(), ID, GestureActive( "drag.toggle", Modifiers ) );
                  } );
         connect( pViews, &MapViews::brushOriginMoved, this, [this, pWindow]( EntityId ID, Vec3 vecOrigin )
                  {
@@ -780,7 +787,7 @@ namespace pble
                  {
                      auto &M = *pWindow->Map();
 
-                     if ( !Modifiers.testFlag( Qt::ControlModifier ) )
+                     if ( !GestureActive( "drag.toggle", Modifiers ) )
                          SyncOrdinarySelection( M, true );
                  } );
         connect( pViews, &MapViews::pointPlacementMoved, this, [this, pWindow]( Vec3 vecPoint, Projection ProjectionValue )
@@ -1482,10 +1489,10 @@ namespace pble
 
         auto pSnapToVertex = fnViewToggle( pMap, tr( "Snap to Vertex" ), "SnapToVertex", &ViewPreferences_t::bSnapToVertex );
         SetToolbarIcon( pSnapToVertex, "snap-to-vertex" );
-        pSnapToVertex->setToolTip( tr( "Snap new geometry and moving handles to nearby brush vertices. Hold Alt to bypass snapping." ) );
+        BindGestureTip( *pSnapToVertex, "drag.snap", tr( "Snap new geometry and moving handles to nearby brush vertices. Hold %1 to bypass snapping." ) );
 
         auto pSnapToEdge = fnViewToggle( pMap, tr( "Snap to Edge" ), "SnapToEdge", &ViewPreferences_t::bSnapToEdge );
-        pSnapToEdge->setToolTip( tr( "Snap rectangular 3D block corners to brush edges on the workplane. Hold Alt to bypass snapping." ) );
+        BindGestureTip( *pSnapToEdge, "drag.snap", tr( "Snap rectangular 3D block corners to brush edges on the workplane. Hold %1 to bypass snapping." ) );
 
         auto pGridMenu = pMap->addMenu( "Grid Settings" );
         auto pSmaller = MapAction( pGridMenu, "Smaller Grid", QKeySequence( "[" ),
@@ -2101,6 +2108,11 @@ namespace pble
         {
             auto pButton = m_pBuildingBar->addAction( pShared->text() );
             pButton->setProperty( "sharedMapAction", true );
+            pButton->setToolTip( pShared->toolTip() );
+            connect( pShared, &QAction::changed, pButton, [pShared, pButton]
+                     {
+                         pButton->setToolTip( pShared->toolTip() );
+                     } );
             pButton->setCheckable( true );
             pButton->setChecked( pShared->isChecked() );
             connect( pButton, &QAction::triggered, pShared, &QAction::trigger );
@@ -3494,6 +3506,7 @@ namespace pble
                                  SetArchStretch( pWindow->Map()->Editing, bStretch );
                          }
 
+                         ApplyShortcuts( m_Options.Shortcuts );
                          m_Options.Save( m_Settings );
                          SetPreferences();
                      },

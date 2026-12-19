@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "keyboard_shortcuts.h"
 
 #include "io/map_document.h"
 #include "io/prefab.h"
@@ -534,7 +535,7 @@ namespace pble
 
     void CMainWindow::PlacePrefab( CMapWindow &Window, bool bFitDraft, const QString &strSelectedName )
     {
-        const bool bSnap = !QGuiApplication::keyboardModifiers().testFlag( Qt::AltModifier );
+        const bool bSnap = !GestureActive( "drag.snap", QGuiApplication::keyboardModifiers() );
         const auto pMap = Window.Map();
         const auto Draft = pMap->Editing.Overlay();
 

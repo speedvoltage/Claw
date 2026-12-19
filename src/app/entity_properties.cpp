@@ -1,4 +1,5 @@
 #include "control_sizes.h"
+#include "keyboard_shortcuts.h"
 #include "entity_properties.h"
 #include "entity_colors.h"
 #include "entity_class_search.h"
@@ -735,7 +736,8 @@ namespace pble
                 AddPropertiesTab();
                 AddFlagsTab();
 
-                auto pHelpKey = new QShortcut( QKeySequence( "F1" ), this );
+                auto pHelpKey = new QShortcut( this );
+                BindShortcut( "dialog.entityHelp", *pHelpKey );
                 connect( pHelpKey, &QShortcut::activated, this, &CEntityPropertiesDialog::ShowDefinitionHelp );
 
                 if ( !m_bWorld )
@@ -856,9 +858,7 @@ namespace pble
                 if ( pEvent->type() == QEvent::KeyPress && !m_pClass->isReadOnly() &&
                      ( pWatched == m_pClass || pWatched == m_pClass->parentWidget() ) )
                 {
-                    const auto iKey = static_cast<QKeyEvent *>( pEvent )->key();
-
-                    if ( iKey == Qt::Key_Return || iKey == Qt::Key_Enter )
+                    if ( ShortcutMatches( "dialog.class", *static_cast<QKeyEvent *>( pEvent ) ) )
                     {
                         if ( auto pBox = qobject_cast<QComboBox *>( m_pClass->parentWidget() ) )
                             ResolveEntityClassSearch( *pBox );

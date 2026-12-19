@@ -364,6 +364,7 @@ namespace pble
         }
 
         Settings.remove( "Options/previewLighting" );
+        LoadShortcuts( Settings, Shortcuts );
         Settings.beginGroup( "Options" );
         Theme = Settings.value( "darkMode", false ).toBool() ? EditorTheme::Dark : EditorTheme::Light;
         const auto strThemeKey = Settings.value( "theme" ).toString();
@@ -455,6 +456,7 @@ namespace pble
 
     void EditorOptions_t::Save( QSettings &Settings ) const
     {
+        SaveShortcuts( Settings, Shortcuts );
         Settings.beginGroup( "Options" );
 
         for ( const auto &Choice : THEMES )

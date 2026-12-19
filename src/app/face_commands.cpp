@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "keyboard_shortcuts.h"
 
 #include "map_views.h"
 #include "map_window.h"
@@ -446,12 +447,12 @@ namespace pble
 
         if ( bRightClick || bFromView || Mode == FaceClickMode::Material || Mode == FaceClickMode::MaterialAndValues )
         {
-            const bool bTransfer = bRightClick && Modifiers.testFlag( Qt::AltModifier );
+            const bool bTransfer = bRightClick && GestureActive( "drag.transfer", Modifiers );
             const auto Donor = bTransfer ? LatestSelectedFace( Map ) : std::nullopt;
             const bool bApplyValues = !bTransfer && !bFromView && ( bRightClick || Mode == FaceClickMode::MaterialAndValues );
             const auto Values = bApplyValues ? m_pFaceInspector->Values() : FaceValues{};
             const auto strMaterial = bFromView ? std::string{} : Map.FaceMaterial().toStdString();
-            const bool bWholeBrush = bRightClick && Modifiers.testFlag( Qt::ShiftModifier );
+            const bool bWholeBrush = bRightClick && GestureActive( "drag.whole", Modifiers );
             const std::size_t iBegin = bWholeBrush ? 0 : HitValue.ID.iFace;
             const std::size_t iEnd = bWholeBrush ? pBrush->Faces().size() : HitValue.ID.iFace + 1;
 
@@ -495,7 +496,7 @@ namespace pble
             return;
         }
 
-        const bool bExtend = Modifiers.testFlag( Qt::ControlModifier );
+        const bool bExtend = GestureActive( "drag.faceToggle", Modifiers );
         const auto ExplicitTexture = Mode == FaceClickMode::Select ? Map.FaceTextureOverride : std::nullopt;
 
         if ( !bExtend )
@@ -506,7 +507,7 @@ namespace pble
         Map.bNeedsFaceSeed = false;
         Map.FaceTextureOverride = ExplicitTexture;
 
-        if ( Modifiers.testFlag( Qt::ShiftModifier ) )
+        if ( GestureActive( "drag.whole", Modifiers ) )
         {
             for ( std::size_t iLoopIndex = 0; iLoopIndex < pBrush->Faces().size(); ++iLoopIndex )
                 if ( iLoopIndex != HitValue.ID.iFace )

@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "keyboard_shortcuts.h"
 
 #include "assets/fgd.h"
 #include "core/entity_editing.h"
@@ -45,7 +46,7 @@ namespace pble
             QApplication::setAttribute( Qt::AA_DontUseNativeDialogs );
             QApplication::setOverrideCursor( QCursor( EntityPickerPixmap( Source.devicePixelRatioF() ), 3, 15 ) );
             qApp->installEventFilter( this );
-            Status.showMessage( tr( "Pick an entity in a map view to copy its name. Press Escape to cancel." ) );
+            Status.showMessage( tr( "Pick an entity in a map view to copy its name. Press %1 to cancel." ).arg( ShortcutLabel( "viewport.cancel" ) ) );
         }
 
         ~CEntityPicker() override
@@ -84,7 +85,7 @@ namespace pble
                 return false;
             }
 
-            if ( ( Type == QEvent::ShortcutOverride || Type == QEvent::KeyPress ) && static_cast<QKeyEvent *>( pEvent )->key() == Qt::Key_Escape )
+            if ( ( Type == QEvent::ShortcutOverride || Type == QEvent::KeyPress ) && ShortcutMatches( "viewport.cancel", *static_cast<QKeyEvent *>( pEvent ) ) )
             {
                 pEvent->accept();
 

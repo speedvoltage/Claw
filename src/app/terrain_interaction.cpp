@@ -1,4 +1,5 @@
 #include "terrain_interaction.h"
+#include "keyboard_shortcuts.h"
 #include "terrain_manual_sew.h"
 
 #include "camera_material.h"
@@ -538,7 +539,11 @@ namespace pble
             if ( &Layer == &m_pTerrain->Layers.front() || Layer.pGenerated )
                 nCount += Layer.pGenerated ? Layer.pGenerated->size() : Layer.Target.Members.size();
 
-        return tr( "Terrain · %1 · %2 %3. Drag to sculpt. Shift levels the surface." ).arg( strAxis ).arg( nCount ).arg( nCount == 1 ? tr( "brush" ) : tr( "brushes" ) );
+        return tr( "Terrain · %1 · %2 %3. Drag to sculpt. %4 levels the surface." )
+            .arg( strAxis )
+            .arg( nCount )
+            .arg( nCount == 1 ? tr( "brush" ) : tr( "brushes" ) )
+            .arg( ShortcutLabel( "drag.flatten" ) );
     }
 
     void MapViews::SetTerrainAxis( BuildAxis AxisValue )
@@ -877,7 +882,7 @@ namespace pble
         }
 
         m_iTerrainDragPane = iIndex;
-        m_pTerrain->bShiftFlatten = Modifiers.testFlag( Qt::ShiftModifier );
+        m_pTerrain->bShiftFlatten = GestureActive( "drag.flatten", Modifiers );
         m_pTerrain->bEnrollOnClick = !m_pTerrain->Layers.front().Target.Enrolled() && Modifiers == Qt::NoModifier &&
                                      m_TerrainBrush.Mode == TerrainBrushMode::Sculpt;
 
@@ -907,8 +912,8 @@ namespace pble
         if ( ( Pixel - m_pTerrain->Press ).manhattanLength() >= QApplication::startDragDistance() )
             m_pTerrain->bEnrollOnClick = false;
 
-        const double dblStep = Modifiers.testFlag( Qt::AltModifier ) ? 1 : m_TerrainBrush.bSnap ? View.nGridSize
-                                                                                                : 0;
+        const double dblStep = GestureActive( "drag.fine", Modifiers ) ? 1 : m_TerrainBrush.bSnap ? View.nGridSize
+                                                                                                  : 0;
         const auto vecStart = Primary.Vertices[m_pTerrain->iVertex];
         const bool bWholeFace = m_pTerrain->bShiftFlatten && m_TerrainBrush.iRadius == 0;
         const auto vecAxis = m_bTerrainNormalAxis || bWholeFace ? m_pTerrain->Domain.vecNormal : AxisDirection( m_TerrainAxis );
@@ -926,7 +931,7 @@ namespace pble
             if ( !HitValue )
             {
                 m_pTerrain->bEnrollOnClick = false;
-                m_pTerrain->strIssue = tr( "Outside the camera view. Release to keep the preview or press Escape to cancel." );
+                m_pTerrain->strIssue = tr( "Outside the camera view. Release to keep the preview or press %1 to cancel." ).arg( ShortcutLabel( "viewport.cancel" ) );
 
                 emit statusChanged();
 
@@ -960,7 +965,7 @@ namespace pble
                 }
             }
 
-            m_pTerrain->strIssue = tr( "Terrain limit reached. Release to keep the preview or press Escape to cancel." );
+            m_pTerrain->strIssue = tr( "Terrain limit reached. Release to keep the preview or press %1 to cancel." ).arg( ShortcutLabel( "viewport.cancel" ) );
         }
         else
         {

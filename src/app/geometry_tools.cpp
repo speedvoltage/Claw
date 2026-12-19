@@ -1,4 +1,5 @@
 #include "brush_editing.h"
+#include "keyboard_shortcuts.h"
 #include "camera_material.h"
 #include "face_texture.h"
 #include "terrain_edit.h"
@@ -573,7 +574,7 @@ namespace pble
 
         if ( !QRectF( QPointF{}, Size ).contains( Pixel ) || !std::isfinite( dblDepth ) || dblDepth <= 0 )
             dblDepth = 0;
-        else if ( !Modifiers.testFlag( Qt::AltModifier ) )
+        else if ( !GestureActive( "drag.snap", Modifiers ) )
             dblDepth = View.SnapCoordinate( dblDepth );
 
         Gesture.Modifiers = Modifiers;
@@ -614,7 +615,7 @@ namespace pble
                 }
 
                 if ( !Gesture.Extrusion )
-                    m_strGeometryIssue = tr( "Cannot extend as one convex brush. Drag without Shift to create a separate brush." );
+                    m_strGeometryIssue = tr( "Cannot extend as one convex brush. Drag without %1 to create a separate brush." ).arg( ShortcutLabel( "drag.extend" ) );
             }
             else
             {
@@ -633,7 +634,7 @@ namespace pble
 
         if ( !m_ExtrudeFace || !Gesture.Extrusion || Gesture.pView != &View || Gesture.Version != m_Document.Version() ||
              View.ProjectionValue != Projection::Camera || !QRectF( QPointF{}, Size ).contains( Pixel ) || !std::isfinite( dblTravel ) || dblTravel <= 0 ||
-             ( !Gesture.Modifiers.testFlag( Qt::AltModifier ) && View.SnapCoordinate( dblTravel ) <= 0 ) )
+             ( !GestureActive( "drag.snap", Gesture.Modifiers ) && View.SnapCoordinate( dblTravel ) <= 0 ) )
         {
             Cancel();
 
@@ -673,7 +674,7 @@ namespace pble
     QString BrushEditing::GeometryStatus() const
     {
         if ( m_Model )
-            return m_Model->strIssue.isEmpty() ? tr( "3D modeling. Drag to preview, Enter to apply or Escape to cancel." ) : m_Model->strIssue;
+            return m_Model->strIssue.isEmpty() ? tr( "3D modeling. Drag to preview, %1 to apply or %2 to cancel." ).arg( ShortcutLabel( "viewport.confirm" ), ShortcutLabel( "viewport.cancel" ) ) : m_Model->strIssue;
 
         if ( m_bWorldBuilding && ActiveGizmo() != GizmoHandle::Bounds && m_GizmoMode == GizmoMode::Pivot && m_bPivotEditing && !m_bPickingWorkplane )
         {
@@ -720,7 +721,7 @@ namespace pble
                 return tr( "Rotate %1   %2°" ).arg( Axis, fnSigned( m_Gesture->dblEffectiveAngle ) );
             }
 
-            const auto strAction = m_Gesture->Modifiers.testFlag( Qt::ShiftModifier ) ? tr( "Duplicate   X %1   Y %2   Z %3" ) : tr( "Move   X %1   Y %2   Z %3" );
+            const auto strAction = GestureActive( "drag.copy", m_Gesture->Modifiers ) ? tr( "Duplicate   X %1   Y %2   Z %3" ) : tr( "Move   X %1   Y %2   Z %3" );
 
             return strAction.arg( fnSigned( vecDelta.dblX ), fnSigned( vecDelta.dblY ), fnSigned( vecDelta.dblZ ) );
         }
@@ -763,7 +764,7 @@ namespace pble
             if ( dblHeight != 0 && !m_strGeometryDetail.isEmpty() )
                 return strDimensions + "   " + m_strGeometryDetail;
 
-            return strDimensions + ( dblHeight == 0 ? tr( "   Move the mouse to set height." ) : tr( "   Click or press Enter to create. Tab for exact dimensions." ) );
+            return strDimensions + ( dblHeight == 0 ? tr( "   Move the mouse to set height." ) : tr( "   Click or press %1 to create. %2 for exact dimensions." ).arg( ShortcutLabel( "viewport.confirm" ), ShortcutLabel( "viewport.dimensions" ) ) );
         }
 
         if ( m_Tool == ViewTool::Block && m_BlockShape == BlockShape::Polygon && !m_bPickingWorkplane )
@@ -772,13 +773,13 @@ namespace pble
                 return m_strGeometryDetail;
 
             if ( m_Overlay.Bounds && m_Overlay.KindValue == OverlayKind::Block )
-                return tr( "Polygon - resize in any 2D view. Enter creates the solid. Backspace reopens the outline." );
+                return tr( "Polygon - resize in any 2D view. %1 creates the solid. %2 reopens the outline." ).arg( ShortcutLabel( "viewport.confirm" ), ShortcutLabel( "block.undoCorner" ) );
 
-            return tr( "Polygon - click at least three corners. Click the first point or double-click to close. Backspace removes a point. Enter builds." );
+            return tr( "Polygon - click at least three corners. Click the first point or double-click to close. %1 removes a point. %2 builds." ).arg( ShortcutLabel( "block.undoCorner" ), ShortcutLabel( "viewport.confirm" ) );
         }
 
         if ( m_bPickingWorkplane )
-            return tr( "Click a face in the 3D camera to align the 2D views. Escape cancels." );
+            return tr( "Click a face in the 3D camera to align the 2D views. %1 cancels." ).arg( ShortcutLabel( "viewport.cancel" ) );
 
         if ( m_Tool == ViewTool::Extrude )
         {
@@ -796,7 +797,7 @@ namespace pble
             if ( !m_strGeometryIssue.isEmpty() )
                 return tr( "Extrude Face - %1" ).arg( m_strGeometryIssue );
 
-            return tr( "Extrude Face - drag outward in the 3D view. Hold Shift at the start to extend the brush." );
+            return tr( "Extrude Face - drag outward in the 3D view. Hold %1 at the start to extend the brush." ).arg( ShortcutLabel( "drag.extend" ) );
         }
 
         if ( m_Tool == ViewTool::Clip )
@@ -806,9 +807,9 @@ namespace pble
             auto strStatus = QStringLiteral( "Clip   %1%2" ).arg( QString::fromLatin1( pszMode ), m_strGeometryDetail );
 
             if ( m_ClipDraft && m_ClipDraft->CameraVersion )
-                strStatus += tr( "   Drag points on faces. Ctrl-drag point 3 for depth. Enter clips, Esc cancels." );
+                strStatus += tr( "   Drag points on faces. %1-drag point 3 for depth. %2 clips, %3 cancels." ).arg( ShortcutLabel( "drag.clipDepth" ), ShortcutLabel( "viewport.confirm" ), ShortcutLabel( "viewport.cancel" ) );
             else if ( m_ClipDraft && !m_ClipDraft->Third )
-                strStatus += m_ClipDraft->vecFirst == m_ClipDraft->vecSecond ? tr( "   Place the second point" ) : tr( "   Click another view for a third point or press Enter to clip" );
+                strStatus += m_ClipDraft->vecFirst == m_ClipDraft->vecSecond ? tr( "   Place the second point" ) : tr( "   Click another view for a third point or press %1 to clip" ).arg( ShortcutLabel( "viewport.confirm" ) );
 
             if ( !m_strGeometryIssue.isEmpty() )
                 strStatus += QStringLiteral( "   %1" ).arg( m_strGeometryIssue );
@@ -824,7 +825,7 @@ namespace pble
             auto strStatus = QStringLiteral( "%1   %2 selected%3" ).arg( QString::fromLatin1( pszMode ) ).arg( m_VerticesSelected.size() ).arg( strDetail );
 
             if ( HasDraft() && !PointerDown() )
-                strStatus += tr( "   Press Enter to select the enclosed handles" );
+                strStatus += tr( "   Press %1 to select the enclosed handles" ).arg( ShortcutLabel( "viewport.confirm" ) );
 
             return strStatus;
         }
@@ -947,7 +948,7 @@ namespace pble
         if ( const auto Target = CameraPlaneSnap( View, Size, Pixel, Modifiers, Plane ) )
             return Target->vecPosition;
 
-        if ( !View.bSnapEnabled || Modifiers.testFlag( Qt::AltModifier ) )
+        if ( !View.bSnapEnabled || GestureActive( "drag.snap", Modifiers ) )
             return Hit;
 
         const auto Local = ViewState_t::WorldToGrid( Frame ).Apply( *Hit );
@@ -975,9 +976,9 @@ namespace pble
     bool BrushEditing::PressCameraClip( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
     {
         m_strGeometryIssue.clear();
-        const bool bContinue = m_ClipDraft && !Modifiers.testFlag( Qt::ShiftModifier );
+        const bool bContinue = m_ClipDraft && !GestureActive( "drag.clipRestart", Modifiers );
         auto Handle = ClipHandle::Second;
-        const bool bControl = Modifiers.testFlag( Qt::ControlModifier );
+        const bool bControl = GestureActive( "drag.clipDepth", Modifiers );
         double dblBest = 8;
         bool bGrip = false;
 
@@ -1084,7 +1085,7 @@ namespace pble
             const auto Units = View.BlockHeightPerPixel( Drag.Press, Size, *Draft.Third, Draft.vecDepth, true );
             double dblDepth = QPointF::dotProduct( Pixel - Drag.Press, Units );
 
-            if ( View.bSnapEnabled && !Modifiers.testFlag( Qt::AltModifier ) )
+            if ( View.bSnapEnabled && !GestureActive( "drag.snap", Modifiers ) )
                 dblDepth = View.SnapCoordinate( dblDepth );
 
             Draft.Third = *Draft.Third + Draft.vecDepth * dblDepth;
@@ -1137,7 +1138,7 @@ namespace pble
         {
             m_strGeometryIssue.clear();
 
-            if ( m_ClipDraft && !Modifiers.testFlag( Qt::ShiftModifier ) )
+            if ( m_ClipDraft && !GestureActive( "drag.clipRestart", Modifiers ) )
             {
                 const double dblA = ( Projected( View, m_ClipDraft->vecFirst, Size ) - Pixel ).manhattanLength();
                 const double dblB = ( Projected( View, m_ClipDraft->vecSecond, Size ) - Pixel ).manhattanLength();
@@ -1152,7 +1153,7 @@ namespace pble
                     else
                         Handle = dblA <= dblB ? ClipHandle::First : ClipHandle::Second;
 
-                    m_ClipDrag = ClipDrag_t{ Handle, World( View.WorldAt( Pixel, Size ) ), *m_ClipDraft, Modifiers.testFlag( Qt::ControlModifier ) };
+                    m_ClipDrag = ClipDrag_t{ Handle, World( View.WorldAt( Pixel, Size ) ), *m_ClipDraft, GestureActive( "drag.clipDepth", Modifiers ) };
 
                     emit changed();
 
@@ -1162,7 +1163,7 @@ namespace pble
 
             auto vecPoint = View.WorldAt( Pixel, Size );
 
-            if ( !Modifiers.testFlag( Qt::AltModifier ) )
+            if ( !GestureActive( "drag.snap", Modifiers ) )
                 vecPoint = View.Snap( vecPoint );
 
             const auto vecDepth = World( QVector3D::crossProduct( View.RightAxis(), View.UpAxis() ) );
@@ -1170,7 +1171,7 @@ namespace pble
             const auto vecStart = SnapTarget( View, Size, Pixel, Modifiers ).value_or( World( vecPoint ) );
             const auto vecAt = vecStart + vecDepth * Dot( vecDepth, ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5 - vecStart );
 
-            if ( m_ClipDraft && !Modifiers.testFlag( Qt::ShiftModifier ) )
+            if ( m_ClipDraft && !GestureActive( "drag.clipRestart", Modifiers ) )
             {
                 const bool bSecond = m_ClipDraft->vecFirst == m_ClipDraft->vecSecond;
 
@@ -1199,7 +1200,7 @@ namespace pble
     bool BrushEditing::PressVertexHandle( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
     {
         const bool bCamera = View.ProjectionValue == Projection::Camera;
-        const bool bSingle = bCamera || Modifiers.testFlag( Qt::ShiftModifier );
+        const bool bSingle = bCamera || GestureActive( "drag.single", Modifiers );
         const auto vecNormal = World( bCamera ? View.CameraForward() : QVector3D::crossProduct( View.UpAxis(), View.RightAxis() ) );
         const auto Handles = VertexHandles();
         const std::pair<VertexHandle_t, Vec3> *pHit = nullptr;
@@ -1345,7 +1346,7 @@ namespace pble
                               : bEdges ? View.Preferences.bSnapToEdge
                                        : View.Preferences.bSnapToVertex;
 
-        if ( !bEnabled || Modifiers.testFlag( Qt::AltModifier ) )
+        if ( !bEnabled || GestureActive( "drag.snap", Modifiers ) )
             return {};
 
         const bool bCamera = View.ProjectionValue == Projection::Camera;
@@ -1592,7 +1593,7 @@ namespace pble
             }
 
             const auto Target = SnapTarget( View, Size, Pixel, Modifiers );
-            const auto vecDelta = Target ? View.PlanarTranslation( *Target - vecAnchor, vecAnchor, false ) : View.PlanarTranslation( vecMotion, vecAnchor, !Modifiers.testFlag( Qt::AltModifier ) );
+            const auto vecDelta = Target ? View.PlanarTranslation( *Target - vecAnchor, vecAnchor, false ) : View.PlanarTranslation( vecMotion, vecAnchor, !GestureActive( "drag.snap", Modifiers ) );
 
             if ( Handle == ClipHandle::First || bMoveAll )
                 m_ClipDraft->vecFirst = Initial.vecFirst + vecDelta;
@@ -1621,8 +1622,8 @@ namespace pble
             if ( Target )
                 vecDelta = View.ProjectionValue == Projection::Camera ? *Target - vecAnchor : View.PlanarTranslation( *Target - vecAnchor, vecAnchor, false );
             else if ( View.OrthoWorkplane )
-                vecDelta = View.PlanarTranslation( vecDelta, vecAnchor, !Modifiers.testFlag( Qt::AltModifier ) );
-            else if ( !Modifiers.testFlag( Qt::AltModifier ) )
+                vecDelta = View.PlanarTranslation( vecDelta, vecAnchor, !GestureActive( "drag.snap", Modifiers ) );
+            else if ( !GestureActive( "drag.snap", Modifiers ) )
             {
                 for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
                 {
@@ -2651,7 +2652,7 @@ namespace pble
             else
             {
                 if ( m_BlockShape == BlockShape::Polygon )
-                    m_strGeometryDetail = tr( "Polygon - cannot build a solid at this size. Resize it or press Backspace to edit the corners." );
+                    m_strGeometryDetail = tr( "Polygon - cannot build a solid at this size. Resize it or press %1 to edit the corners." ).arg( ShortcutLabel( "block.undoCorner" ) );
                 else if ( m_BlockShape == BlockShape::Rock )
                     m_strGeometryDetail = tr( "Increase the rock dimensions or reduce the face count." );
                 else
@@ -2773,7 +2774,7 @@ namespace pble
                 {
                     m_vecVertexDelta = m_VertexDrag->vecLastValid;
                     m_pGeometryOverlay = std::move( pPrevious );
-                    m_strGeometryDetail = tr( "   Vertex limit reached. Release to keep the preview or press Escape to cancel." );
+                    m_strGeometryDetail = tr( "   Vertex limit reached. Release to keep the preview or press %1 to cancel." ).arg( ShortcutLabel( "viewport.cancel" ) );
 
                     return;
                 }

@@ -1,4 +1,5 @@
 #include "texture_library.h"
+#include "keyboard_shortcuts.h"
 
 #include "editor_options.h"
 #include "texture_catalog.h"
@@ -493,12 +494,10 @@ namespace pble
                              Confirm( m_pList->currentIndex(), TextureLibraryAction::Replace );
                          } );
 
-                for ( auto Key : { Qt::Key_Enter, Qt::Key_Return } )
-                {
-                    auto pShortcut = new QShortcut( QKeySequence( Key ), m_pList );
-                    pShortcut->setContext( Qt::WidgetShortcut );
-                    connect( pShortcut, &QShortcut::activated, m_pChoose, &QPushButton::click );
-                }
+                auto pShortcut = new QShortcut( m_pList );
+                BindShortcut( "dialog.choose", *pShortcut );
+                pShortcut->setContext( Qt::WidgetShortcut );
+                connect( pShortcut, &QShortcut::activated, m_pChoose, &QPushButton::click );
 
                 connect( pCancel, &QPushButton::clicked, this, &QDialog::reject );
                 RefreshCatalog( strCurrent, strGroup );

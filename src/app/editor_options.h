@@ -1,6 +1,7 @@
 #pragma once
 
 #include "view_state.h"
+#include "keyboard_shortcuts.h"
 
 #include <functional>
 
@@ -39,6 +40,7 @@ namespace pble
         int nAutosaveIterations = 5;
         int nAutosaveMegabytes = 100;
         ViewPreferences_t Views;
+        ShortcutBindings Shortcuts;
 
         void Load( QSettings &Settings );
         void Save( QSettings &Settings ) const;

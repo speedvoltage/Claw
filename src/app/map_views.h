@@ -238,6 +238,8 @@ namespace pble
         QPointF m_LastMouse;
         QPoint m_PreviousGlobalCursor;
         std::set<int> m_MovementKeys;
+        std::map<int, int> m_HeldCameraKeys;
+        int m_iNavigationKey{};
         int m_iMovementPane = -1;
         QTimer m_MovementTimer;
         QTimer m_HitTimer;
@@ -264,6 +266,7 @@ namespace pble
         int m_iEntityPlacementPane = -1;
         QPointF m_AnnotationOrigin;
         Qt::KeyboardModifiers m_CursorModifiers{};
+        Qt::KeyboardModifiers m_PaintModifiers{};
         bool m_bPlainPointMove{};
         bool m_bEntityPicking{};
         bool m_bCyclePointHandles{};

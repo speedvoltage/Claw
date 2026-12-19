@@ -1,4 +1,5 @@
 #include "map_views.h"
+#include "keyboard_shortcuts.h"
 #include "../render/brush_viewport.h"
 #include "core/number_token.h"
 
@@ -211,7 +212,7 @@ namespace pble
                                   Settings.Space = static_cast<SnapSpace>( i );
                                   Editing.ConfigureConstruction( Settings );
                               } );
-            pGrid->addRow( new QLabel( "Hold Alt to bypass snapping." ) );
+            pGrid->addRow( new QLabel( QObject::tr( "Hold %1 to bypass snapping." ).arg( ShortcutLabel( "drag.snap" ) ) ) );
         }
     }
 
@@ -426,7 +427,7 @@ namespace pble
                      const auto &Draft = *Editing.Model();
                      const auto &Values = Draft.Parameters;
                      pApply->setEnabled( Draft.HasPreview() && !Draft.bPickPivot );
-                     pMessage->setText( Draft.strIssue.isEmpty() ? tr( "Drag in the camera to adjust. Enter applies the preview." ) : Draft.strIssue );
+                     pMessage->setText( Draft.strIssue.isEmpty() ? tr( "Drag in the camera to adjust. %1 applies the preview." ).arg( ShortcutLabel( "viewport.confirm" ) ) : Draft.strIssue );
 
                      if ( Values.bValid && !pDialog->isActiveWindow() )
                      {

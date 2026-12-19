@@ -1,4 +1,5 @@
 #include "face_inspector.h"
+#include "keyboard_shortcuts.h"
 #include "texture_catalog.h"
 #include "control_sizes.h"
 
@@ -365,7 +366,7 @@ namespace pble
 
             if ( iDegrees )
             {
-                pButton->setToolTip( tr( "Rotate by %1 degrees. Hold Shift to reverse." ).arg( iDegrees ) );
+                BindGestureTip( *pButton, "drag.reverse", tr( "Rotate by %1 degrees. Hold %2 to reverse." ).arg( iDegrees ).replace( "%2", "%1" ) );
                 pRotate->addWidget( pButton, 1 );
             }
             else
@@ -374,7 +375,7 @@ namespace pble
             connect( pButton, &QPushButton::clicked, this, [this, iDegrees]
                      {
                          FaceValues Edit;
-                         Edit.Rotation = QApplication::keyboardModifiers().testFlag( Qt::ShiftModifier ) ? -iDegrees : iDegrees;
+                         Edit.Rotation = GestureActive( "drag.reverse", QApplication::keyboardModifiers() ) ? -iDegrees : iDegrees;
                          Edit.bRelativeRotation = iDegrees != 0;
                          emit projectionEdited( Edit, false );
                      } );

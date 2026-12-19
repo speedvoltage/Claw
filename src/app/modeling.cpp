@@ -1,4 +1,5 @@
 #include "brush_editing.h"
+#include "keyboard_shortcuts.h"
 #include "core/brush_partition.h"
 #include "terrain_edit.h"
 #include "entity_editing.h"
@@ -214,7 +215,7 @@ namespace pble
 
         if ( Draft.Faces.empty() )
         {
-            Draft.strIssue = tr( "Pick a face in the camera. Ctrl-click adds or removes faces." );
+            Draft.strIssue = tr( "Pick a face in the camera. %1-click adds or removes faces." ).arg( ShortcutLabel( "drag.model" ) );
 
             return false;
         }
@@ -674,7 +675,7 @@ namespace pble
         if ( !Hit || Hit->BrushPose || !Params.bValid )
             return;
 
-        if ( Modifiers.testFlag( Qt::ControlModifier ) )
+        if ( GestureActive( "drag.model", Modifiers ) )
         {
             if ( !Draft.Faces.erase( Hit->ID ) )
                 Draft.Faces.insert( Hit->ID );
@@ -726,7 +727,7 @@ namespace pble
             return;
 
         auto Params = Draft.Initial;
-        const bool bBypass = Modifiers.testFlag( Qt::AltModifier );
+        const bool bBypass = GestureActive( "drag.snap", Modifiers );
         auto Axis = Params.iAxis ? AxisDirection( Draft ) : Draft.vecHandle;
         const auto fnDistance = [&]() -> std::optional<double>
         {

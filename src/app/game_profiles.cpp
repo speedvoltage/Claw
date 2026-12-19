@@ -1,4 +1,5 @@
 #include "entity_class_search.h"
+#include "keyboard_shortcuts.h"
 #include "game_profiles.h"
 #include "dialog_unit_layout.h"
 #include "editor_options.h"
@@ -442,7 +443,7 @@ namespace pble
                 for ( const int iStep : { -1, 1 } )
                 {
                     auto pAction = MoveAction( iStep );
-                    pAction->setShortcut( iStep < 0 ? QKeySequence( "Alt+Up" ) : QKeySequence( "Alt+Down" ) );
+                    BindShortcut( iStep < 0 ? "dialog.up" : "dialog.down", *pAction );
                     pAction->setShortcutContext( Qt::WidgetShortcut );
                     addAction( pAction );
                 }
@@ -660,11 +661,12 @@ namespace pble
 
                 m_pList->setContextMenuPolicy( Qt::ActionsContextMenu );
 
-                auto pRename = m_pList->addAction( tr( "Rename..." ), QKeySequence( Qt::Key_F2 ), this, [this]
+                auto pRename = m_pList->addAction( tr( "Rename..." ), this, [this]
                                                    {
                                                        NameProfile( Operation::Rename );
                                                    } );
 
+                BindShortcut( "dialog.rename", *pRename );
                 pRename->setShortcutContext( Qt::WidgetShortcut );
                 connect( m_pList, &QListWidget::itemDoubleClicked, this, [this]
                          {
@@ -915,7 +917,9 @@ namespace pble
                 AddPath( *pCompilerForm, tr( "Compiled maps directory" ), "GameProfileMapDirectory", &GameProfile_t::strMapDirectory, true );
                 m_pTabs->addTab( pCompilers, tr( "Build Programs" ) );
 
-                if ( !pOptions )
+                if ( pOptions )
+                    AddShortcutPage( *m_pTabs, pOptions->Shortcuts );
+                else
                 {
                     auto pProfilePage = new QWidget;
                     auto pProfileLayout = new QHBoxLayout( pProfilePage );

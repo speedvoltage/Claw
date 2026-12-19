@@ -1,3 +1,4 @@
+#include "keyboard_shortcuts.h"
 #include "map_views.h"
 #include "camera_material.h"
 #include "object_properties.h"
@@ -1631,7 +1632,7 @@ namespace pble
         const auto &Pane = m_Panes[iIndex];
 
         if ( m_Tool != ViewTool::Selection || m_bSpace || Pane.State.ProjectionValue == Projection::Camera ||
-             ( Mouse.modifiers() & ( Qt::ShiftModifier | Qt::ControlModifier ) ) ||
+             GestureActive( "drag.copy", Mouse.modifiers() ) || GestureActive( "drag.toggle", Mouse.modifiers() ) ||
              !Pane.State.pPointEntities || !Pane.State.pPointEntities->BrushOrigin )
             return false;
 
@@ -1683,7 +1684,7 @@ namespace pble
         const auto Type = Event.type();
 
         if ( Type == QEvent::FocusOut || Type == QEvent::Hide || Type == QEvent::Resize || Type == QEvent::UngrabMouse ||
-             ( Type == QEvent::KeyPress && static_cast<QKeyEvent &>( Event ).key() == Qt::Key_Escape ) )
+             ( Type == QEvent::KeyPress && ShortcutMatches( "viewport.cancel", static_cast<QKeyEvent &>( Event ) ) ) )
         {
             CancelPointer();
 
@@ -1703,7 +1704,7 @@ namespace pble
         const auto Size = Pane.pViewport->size();
         const bool bMoved = ( Mouse.position() - DragValue.Cursor ).manhattanLength() >= 3;
         const auto vecDelta = PointAt( Pane.State, Mouse.position(), Size, false ) - PointAt( Pane.State, DragValue.Cursor, Size, false );
-        const auto vecDestination = DragValue.vecOrigin + Pane.State.PlanarTranslation( vecDelta, DragValue.vecOrigin, !Mouse.modifiers().testFlag( Qt::AltModifier ) );
+        const auto vecDestination = DragValue.vecOrigin + Pane.State.PlanarTranslation( vecDelta, DragValue.vecOrigin, !GestureActive( "drag.snap", Mouse.modifiers() ) );
 
         if ( Type == QEvent::MouseButtonRelease )
         {
@@ -2082,6 +2083,7 @@ namespace pble
         const int iPrevious = m_iMovementPane;
         m_MovementTimer.stop();
         m_MovementKeys.clear();
+        m_HeldCameraKeys.clear();
         m_iMovementPane = -1;
         m_dblStrafeTime = m_dblForwardTime = 0;
 
@@ -2235,22 +2237,18 @@ namespace pble
 
     bool MapViews::HandleCameraMovement( QKeyEvent *pEvent )
     {
-        const auto iKey = pEvent->key();
-        const bool bTurn = iKey == Qt::Key_Left || iKey == Qt::Key_Right || iKey == Qt::Key_Up || iKey == Qt::Key_Down;
-
-        if ( !bTurn && iKey != Qt::Key_W && iKey != Qt::Key_A && iKey != Qt::Key_S && iKey != Qt::Key_D )
-            return false;
+        const int iPhysical = pEvent->key();
 
         if ( pEvent->type() == QEvent::KeyRelease )
         {
             auto pTarget = this;
 
-            if ( !m_MovementKeys.contains( iKey ) )
+            if ( !m_HeldCameraKeys.contains( iPhysical ) )
             {
                 const auto Siblings = window()->findChildren<MapViews *>();
-                const auto Owner = std::ranges::find_if( Siblings, [this, iKey]( const MapViews *pSibling )
+                const auto Owner = std::ranges::find_if( Siblings, [this, iPhysical]( const MapViews *pSibling )
                                                          {
-                                                             return &pSibling->m_Document == &m_Document && pSibling->m_MovementKeys.contains( iKey );
+                                                             return &pSibling->m_Document == &m_Document && pSibling->m_HeldCameraKeys.contains( iPhysical );
                                                          } );
 
                 if ( Owner == Siblings.end() )
@@ -2262,9 +2260,16 @@ namespace pble
             if ( !pEvent->isAutoRepeat() )
             {
                 pTarget->AdvanceCamera();
-                pTarget->m_MovementKeys.erase( iKey );
+                const int iKey = pTarget->m_HeldCameraKeys.at( iPhysical );
+                pTarget->m_HeldCameraKeys.erase( iPhysical );
 
-                if ( !bTurn )
+                if ( std::ranges::none_of( pTarget->m_HeldCameraKeys, [iKey]( const auto &Held )
+                                           {
+                                               return Held.second == iKey;
+                                           } ) )
+                    pTarget->m_MovementKeys.erase( iKey );
+
+                if ( iKey == Qt::Key_A || iKey == Qt::Key_D || iKey == Qt::Key_W || iKey == Qt::Key_S )
                     ( iKey == Qt::Key_A || iKey == Qt::Key_D ? pTarget->m_dblStrafeTime : pTarget->m_dblForwardTime ) = 0;
 
                 if ( pTarget->m_MovementKeys.empty() )
@@ -2276,8 +2281,22 @@ namespace pble
             return true;
         }
 
-        if ( pEvent->modifiers() != Qt::NoModifier || ( m_bSpace && !m_bMouseLook ) )
+        if ( m_bSpace && !m_bMouseLook )
             return false;
+
+        // Peter: Keep the physical key for release even if the user lets go of a chord's modifier first.
+        static const std::pair<const char *, int> Controls[] = {
+            { "camera.forward", Qt::Key_W }, { "camera.back", Qt::Key_S }, { "camera.left", Qt::Key_A }, { "camera.right", Qt::Key_D }, { "camera.turnLeft", Qt::Key_Left }, { "camera.turnRight", Qt::Key_Right }, { "camera.up", Qt::Key_Up }, { "camera.down", Qt::Key_Down } };
+        const auto Found = std::ranges::find_if( Controls, [&]( const auto &Control )
+                                                 {
+                                                     return ShortcutMatches( Control.first, *pEvent );
+                                                 } );
+
+        if ( Found == std::end( Controls ) )
+            return false;
+
+        const int iKey = Found->second;
+        const bool bTurn = iKey == Qt::Key_Left || iKey == Qt::Key_Right || iKey == Qt::Key_Up || iKey == Qt::Key_Down;
 
         auto pTarget = !m_bMouseLook && m_iHovered < 0 ? HoveredSibling() : this;
 
@@ -2312,6 +2331,8 @@ namespace pble
             pTarget->m_MovementTimer.start();
         }
 
+        pTarget->m_HeldCameraKeys[iPhysical] = iKey;
+
         if ( pTarget->m_MovementKeys.insert( iKey ).second && !bTurn )
             ( iKey == Qt::Key_A || iKey == Qt::Key_D ? pTarget->m_dblStrafeTime : pTarget->m_dblForwardTime ) = 0;
 
@@ -2338,16 +2359,25 @@ namespace pble
 
     bool MapViews::HandleArrowKey( int iIndex, QKeyEvent *pEvent )
     {
-        const int iKey = pEvent->key();
-        const int iHorizontal = int( iKey == Qt::Key_Right ) - int( iKey == Qt::Key_Left );
-        const int iVertical = int( iKey == Qt::Key_Up ) - int( iKey == Qt::Key_Down );
+        const auto fnDirection = [&]( const QString &strPrefix )
+        {
+            return QPoint( int( ShortcutMatches( strPrefix + "Right", *pEvent ) ) - int( ShortcutMatches( strPrefix + "Left", *pEvent ) ),
+                           int( ShortcutMatches( strPrefix + "Up", *pEvent ) ) - int( ShortcutMatches( strPrefix + "Down", *pEvent ) ) );
+        };
 
-        if ( !iHorizontal && !iVertical )
+        auto Direction = fnDirection( "ortho.nudge" );
+        const bool bCopy = Direction.isNull();
+
+        if ( bCopy )
+            Direction = fnDirection( "ortho.copy" );
+
+        if ( Direction.isNull() )
             return false;
 
+        const int iHorizontal = Direction.x();
+        const int iVertical = Direction.y();
         auto &Focused = m_Panes[iIndex].State;
         const auto &View = NudgeView( Focused );
-        const bool bCopy = pEvent->modifiers().testFlag( Qt::ShiftModifier );
         const bool bNudgeObjects = Focused.Preferences.bArrowNudge && m_Tool == ViewTool::Selection &&
                                    View.ProjectionValue != Projection::Camera && m_Editing.HasObjectSelection() &&
                                    !m_Editing.HasDraft() && !m_Editing.PointerDown() && m_iAnnotationPane < 0;
@@ -2386,7 +2416,10 @@ namespace pble
 
     bool MapViews::HandleKey( int iIndex, QKeyEvent *pEvent )
     {
-        const int iKey = pEvent->key();
+        const auto fnKey = [&]( const QString &strID )
+        {
+            return ShortcutMatches( strID, *pEvent );
+        };
         const auto Type = pEvent->type();
 
         if ( HandleCameraMovement( pEvent ) )
@@ -2394,7 +2427,7 @@ namespace pble
 
         if ( Type == QEvent::KeyRelease )
         {
-            if ( iKey == Qt::Key_Space && m_bSpace )
+            if ( pEvent->key() == m_iNavigationKey && m_bSpace )
             {
                 if ( !pEvent->isAutoRepeat() )
                     m_bSpace = false;
@@ -2407,23 +2440,28 @@ namespace pble
             return false;
         }
 
+        const bool bCancelKey = fnKey( "viewport.cancel" );
+        const bool bShift = fnKey( "viewport.enclose" );
+        const bool bConfirmKey = bShift || fnKey( "viewport.confirm" );
+        const bool bExactKey = fnKey( "viewport.dimensions" );
+
         if ( ( m_bMouseLook || m_bSpace || m_iMovementPane == iIndex ) && ( m_Editing.Model() || m_Editing.DrawingCameraBlock() ) &&
-             ( iKey == Qt::Key_Return || iKey == Qt::Key_Enter || iKey == Qt::Key_Tab ) )
+             ( bConfirmKey || bExactKey ) )
         {
             pEvent->accept();
 
             return true;
         }
 
-        if ( m_Editing.Model() && ( iKey == Qt::Key_Escape || iKey == Qt::Key_Return || iKey == Qt::Key_Enter || iKey == Qt::Key_Tab ) )
+        if ( m_Editing.Model() && ( bCancelKey || bConfirmKey || bExactKey ) )
         {
             pEvent->accept();
 
             if ( Type == QEvent::KeyPress && !pEvent->isAutoRepeat() )
             {
-                if ( iKey == Qt::Key_Escape )
+                if ( bCancelKey )
                     m_Editing.CancelModel();
-                else if ( iKey == Qt::Key_Tab )
+                else if ( bExactKey )
                     OpenModeling( m_Editing.Model()->Parameters.Mode );
                 else
                     m_Editing.ConfirmModel();
@@ -2432,7 +2470,7 @@ namespace pble
             return true;
         }
 
-        if ( iKey == Qt::Key_Tab && pEvent->modifiers() == Qt::NoModifier && m_Editing.DrawingCameraBlock() && !m_Editing.PointerDown() )
+        if ( bExactKey && m_Editing.DrawingCameraBlock() && !m_Editing.PointerDown() )
         {
             pEvent->accept();
 
@@ -2442,7 +2480,7 @@ namespace pble
             return true;
         }
 
-        if ( iKey == Qt::Key_Escape && m_Editing.ActiveGizmo() != GizmoHandle::None )
+        if ( bCancelKey && m_Editing.ActiveGizmo() != GizmoHandle::None )
         {
             pEvent->accept();
 
@@ -2452,13 +2490,12 @@ namespace pble
             return true;
         }
 
-        const auto Modifiers = pEvent->modifiers();
         const auto &Camera = m_Panes[iIndex].State;
 
-        if ( Modifiers == Qt::NoModifier && m_Tool == ViewTool::Selection && Camera.ProjectionValue == Projection::Camera &&
+        if ( m_Tool == ViewTool::Selection && Camera.ProjectionValue == Projection::Camera &&
              Camera.Preferences.bWorldBuilding && m_Panes[iIndex].pViewport->hasFocus() && !m_bMouseLook && !m_bSpace &&
              !m_bEntityPicking && !m_Editing.PickingWorkplane() && !m_Editing.PointerDown() && m_iMovementPane < 0 && m_iPaintPane < 0 &&
-             !QApplication::activeModalWidget() && !QApplication::activePopupWidget() && iKey == Qt::Key_X && Camera.Preferences.bShowGizmo )
+             !QApplication::activeModalWidget() && !QApplication::activePopupWidget() && fnKey( "selection.gizmo" ) && Camera.Preferences.bShowGizmo )
         {
             pEvent->accept();
 
@@ -2472,7 +2509,10 @@ namespace pble
             return true;
         }
 
-        if ( ( iKey == Qt::Key_PageUp || iKey == Qt::Key_PageDown ) && Modifiers == Qt::NoModifier &&
+        const bool bPrevious = fnKey( "selection.previous" );
+        const bool bNext = fnKey( "selection.next" );
+
+        if ( ( bPrevious || bNext ) && m_Tool == ViewTool::Selection &&
              Camera.ShowBounds() && !m_Editing.PointerDown() && Camera.Overlay.Grip && m_Panes[iIndex].Cursor )
         {
             pEvent->accept();
@@ -2480,51 +2520,46 @@ namespace pble
             if ( Type == QEvent::KeyPress )
             {
                 auto &Pane = m_Panes[iIndex];
-                Pane.State.Overlay.Grip = Camera.EditHandleAt( *Pane.Cursor, Pane.pViewport->size(), iKey == Qt::Key_PageUp ? 1 : -1 );
+                Pane.State.Overlay.Grip = Camera.EditHandleAt( *Pane.Cursor, Pane.pViewport->size(), bPrevious ? 1 : -1 );
                 Pane.pViewport->RequestFrame();
             }
 
             return true;
         }
 
-        const bool bTerrainAxisKey = ( Modifiers == Qt::NoModifier && ( iKey == Qt::Key_X || iKey == Qt::Key_Y ) ) ||
-                                     ( Modifiers == Qt::AltModifier && iKey == Qt::Key_Z );
+        const bool bTerrainX = fnKey( "terrain.x" );
+        const bool bTerrainY = fnKey( "terrain.y" );
+        const bool bTerrainAxisKey = bTerrainX || bTerrainY || fnKey( "terrain.z" );
 
         if ( m_Tool == ViewTool::Terrain && !m_bMouseLook && !m_bSpace && !m_bEntityPicking && bTerrainAxisKey )
         {
             pEvent->accept();
 
             if ( Type == QEvent::KeyPress && !pEvent->isAutoRepeat() )
-                SetTerrainAxis( iKey == Qt::Key_X ? BuildAxis::X : iKey == Qt::Key_Y ? BuildAxis::Y
-                                                                                     : BuildAxis::Z );
+                SetTerrainAxis( bTerrainX ? BuildAxis::X : bTerrainY ? BuildAxis::Y
+                                                                     : BuildAxis::Z );
 
             return true;
         }
 
-        if ( Modifiers.testFlag( Qt::AltModifier ) || Modifiers.testFlag( Qt::MetaModifier ) )
-            return false;
-
-        const bool bControl = Modifiers.testFlag( Qt::ControlModifier );
-        const bool bShift = Modifiers.testFlag( Qt::ShiftModifier );
-
-        if ( m_bHasLeakPoints && !bControl && !bShift && ( iKey == Qt::Key_Home || iKey == Qt::Key_End ) )
+        if ( m_bHasLeakPoints && ( fnKey( "viewport.leakPrevious" ) || fnKey( "viewport.leakNext" ) ) )
         {
             if ( Type == QEvent::ShortcutOverride )
                 pEvent->accept();
             else
-                emit annotationKeyRequested( iKey );
+                emit annotationKeyRequested( fnKey( "viewport.leakPrevious" ) ? Qt::Key_Home : Qt::Key_End );
 
             return true;
         }
 
-        if ( !m_bSpace && !m_bMouseLook && m_OrthoPanButton == Qt::NoButton && !bControl )
+        if ( !m_bSpace && !m_bMouseLook && m_OrthoPanButton == Qt::NoButton )
         {
             if ( HandleArrowKey( iIndex, pEvent ) )
                 return true;
 
             const auto &State = m_Panes[iIndex].State;
 
-            if ( !bShift && iKey == Qt::Key_Escape && ( m_Editing.PivotEditing() || m_iPaintPane >= 0 || m_iTerrainDragPane >= 0 || m_Editing.PickingWorkplane() ) )
+            if ( bCancelKey && ( m_Editing.PivotEditing() || m_iPaintPane >= 0 || m_iTerrainDragPane >= 0 || m_Editing.PickingWorkplane() ) )
             {
                 if ( Type == QEvent::ShortcutOverride )
                 {
@@ -2543,9 +2578,11 @@ namespace pble
                 return true;
             }
 
-            const bool bAnnotationKey = !bShift && ( m_Tool == ViewTool::Camera || m_Tool == ViewTool::Path ) &&
-                                        ( iKey == Qt::Key_Delete || ( m_Tool == ViewTool::Camera && ( iKey == Qt::Key_PageUp || iKey == Qt::Key_PageDown ) ) );
-            const bool bCancelAnnotation = !bShift && iKey == Qt::Key_Escape && m_iAnnotationPane >= 0;
+            const bool bAnnotationDelete = fnKey( "annotation.delete" );
+            const bool bAnnotationPrevious = fnKey( "annotation.previous" );
+            const bool bAnnotationKey = ( m_Tool == ViewTool::Camera || m_Tool == ViewTool::Path ) &&
+                                        ( bAnnotationDelete || ( m_Tool == ViewTool::Camera && ( bAnnotationPrevious || fnKey( "annotation.next" ) ) ) );
+            const bool bCancelAnnotation = bCancelKey && m_iAnnotationPane >= 0;
 
             if ( bAnnotationKey || bCancelAnnotation )
             {
@@ -2558,16 +2595,16 @@ namespace pble
                     CancelPointer();
 
                     if ( !bCancelAnnotation )
-                        emit annotationKeyRequested( iKey );
+                        emit annotationKeyRequested( bAnnotationDelete ? Qt::Key_Delete : bAnnotationPrevious ? Qt::Key_PageUp
+                                                                                                              : Qt::Key_PageDown );
                 }
 
                 return true;
             }
 
             const bool bPointDraft = m_Tool == ViewTool::Entity && State.EntityPlacement.has_value();
-            const bool bConfirmPoint = bPointDraft && !Modifiers.testFlag( Qt::AltModifier ) &&
-                                       ( iKey == Qt::Key_Return || iKey == Qt::Key_Enter );
-            const bool bCancelPoint = bPointDraft && !bShift && iKey == Qt::Key_Escape;
+            const bool bConfirmPoint = bPointDraft && bConfirmKey;
+            const bool bCancelPoint = bPointDraft && bCancelKey;
 
             if ( bConfirmPoint || bCancelPoint )
             {
@@ -2584,7 +2621,7 @@ namespace pble
                 return true;
             }
 
-            if ( iKey == Qt::Key_Backspace && m_Tool == ViewTool::Block && m_Editing.GetBlockShape() == BlockShape::Polygon && m_Editing.HasDraft() )
+            if ( fnKey( "block.undoCorner" ) && m_Tool == ViewTool::Block && m_Editing.GetBlockShape() == BlockShape::Polygon && m_Editing.HasDraft() )
             {
                 if ( Type == QEvent::ShortcutOverride )
                     pEvent->accept();
@@ -2595,12 +2632,12 @@ namespace pble
             }
 
             const bool bActiveClip = m_Tool == ViewTool::Clip && m_Editing.HasGeometryDraft();
-            const bool bEscape = !bShift && iKey == Qt::Key_Escape &&
+            const bool bEscape = bCancelKey &&
                                  ( m_Editing.HasDraft() || m_Editing.HasGeometryDraft() || m_Editing.VertexScaleActive() || m_Editing.PointerDown() );
-            const bool bEnter = ( iKey == Qt::Key_Return || iKey == Qt::Key_Enter ) &&
+            const bool bEnter = bConfirmKey &&
                                 ( m_Editing.HasDraft() || bActiveClip || m_Editing.VertexScaleActive() );
-            const bool bDimensions = !bShift && iKey == Qt::Key_O && bActiveClip && State.ProjectionValue != Projection::Camera;
-            const bool bCycle = !bShift && m_Tool == ViewTool::Selection && ( iKey == Qt::Key_PageUp || iKey == Qt::Key_PageDown );
+            const bool bDimensions = fnKey( "ortho.clip" ) && bActiveClip && State.ProjectionValue != Projection::Camera;
+            const bool bCycle = m_Tool == ViewTool::Selection && ( bPrevious || bNext );
 
             if ( bEscape || bEnter || bCycle || bDimensions )
             {
@@ -2645,14 +2682,20 @@ namespace pble
                 }
                 else
                 {
-                    m_Editing.CycleHit( State, iKey == Qt::Key_PageUp ? -1 : 1 );
+                    m_Editing.CycleHit( State, bPrevious ? -1 : 1 );
                 }
 
                 return true;
             }
         }
 
-        const bool bDigitKey = iKey >= Qt::Key_0 && iKey <= Qt::Key_9;
+        int iPreset = 0;
+
+        while ( iPreset < 10 && !fnKey( QStringLiteral( "ortho.zoom%1" ).arg( iPreset ) ) )
+            ++iPreset;
+
+        const bool bDigitKey = iPreset < 10;
+        const bool bOrthoCycle = fnKey( "ortho.cycle" );
 
         if ( bDigitKey && !m_bSpace && !m_bMouseLook )
         {
@@ -2665,14 +2708,14 @@ namespace pble
                     if ( Type == QEvent::ShortcutOverride )
                         pEvent->accept();
                     else
-                        pSibling->ZoomPane( pSibling->m_iHovered, ViewState_t::PresetZoom( iKey - Qt::Key_0 ), *Pane.Cursor, false );
+                        pSibling->ZoomPane( pSibling->m_iHovered, ViewState_t::PresetZoom( iPreset ), *Pane.Cursor, false );
                 }
 
                 return true;
             }
         }
 
-        if ( !m_bSpace && !m_bMouseLook && m_OrthoPanButton == Qt::NoButton && iKey != Qt::Key_Tab )
+        if ( !m_bSpace && !m_bMouseLook && m_OrthoPanButton == Qt::NoButton && !bOrthoCycle )
         {
             for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
                 if ( m_Panes[iLoopIndex].pViewport->underMouse() && m_Panes[iLoopIndex].pViewport->isVisible() )
@@ -2685,14 +2728,16 @@ namespace pble
 
         auto &Pane = m_Panes[iIndex];
         const bool bCamera = Pane.State.ProjectionValue == Projection::Camera;
-        const bool bZoomKey = !bCamera && ( iKey == Qt::Key_Plus || iKey == Qt::Key_Equal || iKey == Qt::Key_Minus || bDigitKey );
-        const bool bCameraGridKey = bCamera && iKey == Qt::Key_P;
-        const bool bCameraKey = bCameraGridKey || ( bCamera && ( iKey == Qt::Key_Z || iKey == Qt::Key_O ) );
-        const bool bOrthoTab = !bCamera && iKey == Qt::Key_Tab;
-        const bool bCancel = iKey == Qt::Key_Escape && ( m_bMouseLook || m_bSpace || m_OrthoPanButton != Qt::NoButton );
-        const bool bSpaceKey = iKey == Qt::Key_Space && !bControl;
+        const bool bAll = fnKey( "ortho.allIn" ) || fnKey( "ortho.allOut" );
+        const bool bZoomOut = fnKey( "ortho.out" ) || fnKey( "ortho.allOut" );
+        const bool bZoomKey = !bCamera && ( bZoomOut || bAll || fnKey( "ortho.in" ) || bDigitKey );
+        const bool bCameraGridKey = bCamera && fnKey( "camera.grid" );
+        const bool bCameraKey = bCameraGridKey || ( bCamera && ( fnKey( "camera.look" ) || fnKey( "camera.stats" ) ) );
+        const bool bOrthoTab = !bCamera && bOrthoCycle;
+        const bool bCancel = bCancelKey && ( m_bMouseLook || m_bSpace || m_OrthoPanButton != Qt::NoButton );
+        const bool bSpaceKey = fnKey( "viewport.navigate" );
 
-        if ( !bZoomKey && !bSpaceKey && !bCancel && ( bControl || bShift || !( bCameraKey || bOrthoTab ) ) )
+        if ( !bZoomKey && !bSpaceKey && !bCancel && !bCameraKey && !bOrthoTab )
             return false;
 
         if ( Type == QEvent::ShortcutOverride )
@@ -2713,6 +2758,7 @@ namespace pble
                 else
                     CancelPointer();
 
+                m_iNavigationKey = pEvent->key();
                 m_bSpace = true;
             }
 
@@ -2720,9 +2766,9 @@ namespace pble
         }
         else if ( bZoomKey )
         {
-            const double dblZoom = bDigitKey ? ViewState_t::PresetZoom( iKey - Qt::Key_0 )
-                                             : Pane.State.dblZoom * ( iKey == Qt::Key_Minus ? 0.5 : 2 );
-            ZoomPane( iIndex, dblZoom, Pane.Cursor.value_or( Middle( Pane.pViewport->size() ) ), bControl && !bDigitKey );
+            const double dblZoom = bDigitKey ? ViewState_t::PresetZoom( iPreset )
+                                             : Pane.State.dblZoom * ( bZoomOut ? 0.5 : 2 );
+            ZoomPane( iIndex, dblZoom, Pane.Cursor.value_or( Middle( Pane.pViewport->size() ) ), bAll );
         }
         else if ( !pEvent->isAutoRepeat() )
         {
@@ -2733,7 +2779,7 @@ namespace pble
                                                                                    : Projection::Top;
                 SetProjection( Next );
             }
-            else if ( iKey == Qt::Key_Z )
+            else if ( fnKey( "camera.look" ) )
             {
                 ToggleMouseLook( iIndex );
             }
@@ -2741,7 +2787,7 @@ namespace pble
             {
                 ToggleCameraGrid();
             }
-            else if ( iKey == Qt::Key_O )
+            else if ( fnKey( "camera.stats" ) )
             {
                 if ( Pane.State.DisplayModeValue != DisplayMode::LightingPreview )
                     Pane.bShowCameraDiagnostics = !Pane.bShowCameraDiagnostics;
@@ -2910,11 +2956,29 @@ namespace pble
         {
             auto pKey = static_cast<QKeyEvent *>( pEvent );
 
-            const bool bBlockAlt = Pane.State.Preferences.bWorldBuilding && pKey->key() == Qt::Key_Alt && m_Tool == ViewTool::Block && m_Editing.UsesCameraFootprint() &&
-                                   Pane.State.ProjectionValue == Projection::Camera && Pane.Cursor && ( m_iHovered == iIndex || m_iGesturePane == iIndex ) &&
-                                   ( Pane.State.Preferences.bSnapToVertex || Pane.State.Preferences.bSnapToEdge );
+            Qt::KeyboardModifier Modifier = Qt::NoModifier;
 
-            if ( bBlockAlt )
+            switch ( pKey->key() )
+            {
+            case Qt::Key_Alt:
+                Modifier = Qt::AltModifier;
+                break;
+            case Qt::Key_Shift:
+                Modifier = Qt::ShiftModifier;
+                break;
+            case Qt::Key_Control:
+                Modifier = Qt::ControlModifier;
+                break;
+            case Qt::Key_Meta:
+                Modifier = Qt::MetaModifier;
+                break;
+            }
+
+            const bool bBlockModifier = Pane.State.Preferences.bWorldBuilding && Modifier != Qt::NoModifier && m_Tool == ViewTool::Block && m_Editing.UsesCameraFootprint() &&
+                                        Pane.State.ProjectionValue == Projection::Camera && Pane.Cursor && ( m_iHovered == iIndex || m_iGesturePane == iIndex ) &&
+                                        ( Pane.State.Preferences.bSnapToVertex || Pane.State.Preferences.bSnapToEdge );
+
+            if ( bBlockModifier )
             {
                 // Peter: Keep a standalone Alt release from transferring focus to the menu during a footprint drag.
                 pKey->accept();
@@ -2923,7 +2987,7 @@ namespace pble
                     return true;
 
                 m_CursorModifiers = pKey->modifiers();
-                m_CursorModifiers.setFlag( Qt::AltModifier, Type == QEvent::KeyPress );
+                m_CursorModifiers.setFlag( Modifier, Type == QEvent::KeyPress );
 
                 if ( m_iGesturePane == iIndex && m_Editing.DrawingCameraBlock() && m_Editing.PointerDown() )
                     m_Editing.Move( Pane.State, Pane.pViewport->size(), *Pane.Cursor, m_CursorModifiers );
@@ -3082,7 +3146,7 @@ namespace pble
             {
                 Activate( iIndex, true );
                 ZoomPane( iIndex, Pane.State.dblZoom * std::pow( 1.2, dblNotches ), *Pane.Cursor,
-                          pWheel->modifiers().testFlag( Qt::ControlModifier ) );
+                          GestureActive( "drag.zoom", pWheel->modifiers() ) );
             }
 
             pEvent->accept();
@@ -3197,7 +3261,7 @@ namespace pble
                 return true;
             }
 
-            if ( m_Tool == ViewTool::Selection && pMouse->button() == Qt::LeftButton && pMouse->modifiers() == Qt::ControlModifier )
+            if ( m_Tool == ViewTool::Selection && pMouse->button() == Qt::LeftButton && GestureActive( "drag.toggle", pMouse->modifiers() ) && !GestureActive( "drag.inside", pMouse->modifiers() ) )
             {
                 const auto Size = Pane.pViewport->size();
                 const bool bStartsOnObject = ( bCamera && !Pane.State.Preferences.bWorldBuilding ) || !Pane.State.Hits( m_Document, *Pane.Cursor, Size, true ).empty() ||
@@ -3206,6 +3270,7 @@ namespace pble
                 if ( bStartsOnObject )
                 {
                     m_iPaintPane = iIndex;
+                    m_PaintModifiers = pMouse->modifiers();
                     m_PaintOrigin = m_PaintLast = *Pane.Cursor;
                     m_bPaintMoved = false;
 
@@ -3241,7 +3306,7 @@ namespace pble
                 const auto Size = Pane.pViewport->size();
                 m_iAnnotationPane = iIndex;
                 m_AnnotationOrigin = *Pane.Cursor;
-                const bool bSnap = !pMouse->modifiers().testFlag( Qt::AltModifier );
+                const bool bSnap = !GestureActive( "drag.snap", pMouse->modifiers() );
 
                 emit annotationPressed( Pane.State.ProjectionValue, PointAt( Pane.State, *Pane.Cursor, Size, false ),
                                         PointAt( Pane.State, *Pane.Cursor, Size, bSnap ), ANNOTATION_PICK_RADIUS / Pane.State.dblZoom,
@@ -3274,7 +3339,7 @@ namespace pble
                     m_iEntityPlacementPane = iIndex;
 
                     emit pointPlacementMoved( PointAt( Pane.State, *Pane.Cursor, Pane.pViewport->size(),
-                                                       !pMouse->modifiers().testFlag( Qt::AltModifier ) ),
+                                                       !GestureActive( "drag.snap", pMouse->modifiers() ) ),
                                               Pane.State.ProjectionValue );
                 }
 
@@ -3293,7 +3358,7 @@ namespace pble
             }
 
             bool bMissedPoint = false;
-            const bool bToggle = pMouse->modifiers().testFlag( Qt::ControlModifier );
+            const bool bToggle = GestureActive( "drag.toggle", pMouse->modifiers() );
 
             if ( pMouse->button() == Qt::LeftButton && m_Tool == ViewTool::Selection && Pane.State.pPointEntities &&
                  ( bToggle || !Pane.State.EditHandleAt( *Pane.Cursor, Pane.pViewport->size() ) ) )
@@ -3317,13 +3382,13 @@ namespace pble
                         if ( m_Editing.PointerDown() )
                             m_iGesturePane = iIndex;
                     }
-                    else if ( !bCamera && !pMouse->modifiers().testFlag( Qt::ControlModifier ) )
+                    else if ( !bCamera && !GestureActive( "drag.toggle", pMouse->modifiers() ) )
                     {
                         m_iAnnotationPane = iIndex;
                         m_AnnotationOrigin = *Pane.Cursor;
                         m_bPlainPointMove = pMouse->modifiers() == Qt::NoModifier;
 
-                        emit pointMoveStarted( *Point, Pane.State.ProjectionValue, PointAt( Pane.State, *Pane.Cursor, Pane.pViewport->size(), false ), pMouse->modifiers().testFlag( Qt::ShiftModifier ) );
+                        emit pointMoveStarted( *Point, Pane.State.ProjectionValue, PointAt( Pane.State, *Pane.Cursor, Pane.pViewport->size(), false ), GestureActive( "drag.copy", pMouse->modifiers() ) );
                         UpdateCursor( iIndex );
                     }
 
@@ -3407,7 +3472,7 @@ namespace pble
 
             if ( ( pMouse->position() - m_PivotOrigin ).manhattanLength() >= 3 )
                 m_Editing.PlacePivot( Pane.State, Pane.pViewport->size(), pMouse->position() + m_PivotOffset,
-                                      !pMouse->modifiers().testFlag( Qt::AltModifier ) );
+                                      !GestureActive( "drag.snap", pMouse->modifiers() ) );
 
             m_iPivotPane = -1;
 
@@ -3425,12 +3490,12 @@ namespace pble
             }
             else if ( const auto Point = Pane.State.PickPointEntity( m_Document, End, Size, Pane.pViewport->SpriteSeconds() ) )
             {
-                emit pointEntityClicked( *Point, Qt::ControlModifier );
+                emit pointEntityClicked( *Point, m_PaintModifiers );
             }
             else
             {
-                m_Editing.Press( m_Tool, Pane.State, Size, End, Qt::ControlModifier );
-                m_Editing.Release( Pane.State, Size, End, Qt::ControlModifier );
+                m_Editing.Press( m_Tool, Pane.State, Size, End, m_PaintModifiers );
+                m_Editing.Release( Pane.State, Size, End, m_PaintModifiers );
             }
 
             m_iPaintPane = -1;
@@ -3455,7 +3520,7 @@ namespace pble
                 const bool bMoved = ( pMouse->position() - m_AnnotationOrigin ).manhattanLength() >= 3;
 
                 emit annotationReleased( PointAt( Pane.State, pMouse->position(), Pane.pViewport->size(), false ),
-                                         bMoved, !pMouse->modifiers().testFlag( Qt::AltModifier ) );
+                                         bMoved, !GestureActive( "drag.snap", pMouse->modifiers() ) );
 
                 if ( std::exchange( m_bCyclePointHandles, false ) && !bMoved )
                     m_Editing.CycleSelectionHandles();
@@ -3532,7 +3597,7 @@ namespace pble
             if ( m_iPivotPane == iIndex && pMouse->buttons().testFlag( Qt::LeftButton ) )
             {
                 if ( ( *Pane.Cursor - m_PivotOrigin ).manhattanLength() >= 3 )
-                    m_Editing.PlacePivot( Pane.State, Pane.pViewport->size(), *Pane.Cursor + m_PivotOffset, !pMouse->modifiers().testFlag( Qt::AltModifier ) );
+                    m_Editing.PlacePivot( Pane.State, Pane.pViewport->size(), *Pane.Cursor + m_PivotOffset, !GestureActive( "drag.snap", pMouse->modifiers() ) );
 
                 return true;
             }
@@ -3583,7 +3648,7 @@ namespace pble
             }
             else if ( Pane.State.ProjectionValue == Projection::Camera && ( m_bSpace || m_Tool == ViewTool::Camera ) && ( bLeft || bRight ) && !Delta.isNull() )
             {
-                Pane.State.DragCamera( Delta, bLeft, bRight, pMouse->modifiers().testFlag( Qt::ShiftModifier ) );
+                Pane.State.DragCamera( Delta, bLeft, bRight, GestureActive( "drag.camera", pMouse->modifiers() ) );
                 CameraChanged( iIndex, bRight );
             }
             else if ( Pane.State.ProjectionValue != Projection::Camera && m_bSpace && bLeft && !Delta.isNull() )
@@ -3597,13 +3662,13 @@ namespace pble
             else if ( m_iEntityPlacementPane == iIndex && bLeft )
             {
                 emit pointPlacementMoved( PointAt( Pane.State, *Pane.Cursor, Pane.pViewport->size(),
-                                                   !pMouse->modifiers().testFlag( Qt::AltModifier ) ),
+                                                   !GestureActive( "drag.snap", pMouse->modifiers() ) ),
                                           Pane.State.ProjectionValue );
             }
             else if ( m_iAnnotationPane == iIndex && bLeft )
             {
                 emit annotationMoved( PointAt( Pane.State, *Pane.Cursor, Pane.pViewport->size(), false ),
-                                      !pMouse->modifiers().testFlag( Qt::AltModifier ) );
+                                      !GestureActive( "drag.snap", pMouse->modifiers() ) );
             }
             else if ( ( m_Editing.Model() || m_Editing.DrawingCameraBlock() ) && ( m_bMouseLook || m_bSpace || m_iMovementPane == iIndex ) )
             {

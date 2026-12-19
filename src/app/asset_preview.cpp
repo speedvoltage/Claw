@@ -1,4 +1,5 @@
 #include "asset_preview.h"
+#include "keyboard_shortcuts.h"
 
 #include "point_entity_view.h"
 #include "render/brush_viewport.h"
@@ -503,7 +504,7 @@ namespace pble
             V.pViewport->setAttribute( Qt::WA_DontCreateNativeAncestors );
             V.pViewport->setAttribute( Qt::WA_NativeWindow );
             V.pViewport->setObjectName( "AssetModelViewport" );
-            V.pViewport->setToolTip( tr( "Drag to orbit. Middle-drag or Shift-drag to pan. Scroll to zoom." ) );
+            BindGestureTip( *V.pViewport, "drag.pan", tr( "Drag to orbit. Middle-drag or %1-drag to pan. Scroll to zoom." ) );
             V.pViewport->installEventFilter( this );
             V.pStage->addWidget( V.pViewport );
         }
@@ -577,7 +578,7 @@ namespace pble
             if ( V.DragButton == Qt::NoButton && ( pMouse->button() == Qt::LeftButton || pMouse->button() == Qt::MiddleButton ) )
             {
                 V.DragButton = pMouse->button();
-                V.bPanning = bSprite || V.DragButton == Qt::MiddleButton || pMouse->modifiers().testFlag( Qt::ShiftModifier );
+                V.bPanning = bSprite || V.DragButton == Qt::MiddleButton || GestureActive( "drag.pan", pMouse->modifiers() );
                 V.LastPoint = pMouse->position();
 
                 if ( V.bPanning )

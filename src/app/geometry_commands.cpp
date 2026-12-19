@@ -1,4 +1,5 @@
 #include "control_sizes.h"
+#include "keyboard_shortcuts.h"
 #include "main_window.h"
 
 #include "map_views.h"
@@ -139,7 +140,7 @@ namespace pble
         protected:
             void keyPressEvent( QKeyEvent *pEvent ) override
             {
-                if ( pEvent->key() == Qt::Key_Escape && m_pWindow && m_pWindow->Map()->Editing.HasDraft() )
+                if ( ShortcutMatches( "viewport.cancel", *pEvent ) && m_pWindow && m_pWindow->Map()->Editing.HasDraft() )
                 {
                     m_pWindow->Map()->Editing.Cancel();
                     pEvent->accept();
@@ -293,7 +294,7 @@ namespace pble
                 m_pFactor->setRange( -1024, 1024 );
                 m_pFactor->setSingleStep( 0.1 );
                 m_pFactor->setValue( 1 );
-                m_pFactor->setToolTip( tr( "Changes apply immediately. Enter or Escape closes Scale." ) );
+                BindGestureTip( *m_pFactor, "dialog.scale", tr( "Changes apply immediately. %1 or Escape closes Scale." ) );
 
                 auto pCaption = new QLabel( tr( "&Scale:" ) );
                 pCaption->setBuddy( m_pFactor );
@@ -321,14 +322,10 @@ namespace pble
                              m_pFactor->setValue( 1 );
                              m_pFactor->setEnabled( m_pEditing->HasVertexSelection() );
                          } );
-                connect( m_pFactor, &QDoubleSpinBox::returnPressed, this, &QDialog::accept );
-
-                for ( auto Key : { Qt::Key_Return, Qt::Key_Enter } )
-                {
-                    auto pApply = new QShortcut( QKeySequence( Key ), this );
-                    pApply->setContext( Qt::WidgetWithChildrenShortcut );
-                    connect( pApply, &QShortcut::activated, this, &QDialog::accept );
-                }
+                auto pApply = new QShortcut( this );
+                BindShortcut( "dialog.scale", *pApply );
+                pApply->setContext( Qt::WidgetWithChildrenShortcut );
+                connect( pApply, &QShortcut::activated, this, &QDialog::accept );
 
                 connect( &Editing, &BrushEditing::changed, this, [this]
                          {

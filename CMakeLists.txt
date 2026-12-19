@@ -80,6 +80,8 @@ add_library(pble-shell STATIC
     src/app/editor_layout.cpp
     src/app/sidebar_layout.cpp
     src/app/editor_options.cpp
+    src/app/keyboard_shortcuts.cpp
+    src/app/keyboard_shortcuts.h
     src/app/diagnostic_commands.cpp
     src/app/decal_view.cpp
     src/app/entity_commands.cpp

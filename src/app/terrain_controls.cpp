@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "keyboard_shortcuts.h"
 #include "map_views.h"
 #include "map_window.h"
 
@@ -92,7 +93,7 @@ namespace pble
         auto pSnap = new QCheckBox( tr( "Snap to grid" ), m_pTerrainPanel );
         pSnap->setObjectName( "TerrainSnap" );
         pSnap->setChecked( m_Settings.value( "Terrain/snap", true ).toBool() );
-        pSnap->setToolTip( tr( "Snap edited coordinates to the current grid spacing. Alt uses one-unit steps." ) );
+        BindGestureTip( *pSnap, "drag.fine", tr( "Snap edited coordinates to the current grid spacing. %1 uses one-unit steps." ) );
 
         auto pSew = new QCheckBox( tr( "Auto-sew selected brushes" ), m_pTerrainPanel );
         pSew->setObjectName( "TerrainSew" );

@@ -1,4 +1,5 @@
 #include "entity_class_search.h"
+#include "keyboard_shortcuts.h"
 
 #include <QAbstractItemView>
 #include <QComboBox>
@@ -80,9 +81,7 @@ namespace pble
             {
                 if ( pEvent->type() == QEvent::KeyPress )
                 {
-                    const auto iKey = static_cast<QKeyEvent *>( pEvent )->key();
-
-                    if ( iKey == Qt::Key_Return || iKey == Qt::Key_Enter )
+                    if ( ShortcutMatches( "dialog.class", *static_cast<QKeyEvent *>( pEvent ) ) )
                     {
                         if ( SelectMatch() )
                         {

@@ -1,4 +1,5 @@
 #include "map_window.h"
+#include "keyboard_shortcuts.h"
 
 #include "main_window.h"
 #include "map_views.h"
@@ -26,10 +27,8 @@ namespace pble
         {
             for ( auto pAction : pMenu->actions() )
             {
-                auto Shortcuts = pAction->shortcuts();
-
-                if ( Shortcuts.removeAll( QKeySequence( "Ctrl+W" ) ) )
-                    pAction->setShortcuts( Shortcuts );
+                if ( pAction->shortcuts().contains( QKeySequence( "Ctrl+W" ) ) )
+                    BindShortcut( "window.closePane", *pAction );
             }
         }
 

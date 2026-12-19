@@ -1,4 +1,5 @@
 #include "brush_editing.h"
+#include "keyboard_shortcuts.h"
 
 #include "camera_material.h"
 #include "map_organization.h"
@@ -127,7 +128,7 @@ namespace pble
 
         double Aligned( double dblValue, const ViewState_t &View, Qt::KeyboardModifiers Modifiers )
         {
-            return Modifiers.testFlag( Qt::AltModifier ) ? dblValue : View.SnapCoordinate( dblValue );
+            return GestureActive( "drag.snap", Modifiers ) ? dblValue : View.SnapCoordinate( dblValue );
         }
 
         Qt::CursorShape ResizeDirection( double dblRight, double dblUp )
@@ -622,7 +623,7 @@ namespace pble
 
         if ( Delta && HasObjectSelection() )
         {
-            m_Overlay.bDuplicate = m_Gesture && m_Gesture->Gizmo != GizmoHandle::None && m_Gesture->Modifiers.testFlag( Qt::ShiftModifier ) && *Delta != Vec3{};
+            m_Overlay.bDuplicate = m_Gesture && m_Gesture->Gizmo != GizmoHandle::None && GestureActive( "drag.copy", m_Gesture->Modifiers ) && *Delta != Vec3{};
             m_Overlay.Transform = BrushTransform_t::Translation( *Delta );
             m_Overlay.Bounds = ObjectBounds( true, &*m_Overlay.Transform );
             m_Overlay.bDragging = true;
@@ -1403,7 +1404,7 @@ namespace pble
 
         if ( View.ProjectionValue == Projection::Camera )
         {
-            if ( !Modifiers.testFlag( Qt::ControlModifier ) && View.EditHandleAt( *Pixel, Size ) )
+            if ( !GestureActive( "drag.toggle", Modifiers ) && View.EditHandleAt( *Pixel, Size ) )
                 return QCursor( Qt::CrossCursor );
 
             return {};
@@ -1411,7 +1412,7 @@ namespace pble
 
         const bool bSelection = m_Tool == ViewTool::Selection && View.Overlay.KindValue == OverlayKind::Selection;
 
-        if ( ( bSelection && !Modifiers.testFlag( Qt::ControlModifier ) ) ||
+        if ( ( bSelection && !GestureActive( "drag.toggle", Modifiers ) ) ||
              ( m_Tool == ViewTool::Block && View.Overlay.KindValue == OverlayKind::Block ) )
         {
             if ( const auto Handle = View.EditHandleAt( *Pixel, Size ) )
@@ -1486,7 +1487,7 @@ namespace pble
 
     std::optional<BlockSnap_t> BrushEditing::CameraPlaneSnap( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, Plane_t Plane, bool bFirst ) const
     {
-        if ( ( !View.Preferences.bSnapToVertex && !View.Preferences.bSnapToEdge && !m_ConstructionSettings.bMidpoints && !m_ConstructionSettings.bFaces ) || Modifiers.testFlag( Qt::AltModifier ) )
+        if ( ( !View.Preferences.bSnapToVertex && !View.Preferences.bSnapToEdge && !m_ConstructionSettings.bMidpoints && !m_ConstructionSettings.bFaces ) || GestureActive( "drag.snap", Modifiers ) )
             return {};
 
         std::optional<Bounds_t> Search;
@@ -1713,7 +1714,7 @@ namespace pble
 
     void BrushEditing::SnapAdjacentCorners( const ViewState_t &View, QSize Size, Vec3 vecRaw, Vec3 &vecCorner, Qt::KeyboardModifiers Modifiers )
     {
-        if ( !View.Preferences.bSnapToVertex || Modifiers.testFlag( Qt::AltModifier ) )
+        if ( !View.Preferences.bSnapToVertex || GestureActive( "drag.snap", Modifiers ) )
             return;
 
         const auto &Frame = *m_Overlay.DraftFrame;
@@ -1748,7 +1749,7 @@ namespace pble
 
     double BrushEditing::ConstructionCoordinate( double dblValue, const ViewState_t &View, Qt::KeyboardModifiers Modifiers ) const
     {
-        if ( !m_ConstructionSettings.bSurfaceGrid || !View.bSnapEnabled || Modifiers.testFlag( Qt::AltModifier ) )
+        if ( !m_ConstructionSettings.bSurfaceGrid || !View.bSnapEnabled || GestureActive( "drag.snap", Modifiers ) )
             return Aligned( dblValue, View, Modifiers );
 
         const double dblStep = m_ConstructionSettings.dblSurfaceStep;
@@ -1793,7 +1794,7 @@ namespace pble
         const double dblRaw = Gesture.dblStartHeight + QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.HeightPerPixel );
         double dblHeight = ConstructionCoordinate( dblRaw, View, Modifiers );
 
-        if ( !std::isfinite( dblRaw ) || ( !View.Preferences.bSnapToVertex && !View.Preferences.bSnapToEdge && !m_ConstructionSettings.bMidpoints && !m_ConstructionSettings.bFaces ) || Modifiers.testFlag( Qt::AltModifier ) )
+        if ( !std::isfinite( dblRaw ) || ( !View.Preferences.bSnapToVertex && !View.Preferences.bSnapToEdge && !m_ConstructionSettings.bMidpoints && !m_ConstructionSettings.bFaces ) || GestureActive( "drag.snap", Modifiers ) )
             return dblHeight;
 
         // Peter: Bound attraction along the normal too, so looking down an edge cannot snap to a distant vertex.
@@ -1940,7 +1941,7 @@ namespace pble
                 if ( bFirst )
                     Gesture.Bounds.vecMins = vecCorner;
 
-                if ( !bFirst && Modifiers.testFlag( Qt::ShiftModifier ) )
+                if ( !bFirst && GestureActive( "drag.square", Modifiers ) )
                 {
                     const auto vecDelta = vecCorner - Gesture.Bounds.vecMins;
                     const double dblSide = std::max( std::abs( vecDelta.dblX ), std::abs( vecDelta.dblY ) );
@@ -2123,14 +2124,14 @@ namespace pble
 
         if ( m_PolygonNodes.size() >= CBrush::MAX_FACES - 2 )
         {
-            emit polygonNotice( tr( "Polygon - corner limit reached. Press Enter to build or Backspace to remove a corner." ) );
+            emit polygonNotice( tr( "Polygon - corner limit reached. Press %1 to build or %2 to remove a corner." ).arg( ShortcutLabel( "viewport.confirm" ), ShortcutLabel( "block.undoCorner" ) ) );
 
             return;
         }
 
         if ( std::find( m_PolygonNodes.begin(), m_PolygonNodes.end(), vecPoint ) != m_PolygonNodes.end() )
         {
-            emit polygonNotice( tr( "Polygon - that corner already exists. Choose a different point or hold Alt to bypass snapping." ) );
+            emit polygonNotice( tr( "Polygon - that corner already exists. Choose a different point or hold %1 to bypass snapping." ).arg( ShortcutLabel( "drag.snap" ) ) );
 
             return;
         }
@@ -2147,7 +2148,7 @@ namespace pble
 
         if ( m_PolygonNodes.size() < 3 )
         {
-            emit polygonNotice( tr( "Polygon - click at least three different corners, then press Enter." ) );
+            emit polygonNotice( tr( "Polygon - click at least three different corners, then press %1." ).arg( ShortcutLabel( "viewport.confirm" ) ) );
 
             return false;
         }
@@ -2337,7 +2338,7 @@ namespace pble
             return false;
 
         Gesture_t Gesture;
-        if ( Modifiers.testFlag( Qt::ControlModifier ) && View.ShowBounds() )
+        if ( GestureActive( "drag.toggle", Modifiers ) && View.ShowBounds() )
             return false;
 
         const auto Grip = View.EditHandleAt( Pixel, Size );
@@ -2673,7 +2674,7 @@ namespace pble
 
             const auto &Face = m_Document.FindBrush( Hit->ID.Brush )->Faces()[Hit->ID.iFace];
             Gesture.ActionValue = Action::Extrude;
-            Gesture.bExtendBrush = Modifiers.testFlag( Qt::ShiftModifier );
+            Gesture.bExtendBrush = GestureActive( "drag.extend", Modifiers );
             Gesture.Version = m_Document.Version();
             Gesture.DragPlane = Face.Plane;
             Gesture.vecPressWorld = Hit->vecPoint;
@@ -2706,7 +2707,7 @@ namespace pble
         }
 
         Gesture.vecPressWorld = PointAt( View, Size, Pixel );
-        const bool bControl = Modifiers.testFlag( Qt::ControlModifier );
+        const bool bControl = GestureActive( "drag.toggle", Modifiers );
         const auto Frame = Axes( View.ProjectionValue );
         const bool bEditDraft = ( Tool == ViewTool::Block && m_Overlay.KindValue == OverlayKind::Block ) || ( m_Overlay.KindValue == OverlayKind::Marquee && m_MarqueeProjection == View.ProjectionValue );
         const bool bEditSelection = Tool == ViewTool::Selection && m_Overlay.KindValue == OverlayKind::Selection && !bControl;
@@ -2919,7 +2920,7 @@ namespace pble
 
             Gesture.bMoved = true;
             m_Overlay.CameraBox = QRectF( Gesture.PressPixel, Pixel ).normalized();
-            m_Overlay.bEnclose = Modifiers.testFlag( Qt::ShiftModifier );
+            m_Overlay.bEnclose = GestureActive( "drag.inside", Modifiers );
             emit changed( false );
 
             return;
@@ -2927,7 +2928,7 @@ namespace pble
 
         if ( Gesture.ActionValue == Action::CameraPick )
         {
-            if ( !m_bWorldBuilding || !View.Preferences.bWorldBuilding || Gesture.Target != OverlayKind::Selection || Gesture.Modifiers.testFlag( Qt::ControlModifier ) )
+            if ( !m_bWorldBuilding || !View.Preferences.bWorldBuilding || Gesture.Target != OverlayKind::Selection || GestureActive( "drag.toggle", Gesture.Modifiers ) )
                 return;
 
             const auto Bounds = SelectionBounds();
@@ -2962,7 +2963,7 @@ namespace pble
                 if ( !Gesture.RotationPerPixel.isNull() && Gesture.pView == &View && Gesture.Version == m_Document.Version() )
                 {
                     Gesture.dblTotalAngle = QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.RotationPerPixel );
-                    PreviewRotation( View.Preferences.bSnapRotation != Modifiers.testFlag( Qt::ShiftModifier ) );
+                    PreviewRotation( View.Preferences.bSnapRotation != GestureActive( "drag.rotate", Modifiers ) );
 
                     return;
                 }
@@ -3000,7 +3001,7 @@ namespace pble
                     if ( QLineF( *Center, Pixel ).length() < 8 )
                         Gesture.PreviousRadius.reset();
                     else
-                        UpdateRingRotation( *Hit - vecPivot, View.Preferences.bSnapRotation != Modifiers.testFlag( Qt::ShiftModifier ) );
+                        UpdateRingRotation( *Hit - vecPivot, View.Preferences.bSnapRotation != GestureActive( "drag.rotate", Modifiers ) );
 
                     return;
                 }
@@ -3011,7 +3012,8 @@ namespace pble
             {
                 const auto vecAnchor = ( Gesture.Bounds.vecMins + Gesture.Bounds.vecMaxs ) * 0.5;
                 vecDelta = View.PointOnHandlePlane( Pixel, Size, vecAnchor ) - View.PointOnHandlePlane( Gesture.PressPixel, Size, vecAnchor );
-                Gesture.Modifiers |= Modifiers & Qt::ShiftModifier;
+                if ( GestureActive( "drag.copy", Modifiers ) )
+                    Gesture.Modifiers |= Modifiers;
             }
 
             const bool bPivot = Gesture.ActionValue == Action::Pivot;
@@ -3198,11 +3200,12 @@ namespace pble
         if ( Gesture.ActionValue == Action::Move )
         {
             for ( const auto pAxis : { Frame.pRight, Frame.pUp } )
-                if ( vecDelta.*pAxis != 0 && !Modifiers.testFlag( Qt::AltModifier ) )
+                if ( vecDelta.*pAxis != 0 && !GestureActive( "drag.snap", Modifiers ) )
                     vecDelta.*pAxis = fnAlign( Box.vecMins.*pAxis + vecDelta.*pAxis ) - Box.vecMins.*pAxis;
 
             Transform = BrushTransform_t::Translation( vecDelta );
-            Gesture.Modifiers |= Modifiers & Qt::ShiftModifier;
+            if ( GestureActive( "drag.copy", Modifiers ) )
+                Gesture.Modifiers |= Modifiers;
         }
         else if ( Gesture.ActionValue == Action::Rotate )
         {
@@ -3212,12 +3215,12 @@ namespace pble
                                           vecA.*Frame.pRight * vecB.*Frame.pRight + vecA.*Frame.pUp * vecB.*Frame.pUp ) *
                               180.0 / std::numbers::pi;
 
-            if ( View.Preferences.bSnapRotation != Modifiers.testFlag( Qt::ShiftModifier ) )
+            if ( View.Preferences.bSnapRotation != GestureActive( "drag.rotate", Modifiers ) )
                 dblAngle = std::trunc( dblAngle / 15.0 ) * 15.0;
 
             Vec3 angRotation{};
             angRotation.*Frame.pDepth = View.ProjectionValue == Projection::Side ? -dblAngle : dblAngle;
-            Transform = View.SelectionRotation( angRotation, vecCenter, Box, !m_Selection.empty() && !Custom && !Modifiers.testFlag( Qt::AltModifier ) );
+            Transform = View.SelectionRotation( angRotation, vecCenter, Box, !m_Selection.empty() && !Custom && !GestureActive( "drag.snap", Modifiers ) );
         }
         else
         {
@@ -3262,7 +3265,7 @@ namespace pble
 
                     if ( Gesture.Target == OverlayKind::Block && m_BlockShape == BlockShape::Polygon && dblTarget == vecPivot.*pAxis )
                     {
-                        const double dblStep = Modifiers.testFlag( Qt::AltModifier ) ? 1 : View.SnapStep();
+                        const double dblStep = GestureActive( "drag.snap", Modifiers ) ? 1 : View.SnapStep();
                         dblTarget += std::copysign( std::min( dblStep, std::abs( dblSpan ) ), dblSpan );
                     }
 
@@ -3381,10 +3384,10 @@ namespace pble
         if ( Gesture.ActionValue == Action::CameraBox )
         {
             m_Overlay.CameraBox.reset();
-            const bool bToggle = Gesture.Modifiers.testFlag( Qt::ControlModifier );
+            const bool bToggle = GestureActive( "drag.toggle", Gesture.Modifiers );
 
             if ( Gesture.bMoved )
-                SelectCameraBox( View, Size, QRectF( Gesture.PressPixel, Pixel ), bToggle, Modifiers.testFlag( Qt::ShiftModifier ) );
+                SelectCameraBox( View, Size, QRectF( Gesture.PressPixel, Pixel ), bToggle, GestureActive( "drag.inside", Modifiers ) );
             else if ( m_Tool == ViewTool::Vertex )
                 PickVertexBrush( View, Size, Pixel, bToggle );
             else if ( !bToggle )
@@ -3398,7 +3401,7 @@ namespace pble
         if ( m_Tool == ViewTool::Vertex && Gesture.ActionValue == Action::CameraPick )
         {
             if ( ( Pixel - Gesture.PressPixel ).manhattanLength() < 3 )
-                PickVertexBrush( View, Size, Pixel, Modifiers.testFlag( Qt::ControlModifier ) );
+                PickVertexBrush( View, Size, Pixel, GestureActive( "drag.toggle", Modifiers ) );
 
             return;
         }
@@ -3442,7 +3445,7 @@ namespace pble
         if ( Gesture.bMoved && Gesture.Target == OverlayKind::Selection && m_Overlay.Transform )
         {
             const auto Transform = *m_Overlay.Transform;
-            const bool bCopy = Gesture.ActionValue == Action::Move && Gesture.Modifiers.testFlag( Qt::ShiftModifier );
+            const bool bCopy = Gesture.ActionValue == Action::Move && GestureActive( "drag.copy", Gesture.Modifiers );
             std::optional<HandleMode> Mode;
 
             if ( Gesture.ActionValue == Action::Rotate )
@@ -3467,7 +3470,7 @@ namespace pble
                     if ( !m_bMarqueeAdd )
                         SelectVertexHandles( {} );
                 }
-                else if ( !Modifiers.testFlag( Qt::ControlModifier ) )
+                else if ( !GestureActive( "drag.toggle", Modifiers ) )
                 {
                     m_Selection.clear();
                     m_bSelectionWasAdditive = false;
@@ -3484,7 +3487,7 @@ namespace pble
         }
         else if ( Gesture.bMoved && Gesture.Target == OverlayKind::Marquee && View.Preferences.bAutomaticSelection )
         {
-            AcceptDraft( View, Modifiers.testFlag( Qt::ShiftModifier ) );
+            AcceptDraft( View, GestureActive( "drag.inside", Modifiers ) );
 
             return;
         }
@@ -3552,7 +3555,7 @@ namespace pble
             if ( !ResultValue )
             {
                 if ( m_BlockShape == BlockShape::Polygon )
-                    emit polygonNotice( tr( "Polygon - the map rejected the solid. Press Backspace to adjust the outline." ) );
+                    emit polygonNotice( tr( "Polygon - the map rejected the solid. Press %1 to adjust the outline." ).arg( ShortcutLabel( "block.undoCorner" ) ) );
 
                 return false;
             }
