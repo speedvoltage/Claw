@@ -24,6 +24,11 @@ namespace pble
     struct SkyboxPreview_t;
     struct TextureLights_t;
 
+    inline bool InsideViewport( QPointF Pixel, QSize Size )
+    {
+        return Pixel.x() >= 0 && Pixel.y() >= 0 && Pixel.x() < Size.width() && Pixel.y() < Size.height();
+    }
+
     enum class Projection
     {
         Camera,

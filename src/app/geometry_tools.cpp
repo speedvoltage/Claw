@@ -570,9 +570,12 @@ namespace pble
             return;
         }
 
+        if ( !InsideViewport( Pixel, Size ) )
+            return;
+
         double dblDepth = QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.HeightPerPixel );
 
-        if ( !QRectF( QPointF{}, Size ).contains( Pixel ) || !std::isfinite( dblDepth ) || dblDepth <= 0 )
+        if ( !std::isfinite( dblDepth ) || dblDepth <= 0 )
             dblDepth = 0;
         else if ( !GestureActive( "drag.snap", Modifiers ) )
             dblDepth = View.SnapCoordinate( dblDepth );
@@ -633,7 +636,7 @@ namespace pble
         const double dblTravel = QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.HeightPerPixel );
 
         if ( !m_ExtrudeFace || !Gesture.Extrusion || Gesture.pView != &View || Gesture.Version != m_Document.Version() ||
-             View.ProjectionValue != Projection::Camera || !QRectF( QPointF{}, Size ).contains( Pixel ) || !std::isfinite( dblTravel ) || dblTravel <= 0 ||
+             View.ProjectionValue != Projection::Camera || !InsideViewport( Pixel, Size ) || !std::isfinite( dblTravel ) || dblTravel <= 0 ||
              ( !GestureActive( "drag.snap", Gesture.Modifiers ) && View.SnapCoordinate( dblTravel ) <= 0 ) )
         {
             Cancel();
@@ -1685,6 +1688,9 @@ namespace pble
         }
         else if ( m_VertexDrag )
         {
+            if ( View.ProjectionValue == Projection::Camera && !InsideViewport( Pixel, Size ) )
+                return;
+
             const bool bDragging = ( Pixel - m_VertexDrag->ClickPixel ).manhattanLength() >= 3;
 
             if ( bDragging )
@@ -1746,7 +1752,26 @@ namespace pble
 
     void BrushEditing::GeometryRelease( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
     {
-        GeometryMove( View, Size, Pixel, Modifiers );
+        if ( m_VertexDrag && View.ProjectionValue == Projection::Camera )
+        {
+            if ( !InsideViewport( Pixel, Size ) )
+            {
+                m_VertexDrag.reset();
+                m_vecVertexDelta = {};
+
+                emit changed();
+
+                return;
+            }
+
+            // Peter: Use the displayed vertex displacement, including the last valid position at a convexity limit.
+            if ( Pixel == m_VertexDrag->ClickPixel )
+                m_vecVertexDelta = {};
+        }
+        else
+        {
+            GeometryMove( View, Size, Pixel, Modifiers );
+        }
 
         if ( m_ClipDrag )
         {

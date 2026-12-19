@@ -807,7 +807,7 @@ namespace pble
     {
         auto &Pane = m_Panes[iIndex];
         auto &Overlay = Pane.State.Overlay;
-        const bool bCanHover = Pixel && !m_Editing.PointerDown() && !m_bMouseLook && !m_bSpace && !m_bEntityPicking && m_iMovementPane != iIndex && m_iPaintPane < 0;
+        const bool bCanHover = Pixel && InsideViewport( *Pixel, Pane.pViewport->size() ) && !m_Editing.PointerDown() && !m_bMouseLook && !m_bSpace && !m_bEntityPicking && m_iMovementPane != iIndex && m_iPaintPane < 0;
 
         if ( m_Tool == ViewTool::Block && Pane.State.ProjectionValue == Projection::Camera )
         {
@@ -2947,7 +2947,7 @@ namespace pble
             if ( Type == QEvent::Hide && m_iHovered == iIndex )
                 m_iHovered = -1;
 
-            if ( ( m_iGesturePane == iIndex && !m_bEditingDimensions ) || m_iAnnotationPane == iIndex || m_iEntityPlacementPane == iIndex || m_iTerrainDragPane == iIndex )
+            if ( ( m_iGesturePane == iIndex && !m_bEditingDimensions ) || m_iAnnotationPane == iIndex || m_iEntityPlacementPane == iIndex || m_iTerrainDragPane == iIndex || m_iPaintPane == iIndex )
                 CancelPointer();
 
             if ( Type == QEvent::FocusOut || Type == QEvent::Hide )
@@ -3488,7 +3488,7 @@ namespace pble
             const auto End = static_cast<QMouseEvent *>( pEvent )->position();
             const auto Size = Pane.pViewport->size();
 
-            if ( m_bPaintMoved || ( End - m_PaintOrigin ).manhattanLength() >= QApplication::startDragDistance() )
+            if ( m_bPaintMoved || ( Pane.State.ProjectionValue == Projection::Camera && !InsideViewport( End, Size ) ) || ( End - m_PaintOrigin ).manhattanLength() >= QApplication::startDragDistance() )
             {
                 m_Editing.PaintSelectionStroke( Pane.State, Size, m_PaintLast, End, Pane.pViewport->SpriteSeconds() );
             }
@@ -3685,8 +3685,7 @@ namespace pble
             }
             else if ( ( m_iGesturePane == iIndex && ( bLeft || bAdjustHeight ) ) || m_Editing.DrawingPolygon() )
             {
-                if ( !m_Editing.DrawingCameraBlock() || Pane.pViewport->rect().contains( Pane.Cursor->toPoint() ) )
-                    m_Editing.Move( Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() );
+                m_Editing.Move( Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() );
             }
             else
             {

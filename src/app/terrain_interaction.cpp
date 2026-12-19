@@ -909,6 +909,13 @@ namespace pble
             return;
         }
 
+        if ( !InsideViewport( Pixel, m_Panes[iIndex].pViewport->size() ) )
+        {
+            m_pTerrain->bEnrollOnClick = false;
+
+            return;
+        }
+
         if ( ( Pixel - m_pTerrain->Press ).manhattanLength() >= QApplication::startDragDistance() )
             m_pTerrain->bEnrollOnClick = false;
 

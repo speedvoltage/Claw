@@ -1081,6 +1081,10 @@ namespace pble
 
     void BrushEditing::PaintSelectionStroke( const ViewState_t &View, QSize Size, QPointF Start, QPointF End, double dblSpriteSeconds )
     {
+        // Peter: Don't paint a line across the scene between the exit and re-entry points.
+        if ( View.ProjectionValue == Projection::Camera && ( !InsideViewport( Start, Size ) || !InsideViewport( End, Size ) ) )
+            return;
+
         std::set<MapMemberID> Hits;
         const auto Travel = End - Start;
         const int nSteps = std::max( 1, int( std::ceil( std::hypot( Travel.x(), Travel.y() ) / 3 ) ) );
