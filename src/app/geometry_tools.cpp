@@ -633,15 +633,25 @@ namespace pble
     void BrushEditing::FinishExtrusion( const ViewState_t &View, QSize Size, QPointF Pixel )
     {
         auto &Gesture = *m_Gesture;
-        const double dblTravel = QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.HeightPerPixel );
-
         if ( !m_ExtrudeFace || !Gesture.Extrusion || Gesture.pView != &View || Gesture.Version != m_Document.Version() ||
-             View.ProjectionValue != Projection::Camera || !InsideViewport( Pixel, Size ) || !std::isfinite( dblTravel ) || dblTravel <= 0 ||
-             ( !GestureActive( "drag.snap", Gesture.Modifiers ) && View.SnapCoordinate( dblTravel ) <= 0 ) )
+             View.ProjectionValue != Projection::Camera )
         {
             Cancel();
 
             return;
+        }
+
+        // Peter: Outside the camera the prism is frozen. Only an in-view release can retract it to zero.
+        if ( InsideViewport( Pixel, Size ) )
+        {
+            const double dblTravel = QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.HeightPerPixel );
+
+            if ( !std::isfinite( dblTravel ) || dblTravel <= 0 || ( !GestureActive( "drag.snap", Gesture.Modifiers ) && View.SnapCoordinate( dblTravel ) <= 0 ) )
+            {
+                Cancel();
+
+                return;
+            }
         }
 
         const auto ID = m_ExtrudeFace->Brush;

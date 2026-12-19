@@ -3377,6 +3377,14 @@ namespace pble
         if ( !CheckVertexScaleVersion() )
             return;
 
+        if ( View.ProjectionValue == Projection::Camera && !m_ClipDrag && !DrawingCameraBlock() &&
+             ( Size.isEmpty() || !std::isfinite( Pixel.x() ) || !std::isfinite( Pixel.y() ) ) )
+        {
+            CancelPointerGesture();
+
+            return;
+        }
+
         if ( m_ClipDrag || m_VertexDrag )
         {
             GeometryRelease( View, Size, Pixel, Modifiers );
@@ -3404,20 +3412,23 @@ namespace pble
 
         const bool bCamera = View.ProjectionValue == Projection::Camera;
 
-        if ( bCamera && ( m_Gesture->pView != &View || m_Gesture->Version != m_Document.Version() || !InsideViewport( Pixel, Size ) ) )
+        const bool bInside = InsideViewport( Pixel, Size );
+        const bool bTransform = ActiveGizmo() != GizmoHandle::None || ( bCamera && m_Gesture->ActionValue == Action::Move );
+
+        if ( bCamera && ( m_Gesture->pView != &View || m_Gesture->Version != m_Document.Version() || ( !bInside && !bTransform ) ) )
         {
             CancelPointerGesture();
 
             return;
         }
 
-        if ( ActiveGizmo() != GizmoHandle::None || ( bCamera && m_Gesture->ActionValue == Action::Move ) )
+        if ( bTransform )
         {
             // Peter: Commit the displayed transform even if the modifiers changed after the last mouse move.
             const auto &Gesture = *m_Gesture;
             const bool bCheckPlane = Gesture.Gizmo != GizmoHandle::None && Gesture.Gizmo != GizmoHandle::Uniform && Gesture.RotationPerPixel.isNull();
 
-            if ( !bCamera || !m_bWorldBuilding || !View.Preferences.bWorldBuilding || !Gesture.bGizmoSampleValid || ( bCheckPlane && !View.GizmoHit( Pixel, Size, Gesture.DragPlane ) ) ||
+            if ( !bCamera || !m_bWorldBuilding || !View.Preferences.bWorldBuilding || !Gesture.bGizmoSampleValid || ( bInside && bCheckPlane && !View.GizmoHit( Pixel, Size, Gesture.DragPlane ) ) ||
                  ( Gesture.ActionValue != Action::Rotate && Pixel == Gesture.PressPixel ) )
             {
                 Cancel();
