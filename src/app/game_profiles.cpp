@@ -28,6 +28,7 @@
 #include <QSet>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QUuid>
 #include <QUrl>
@@ -759,6 +760,48 @@ namespace pble
             QPushButton *m_pRemove{};
         };
 
+        void ArrangeOptionTabs( QTabWidget &Tabs, QVBoxLayout &Layout )
+        {
+            // Peter: Keep a single page stack for validation, Ctrl+Tab and the existing settings connections.
+            Tabs.tabBar()->hide();
+            auto pRows = new QVBoxLayout;
+            pRows->setSpacing( 0 );
+            Layout.insertLayout( 0, pRows );
+
+            const int iSplit = ( Tabs.count() + 1 ) / 2;
+
+            for ( const int iFirst : { iSplit, 0 } )
+            {
+                auto pRow = new QTabBar;
+                pRow->setUsesScrollButtons( false );
+                pRow->setDrawBase( false );
+                pRow->setExpanding( true );
+                pRows->addWidget( pRow );
+
+                // Peter: The inactive row needs an unselected appearance without disabling any of its tabs.
+                pRow->addTab( QString{} );
+                pRow->setTabVisible( 0, false );
+                const int iEnd = iFirst == 0 ? iSplit : Tabs.count();
+
+                for ( int i = iFirst; i < iEnd; ++i )
+                    pRow->addTab( Tabs.tabText( i ) );
+
+                const auto fnSelect = [pRow, iFirst, iEnd]( int iIndex )
+                {
+                    const QSignalBlocker Quiet( pRow );
+                    pRow->setCurrentIndex( iIndex >= iFirst && iIndex < iEnd ? iIndex - iFirst + 1 : 0 );
+                };
+
+                fnSelect( Tabs.currentIndex() );
+                QObject::connect( &Tabs, &QTabWidget::currentChanged, pRow, fnSelect );
+                QObject::connect( pRow, &QTabBar::currentChanged, &Tabs, [&Tabs, iFirst]( int iIndex )
+                                  {
+                                      if ( iIndex > 0 )
+                                          Tabs.setCurrentIndex( iFirst + iIndex - 1 );
+                                  } );
+            }
+        }
+
         class CGameProfileDialog final : public QDialog
         {
         public:
@@ -918,7 +961,10 @@ namespace pble
                 m_pTabs->addTab( pCompilers, tr( "Build Programs" ) );
 
                 if ( pOptions )
+                {
                     AddShortcutPage( *m_pTabs, pOptions->Shortcuts );
+                    ArrangeOptionTabs( *m_pTabs, *pLayout );
+                }
                 else
                 {
                     auto pProfilePage = new QWidget;
