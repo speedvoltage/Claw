@@ -29,6 +29,7 @@ namespace pble
         Mover.bReverse = dblInitial < 0;
         Mover.bOrientTrack = bTrack;
         Mover.bNoPitch = iFlags & 1;
+        Mover.dblWheels = EntityNumber( Entity, "wheels", 0 );
         Mover.dblTrackHeight = bTrack ? EntityNumber( Entity, "height", 0 ) : 0;
         const auto RouteKey = std::make_tuple( strName, bTrack, dblInitial );
 
@@ -256,6 +257,75 @@ namespace pble
         return Points;
     }
 
+    Vec3 CEntityMotionSet::TrackDirection( const Mover_t &Mover, std::size_t iLeg, Vec3 vecPosition )
+    {
+        // Peter: The front follows positive track distance even when backing up.
+        // The model faces west. Apply the half-turn once, after sampling across short links.
+        // https://github.com/ValveSoftware/halflife/blob/master/dlls/plats.cpp#L1110-L1134
+        // https://github.com/ValveSoftware/halflife/blob/master/dlls/pathcorner.cpp#L266-L352
+        const auto &Route = *Mover.pRoute;
+        const auto &Legs = Route.Legs;
+        double dblAhead = Mover.dblWheels > 0 ? Mover.dblWheels : 100;
+        auto Current = vecPosition;
+        auto i = iLeg;
+        const auto iLoop = Route.Loop ? std::size_t( std::ranges::lower_bound( Legs, *Route.Loop, {}, &Leg_t::dblDeparture ) - Legs.begin() ) : Legs.size();
+
+        for ( std::size_t n = 0; n <= Legs.size() * 2; ++n )
+        {
+            const auto End = Mover.bReverse ? Legs[i].vecFrom : Legs[i].vecTo;
+            const auto Delta = End - Current;
+            const double dblLength = std::sqrt( Dot( Delta, Delta ) );
+
+            if ( dblLength >= dblAhead )
+            {
+                const auto Direction = vecPosition - ( Current + Delta * ( dblAhead / dblLength ) );
+
+                if ( std::hypot( Direction.dblX, Direction.dblY ) > 1e-6 )
+                    return Direction;
+
+                break;
+            }
+
+            dblAhead -= dblLength;
+            Current = End;
+
+            const bool bTerminal = Mover.bReverse ? i == 0 : i + 1 == Legs.size();
+
+            if ( bTerminal && iLoop == Legs.size() )
+            {
+                const auto Bearing = ( Legs[i].vecTo - Legs[i].vecFrom ) * ( Mover.bReverse ? -1 : 1 );
+
+                if ( std::hypot( Bearing.dblX, Bearing.dblY ) > 1e-6 )
+                    return vecPosition - ( Current + Bearing * ( dblAhead / std::sqrt( Dot( Bearing, Bearing ) ) ) );
+
+                break;
+            }
+
+            if ( Mover.bReverse )
+            {
+                if ( i == iLoop )
+                    i = Legs.size();
+                else if ( i == 0 )
+                    break;
+
+                --i;
+            }
+            else if ( ++i == Legs.size() )
+                i = iLoop;
+        }
+
+        // Peter: A terminal or vertical track has no new heading. Keep the last horizontal bearing.
+        for ( std::size_t j = iLeg + 1; j > 0; --j )
+        {
+            const auto Delta = Legs[j - 1].vecTo - Legs[j - 1].vecFrom;
+
+            if ( std::hypot( Delta.dblX, Delta.dblY ) > 1e-6 )
+                return Delta * ( Mover.bReverse ? 1 : -1 );
+        }
+
+        return { 1, 0, 0 };
+    }
+
     std::optional<BrushTransform_t> CEntityMotionSet::Pose( ObjectID_t Brush, double dblElapsed ) const
     {
         const auto Found = m_Brushes.find( Brush );
@@ -287,7 +357,7 @@ namespace pble
 
             if ( Mover.bOrientTrack && Dot( vecVector, vecVector ) > 1e-8 )
             {
-                const auto vecForward = vecVector * ( Mover.bReverse ? 1 : -1 );
+                const auto vecForward = TrackDirection( Mover, Leg - Route.Legs.begin(), vecPosition - Vec3{ 0, 0, Mover.dblTrackHeight } );
                 constexpr double DEGREES = 180 / std::numbers::pi;
                 const double dblYaw = std::atan2( vecForward.dblY, vecForward.dblX ) * DEGREES;
                 const double dblPitch = Mover.bNoPitch ? 0 : -std::atan2( vecForward.dblZ, std::hypot( vecForward.dblX, vecForward.dblY ) ) * DEGREES;

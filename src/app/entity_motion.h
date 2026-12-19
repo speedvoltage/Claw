@@ -62,9 +62,11 @@ namespace pble
             bool bNoPitch{};
             bool bReverse{};
             double dblTrackHeight{};
+            double dblWheels{};
             std::shared_ptr<const Route_t> pRoute;
         };
 
+        static Vec3 TrackDirection( const Mover_t &Mover, std::size_t iLeg, Vec3 vecPosition );
         bool BuildRoute( Mover_t &Mover, const MapEntity_t &Entity, const EntityTargets_t &Targets, bool bTrack );
         std::vector<Mover_t> m_Movers;
         std::map<ObjectID_t, std::size_t> m_Brushes;
