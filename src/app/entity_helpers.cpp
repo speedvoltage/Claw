@@ -123,7 +123,7 @@ namespace pble
         return Target;
     }
 
-    EntityTargets_t::EntityTargets_t( const CDocument &Document, const EntityLinkSchema &fnSchema, std::shared_ptr<const FGDCatalog_t> pDefinitions )
+    EntityTargets_t::EntityTargets_t( const CDocument &Document, const EntityLinkSchema &fnSchema, std::shared_ptr<const FGDCatalog_t> pDefinitions, std::span<const MapEntity_t> Path )
         : Version( Document.Version() ), pCatalog( std::move( pDefinitions ) )
     {
         const auto *pManagerDefinition = pCatalog ? pCatalog->Find( "multi_manager" ) : nullptr;
@@ -208,8 +208,19 @@ namespace pble
             }
         };
 
+        std::set<EntityId> Replaced;
+
+        for ( const auto &Node : Path )
+        {
+            fnIndex( Node );
+            Replaced.insert( Node.ID );
+        }
+
         for ( const auto &[ID, pEntity] : Document.Entities() )
         {
+            if ( Replaced.contains( ID ) )
+                continue;
+
             fnIndex( *pEntity );
 
             if ( !pEntity->IsPoint() )

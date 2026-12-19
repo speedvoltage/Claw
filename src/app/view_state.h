@@ -224,6 +224,21 @@ namespace pble
         std::vector<ClipDimensions_t> ClipBounds;
     };
 
+    struct TrainPreview_t
+    {
+        BrushTransform_t Pose;
+        std::vector<ObjectID_t> Brushes;
+        std::optional<CBrush> Proxy;
+        std::vector<Vec3> Route;
+        std::set<EntityId> BeamStarts;
+        std::set<EntityId> BeamEnds;
+
+        bool Contains( ObjectID_t ID ) const
+        {
+            return std::ranges::find( Brushes, ID ) != Brushes.end();
+        }
+    };
+
     struct TerrainGridPatch_t
     {
         std::vector<ObjectID_t> Members;
@@ -437,6 +452,7 @@ namespace pble
         std::shared_ptr<const std::vector<TerrainGridPatch_t>> pTerrainGrid;
         std::shared_ptr<const GeometryOverlay_t> pMapAnnotations;
         std::shared_ptr<const GeometryOverlay_t> pPathPreview;
+        std::shared_ptr<const TrainPreview_t> pTrainPreview;
         std::shared_ptr<const GeometryOverlay_t> pCordonOverlay;
         std::set<ObjectID_t> HiddenBrushes;
         std::set<ObjectID_t> VISGroupMembers;

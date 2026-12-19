@@ -12,7 +12,10 @@ namespace pble
     class CEntityMotionSet
     {
     public:
-        void Add( const MapEntity_t &Entity, const BrushEntityFrame_t &Frame, const EntityTargets_t &Targets );
+        void Add( const MapEntity_t &Entity, const BrushEntityFrame_t &Frame, const EntityTargets_t &Targets, bool bFocused = false );
+        double TrainDuration() const;
+        std::optional<double> TrainLoop() const;
+        std::vector<Vec3> TrainPath() const;
         std::optional<BrushTransform_t> Pose( ObjectID_t Brush, double dblElapsed ) const;
 
         bool Contains( ObjectID_t Brush ) const

@@ -65,7 +65,7 @@ namespace pble
 
     struct EntityTargets_t
     {
-        EntityTargets_t( const CDocument &Document, const EntityLinkSchema &fnSchema, std::shared_ptr<const FGDCatalog_t> pCatalog = {} );
+        EntityTargets_t( const CDocument &Document, const EntityLinkSchema &fnSchema, std::shared_ptr<const FGDCatalog_t> pCatalog = {}, std::span<const MapEntity_t> Path = {} );
 
         EntityTargets_t( const EntityTargets_t & ) = delete;
 

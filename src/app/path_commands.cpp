@@ -85,6 +85,21 @@ namespace pble
                 pForm->addRow( m_pAdaptive );
                 pForm->addRow( tr( "Maximum deviation" ), m_pTolerance );
                 pForm->addRow( m_pSummary );
+                m_pPlayback = new QPushButton( tr( "Train Playback..." ), this );
+                m_pPlayback->setAutoDefault( false );
+                pForm->addRow( m_pPlayback );
+                connect( m_pPlayback, &QPushButton::clicked, this, [this]
+                         {
+                             if ( m_Version != m_Map.Document.Version() )
+                                 return;
+
+                             auto Nodes = PathEntities( m_Map, m_Draft, &m_Corner, m_Corner.strClass, m_Corner.strBase );
+
+                             if ( Nodes.empty() )
+                                 m_pSummary->setText( tr( "Cannot generate path names. Try a shorter base targetname." ) );
+                             else
+                                 ShowTrainPlayback( m_Window, std::move( Nodes ) );
+                         } );
                 pForm->addRow( pButtons );
                 connect( m_pApply, &QPushButton::clicked, this, &CPathDialog::Apply );
                 connect( pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject );
@@ -129,6 +144,7 @@ namespace pble
                     strIssue = tr( "The requested accuracy cannot be achieved." );
 
                 m_pApply->setEnabled( strIssue.isEmpty() );
+                m_pPlayback->setEnabled( strIssue.isEmpty() );
                 const auto nCount = int( m_Draft.Nodes.size() );
                 const auto strSummary = tr( "Effective radius %1   |   %2 segments\n%3 nodes (+%4)   |   Deviation %5" )
                                             .arg( m_Draft.dblRadius )
@@ -355,6 +371,7 @@ namespace pble
             QCheckBox *m_pAdaptive;
             QLabel *m_pSummary;
             QPushButton *m_pApply;
+            QPushButton *m_pPlayback;
             int m_iWheel{};
             int m_iDragPane = -1;
         };
@@ -376,6 +393,13 @@ namespace pble
 
     void CMainWindow::EditPathCorner( CMapWindow &Window )
     {
+        if ( auto pPlayback = Window.findChild<QDialog *>( "TrainPlayback" ) )
+        {
+            pPlayback->raise();
+
+            return;
+        }
+
         if ( auto pExisting = Window.findChild<QDialog *>( "PathDraft" ) )
         {
             pExisting->raise();

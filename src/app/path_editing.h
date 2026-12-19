@@ -10,6 +10,7 @@ namespace pble
     struct OpenMap_t;
     class CMapWindow;
     void ShowPathDialog( CMapWindow &Window, QDialog *pDialog );
+    void ShowTrainPlayback( CMapWindow &Window, std::vector<MapEntity_t> Path );
 
     struct PathCorner_t
     {

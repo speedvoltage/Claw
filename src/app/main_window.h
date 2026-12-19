@@ -346,6 +346,7 @@ namespace pble
         QAction *m_pHideItems{};
         QAction *m_pHidePaths{};
         QAction *m_pBevelPath{};
+        void PreviewTrain( CMapWindow &Window );
         void EditPathCorner( CMapWindow &Window );
         QAction *m_pShowConnections{};
         QAction *m_pGrid{};

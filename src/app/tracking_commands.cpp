@@ -299,6 +299,10 @@ namespace pble
                                   {
                                       EditPathCorner( Window );
                                   } );
+        MapAction( pPaths, "Train Playback...", {}, [this]( CMapWindow &Window )
+                   {
+                       PreviewTrain( Window );
+                   } );
         pPaths->addSeparator();
 
         auto pEditLegacy = MapAction( pPaths, "Edit Legacy Path Nodes", {}, [this]( CMapWindow &Window )

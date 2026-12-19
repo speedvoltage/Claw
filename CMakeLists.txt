@@ -132,6 +132,7 @@ add_library(pble-shell STATIC
     src/app/texture_library.cpp
     src/app/path_editing.cpp
     src/app/path_commands.cpp
+    src/app/train_playback.cpp
     src/app/tracking_commands.cpp
     src/app/view_state.cpp
     src/app/visgroup_dialog.cpp

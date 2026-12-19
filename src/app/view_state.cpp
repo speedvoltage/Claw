@@ -52,7 +52,7 @@ namespace pble
 
         std::optional<BrushTransform_t> PickPose( const ViewState_t &View, ObjectID_t ID, double dblSeconds )
         {
-            if ( View.ProjectionValue != Projection::Camera || !View.pPointEntities ||
+            if ( View.ProjectionValue != Projection::Camera || !View.pPointEntities || ( View.pTrainPreview && View.pTrainPreview->Contains( ID ) ) ||
                  ( View.Tool == ViewTool::Vertex && View.SelectionValue.contains( ID ) ) )
                 return {};
 

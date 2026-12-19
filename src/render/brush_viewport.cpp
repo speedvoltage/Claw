@@ -857,6 +857,54 @@ namespace pble
             Vertices.insert( Vertices.end(), { A1, A2, B1, B1, A2, B2 } );
         }
 
+        void TrainGeometry( const CDocument &Document, const ViewState_t &State, std::vector<Vertex_t> &Draft, std::vector<Vertex_t> &Lines )
+        {
+            const auto &Preview = *State.pTrainPreview;
+            const auto fnLine = [&]( Vec3 A, Vec3 B, Vec3 Color )
+            {
+                Lines.push_back( Vertex( A, {}, Color ) );
+                Lines.push_back( Vertex( B, {}, Color ) );
+            };
+
+            for ( std::size_t i = 1; i < Preview.Route.size(); ++i )
+                fnLine( Preview.Route[i - 1], Preview.Route[i], { 0.6, 1, 0.25 } );
+
+            const auto fnBody = [&]( const CBrush &Brush )
+            {
+                for ( const auto &Face : Brush.Faces() )
+                {
+                    const auto &Winding = Face.Winding;
+                    const auto fnPosition = [&]( std::size_t i )
+                    {
+                        return Preview.Pose.Apply( Brush.Vertices()[Winding[i]] );
+                    };
+
+                    for ( std::size_t i = 0; i < Winding.size(); ++i )
+                        fnLine( fnPosition( i ), fnPosition( ( i + 1 ) % Winding.size() ), { 1, 0.8, 0.22 } );
+
+                    if ( State.ProjectionValue != Projection::Camera )
+                        continue;
+
+                    for ( std::size_t i = 2; i < Winding.size(); ++i )
+                    {
+                        for ( auto P : { fnPosition( 0 ), fnPosition( i - 1 ), fnPosition( i ) } )
+                        {
+                            auto V = Vertex( P, {}, { 1, 0.65, 0.15 } );
+                            V.flOpacity = 0.28f;
+                            Draft.push_back( V );
+                        }
+                    }
+                }
+            };
+
+            if ( Preview.Proxy )
+                fnBody( *Preview.Proxy );
+
+            for ( auto ID : Preview.Brushes )
+                if ( const auto pBrush = Document.FindBrush( ID ); pBrush && VisibleViewportBrush( State, ID, *pBrush ) )
+                    fnBody( *pBrush );
+        }
+
         void EditingGeometry( const CDocument &Document, const ViewState_t &State, QSize Size, qreal dblRatio, bool bYUp, std::vector<Vertex_t> &Draft,
                               std::vector<Vertex_t> &Lines, std::vector<Vertex_t> &Handles )
         {
@@ -1338,6 +1386,15 @@ namespace pble
                          std::vector<SpriteVertex_t> &Vertices, std::vector<SpriteBatchEntry_t> &Draws )
         {
             auto [vecStart, vecEnd] = View.pPointEntities->BeamEndpoints( Beam, dblMotionSeconds );
+
+            if ( const auto &Preview = View.pTrainPreview )
+            {
+                if ( Preview->BeamStarts.contains( Beam.SourceValue ) )
+                    vecStart = Preview->Pose.Apply( Beam.vecStart );
+
+                if ( Preview->BeamEnds.contains( Beam.SourceValue ) )
+                    vecEnd = Preview->Pose.Apply( Beam.vecEnd );
+            }
 
             if ( vecStart == vecEnd )
                 return;
@@ -3096,8 +3153,10 @@ namespace pble
                 }
 
                 const bool bMoving = bSelected && !bDraft && MovingSelection( m_State.Overlay );
-                const auto Pose = bMoving ? m_State.Overlay.Transform : bCamera && m_State.pPointEntities && !bVertexBrush ? m_State.pPointEntities->BrushPose( ID, dblMotionSeconds )
-                                                                                                                           : std::nullopt;
+                // Peter: Keep the authored train stationary under its scrubbed overlay, even during general motion preview.
+                const bool bFocusedTrain = m_State.pTrainPreview && m_State.pTrainPreview->Contains( ID );
+                const auto Pose = bMoving ? m_State.Overlay.Transform : bCamera && m_State.pPointEntities && !bVertexBrush && !bFocusedTrain ? m_State.pPointEntities->BrushPose( ID, dblMotionSeconds )
+                                                                                                                                             : std::nullopt;
 
                 const bool bScaling = bMoving && m_State.Overlay.Highlight != GizmoHandle::None &&
                                       ( m_State.Overlay.DragFace ? m_State.Overlay.Handles != HandleMode::Rotate
@@ -3384,6 +3443,9 @@ namespace pble
             std::vector<Vertex_t> Draft;
             EditingGeometry( m_Document, m_State, size(), devicePixelRatioF(), Res.pDevice->isYUpInNDC(), Draft, EditLines, HandleVertices );
 
+            if ( m_State.pTrainPreview )
+                TrainGeometry( m_Document, m_State, Draft, EditLines );
+
             if ( !Draft.empty() && !Res.pBlockPreview )
                 Res.pBlockPreview = Res.CreatePipeline( Pipeline::BlockPreview, renderTarget()->renderPassDescriptor() );
 
@@ -3571,7 +3633,7 @@ namespace pble
             if ( !bFilled && pMask )
                 FaceMaskEdges( m_Document, m_State, *pMask, EditLines );
 
-            if ( bCamera && !m_State.pPathPreview && ( m_State.Overlay.GizmoPivot || m_State.Overlay.CameraBox || !m_State.CandidateOutline.empty() ) )
+            if ( bCamera && !m_State.pPathPreview && !m_State.pTrainPreview && ( m_State.Overlay.GizmoPivot || m_State.Overlay.CameraBox || !m_State.CandidateOutline.empty() ) )
                 SelectionGizmo( m_Document, m_State, size(), Res.pDevice->isYUpInNDC(), HandleVertices );
 
             if ( bCamera && m_State.Overlay.Grip )

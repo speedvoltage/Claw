@@ -1291,6 +1291,15 @@ namespace pble
         }
     }
 
+    void MapViews::SetTrainPreview( std::shared_ptr<const TrainPreview_t> pPreview )
+    {
+        for ( int i = 0; i < m_nCount; ++i )
+        {
+            m_Panes[i].State.pTrainPreview = pPreview;
+            m_Panes[i].pViewport->RequestFrame();
+        }
+    }
+
     void MapViews::SetPathPreview( std::shared_ptr<const GeometryOverlay_t> pPreview )
     {
         for ( int i = 0; i < m_nCount; ++i )

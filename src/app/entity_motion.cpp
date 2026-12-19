@@ -116,7 +116,7 @@ namespace pble
         return bool( Mover.pRoute );
     }
 
-    void CEntityMotionSet::Add( const MapEntity_t &Entity, const BrushEntityFrame_t &Frame, const EntityTargets_t &Targets )
+    void CEntityMotionSet::Add( const MapEntity_t &Entity, const BrushEntityFrame_t &Frame, const EntityTargets_t &Targets, bool bFocused )
     {
         const auto strName = FoldedEntityName( Entity.strClassName );
         const bool bMomentaryDoor = strName == "momentary_door";
@@ -124,7 +124,7 @@ namespace pble
         const bool bRotatingDoor = strName == "func_door_rotating";
         const auto strTargetName = EntityProperty( Entity, "targetname" );
 
-        if ( !bMomentaryDoor && !bMomentaryControl && !bRotatingDoor &&
+        if ( !bFocused && !bMomentaryDoor && !bMomentaryControl && !bRotatingDoor &&
              strTargetName.find_first_not_of( " \t\r\n" ) == std::string_view::npos )
             return;
 
@@ -218,7 +218,42 @@ namespace pble
             if ( const auto *pID = std::get_if<ObjectID_t>( &Solid.Geometry ) )
                 m_Brushes.emplace( *pID, iIndex );
 
+        if ( bFocused && Entity.Solids.empty() )
+            m_Brushes.emplace( ObjectID_t{}, iIndex );
+
         m_Movers.push_back( std::move( Mover ) );
+    }
+
+    std::optional<double> CEntityMotionSet::TrainLoop() const
+    {
+        if ( TrainDuration() <= 0 )
+            return {};
+
+        return m_Movers.front().pRoute->Loop;
+    }
+
+    double CEntityMotionSet::TrainDuration() const
+    {
+        if ( m_Movers.size() != 1 || !m_Movers.front().pRoute )
+            return 0;
+
+        return m_Movers.front().pRoute->Legs.back().dblEnd;
+    }
+
+    std::vector<Vec3> CEntityMotionSet::TrainPath() const
+    {
+        std::vector<Vec3> Points;
+
+        if ( TrainDuration() > 0 )
+        {
+            const auto &Legs = m_Movers.front().pRoute->Legs;
+            Points.push_back( Legs.front().vecFrom );
+
+            for ( const auto &Leg : Legs )
+                Points.push_back( Leg.vecTo );
+        }
+
+        return Points;
     }
 
     std::optional<BrushTransform_t> CEntityMotionSet::Pose( ObjectID_t Brush, double dblElapsed ) const
