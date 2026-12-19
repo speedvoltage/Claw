@@ -734,18 +734,51 @@ namespace pble
         quint64 iTopologyStamp{};
         LightCompilerCache_t Topology;
         QMutex InteractionMutex;
-        QMutex FrameMutex;
         std::shared_ptr<const InteractiveLighting_t> pInteraction;
-        std::shared_ptr<const InteractiveLighting_t> pFinishedInteraction;
         std::shared_ptr<BakedLighting_t> pInteractionFrame;
-        std::shared_ptr<BakedLighting_t> pFinishedFrame;
-        std::shared_ptr<BakedLighting_t> pAuthoredFrame;
-        std::shared_ptr<const InteractiveLighting_t> pAuthoredInteraction;
-        QString strFinishedDiagnostic;
         std::map<EntityId, Vec3> InteractionDrag;
         quint64 iInteractionStamp{};
-        quint64 iFinishedStamp{};
-        quint64 iAuthoredStamp{};
+
+        struct CachedFrame_t
+        {
+            std::shared_ptr<BakedLighting_t> pFrame;
+            std::shared_ptr<const InteractiveLighting_t> pHistory;
+            quint64 iStamp{};
+            QString strDiagnostic;
+        };
+
+    private:
+        QMutex m_FrameMutex;
+        CachedFrame_t m_Finished;
+        CachedFrame_t m_Authored;
+
+    public:
+        CachedFrame_t FindFrame( bool bFastBake, DocumentVersion_t Version, quint64 iRevision )
+        {
+            QMutexLocker Lock( &m_FrameMutex );
+            const auto &Cached = bFastBake ? m_Finished : m_Authored;
+
+            if ( !Cached.pFrame || Cached.iStamp != iRevision || Cached.pFrame->Version != Version )
+                return {};
+
+            return Cached;
+        }
+
+        void PublishFrame( bool bFastBake, CachedFrame_t Frame, const std::atomic_bool &Canceled )
+        {
+            QMutexLocker Lock( &m_FrameMutex );
+            auto &Cached = bFastBake ? m_Finished : m_Authored;
+
+            if ( Canceled || Frame.iStamp < Cached.iStamp )
+                return;
+
+            // Peter: Two panes can finish bakes of the same document out of order.
+            if ( Cached.pFrame && Cached.pFrame->Version.iDocumentID == Frame.pFrame->Version.iDocumentID &&
+                 Cached.pFrame->Version.iRevision > Frame.pFrame->Version.iRevision )
+                return;
+
+            std::swap( Cached, Frame );
+        }
 
         std::shared_ptr<const LightingFiles_t> CheckFiles( const std::function<void()> &fnFrameReady, bool bForce, bool &bPending )
         {
@@ -3968,17 +4001,15 @@ namespace pble
 
         if ( pCache && MovingLights.empty() )
         {
-            QMutexLocker Lock( &pCache->FrameMutex );
-            const auto &pCached = bFastBake ? pCache->pFinishedFrame : pCache->pAuthoredFrame;
-            const auto iStamp = bFastBake ? pCache->iFinishedStamp : pCache->iAuthoredStamp;
+            const auto Cached = pCache->FindFrame( bFastBake, Document.Version(), iDiskStamp );
 
-            if ( pCached && iStamp == iDiskStamp && pCached->Version == Document.Version() )
+            if ( Cached.pFrame )
             {
-                m_pCommitted = m_pResult = pCached;
+                m_pCommitted = m_pResult = Cached.pFrame;
                 m_bPreviousResources = false;
-                m_strDiagnostic = bFastBake ? pCache->strFinishedDiagnostic : QString{};
+                m_strDiagnostic = Cached.strDiagnostic;
                 m_pSettledFrame = m_pResult;
-                m_pSettledInteraction = bFastBake ? pCache->pFinishedInteraction : pCache->pAuthoredInteraction;
+                m_pSettledInteraction = Cached.pHistory;
                 m_CompletedVersion = Document.Version();
                 m_DisplayedDrag.clear();
 
@@ -4010,22 +4041,11 @@ namespace pble
 
                               const auto Done = qScopeGuard( [&]
                                                              {
-                                                                 if ( pCache && pTask->bFastBake && pTask->pResult && pTask->Moving.empty() && !pTask->Canceled &&
-                                                                      ( pTask->pResult->KindValue == LightingFrameKind::Compiled || !pTask->pLights->pCompiler ) )
+                                                                 if ( pCache && pTask->pResult && pTask->Moving.empty() && !pTask->Canceled &&
+                                                                      ( !pTask->bFastBake || pTask->pResult->KindValue == LightingFrameKind::Compiled || !pTask->pLights->pCompiler ) )
                                                                  {
-                                                                     QMutexLocker Lock( &pCache->FrameMutex );
-                                                                     pCache->pFinishedFrame = pTask->pResult;
-                                                                     pCache->strFinishedDiagnostic = pTask->strDiagnostic;
-                                                                     pCache->pFinishedInteraction = pTask->History.load();
-                                                                     pCache->iFinishedStamp = pTask->iStamp;
-                                                                 }
-
-                                                                 if ( pCache && !pTask->bFastBake && pTask->pResult && pTask->Moving.empty() && !pTask->Canceled )
-                                                                 {
-                                                                     QMutexLocker Lock( &pCache->FrameMutex );
-                                                                     pCache->pAuthoredFrame = pTask->pResult;
-                                                                     pCache->pAuthoredInteraction = pTask->History.load();
-                                                                     pCache->iAuthoredStamp = pTask->iStamp;
+                                                                     const auto strDiagnostic = pTask->bFastBake ? pTask->strDiagnostic : QString{};
+                                                                     pCache->PublishFrame( pTask->bFastBake, { pTask->pResult, pTask->History.load(), pTask->iStamp, strDiagnostic }, pTask->Canceled );
                                                                  }
 
                                                                  pTask->Finished.store( true, std::memory_order_release );
