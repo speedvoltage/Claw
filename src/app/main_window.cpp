@@ -900,15 +900,18 @@ namespace pble
     {
         const double dblX = nWidth * 0.5;
         const double dblY = nLength * 0.5;
-        const auto Interior = CBrush::FromBox( { -dblX, -dblY, 0 }, { dblX, dblY, double( nHeight ) } );
+        const double dblZMax = nHeight;
+        const Vec3 vecCenter{ 0, 0, dblZMax * 0.5 };
+        constexpr double THICKNESS = 16;
 
-        if ( !Interior )
-            return false;
-
-        auto Walls = HollowBrush( *Interior, -16, strWall.toStdString() );
-
-        if ( !Walls || Walls->size() != 6 )
-            return false;
+        // Peter: Each panel spans the interior. Neighbours meet along the room edges without mitres.
+        const Bounds_t Panels[] = {
+            { { -dblX - THICKNESS, -dblY, 0 }, { -dblX, dblY, dblZMax } },
+            { { dblX, -dblY, 0 }, { dblX + THICKNESS, dblY, dblZMax } },
+            { { -dblX, -dblY - THICKNESS, 0 }, { dblX, -dblY, dblZMax } },
+            { { -dblX, dblY, 0 }, { dblX, dblY + THICKNESS, dblZMax } },
+            { { -dblX, -dblY, -THICKNESS }, { dblX, dblY, 0 } },
+            { { -dblX, -dblY, dblZMax }, { dblX, dblY, dblZMax + THICKNESS } } };
 
         auto Edit = Document.BeginEdit();
         auto Metadata = Document.Metadata();
@@ -928,10 +931,15 @@ namespace pble
         Metadata.Objects.push_back( { std::move( Start ) } );
         Edit.SetMetadata( std::move( Metadata ) );
 
-        for ( const auto &Part : *Walls )
+        for ( const auto &Panel : Panels )
         {
+            const auto Solid = CBrush::FromBox( Panel.vecMins, Panel.vecMaxs );
+
+            if ( !Solid )
+                return false;
+
             std::vector<FaceTextureChange_t> Textures;
-            const auto &Faces = Part.Brush.Faces();
+            const auto &Faces = Solid->Faces();
 
             for ( std::size_t i = 0; i < Faces.size(); ++i )
             {
@@ -939,10 +947,7 @@ namespace pble
                 auto Texture = Face.Texture;
                 const double dblZ = Face.Plane.vecNormal.dblZ;
 
-                // Peter: Hollow also makes diagonal joints. Only the axial face facing the room is exposed.
-                const bool bAxial = std::abs( Face.Plane.vecNormal.dblX ) == 1 || std::abs( Face.Plane.vecNormal.dblY ) == 1 || std::abs( dblZ ) == 1;
-
-                if ( bAxial && Face.Plane.dblDistance <= 0 )
+                if ( Dot( Face.Plane.vecNormal, vecCenter ) > Face.Plane.dblDistance )
                 {
                     Texture = TextureProjection_t::ForNormal( Face.Plane.vecNormal );
                     Texture.strName = ( dblZ > 0 ? strFloor : dblZ < 0 ? strCeiling
@@ -966,7 +971,7 @@ namespace pble
                 Textures.push_back( { i, std::move( Texture ) } );
             }
 
-            auto Brush = Part.Brush.WithFaceTextures( Textures );
+            auto Brush = Solid->WithFaceTextures( Textures );
 
             if ( !Brush )
                 return false;
