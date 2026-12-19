@@ -68,6 +68,8 @@ namespace pble
         QPointF Press;
         ModelingParameters_t Initial;
         bool bDragging{};
+        bool bMoved{};
+        bool bHasDragged{};
         bool bRebase{};
         bool bPickPivot{};
         QString strIssue;

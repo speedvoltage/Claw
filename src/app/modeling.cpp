@@ -592,8 +592,6 @@ namespace pble
         auto &Params = Draft.Parameters;
         if ( Draft.bPickPivot && Params.bValid )
         {
-            Draft.vecSides = {};
-            Draft.bPickPivot = false;
             auto Target = ConstructionTarget( View, Size, Pixel, Modifiers );
 
             if ( !Target )
@@ -608,9 +606,12 @@ namespace pble
                 }
             }
 
-            if ( Target )
-                Params.Face.vecPivot = *Target;
+            if ( !Target )
+                return;
 
+            Draft.vecSides = {};
+            Draft.bPickPivot = false;
+            Params.Face.vecPivot = *Target;
             PreviewModel( Params );
 
             return;
@@ -663,11 +664,14 @@ namespace pble
             Draft.Press = Pixel;
             Draft.Initial = Params;
 
-            if ( Params.Mode == ModelMode::Move )
-                Draft.Initial.vecAmount = {};
-
-            if ( Params.Mode == ModelMode::Rotate )
-                Draft.Initial.Face.dblAngle = 0;
+            // Peter: The dialog suggests a distance and angle. Only the first drag starts from the original selection.
+            if ( !Draft.bHasDragged )
+            {
+                if ( Params.Mode == ModelMode::Move )
+                    Draft.Initial.vecAmount = {};
+                else if ( Params.Mode == ModelMode::Rotate )
+                    Draft.Initial.Face.dblAngle = 0;
+            }
 
             return;
         }
@@ -707,7 +711,7 @@ namespace pble
 
     void BrushEditing::ModelMove( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
     {
-        if ( !m_Model || !m_Model->bDragging )
+        if ( !m_Model || !m_Model->bDragging || !InsideViewport( Pixel, Size ) )
             return;
 
         auto &Draft = *m_Model;
@@ -724,7 +728,15 @@ namespace pble
         const auto Delta = Pixel - Draft.Press;
 
         if ( Delta.manhattanLength() < 2 )
+        {
+            if ( Draft.bMoved )
+            {
+                Draft.bMoved = false;
+                PreviewModel( Draft.Initial );
+            }
+
             return;
+        }
 
         auto Params = Draft.Initial;
         const bool bBypass = GestureActive( "drag.snap", Modifiers );
@@ -833,13 +845,18 @@ namespace pble
                 Params.Face.dblDistance = View.SnapCoordinate( Params.Face.dblDistance );
         }
 
+        Draft.bMoved = true;
+        Draft.bHasDragged = true;
         PreviewModel( Params );
     }
 
     void BrushEditing::EndModelDrag()
     {
         if ( m_Model )
+        {
             m_Model->bDragging = false;
+            m_Model->bMoved = false;
+        }
     }
 
     void BrushEditing::DrawModel( GeometryOverlay_t &Overlay ) const
