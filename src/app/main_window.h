@@ -111,10 +111,7 @@ namespace pble
         bool SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode );
         bool WriteCheckpoint( const QString &strBasePath, const MapWriteResult &Result );
         void ExportMapFile( std::shared_ptr<OpenMap_t> pMap, bool bRepeat );
-        MapWriteResult WriteCompileMap( const OpenMap_t &Map, bool bVisibleOnly ) const;
-        MapReadResult CompileMapSnapshot( const OpenMap_t &Map, bool bVisibleOnly, bool bIncludeBrushSources = false ) const;
         void ExportDxfFile( std::shared_ptr<OpenMap_t> pMap );
-        Bounds_t MapRenderBounds( const OpenMap_t &Map ) const;
         bool CanWriteMapPath( const QString &strPath, const OpenMap_t *pReplacing );
         void RememberOpenedMap( const QString &strPath );
         void AddRecentMap( const QString &strPath );
@@ -180,7 +177,6 @@ namespace pble
         void ShowActiveMapCamera( OpenMap_t &Map, bool bForce = true );
         void AnnotationKey( CMapWindow &Window, int iKey );
         void PlaceDecal( CMapWindow &Window, FaceHit HitValue );
-        const DecalView_t *SelectedDecal( const OpenMap_t &Map ) const;
         void FlipSelectedDecal( OpenMap_t &Map );
         void PreviewDecal( CMapWindow &Window, std::optional<FaceHit> HitValue );
         void UpdateMapTabs();
@@ -243,8 +239,6 @@ namespace pble
         bool CopySelection( CMapWindow &Window );
         void DeleteSelection( CMapWindow &Window );
         void PasteSelection( CMapWindow &Window, bool bSpecial );
-        std::optional<Bounds_t> TransformSelectionBounds( const OpenMap_t &Map ) const;
-        Vec3 TransformSelectionPivot( const OpenMap_t &Map, Bounds_t Bounds ) const;
         void NumericTransform( CMapWindow &Window );
         void AlignSelection( CMapWindow &Window, bool bHorizontal, bool bMaximum );
         void ApplyCurrentTexture( CMapWindow &Window );

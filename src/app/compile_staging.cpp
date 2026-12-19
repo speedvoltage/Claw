@@ -1,4 +1,7 @@
 #include "compile_staging.h"
+#include "map_window.h"
+#include "io/map_document.h"
+#include "io/cordon.h"
 #include "texture_catalog.h"
 #include "entity_editing.h"
 #include "entity_links.h"
@@ -15,6 +18,20 @@
 
 namespace pble
 {
+    MapReadResult CompileMapSnapshot( const OpenMap_t &Map, bool bVisibleOnly, bool bIncludeBrushSources )
+    {
+        auto Snapshot = SnapshotMap( Map.Document, bVisibleOnly ? &Map.Hidden : nullptr, bIncludeBrushSources,
+                                     bVisibleOnly ? &Map.HiddenPoints : nullptr );
+
+        if ( !Map.Annotations.bPathsVisible && Snapshot.RMF )
+            Snapshot.RMF->Paths.clear();
+
+        if ( Map.Annotations.bCordonEnabled && Map.Annotations.Cordon )
+            return CordonMap( std::move( Snapshot ), *Map.Annotations.Cordon, 16, Map.Annotations.strCordonMaterial.toStdString() );
+
+        return Snapshot;
+    }
+
     QStringList BuildPointfiles( const QString &strBase )
     {
         QStringList Paths;

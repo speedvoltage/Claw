@@ -2,7 +2,7 @@
 
 #include "map_views.h"
 #include "map_window.h"
-#include "io/cordon.h"
+#include "compile_staging.h"
 #include "io/dxf.h"
 #include "io/map_document.h"
 
@@ -38,6 +38,16 @@ namespace pble
         constexpr auto RECENT_KEY = "Files/recentMaps";
         constexpr auto LAST_OPEN_DIRECTORY_KEY = "Files/lastOpenDirectory";
         constexpr qsizetype RECENT_LIMIT = 8;
+
+        MapWriteResult WriteCompileMap( const OpenMap_t &Map, bool bVisibleOnly )
+        {
+            auto Snapshot = CompileMapSnapshot( Map, bVisibleOnly );
+
+            if ( const auto *pError = std::get_if<MapFileError_t>( &Snapshot ) )
+                return *pError;
+
+            return WriteMap( std::get<MapFile_t>( Snapshot ), MapTextPurpose::Compiler );
+        }
 
         enum class MapFormat
         {
@@ -762,30 +772,6 @@ namespace pble
             RememberMapProfile( *pMap, strPath );
             statusBar()->showMessage( QString( "Exported %1" ).arg( QFileInfo( strPath ).fileName() ), 5000 );
         }
-    }
-
-    MapWriteResult CMainWindow::WriteCompileMap( const OpenMap_t &Map, bool bVisibleOnly ) const
-    {
-        auto Snapshot = CompileMapSnapshot( Map, bVisibleOnly );
-
-        if ( const auto *pError = std::get_if<MapFileError_t>( &Snapshot ) )
-            return *pError;
-
-        return WriteMap( std::get<MapFile_t>( Snapshot ), MapTextPurpose::Compiler );
-    }
-
-    MapReadResult CMainWindow::CompileMapSnapshot( const OpenMap_t &Map, bool bVisibleOnly, bool bIncludeBrushSources ) const
-    {
-        auto Snapshot = SnapshotMap( Map.Document, bVisibleOnly ? &Map.Hidden : nullptr, bIncludeBrushSources,
-                                     bVisibleOnly ? &Map.HiddenPoints : nullptr );
-
-        if ( !Map.Annotations.bPathsVisible && Snapshot.RMF )
-            Snapshot.RMF->Paths.clear();
-
-        if ( Map.Annotations.bCordonEnabled && Map.Annotations.Cordon )
-            return CordonMap( std::move( Snapshot ), *Map.Annotations.Cordon, 16, Map.Annotations.strCordonMaterial.toStdString() );
-
-        return Snapshot;
     }
 
     void CMainWindow::ExportDxfFile( std::shared_ptr<OpenMap_t> pMap )

@@ -1,5 +1,6 @@
 #include "control_sizes.h"
 #include "main_window.h"
+#include "compile_staging.h"
 
 #include "core/entity_editing.h"
 #include "io/map_file.h"
@@ -57,17 +58,9 @@ namespace pble
                 continue;
 
             if ( !Bounds )
-            {
                 Bounds = Bounds_t{ *Point, *Point };
-            }
             else
-            {
-                for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-                {
-                    Bounds->vecMins.*pAxis = std::min( Bounds->vecMins.*pAxis, ( *Point ).*pAxis );
-                    Bounds->vecMaxs.*pAxis = std::max( Bounds->vecMaxs.*pAxis, ( *Point ).*pAxis );
-                }
-            }
+                Bounds->Include( *Point );
         }
 
         if ( Bounds )

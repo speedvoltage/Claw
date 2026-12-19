@@ -12,6 +12,58 @@
 
 namespace pble
 {
+    namespace
+    {
+        void IncludeBounds( std::optional<Bounds_t> &Bounds, const Bounds_t &Member )
+        {
+            if ( Bounds )
+                Bounds->Include( Member );
+            else
+                Bounds = Member;
+        }
+    }
+
+    std::optional<Bounds_t> TransformSelectionBounds( const OpenMap_t &Map )
+    {
+        std::optional<Bounds_t> Bounds;
+
+        for ( const auto ID : Map.Editing.GetSelection() )
+            if ( const auto *pBrush = Map.Document.FindBrush( ID ) )
+                IncludeBounds( Bounds, pBrush->Bounds() );
+
+        for ( const auto ID : Map.PointSelection )
+            if ( const auto *pEntity = Map.Document.FindEntity( ID ) )
+                IncludeBounds( Bounds, Map.PointEntityBounds( *pEntity ) );
+
+        return Bounds;
+    }
+
+    Bounds_t MapRenderBounds( const OpenMap_t &Map )
+    {
+        std::optional<Bounds_t> Bounds;
+
+        for ( const auto &[ID, Brush] : Map.Document.Brushes() )
+            IncludeBounds( Bounds, Brush.Bounds() );
+
+        for ( const auto &[ID, pEntity] : Map.Document.Entities() )
+        {
+            if ( pEntity->IsPoint() )
+                IncludeBounds( Bounds, Map.PointEntityBounds( *pEntity ) );
+        }
+
+        return Bounds.value_or( Bounds_t{} );
+    }
+
+    const DecalView_t *SelectedDecal( const OpenMap_t &Map )
+    {
+        if ( !Map.pPointDisplay || Map.PointSelection.size() != 1 || !Map.Editing.GetSelection().empty() )
+            return nullptr;
+
+        const auto Found = std::ranges::find( Map.pPointDisplay->Points, *Map.PointSelection.begin(), &PointEntityView_t::ID );
+
+        return Found == Map.pPointDisplay->Points.end() ? nullptr : Found->pDecal.get();
+    }
+
     CMapWindow::CMapWindow( CMainWindow &Editor, std::shared_ptr<OpenMap_t> pMap,
                             std::optional<Projection> Independent )
         : m_Editor( Editor ), m_pMap( std::move( pMap ) ),

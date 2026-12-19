@@ -194,16 +194,6 @@ namespace pble
         return Common.value_or( strCurrentTexture );
     }
 
-    const DecalView_t *CMainWindow::SelectedDecal( const OpenMap_t &Map ) const
-    {
-        if ( !Map.pPointDisplay || Map.PointSelection.size() != 1 || !Map.Editing.GetSelection().empty() )
-            return nullptr;
-
-        const auto Found = std::ranges::find( Map.pPointDisplay->Points, *Map.PointSelection.begin(), &PointEntityView_t::ID );
-
-        return Found == Map.pPointDisplay->Points.end() ? nullptr : Found->pDecal.get();
-    }
-
     void CMainWindow::FlipSelectedDecal( OpenMap_t &Map )
     {
         const auto *pDecal = SelectedDecal( Map );

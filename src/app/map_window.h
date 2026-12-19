@@ -216,6 +216,11 @@ namespace pble
         }
     };
 
+    std::optional<Bounds_t> TransformSelectionBounds( const OpenMap_t &Map );
+    Bounds_t MapRenderBounds( const OpenMap_t &Map );
+    Vec3 TransformSelectionPivot( const OpenMap_t &Map, Bounds_t Bounds );
+    const DecalView_t *SelectedDecal( const OpenMap_t &Map );
+
     class CMapWindow final : public QMdiSubWindow
     {
     public:

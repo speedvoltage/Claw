@@ -217,22 +217,6 @@ namespace pble
             return LocalPointBounds( pDefinition, ResolvePointEntityAsset( Entity, pDefinition ) );
         }
 
-        void IncludeBounds( std::optional<Bounds_t> &Bounds, const Bounds_t &Member )
-        {
-            if ( !Bounds )
-            {
-                Bounds = Member;
-
-                return;
-            }
-
-            for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-            {
-                Bounds->vecMins.*pAxis = std::min( Bounds->vecMins.*pAxis, Member.vecMins.*pAxis );
-                Bounds->vecMaxs.*pAxis = std::max( Bounds->vecMaxs.*pAxis, Member.vecMaxs.*pAxis );
-            }
-        }
-
         PointEntityView_t PointView( const MapEntity_t &Entity, const FGDClass_t *pDefinition, const PointEntityAsset_t &Asset,
                                      Vec3 vecOrigin, bool bSelected )
         {
@@ -694,38 +678,7 @@ namespace pble
                                                    } );
     }
 
-    std::optional<Bounds_t> CMainWindow::TransformSelectionBounds( const OpenMap_t &Map ) const
-    {
-        std::optional<Bounds_t> Bounds;
-
-        for ( const auto ID : Map.Editing.GetSelection() )
-            if ( const auto *pBrush = Map.Document.FindBrush( ID ) )
-                IncludeBounds( Bounds, pBrush->Bounds() );
-
-        for ( const auto ID : Map.PointSelection )
-            if ( const auto *pEntity = Map.Document.FindEntity( ID ) )
-                IncludeBounds( Bounds, Map.PointEntityBounds( *pEntity ) );
-
-        return Bounds;
-    }
-
-    Bounds_t CMainWindow::MapRenderBounds( const OpenMap_t &Map ) const
-    {
-        std::optional<Bounds_t> Bounds;
-
-        for ( const auto &[ID, Brush] : Map.Document.Brushes() )
-            IncludeBounds( Bounds, Brush.Bounds() );
-
-        for ( const auto &[ID, pEntity] : Map.Document.Entities() )
-        {
-            if ( pEntity->IsPoint() )
-                IncludeBounds( Bounds, Map.PointEntityBounds( *pEntity ) );
-        }
-
-        return Bounds.value_or( Bounds_t{} );
-    }
-
-    Vec3 CMainWindow::TransformSelectionPivot( const OpenMap_t &Map, Bounds_t Bounds ) const
+    Vec3 TransformSelectionPivot( const OpenMap_t &Map, Bounds_t Bounds )
     {
         if ( Map.Editing.GetSelection().empty() && Map.PointSelection.size() == 1 )
         {
