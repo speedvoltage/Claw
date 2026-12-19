@@ -107,6 +107,7 @@ add_library(pble-shell STATIC
     src/app/object_placement.cpp
     src/app/map_window.cpp
     src/app/map_views.cpp
+    src/app/object_chooser.cpp
     src/app/terrain_edit.cpp
     src/app/terrain_controls.cpp
     src/app/terrain_sewing.cpp

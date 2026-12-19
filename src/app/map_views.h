@@ -12,6 +12,7 @@
 #include <memory>
 
 class QLabel;
+class QMenu;
 class QScrollBar;
 class QSplitter;
 class QToolButton;
@@ -90,6 +91,7 @@ namespace pble
         QString CoordinateText() const;
         QString TerrainStatus() const;
         QString HitStatus() const;
+        void AddObjectsAction( QMenu &Menu );
 
         BuildAxis TerrainAxis() const
         {
@@ -270,6 +272,9 @@ namespace pble
         void StepHit( int iStep );
         void EndHitCycle( bool bConfirm );
         std::optional<HitCycle_t> m_HitCycle;
+        std::function<void()> m_fnChooseObjects;
+        void PrepareObjectsAction( int iPane, QPoint Position );
+        void ShowObjectChooser( int iPane, QPoint Position, std::vector<ObjectHit_t> Hits );
         QTimer m_HitTimer;
         int m_iGesturePane = -1;
         int m_iPaintPane = -1;

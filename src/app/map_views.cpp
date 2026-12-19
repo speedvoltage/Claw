@@ -3372,8 +3372,9 @@ namespace pble
                 {
                     ShowCreateContext( iIndex, Position );
                 }
-                else if ( m_Editing.HasObjectSelection() )
+                else if ( m_Editing.HasObjectSelection() || Pane.State.ProjectionValue == Projection::Camera )
                 {
+                    PrepareObjectsAction( iIndex, Position );
                     emit selectionContextRequested( Position );
                 }
             }
@@ -3761,13 +3762,23 @@ namespace pble
             {
                 const auto Size = Pane.pViewport->size();
 
+                PrepareObjectsAction( iIndex, pMouse->globalPosition().toPoint() );
+
+                if ( bCamera && GestureActive( "selection.chooser", pMouse->modifiers() ) )
+                {
+                    if ( m_fnChooseObjects )
+                        std::exchange( m_fnChooseObjects, {} )();
+
+                    return true;
+                }
+
                 if ( !m_Editing.HasObjectSelection() )
                 {
                     if ( const auto Point = Pane.State.PickPointEntity( m_Document, *Pane.Cursor, Size, Pane.pViewport->SpriteSeconds() ) )
                         emit pointEntityClicked( *Point, Qt::NoModifier );
                 }
 
-                if ( m_Editing.ContextPick( Pane.State, Size, *Pane.Cursor ) )
+                if ( m_Editing.ContextPick( Pane.State, Size, *Pane.Cursor ) || m_fnChooseObjects )
                     emit selectionContextRequested( pMouse->globalPosition().toPoint() );
             }
             else if ( ( m_Tool == ViewTool::Block || m_Tool == ViewTool::Entity ) && pMouse->button() == Qt::RightButton && Type == QEvent::MouseButtonPress )

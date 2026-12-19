@@ -111,6 +111,7 @@ namespace pble
             };
 
             fnGesture( "drag.snap", "Bypass snapping", "Geometry", Qt::AltModifier );
+            fnGesture( "selection.chooser", "Objects Under Cursor (right-click)", "Selection context menu", Qt::AltModifier );
             fnGesture( "drag.toggle", "Toggle selection or paint", "Selection / Vertex", Qt::ControlModifier );
             fnGesture( "drag.inside", "Require full enclosure", "Marquee", Qt::ShiftModifier );
             fnGesture( "drag.copy", "Duplicate while dragging", "Move", Qt::ShiftModifier );
@@ -254,6 +255,9 @@ namespace pble
 
             if ( A.bGesture )
             {
+                if ( A.strID == "selection.chooser" || B.strID == "selection.chooser" )
+                    return false;
+
                 if ( A.strContext == B.strContext )
                     return true;
 

@@ -1213,6 +1213,8 @@ namespace pble
             pAction->setEnabled( pCommand->isEnabled() );
         };
 
+        Window.Views()->AddObjectsAction( *pMenu );
+
         fnItem( tr( "Cut" ), m_pCut );
         fnItem( tr( "Copy" ), m_pCopy );
         fnItem( tr( "Delete" ), m_pRemove );
