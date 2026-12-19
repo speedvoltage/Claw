@@ -84,8 +84,15 @@ namespace pble
                 fnKey( "ortho.copy" + strDirection, "Duplicate and nudge " + strDirection.toLower(), "2D views", "Shift+" + strDirection );
             }
 
+            fnKey( "face.liftSelect", "Lift+Select", "Face", "Shift+F1" );
+            fnKey( "face.lift", "Lift Values", "Face", "Shift+F2" );
+            fnKey( "face.select", "Select", "Face", "Shift+F3" );
+            fnKey( "face.material", "Apply Texture", "Face", "Shift+F4" );
             fnKey( "face.values", "Apply (texture + values)", "Face", "Shift+F5" );
             fnKey( "face.axes", "Apply (texture + axes + values)", "Face", "Shift+F6" );
+            fnKey( "face.nullSelected", "NULL to Selected", "Face", "Shift+F7" );
+            fnKey( "face.nullUnselected", "NULL to Unselected", "Face", "Shift+F8" );
+            fnKey( "face.alignView", "Align to View", "Face", "Shift+F9" );
             fnKey( "dialog.entityHelp", "Entity definition help", "Object Properties", "F1" );
             fnKey( "dialog.class", "Accept entity class", "Class search", "Return; Enter" );
             fnKey( "dialog.choose", "Choose texture", "Textures", "Return; Enter" );

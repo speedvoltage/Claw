@@ -477,7 +477,10 @@ namespace pble
         const bool bRightClick = Button == Qt::RightButton;
         const bool bFromView = !bRightClick && Mode == FaceClickMode::ProjectFromView;
 
-        if ( bRightClick || bFromView || Mode == FaceClickMode::Material || PaintsFaceValues( Mode ) )
+        const bool bOtherFaces = !bRightClick && Mode == FaceClickMode::NullUnselected;
+        const bool bNull = bOtherFaces || ( !bRightClick && Mode == FaceClickMode::NullSelected );
+
+        if ( bRightClick || bFromView || bNull || Mode == FaceClickMode::Material || PaintsFaceValues( Mode ) )
         {
             const bool bApplyValues = bRightClick || PaintsFaceValues( Mode );
             const bool bCopyAxes = !bRightClick && Mode == FaceClickMode::MaterialAxesAndValues;
@@ -485,8 +488,14 @@ namespace pble
                                                      ( !bRightClick && ( GestureActive( "drag.whole", Modifiers ) || GestureActive( "drag.faceToggle", Modifiers ) ) ) );
             const auto Donor = bTransfer || bCopyAxes ? LatestSelectedFace( Map ) : std::nullopt;
             const auto Values = bApplyValues && !bTransfer ? m_pFaceInspector->Values() : FaceValues{};
-            const auto strMaterial = bFromView ? std::string{} : Map.FaceMaterial().toStdString();
-            const bool bWholeBrush = bRightClick && GestureActive( "drag.whole", Modifiers );
+            const bool bWholeBrush = bOtherFaces || ( bRightClick && GestureActive( "drag.whole", Modifiers ) );
+            std::string strMaterial;
+
+            if ( bNull )
+                strMaterial = "NULL";
+            else if ( !bFromView )
+                strMaterial = Map.FaceMaterial().toStdString();
+
             const std::size_t iBegin = bWholeBrush ? 0 : HitValue.ID.iFace;
             const std::size_t iEnd = bWholeBrush ? pBrush->Faces().size() : HitValue.ID.iFace + 1;
 
@@ -494,6 +503,11 @@ namespace pble
 
             for ( std::size_t iLoopIndex = iBegin; iLoopIndex < iEnd; ++iLoopIndex )
             {
+                // Peter: NULL to Unselected spares the clicked face and affects only its siblings on this brush.
+                // https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/496450/manuals/VDKManual.pdf#page=67
+                if ( bOtherFaces && iLoopIndex == HitValue.ID.iFace )
+                    continue;
+
                 const auto &Face = pBrush->Faces()[iLoopIndex];
                 std::optional<TextureProjection_t> ProjectionValue = Face.Texture;
 
@@ -531,10 +545,12 @@ namespace pble
                     }
                 }
 
-                Changes.emplace_back( FaceID_t{ HitValue.ID.Brush, iLoopIndex }, std::move( *ProjectionValue ) );
+                if ( *ProjectionValue != Face.Texture )
+                    Changes.emplace_back( FaceID_t{ HitValue.ID.Brush, iLoopIndex }, std::move( *ProjectionValue ) );
             }
 
-            CommitFaceTextures( Map, Changes );
+            if ( !Changes.empty() )
+                CommitFaceTextures( Map, Changes );
 
             return;
         }

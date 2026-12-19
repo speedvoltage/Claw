@@ -475,24 +475,29 @@ namespace pble
         auto pModes = new QMenu( m_pMode );
         m_pMode->setMenu( pModes );
 
-        for ( const QString &strName : { tr( "Select" ), tr( "Lift Values" ), tr( "Lift+Select" ), tr( "Apply Texture" ),
-                                         tr( "Apply (texture + values)" ), tr( "Apply (texture + axes + values)" ), tr( "Align to View" ) } )
+        const auto fnMode = [&]( const QString &strName, const QString &strShortcut )
         {
             auto pAction = pModes->addAction( strName );
             pAction->setCheckable( true );
+            BindShortcut( strShortcut, *pAction );
+            addAction( pAction );
             const auto Mode = static_cast<FaceClickMode>( pModes->actions().size() - 1 );
-
-            if ( PaintsFaceValues( Mode ) )
-            {
-                BindShortcut( Mode == FaceClickMode::MaterialAndValues ? "face.values" : "face.axes", *pAction );
-                addAction( pAction );
-            }
 
             connect( pAction, &QAction::triggered, this, [this, Mode]
                      {
                          emit clickModeChanged( Mode );
                      } );
-        }
+        };
+
+        fnMode( tr( "Lift+Select" ), "face.liftSelect" );
+        fnMode( tr( "Lift Values" ), "face.lift" );
+        fnMode( tr( "Select" ), "face.select" );
+        fnMode( tr( "Apply Texture" ), "face.material" );
+        fnMode( tr( "Apply (texture + values)" ), "face.values" );
+        fnMode( tr( "Apply (texture + axes + values)" ), "face.axes" );
+        fnMode( tr( "NULL to Selected" ), "face.nullSelected" );
+        fnMode( tr( "NULL to Unselected" ), "face.nullUnselected" );
+        fnMode( tr( "Align to View" ), "face.alignView" );
 
         m_pMode->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Fixed );
         pLayout->addWidget( m_pMode );

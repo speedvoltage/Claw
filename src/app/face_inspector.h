@@ -19,12 +19,14 @@ namespace pble
 
     enum class FaceClickMode
     {
-        Select,
-        Lift,
         LiftAndSelect,
+        Lift,
+        Select,
         Material,
         MaterialAndValues,
         MaterialAxesAndValues,
+        NullSelected,
+        NullUnselected,
         ProjectFromView
     };
 
