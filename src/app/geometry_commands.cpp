@@ -382,6 +382,12 @@ namespace pble
                                       Window.Map()->Editing.CycleGeometryMode();
                                   } );
 
+        m_pThreePointClip = MapAction( pGeometry, "Three-point clipping", {}, []( CMapWindow &Window )
+                                       {
+                                           Window.Map()->Editing.ToggleCameraClipPoints();
+                                       } );
+        m_pThreePointClip->setCheckable( true );
+
         m_pCycleVertex = MapAction( pGeometry, "Cycle Vertex Handles", {}, []( CMapWindow &Window )
                                     {
                                         Window.Map()->Editing.CycleGeometryMode();

@@ -1072,6 +1072,29 @@ namespace pble
             }
         }
 
+        void ClipNumber( Vec3 vecPoint, int nPoint, double dblScale, bool bYUp, std::vector<Vertex_t> &Handles )
+        {
+            const auto fnRect = [&]( int x, int y, int w, int h, Vec3 vecColor )
+            {
+                for ( auto Pixel : { QPoint( x, y ), QPoint( x + w, y ), QPoint( x + w, y + h ), QPoint( x, y ), QPoint( x + w, y + h ), QPoint( x, y + h ) } )
+                    Handles.push_back( Vertex( vecPoint, { Pixel.x() * dblScale, Pixel.y() * ( bYUp ? -dblScale : dblScale ) }, vecColor ) );
+            };
+
+            fnRect( 6, -12, 10, 14, { 0.06, 0.06, 0.06 } );
+            constexpr Vec3 WHITE{ 1, 1, 1 };
+
+            if ( nPoint == 1 )
+                fnRect( 10, -10, 2, 10, WHITE );
+            else
+            {
+                for ( int y : { -10, -6, -2 } )
+                    fnRect( 8, y, 6, 2, WHITE );
+
+                fnRect( 12, -8, 2, 2, WHITE );
+                fnRect( nPoint == 2 ? 8 : 12, -4, 2, 2, WHITE );
+            }
+        }
+
         void GeometryToolOverlay( const GeometryOverlay_t *pOverlay, bool bCamera, std::vector<Vertex_t> &Lines,
                                   std::vector<Vertex_t> &Handles, qreal dblVertexGripScale = 0 )
         {
@@ -3378,6 +3401,17 @@ namespace pble
 
             GeometryToolOverlay( m_State.pGeometryOverlay.get(), bCamera && m_State.Tool != ViewTool::Block && !bCameraClip, EditLines, HandleVertices,
                                  m_State.Tool == ViewTool::Vertex ? devicePixelRatioF() : 0 );
+
+            if ( bCameraClip )
+            {
+                int nPoint = 0;
+
+                for ( const auto &Handle : m_State.pGeometryOverlay->Handles )
+                    ClipNumber( Handle.vecPosition, ++nPoint, devicePixelRatioF(), Res.pDevice->isYUpInNDC(), HandleVertices );
+            }
+
+            if ( bCamera && m_State.Tool == ViewTool::Clip && Prefs.bWorldBuilding && m_State.ClipMarker )
+                OutlinedGrip( *m_State.ClipMarker, { 0, 1, 1 }, devicePixelRatioF(), HandleVertices, true );
 
             if ( Res.pTerrainGrid != m_State.pTerrainGrid )
             {

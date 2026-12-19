@@ -400,6 +400,7 @@ namespace pble
     {
         static constexpr int DEFAULT_GRID_SIZE = 64;
 
+        std::optional<Vec3> ClipMarker;
         std::vector<QLineF> CandidateOutline;
         void OutlineMembers( const CDocument &Document, const std::vector<MapMemberID> &Members, QSize Size );
 

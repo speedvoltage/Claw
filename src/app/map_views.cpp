@@ -812,6 +812,14 @@ namespace pble
         auto &Overlay = Pane.State.Overlay;
         const bool bCanHover = Pixel && InsideViewport( *Pixel, Pane.pViewport->size() ) && !m_Editing.PointerDown() && !m_bMouseLook && !m_bSpace && !m_bEntityPicking && m_iMovementPane != iIndex && m_iPaintPane < 0;
 
+        if ( m_Tool == ViewTool::Clip && Pane.State.ProjectionValue == Projection::Camera )
+        {
+            Pane.State.ClipMarker = bCanHover ? m_Editing.CameraClipMarker( Pane.State, Pane.pViewport->size(), *Pixel, m_CursorModifiers ) : std::nullopt;
+            Pane.pViewport->RequestFrame();
+
+            return;
+        }
+
         if ( m_Tool == ViewTool::Block && Pane.State.ProjectionValue == Projection::Camera )
         {
             m_Editing.HoverCameraBlock( Pane.State, Pane.pViewport->size(), bCanHover ? Pixel : std::nullopt, m_CursorModifiers );
@@ -1418,6 +1426,7 @@ namespace pble
         for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
         {
             auto &Pane = m_Panes[iLoopIndex];
+            Pane.State.ClipMarker.reset();
             auto Overlay = m_Editing.Overlay();
             Overlay.bCameraBlock = m_Editing.DrawingCameraBlock();
 
@@ -2514,7 +2523,18 @@ namespace pble
                                     !m_bEntityPicking && !m_Editing.PickingWorkplane() && !m_Editing.PointerDown() &&
                                     m_iMovementPane < 0 && m_iPaintPane < 0 && !QApplication::activeModalWidget() && !QApplication::activePopupWidget();
 
-        if ( bCameraToolKey && m_Tool == ViewTool::Clip && fnKey( "clip.points" ) )
+        if ( m_Tool == ViewTool::Clip && Camera.ProjectionValue == Projection::Camera && Camera.Preferences.bWorldBuilding &&
+             fnKey( "clip.remove" ) && !m_bMouseLook && !m_bSpace && !QApplication::activeModalWidget() && !QApplication::activePopupWidget() )
+        {
+            pEvent->accept();
+
+            if ( bCameraToolKey && Type == QEvent::KeyPress && !pEvent->isAutoRepeat() )
+                m_Editing.RemoveClipPoint();
+
+            return true;
+        }
+
+        if ( bCameraToolKey && m_Editing.CanToggleClipPoints() && fnKey( "clip.points" ) )
         {
             pEvent->accept();
 
@@ -2713,7 +2733,8 @@ namespace pble
                 }
                 else if ( bEscape )
                 {
-                    m_Editing.Cancel();
+                    if ( !m_Editing.CancelClipDrag() )
+                        m_Editing.Cancel();
                 }
                 else if ( bEnter )
                 {
@@ -3517,6 +3538,9 @@ namespace pble
                     return true;
                 }
             }
+
+            if ( bCamera && m_Tool == ViewTool::Clip && Type == QEvent::MouseButtonDblClick )
+                return true;
 
             if ( bCamera && m_Tool == ViewTool::Terrain && pMouse->button() == Qt::LeftButton )
             {

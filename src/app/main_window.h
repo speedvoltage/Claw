@@ -362,6 +362,7 @@ namespace pble
         QAction *m_pLoadLayout{};
         QAction *m_pStatusVisible{};
         QAction *m_pCycleClip{};
+        QAction *m_pThreePointClip{};
         QAction *m_pCycleVertex{};
         QAction *m_pSplitEdges{};
         QAction *m_pScaleVertices{};

@@ -1825,6 +1825,7 @@ namespace pble
 
         auto pMoreTools = new QMenu( tr( "More Tools" ), pToolsMenu );
         InitializeGeometryCommands( pToolsMenu, pMoreTools );
+        m_BuildingActions.append( m_pThreePointClip );
         pToolsMenu->addSeparator();
         pToolsMenu->addActions( { m_pGroupObjects, m_pUngroupObjects } );
         pToolsMenu->addSeparator();
@@ -2927,6 +2928,8 @@ namespace pble
         UpdateOrganizationActions( M );
         UpdateAnnotationActions( M );
         m_pCycleClip->setEnabled( M.Tool == ViewTool::Clip );
+        m_pThreePointClip->setEnabled( M.Editing.CanToggleClipPoints() );
+        m_pThreePointClip->setChecked( M.Editing.ThreePointClip() );
 
         const bool bVertexTool = M.Tool == ViewTool::Vertex;
         const bool bVertexCommands = bVertexTool && bSelected;
