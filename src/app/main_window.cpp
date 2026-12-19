@@ -1624,67 +1624,68 @@ namespace pble
         auto pViewOptions = new QMenu( tr( "More View Options" ), pView );
         m_pElements = pView->addMenu( "Screen Elements" );
         pView->addSeparator();
-        MapAction( pView, "2D X/Y", {}, []( CMapWindow &W )
+        auto pViewportMode = pView->addMenu( tr( "Viewport Mode" ) );
+        MapAction( pViewportMode, "2D X/Y", {}, []( CMapWindow &W )
                    {
                        W.Views()->SetProjection( Projection::Top );
                    } );
 
-        MapAction( pView, "2D Y/Z", {}, []( CMapWindow &W )
+        MapAction( pViewportMode, "2D Y/Z", {}, []( CMapWindow &W )
                    {
                        W.Views()->SetProjection( Projection::Front );
                    } );
 
-        MapAction( pView, "2D X/Z", {}, []( CMapWindow &W )
+        MapAction( pViewportMode, "2D X/Z", {}, []( CMapWindow &W )
                    {
                        W.Views()->SetProjection( Projection::Side );
                    } );
 
-        pView->addSeparator();
-        MapAction( pView, "3D Wireframe", {}, []( CMapWindow &W )
+        pViewportMode->addSeparator();
+        MapAction( pViewportMode, "3D Wireframe", {}, []( CMapWindow &W )
                    {
                        W.Views()->SetDisplayMode( DisplayMode::Wireframe );
                    } );
 
-        MapAction( pView, "3D Filled Polygons", {}, []( CMapWindow &W )
+        MapAction( pViewportMode, "3D Filled Polygons", {}, []( CMapWindow &W )
                    {
                        W.Views()->SetDisplayMode( DisplayMode::Flat );
                    } );
 
-        MapAction( pView, "3D Textured Polygons", {}, []( CMapWindow &W )
+        MapAction( pViewportMode, "3D Textured Polygons", {}, []( CMapWindow &W )
                    {
                        W.Views()->SetDisplayMode( DisplayMode::Textured );
                    } );
 
-        MapAction( pView, "3D Shaded Textured Polygons", {}, []( CMapWindow &W )
+        MapAction( pViewportMode, "3D Shaded Textured Polygons", {}, []( CMapWindow &W )
                    {
                        W.Views()->SetDisplayMode( DisplayMode::ShadedTextured );
                    } );
 
-        MapAction( pView, "3D Ortho Textured Shaded", {}, []( CMapWindow &W )
+        MapAction( pViewportMode, "3D Ortho Textured Shaded", {}, []( CMapWindow &W )
                    {
                        W.Views()->SetDisplayMode( DisplayMode::OrthoTexturedShaded );
                    } );
 
-        MapAction( pView, "3D Lighting Preview", {}, []( CMapWindow &W )
+        MapAction( pViewportMode, "3D Lighting Preview", {}, []( CMapWindow &W )
                    {
                        W.Views()->SetDisplayMode( DisplayMode::LightingPreview );
                    } );
 
-        pView->addSeparator();
-        auto pEntityPreview = fnViewToggle( pView, tr( "Entity Preview" ), "LiveEntityPreview", &ViewPreferences_t::bLiveEntityPreview );
+        auto pEntities = pView->addMenu( tr( "Entity Preview" ) );
+        auto pEntityPreview = fnViewToggle( pEntities, tr( "Entity Preview" ), "LiveEntityPreview", &ViewPreferences_t::bLiveEntityPreview );
         SetToolbarIcon( pEntityPreview, "entity-preview" );
         pEntityPreview->setToolTip( tr( "Entity Preview" ) );
-        fnViewToggle( pView, tr( "Animate Models" ), "AnimateModels", &ViewPreferences_t::bAnimateModels );
+        fnViewToggle( pEntities, tr( "Animate Models" ), "AnimateModels", &ViewPreferences_t::bAnimateModels );
 
-        auto pShowSprites = fnViewToggle( pView, tr( "Show Sprites" ), "ShowEntitySprites", &ViewPreferences_t::bShowEntitySprites );
+        auto pShowSprites = fnViewToggle( pEntities, tr( "Show Sprites" ), "ShowEntitySprites", &ViewPreferences_t::bShowEntitySprites );
         SetToolbarIcon( pShowSprites, "show-sprites" );
         pShowSprites->setToolTip( tr( "Render Sprites in 3D View." ) );
-        auto pShowBeams = fnViewToggle( pView, tr( "Show Beams and Lasers" ), "ShowBeams", &ViewPreferences_t::bShowBeams );
+        auto pShowBeams = fnViewToggle( pEntities, tr( "Show Beams and Lasers" ), "ShowBeams", &ViewPreferences_t::bShowBeams );
         SetToolbarIcon( pShowBeams, "show-beams" );
-        auto pModels2D = fnViewToggle( pView, tr( "2D Models" ), "ShowModels2D", &ViewPreferences_t::bShowModels2D );
+        auto pModels2D = fnViewToggle( pEntities, tr( "2D Models" ), "ShowModels2D", &ViewPreferences_t::bShowModels2D );
         SetToolbarIcon( pModels2D, "models-2d" );
         pModels2D->setToolTip( tr( "Display models in 2D views." ) );
-        m_pPreviewMotion = MapAction( pView, tr( "Preview Entity Motion" ), {}, [this]( CMapWindow &Window )
+        m_pPreviewMotion = MapAction( pEntities, tr( "Preview Entity Motion" ), {}, [this]( CMapWindow &Window )
                                       {
                                           auto &Map = *Window.Map();
                                           Map.Annotations.bPreviewMotion = !Map.Annotations.bPreviewMotion;
@@ -1697,7 +1698,7 @@ namespace pble
 
         m_pPreviewMotion->setCheckable( true );
         SetToolbarIcon( m_pPreviewMotion, "entity-motion" );
-        m_pPreviewScript = MapAction( pView, tr( "Preview Scripted Sentence..." ), {}, [this]( CMapWindow &Window )
+        m_pPreviewScript = MapAction( pEntities, tr( "Preview Scripted Sentence..." ), {}, [this]( CMapWindow &Window )
                                       {
                                           const auto pMap = Window.Map();
                                           const auto *pScript = pMap->SelectedEntity ? pMap->Document.FindEntity( *pMap->SelectedEntity ) : nullptr;
@@ -1714,31 +1715,34 @@ namespace pble
 
         m_pPreviewScript->setObjectName( "PreviewScriptedSentence" );
 
+        auto pBrushVisibility = pView->addMenu( tr( "Brush Visibility" ) );
+        auto pMaterials = pView->addMenu( tr( "Materials" ) );
         auto pMaterialBar = addToolBar( tr( "Camera Materials" ) );
         pMaterialBar->setObjectName( "Camera Materials" );
-        const auto fnCameraSwitch = [&]( const char *pszTitle, const char *pszName, const char *pszIcon, bool ViewPreferences_t::*pMember )
+        const auto fnCameraSwitch = [&]( QMenu *pMenu, const char *pszTitle, const char *pszName, const char *pszIcon, bool ViewPreferences_t::*pMember )
         {
-            auto pAction = fnViewToggle( pView, tr( pszTitle ), pszName, pMember );
+            auto pAction = fnViewToggle( pMenu, tr( pszTitle ), pszName, pMember );
             SetToolbarIcon( pAction, pszIcon );
             pMaterialBar->addAction( pAction );
 
             return pAction;
         };
 
-        fnCameraSwitch( "Transparent Tool Textures", "TransparentToolTextures", "transparent-tools", &ViewPreferences_t::bTransparentToolTextures );
-        fnCameraSwitch( "Brush Entity Opacity", "BrushEntityOpacity", "brush-entity-opacity", &ViewPreferences_t::bBrushEntityOpacity );
-        fnCameraSwitch( "Show HINT and SKIP Brushes", "ShowHintSkip", "hint-skip", &ViewPreferences_t::bShowHintSkip );
-        fnCameraSwitch( "Show Trigger Brushes", "ShowTriggers", "trigger-brushes", &ViewPreferences_t::bShowTriggers );
-        fnCameraSwitch( "Show Clip Brushes", "ShowClip", "clip-brushes", &ViewPreferences_t::bShowClip );
-        m_pNullFaces = fnCameraSwitch( "Show NULL Faces", "ShowNullFaces", "null-faces", &ViewPreferences_t::bShowNullFaces );
+        fnCameraSwitch( pBrushVisibility, "Transparent Tool Textures", "TransparentToolTextures", "transparent-tools", &ViewPreferences_t::bTransparentToolTextures );
+        fnCameraSwitch( pBrushVisibility, "Brush Entity Opacity", "BrushEntityOpacity", "brush-entity-opacity", &ViewPreferences_t::bBrushEntityOpacity );
+        fnCameraSwitch( pBrushVisibility, "Show HINT and SKIP Brushes", "ShowHintSkip", "hint-skip", &ViewPreferences_t::bShowHintSkip );
+        fnCameraSwitch( pBrushVisibility, "Show Trigger Brushes", "ShowTriggers", "trigger-brushes", &ViewPreferences_t::bShowTriggers );
+        fnCameraSwitch( pBrushVisibility, "Show Clip Brushes", "ShowClip", "clip-brushes", &ViewPreferences_t::bShowClip );
+        m_pNullFaces = fnCameraSwitch( pBrushVisibility, "Show NULL Faces", "ShowNullFaces", "null-faces", &ViewPreferences_t::bShowNullFaces );
 
-        auto pSkyPreview = fnCameraSwitch( "Sky Preview", "SkyPreview", "sky-preview", &ViewPreferences_t::bPreviewSky );
+        auto pSkyPreview = fnCameraSwitch( pMaterials, "Sky Preview", "SkyPreview", "sky-preview", &ViewPreferences_t::bPreviewSky );
         pSkyPreview->setToolTip( tr( "Render Skybox" ) );
-        fnCameraSwitch( "Animate Materials", "AnimateMaterials", "animate-textures", &ViewPreferences_t::bAnimateMaterials );
-        fnCameraSwitch( "Show Selection Outline Through Walls", "SelectionOutline", "selection-outline", &ViewPreferences_t::bSelectionOutline );
+        fnCameraSwitch( pMaterials, "Animate Materials", "AnimateMaterials", "animate-textures", &ViewPreferences_t::bAnimateMaterials );
+        fnCameraSwitch( pBrushVisibility, "Show Selection Outline Through Walls", "SelectionOutline", "selection-outline", &ViewPreferences_t::bSelectionOutline );
         m_pElements->addAction( pMaterialBar->toggleViewAction() );
 
-        auto pScaleLock = fnViewToggle( pView, tr( "Scaling Texture Lock" ), "ScaleTextureLock", &ViewPreferences_t::bScaleTextureLock );
+        pMaterials->addSeparator();
+        auto pScaleLock = fnViewToggle( pMaterials, tr( "Scaling Texture Lock" ), "ScaleTextureLock", &ViewPreferences_t::bScaleTextureLock );
         pScaleLock->setIconText( "<tl>" );
         pScaleLock->setToolTip( tr( "Scaling Texture Lock" ) );
         pView->addSeparator();
@@ -2025,7 +2029,7 @@ namespace pble
         m_pTextureLock->setIconText( tr( "tl" ) );
         m_pOperations->addAction( m_pTextureLock );
         m_pOperations->addAction( pScaleLock );
-        auto pUVLock = fnViewToggle( pView, tr( "Lock UV coordinates during vertex manipulation" ), "VertexUVLock", &ViewPreferences_t::bVertexUVLock );
+        auto pUVLock = fnViewToggle( pMaterials, tr( "Lock UV coordinates during vertex manipulation" ), "VertexUVLock", &ViewPreferences_t::bVertexUVLock );
         pUVLock->setShortcut( QKeySequence( "Ctrl+Alt+L" ) );
         fnAddIcon( m_pOperations, pUVLock, "uv-lock" );
         m_pOperations->addAction( pSnapToVertex );
