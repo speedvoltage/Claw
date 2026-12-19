@@ -130,6 +130,7 @@ add_library(pble-shell STATIC
     src/app/texture_catalog.cpp
     src/app/texture_commands.cpp
     src/app/texture_library.cpp
+    src/app/path_editing.cpp
     src/app/tracking_commands.cpp
     src/app/view_state.cpp
     src/app/visgroup_dialog.cpp
