@@ -2060,6 +2060,9 @@ namespace pble
 
         UpdateCameraHover( iIndex, m_Tool == ViewTool::Extrude && iIndex == m_iHovered ? Pane.Cursor : std::nullopt );
 
+        if ( m_iGesturePane == iIndex && Pane.Cursor && m_Editing.ActiveGizmo() != GizmoHandle::None )
+            m_Editing.ReanchorGizmo( Pane.State, Pane.pViewport->size(), *Pane.Cursor );
+
         emit cameraViewChanged( Pane.State.GetCameraView() );
         m_Editing.InvalidateHitCycle( Pane.State );
 
@@ -2318,7 +2321,7 @@ namespace pble
 
         if ( pTarget->m_iGesturePane == iIndex && pTarget->m_Editing.DrawingCameraBlock() )
             pTarget->m_Editing.PauseCameraDraft();
-        else
+        else if ( pTarget->m_Editing.ActiveGizmo() == GizmoHandle::None )
             pTarget->CancelCameraGesture();
 
         if ( pTarget->m_iMovementPane == iIndex )

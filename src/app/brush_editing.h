@@ -296,6 +296,7 @@ namespace pble
         bool SelectionHasPriorityAt( const ViewState_t &View, QSize Size, QPointF Pixel ) const;
         void Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         void Release( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
+        void ReanchorGizmo( const ViewState_t &View, QSize Size, QPointF Pixel );
         void ReanchorVertexDrag( const ViewState_t &View, QSize Size, QPointF Pixel );
         bool AcceptDraft( const ViewState_t &View, bool bContained );
         bool CycleHit( const ViewState_t &View, int iStep );
@@ -512,7 +513,7 @@ namespace pble
 
         void UpdateExtrusion( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         void FinishExtrusion( const ViewState_t &View, QSize Size, QPointF Pixel );
-        void UpdateRingRotation( Vec3 vecRadius, bool bSnap );
+        void UpdateRingRotation( const ViewState_t &View, QSize Size, QPointF Pixel, Vec3 vecHit, bool bSnap );
         void PreviewRotation( bool bSnap );
         void PreviewGizmoTransform( const BrushTransform_t &Transform, bool bScaling, std::optional<HandleMode> PointHandle );
         void UpdateGizmoScale( const ViewState_t &View, QPointF Pixel, Vec3 vecHit, Qt::KeyboardModifiers Modifiers );
@@ -545,6 +546,8 @@ namespace pble
             double dblEffectiveAngle{};
             double dblReferenceSpan{};
             std::optional<CBrushEdit> PendingEdit;
+            Vec3 vecGizmoMotion;
+            bool bReanchorGizmo{};
             bool bGizmoSampleValid = true;
             double dblShearOffset{};
             Vec3 vecAllowed;

@@ -2429,6 +2429,30 @@ namespace pble
         return true;
     }
 
+    void BrushEditing::ReanchorGizmo( const ViewState_t &View, QSize Size, QPointF Pixel )
+    {
+        if ( ActiveGizmo() == GizmoHandle::None || m_Gesture->pView != &View || m_Gesture->Gizmo == GizmoHandle::Uniform || !m_Gesture->RotationPerPixel.isNull() )
+            return;
+
+        auto &Gesture = *m_Gesture;
+        const auto Hit = InsideViewport( Pixel, Size ) ? View.GizmoHit( Pixel, Size, Gesture.DragPlane ) : std::nullopt;
+        Gesture.bReanchorGizmo = !Hit;
+
+        if ( !Hit )
+            return;
+
+        // Peter: Camera travel changes the ray at a stationary cursor. Keep the unsnapped drag distance or turn.
+        if ( Gesture.ActionValue == Action::Rotate )
+        {
+            Gesture.PreviousRadius.reset();
+            UpdateRingRotation( View, Size, Pixel, *Hit, false );
+        }
+        else
+        {
+            Gesture.vecPressWorld = *Hit - Gesture.vecGizmoMotion;
+        }
+    }
+
     void BrushEditing::UpdateGizmoScale( const ViewState_t &View, QPointF Pixel, Vec3 vecHit, Qt::KeyboardModifiers Modifiers )
     {
         auto &Gesture = *m_Gesture;
@@ -2507,9 +2531,22 @@ namespace pble
         emit changed();
     }
 
-    void BrushEditing::UpdateRingRotation( Vec3 vecRadius, bool bSnap )
+    void BrushEditing::UpdateRingRotation( const ViewState_t &View, QSize Size, QPointF Pixel, Vec3 vecHit, bool bSnap )
     {
         auto &Gesture = *m_Gesture;
+        const auto vecNormal = Gesture.DragPlane.vecNormal;
+        const auto vecPivot = Gesture.vecDragPivot + vecNormal * ( Gesture.DragPlane.dblDistance - Dot( Gesture.vecDragPivot, vecNormal ) );
+        const auto Center = View.HandleScreenPosition( vecPivot, Size );
+
+        // Peter: Crossing the centre has no well-defined direction. Resume from the next usable radius.
+        if ( !Center || QLineF( *Center, Pixel ).length() < 8 )
+        {
+            Gesture.PreviousRadius.reset();
+
+            return;
+        }
+
+        const auto vecRadius = vecHit - vecPivot;
 
         if ( !Gesture.PreviousRadius )
         {
@@ -2520,8 +2557,7 @@ namespace pble
 
         // Peter: The signed angle between samples unwraps the turn without rotating a previously transformed solid.
         const auto vecPrevious = *Gesture.PreviousRadius;
-        const auto vecAxis = Gesture.DragPlane.vecNormal;
-        const double dblSine = Dot( vecAxis, Cross( vecPrevious, vecRadius ) );
+        const double dblSine = Dot( vecNormal, Cross( vecPrevious, vecRadius ) );
         const double dblCosine = Dot( vecPrevious, vecRadius );
         Gesture.PreviousRadius = vecRadius;
         Gesture.dblTotalAngle += std::atan2( dblSine, dblCosine ) * 180.0 / std::numbers::pi;
@@ -2913,42 +2949,49 @@ namespace pble
             return;
         }
 
-        if ( bCamera && Gesture.Gizmo == GizmoHandle::None && !InsideViewport( Pixel, Size ) )
+        if ( bCamera && !InsideViewport( Pixel, Size ) )
+        {
+            if ( Gesture.ActionValue == Action::Rotate )
+                Gesture.bReanchorGizmo = true;
+
             return;
+        }
 
         std::optional<Vec3> GizmoHit;
 
         if ( Gesture.Gizmo != GizmoHandle::None )
         {
-            // Peter: A missing sample pauses the drag. Only a usable preview can be committed on release.
-            const bool bResumeRotation = Gesture.ActionValue == Action::Rotate && !Gesture.bGizmoSampleValid;
-            Gesture.bGizmoSampleValid = false;
+            // Peter: Don't infer an angular change across a gap in the cursor samples.
+            if ( Gesture.bReanchorGizmo )
+            {
+                if ( Gesture.RotationPerPixel.isNull() )
+                    ReanchorGizmo( View, Size, Pixel );
+                else
+                {
+                    Gesture.PressPixel = Pixel;
+                    Gesture.bReanchorGizmo = false;
+                }
 
-            if ( !InsideViewport( Pixel, Size ) )
                 return;
+            }
 
             if ( Gesture.RotationPerPixel.isNull() && Gesture.Gizmo != GizmoHandle::Uniform )
             {
                 GizmoHit = View.GizmoHit( Pixel, Size, Gesture.DragPlane );
 
                 if ( !GizmoHit )
-                    return;
-            }
-
-            Gesture.bGizmoSampleValid = true;
-
-            // Peter: The angle travelled while the cursor was unavailable is unknown. Keep the accumulated turn.
-            if ( bResumeRotation )
-            {
-                Gesture.PreviousRadius.reset();
-
-                if ( !Gesture.RotationPerPixel.isNull() )
                 {
-                    Gesture.PressPixel = Pixel;
+                    if ( Gesture.ActionValue == Action::Rotate )
+                        Gesture.bReanchorGizmo = true;
 
                     return;
                 }
             }
+
+            if ( GizmoHit )
+                Gesture.vecGizmoMotion = *GizmoHit - Gesture.vecPressWorld;
+
+            Gesture.bGizmoSampleValid = true;
         }
 
         if ( !Gesture.bMoved && ( Pixel - Gesture.PressPixel ).manhattanLength() < 3 )
@@ -3016,22 +3059,7 @@ namespace pble
 
                 if ( Gesture.ActionValue == Action::Rotate )
                 {
-                    const auto vecNormal = Gesture.DragPlane.vecNormal;
-                    const auto vecPivot = Gesture.vecDragPivot + vecNormal * ( Gesture.DragPlane.dblDistance - Dot( Gesture.vecDragPivot, vecNormal ) );
-                    const auto Center = View.HandleScreenPosition( vecPivot, Size );
-
-                    if ( !Center )
-                    {
-                        Gesture.bGizmoSampleValid = false;
-
-                        return;
-                    }
-
-                    // Peter: Crossing the centre has no well-defined direction. Resume from the next usable radius.
-                    if ( QLineF( *Center, Pixel ).length() < 8 )
-                        Gesture.PreviousRadius.reset();
-                    else
-                        UpdateRingRotation( *GizmoHit - vecPivot, View.Preferences.bSnapRotation != GestureActive( "drag.rotate", Modifiers ) );
+                    UpdateRingRotation( View, Size, Pixel, *GizmoHit, View.Preferences.bSnapRotation != GestureActive( "drag.rotate", Modifiers ) );
 
                     return;
                 }
