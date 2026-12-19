@@ -299,6 +299,10 @@ namespace pble
                                   {
                                       EditPathCorner( Window );
                                   } );
+        MapAction( pPaths, "Draw Curve...", {}, [this]( CMapWindow &Window )
+                   {
+                       EditPathCorner( Window, true );
+                   } );
         MapAction( pPaths, "Train Playback...", {}, [this]( CMapWindow &Window )
                    {
                        PreviewTrain( Window );

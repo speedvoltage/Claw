@@ -293,6 +293,146 @@ namespace pble
         return Draft;
     }
 
+    namespace
+    {
+        double ChordDistance( Vec3 P, Vec3 A, Vec3 B )
+        {
+            const auto Axis = B - A;
+            const double dblSquared = Dot( Axis, Axis );
+            const double t = dblSquared > 0 ? std::clamp( Dot( P - A, Axis ) / dblSquared, 0.0, 1.0 ) : 0;
+
+            return Length( P - ( A + Axis * t ) );
+        }
+
+        struct Cubic_t
+        {
+            Vec3 A, B, C, D;
+
+            void Split( double t, Cubic_t &Left, Cubic_t &Right ) const
+            {
+                const auto fnMix = [t]( Vec3 P, Vec3 Q )
+                {
+                    return P + ( Q - P ) * t;
+                };
+                const auto AB = fnMix( A, B );
+                const auto BC = fnMix( B, C );
+                const auto CD = fnMix( C, D );
+                const auto ABC = fnMix( AB, BC );
+                const auto BCD = fnMix( BC, CD );
+                const auto Point = fnMix( ABC, BCD );
+                Left = { A, AB, ABC, Point };
+                Right = { Point, BCD, CD, D };
+            }
+
+            bool Append( PathDraft_t &Draft, double dblTolerance, int nDepth = 0 ) const
+            {
+                if ( Draft.Nodes.size() >= MAX_PATH_MAP_ENTITIES || nDepth > 18 )
+                    return false;
+
+                double dblError = 0;
+
+                // Peter: The whole span is in the convex hull of these controls. A midpoint test misses inflections.
+                for ( auto P : { A, B, C, D } )
+                {
+                    dblError = std::max( dblError, ChordDistance( P, A, D ) );
+                    dblError = std::max( dblError, ChordDistance( P, StoredOrigin( A ), StoredOrigin( D ) ) );
+                }
+
+                if ( dblTolerance > 0 && dblError > dblTolerance )
+                {
+                    Cubic_t Left;
+                    Cubic_t Right;
+                    Split( 0.5, Left, Right );
+
+                    return Left.Append( Draft, dblTolerance, nDepth + 1 ) && Right.Append( Draft, dblTolerance, nDepth + 1 );
+                }
+
+                if ( !IsFinite( D ) || Length( StoredOrigin( D ) - StoredOrigin( A ) ) < 1e-5 )
+                    return false;
+
+                Draft.dblDeviation = std::max( Draft.dblDeviation, dblError );
+                Draft.Nodes.push_back( D );
+
+                return true;
+            }
+        };
+    }
+
+    PathDraft_t DrawPathCurve( const std::vector<Vec3> &Points, int nSegments, double dblTolerance )
+    {
+        PathDraft_t Draft;
+        Draft.strIssue = "Click to place two controls. Shift-click to extend. Drag a control to adjust it.";
+
+        if ( Points.size() < 2 )
+            return Draft;
+
+        Draft.strIssue = "Subdivision exceeds the node or precision limit. Reduce segments or increase deviation.";
+
+        if ( Points.size() >= MAX_PATH_MAP_ENTITIES || !std::isfinite( dblTolerance ) || dblTolerance < 0 ||
+             nSegments < 1 || nSegments > 128 || ( !dblTolerance && nSegments * ( Points.size() - 1 ) >= MAX_PATH_MAP_ENTITIES ) )
+            return Draft;
+
+        for ( std::size_t i = 0; i < Points.size(); ++i )
+        {
+            if ( !IsFinite( Points[i] ) || ( i && Length( StoredOrigin( Points[i] ) - StoredOrigin( Points[i - 1] ) ) < 1e-5 ) )
+            {
+                Draft.strIssue = "Separate coincident control points.";
+                return Draft;
+            }
+        }
+
+        Draft.Nodes.push_back( Points.front() );
+        Draft.Guide.push_back( Points.front() );
+
+        for ( std::size_t i = 1; i < Points.size(); ++i )
+        {
+            const auto B = Points[i - 1];
+            const auto C = Points[i];
+            const auto A = i >= 2 ? Points[i - 2] : B * 2 - C;
+            const auto D = i + 1 < Points.size() ? Points[i + 1] : C * 2 - B;
+            const double h0 = std::sqrt( Length( B - A ) );
+            const double h1 = std::sqrt( Length( C - B ) );
+            const double h2 = std::sqrt( Length( D - C ) );
+            const auto Slope = ( C - B ) * ( 1 / h1 );
+            const auto In = ( B - A ) * ( 1 / h0 ) + Slope - ( C - A ) * ( 1 / ( h0 + h1 ) );
+            const auto Out = Slope + ( D - C ) * ( 1 / h2 ) - ( D - B ) * ( 1 / ( h1 + h2 ) );
+            Cubic_t Span{ B, B + In * ( h1 / 3 ), C - Out * ( h1 / 3 ), C };
+
+            for ( int j = 1; j < 32; ++j )
+            {
+                Cubic_t Left;
+                Cubic_t Right;
+                Span.Split( j / 32.0, Left, Right );
+                Draft.Guide.push_back( Left.D );
+            }
+
+            Draft.Guide.push_back( C );
+
+            if ( !dblTolerance )
+            {
+                for ( int n = nSegments; n > 1; --n )
+                {
+                    Cubic_t Left;
+                    Cubic_t Right;
+                    Span.Split( 1.0 / n, Left, Right );
+
+                    if ( !Left.Append( Draft, 0 ) )
+                        return Draft;
+
+                    Span = Right;
+                }
+            }
+
+            if ( !Span.Append( Draft, dblTolerance ) )
+                return Draft;
+        }
+
+        Draft.nSegments = int( Draft.Nodes.size() ) - 1;
+        Draft.strIssue.clear();
+
+        return Draft;
+    }
+
     QString ValidatePath( OpenMap_t &Map, const PathDraft_t &Draft, int nExisting, int nExtent )
     {
         if ( !Draft.strIssue.isEmpty() )

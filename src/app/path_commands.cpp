@@ -53,7 +53,8 @@ namespace pble
                   m_Views( *Window.Views() ), m_Version( m_Map.Document.Version() ), m_Corner( std::move( Corner ) )
             {
                 setObjectName( "PathDraft" );
-                setWindowTitle( tr( "Bevel Path Corner" ) );
+                m_bCurve = !m_Corner.Middle.nNumber;
+                setWindowTitle( m_bCurve ? tr( "Draw Curve" ) : tr( "Bevel Path Corner" ) );
                 setAttribute( Qt::WA_DeleteOnClose );
                 ApplyDialogStyle( *this );
                 auto pForm = new QFormLayout( this );
@@ -64,7 +65,7 @@ namespace pble
                 m_pRadius->setValue( 128 );
                 m_pSegments = new QSpinBox( this );
                 m_pSegments->setObjectName( "PathSegments" );
-                m_pSegments->setRange( 2, 128 );
+                m_pSegments->setRange( m_bCurve ? 1 : 2, 128 );
                 m_pSegments->setValue( 3 );
                 m_pAdaptive = new QCheckBox( tr( "Adaptive spacing" ), this );
                 m_pTolerance = new QDoubleSpinBox( this );
@@ -79,8 +80,34 @@ namespace pble
                 auto pButtons = new QDialogButtonBox( QDialogButtonBox::Apply | QDialogButtonBox::Cancel, this );
                 m_pApply = pButtons->button( QDialogButtonBox::Apply );
                 m_pApply->setDefault( true );
-                pForm->addRow( tr( "Radius" ), m_pRadius );
-                pForm->addRow( tr( "Arc segments" ), m_pSegments );
+                if ( m_bCurve )
+                {
+                    m_pRadius->hide();
+                    auto pClass = new QComboBox( this );
+                    pClass->addItems( { "path_track", "path_corner" } );
+                    auto pName = new QLineEdit( "path00", this );
+                    pName->setMaxLength( 254 );
+                    m_Corner.strClass = "path_track";
+                    m_Corner.strBase = "path00";
+                    pForm->addRow( tr( "Class" ), pClass );
+                    pForm->addRow( tr( "Base targetname" ), pName );
+                    pForm->addRow( tr( "Segments per span" ), m_pSegments );
+                    connect( pClass, &QComboBox::currentTextChanged, this, [this]( const QString &Name )
+                             {
+                                 m_Corner.strClass = Name.toStdString();
+                                 UpdateDraft();
+                             } );
+                    connect( pName, &QLineEdit::textChanged, this, [this]( const QString &Name )
+                             {
+                                 m_Corner.strBase = Name.trimmed().toStdString();
+                                 UpdateDraft();
+                             } );
+                }
+                else
+                {
+                    pForm->addRow( tr( "Radius" ), m_pRadius );
+                    pForm->addRow( tr( "Arc segments" ), m_pSegments );
+                }
 
                 pForm->addRow( m_pAdaptive );
                 pForm->addRow( tr( "Maximum deviation" ), m_pTolerance );
@@ -93,7 +120,7 @@ namespace pble
                              if ( m_Version != m_Map.Document.Version() )
                                  return;
 
-                             auto Nodes = PathEntities( m_Map, m_Draft, &m_Corner, m_Corner.strClass, m_Corner.strBase );
+                             auto Nodes = PathEntities( m_Map, m_Draft, m_bCurve ? nullptr : &m_Corner, m_Corner.strClass, m_Corner.strBase );
 
                              if ( Nodes.empty() )
                                  m_pSummary->setText( tr( "Cannot generate path names. Try a shorter base targetname." ) );
@@ -109,8 +136,8 @@ namespace pble
                 connect( m_pAdaptive, &QCheckBox::toggled, this, &CPathDialog::UpdateDraft );
                 connect( &m_Map.Editing, &BrushEditing::changed, this, [this]
                          {
-                             if ( isVisible() && ( m_Map.Document.Version() != m_Version || m_Map.PointSelection != std::set<EntityId>{ m_Corner.Middle } ||
-                                                                                                             !m_Map.Editing.GetSelection().empty() ) )
+                             if ( isVisible() && ( m_Map.Document.Version() != m_Version || ( !m_bCurve && ( m_Map.PointSelection != std::set<EntityId>{ m_Corner.Middle } ||
+                                                                                                             !m_Map.Editing.GetSelection().empty() ) ) ) )
                                  reject();
                          } );
 
@@ -134,8 +161,11 @@ namespace pble
                 m_pSegments->setEnabled( !bAdaptive );
                 m_pTolerance->setEnabled( bAdaptive );
                 const double dblTolerance = bAdaptive ? m_pTolerance->value() : 0;
-                m_Draft = BevelPath( m_Corner.Controls, m_pRadius->value(), m_pSegments->value(), dblTolerance );
-                auto strIssue = ValidatePath( m_Map, m_Draft, 3, m_Views.ActiveState().Preferences.nGridExtent );
+                if ( m_bCurve )
+                    m_Draft = DrawPathCurve( m_Corner.Controls, m_pSegments->value(), dblTolerance );
+                else
+                    m_Draft = BevelPath( m_Corner.Controls, m_pRadius->value(), m_pSegments->value(), dblTolerance );
+                auto strIssue = ValidatePath( m_Map, m_Draft, m_bCurve ? 0 : 3, m_Views.ActiveState().Preferences.nGridExtent );
 
                 if ( !IsLiteralEntityName( m_Corner.strBase ) )
                     strIssue = tr( "Enter a literal base targetname." );
@@ -146,16 +176,21 @@ namespace pble
                 m_pApply->setEnabled( strIssue.isEmpty() );
                 m_pPlayback->setEnabled( strIssue.isEmpty() );
                 const auto nCount = int( m_Draft.Nodes.size() );
-                const auto strSummary = tr( "Effective radius %1   |   %2 segments\n%3 nodes (+%4)   |   Deviation %5" )
-                                            .arg( m_Draft.dblRadius )
-                                            .arg( m_Draft.nSegments )
-                                            .arg( nCount )
-                                            .arg( nCount - 3 )
-                                            .arg( m_Draft.dblDeviation );
+                const auto strSummary = m_bCurve ? tr( "%1 nodes   |   Deviation bound %2\n%3-click to extend. %4 removes the last point." )
+                                                       .arg( nCount )
+                                                       .arg( m_Draft.dblDeviation )
+                                                       .arg( ShortcutLabel( "curve.extend" ), ShortcutLabel( "curve.remove" ) )
+                                                 : tr( "Effective radius %1   |   %2 segments\n%3 nodes (+%4)   |   Deviation %5" )
+                                                       .arg( m_Draft.dblRadius )
+                                                       .arg( m_Draft.nSegments )
+                                                       .arg( nCount )
+                                                       .arg( nCount - 3 )
+                                                       .arg( m_Draft.dblDeviation );
                 m_pSummary->setText( strIssue.isEmpty() ? strSummary : strIssue );
 
                 auto pOverlay = std::make_shared<GeometryOverlay_t>();
-                DrawLinks( *pOverlay, m_Corner.Controls, { 0.6, 0.6, 0.6 }, false );
+                if ( !m_bCurve )
+                    DrawLinks( *pOverlay, m_Corner.Controls, { 0.6, 0.6, 0.6 }, false );
 
                 if ( !strIssue.isEmpty() )
                     m_Draft.Nodes.clear();
@@ -169,7 +204,7 @@ namespace pble
                 for ( auto P : m_Corner.Controls )
                     pOverlay->Handles.push_back( { P, { 0.25, 0.8, 1 } } );
 
-                if ( !m_Draft.Nodes.empty() )
+                if ( !m_bCurve && !m_Draft.Nodes.empty() )
                     pOverlay->Handles.push_back( { m_Draft.vecHandle, { 1, 0.8, 0 }, true } );
 
                 m_Views.SetPathPreview( pOverlay );
@@ -178,9 +213,9 @@ namespace pble
             void Apply()
             {
                 PathCorner_t Current;
-                auto strIssue = ResolvePathCorner( m_Map, Current );
+                auto strIssue = m_bCurve ? QString{} : ResolvePathCorner( m_Map, Current );
 
-                if ( m_Version != m_Map.Document.Version() || ( Current != m_Corner ) || !strIssue.isEmpty() )
+                if ( m_Version != m_Map.Document.Version() || ( !m_bCurve && Current != m_Corner ) || !strIssue.isEmpty() )
                 {
                     m_pSummary->setText( strIssue.isEmpty() ? tr( "Path changed. Reopen the preview." ) : strIssue );
                     return;
@@ -191,7 +226,7 @@ namespace pble
                 if ( !m_pApply->isEnabled() )
                     return;
 
-                const auto pCorner = &m_Corner;
+                const auto pCorner = m_bCurve ? nullptr : &m_Corner;
                 auto Nodes = PathEntities( m_Map, m_Draft, pCorner, m_Corner.strClass, m_Corner.strBase );
                 const auto Result = CommitPath( m_Map.Document, pCorner, std::move( Nodes ) );
 
@@ -203,7 +238,10 @@ namespace pble
 
                 accept();
                 m_Editor.RefreshDocument( m_Map.Document, *Result );
-                m_Map.Editing.SetSelection( {}, false, std::set<EntityId>{ m_Corner.Middle } );
+                if ( m_bCurve )
+                    m_Map.Editing.SetSelection( {}, false, std::set<EntityId>( Result->AddedEntities.begin(), Result->AddedEntities.end() ) );
+                else
+                    m_Map.Editing.SetSelection( {}, false, std::set<EntityId>{ m_Corner.Middle } );
             }
 
             bool event( QEvent *pEvent ) override
@@ -268,7 +306,9 @@ namespace pble
                     const auto &Key = *static_cast<QKeyEvent *>( pEvent );
                     const bool bExit = ShortcutMatches( "viewport.cancel", Key );
 
-                    if ( !bExit && !ShortcutMatches( "viewport.confirm", Key ) )
+                    const bool bRemove = m_bCurve && ShortcutMatches( "curve.remove", Key );
+
+                    if ( !bExit && !bRemove && !ShortcutMatches( "viewport.confirm", Key ) )
                         return false;
 
                     pEvent->accept();
@@ -277,6 +317,14 @@ namespace pble
                     {
                         if ( bExit )
                             reject();
+                        else if ( bRemove )
+                        {
+                            if ( !m_Corner.Controls.empty() && m_iDragPane < 0 )
+                            {
+                                m_Corner.Controls.pop_back();
+                                UpdateDraft();
+                            }
+                        }
                         else
                             Apply();
                     }
@@ -305,6 +353,13 @@ namespace pble
 
                 const auto Size = m_Views.Viewport( iPane )->size();
                 const auto Pixel = Mouse.position();
+
+                if ( m_bCurve )
+                {
+                    EditControls( iPane, View, Size, Mouse );
+
+                    return true;
+                }
 
                 if ( Type == QEvent::MouseButtonPress )
                 {
@@ -356,8 +411,82 @@ namespace pble
                 return true;
             }
 
+            void EditControls( int iPane, const ViewState_t &View, QSize Size, const QMouseEvent &Mouse )
+            {
+                auto &Points = m_Corner.Controls;
+                const auto Pixel = Mouse.position();
+                const auto Modifiers = Mouse.modifiers();
+
+                if ( Mouse.type() == QEvent::MouseButtonPress )
+                {
+                    m_Frame.reset();
+                    double dblBest = 9;
+                    m_iControl = Points.size();
+
+                    for ( std::size_t i = 0; i < Points.size(); ++i )
+                    {
+                        const auto At = View.HandleScreenPosition( Points[i], Size );
+
+                        if ( At && QLineF( Pixel, *At ).length() < dblBest )
+                        {
+                            dblBest = QLineF( Pixel, *At ).length();
+                            m_iControl = i;
+                        }
+                    }
+
+                    if ( m_iControl < Points.size() )
+                    {
+                        m_iDragPane = iPane;
+                        m_Press = Pixel;
+                        m_vecAnchor = Points[m_iControl];
+                        m_Map.Editing.PathControlPoint( View, Size, Pixel, Modifiers, m_vecAnchor, m_Frame, true );
+                        return;
+                    }
+
+                    if ( Points.size() >= 2 && !GestureActive( "curve.extend", Modifiers ) )
+                        return;
+
+                    const auto vecAnchor = Points.empty() ? m_Map.Editing.Pivot().value_or( View.GridPosition( {} ) ) : Points.back();
+                    const auto Point = m_Map.Editing.PathControlPoint( View, Size, Pixel, Modifiers, vecAnchor, m_Frame, false );
+
+                    if ( Point && ( Points.empty() || *Point != Points.back() ) && Points.size() < 1024 )
+                    {
+                        Points.push_back( *Point );
+                        UpdateDraft();
+                    }
+                }
+                else if ( iPane == m_iDragPane )
+                {
+                    if ( Mouse.type() == QEvent::MouseButtonRelease )
+                        m_iDragPane = -1;
+
+                    if ( QLineF( Pixel, m_Press ).length() < 3 )
+                    {
+                        if ( Points[m_iControl] != m_vecAnchor )
+                        {
+                            Points[m_iControl] = m_vecAnchor;
+                            UpdateDraft();
+                        }
+
+                        return;
+                    }
+
+                    const auto Point = m_Map.Editing.PathControlPoint( View, Size, Pixel, Modifiers, m_vecAnchor, m_Frame, true );
+
+                    if ( Point )
+                    {
+                        Points[m_iControl] = *Point;
+                        UpdateDraft();
+                    }
+                }
+            }
+
             double m_dblRadiusPerUnit{};
+            bool m_bCurve{};
+            std::size_t m_iControl{};
             QPointF m_Press;
+            Vec3 m_vecAnchor;
+            std::optional<BrushTransform_t> m_Frame;
             CMainWindow &m_Editor;
             CMapWindow &m_Window;
             OpenMap_t &m_Map;
@@ -391,7 +520,7 @@ namespace pble
         pDialog->show();
     }
 
-    void CMainWindow::EditPathCorner( CMapWindow &Window )
+    void CMainWindow::EditPathCorner( CMapWindow &Window, bool bCurve )
     {
         if ( auto pPlayback = Window.findChild<QDialog *>( "TrainPlayback" ) )
         {
@@ -407,7 +536,7 @@ namespace pble
         }
 
         PathCorner_t Corner;
-        const auto strIssue = ResolvePathCorner( *Window.Map(), Corner );
+        const auto strIssue = bCurve ? QString{} : ResolvePathCorner( *Window.Map(), Corner );
 
         if ( !strIssue.isEmpty() )
         {

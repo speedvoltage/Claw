@@ -37,6 +37,7 @@ namespace pble
     };
 
     QString ResolvePathCorner( OpenMap_t &Map, PathCorner_t &Corner );
+    PathDraft_t DrawPathCurve( const std::vector<Vec3> &Points, int nSegments, double dblTolerance );
     PathDraft_t BevelPath( const std::vector<Vec3> &Controls, double dblRadius, int nSegments, double dblTolerance );
     QString ValidatePath( OpenMap_t &Map, const PathDraft_t &Draft, int nExisting, int nExtent );
     std::vector<MapEntity_t> PathEntities( OpenMap_t &Map, const PathDraft_t &Draft, const PathCorner_t *pCorner, std::string strClass, std::string strBase );

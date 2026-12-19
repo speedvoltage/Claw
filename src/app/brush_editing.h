@@ -384,6 +384,8 @@ namespace pble
 
         void SetPrimitiveReorientation( bool bEnabled );
         void CycleGeometryMode();
+        std::optional<Vec3> PathControlPoint( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
+                                              Vec3 vecAnchor, std::optional<BrushTransform_t> &Frame, bool bDrag ) const;
         bool CanToggleClipPoints() const;
         bool ThreePointClip() const;
         void ToggleCameraClipPoints();

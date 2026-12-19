@@ -1132,6 +1132,40 @@ namespace pble
         return Frame.Apply( { ConstructionCoordinate( Local.dblX, View, Modifiers ), ConstructionCoordinate( Local.dblY, View, Modifiers ), 0 } );
     }
 
+    std::optional<Vec3> BrushEditing::PathControlPoint( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
+                                                        Vec3 vecAnchor, std::optional<BrushTransform_t> &Frame, bool bDrag ) const
+    {
+        if ( !InsideViewport( Pixel, Size ) )
+            return {};
+
+        if ( View.ProjectionValue != Projection::Camera )
+        {
+            auto Target = SnapTarget( View, Size, Pixel, Modifiers );
+
+            if ( !Target )
+                Target = SnapTarget( View, Size, Pixel, Modifiers, nullptr, nullptr, true );
+
+            const bool bSnap = !Target && View.bSnapEnabled && !GestureActive( "drag.snap", Modifiers );
+            const auto WorldPoint = Target.value_or( World( View.WorldAt( Pixel, Size ) ) );
+
+            return vecAnchor + View.PlanarTranslation( WorldPoint - vecAnchor, vecAnchor, bSnap );
+        }
+
+        if ( !m_bWorldBuilding || !View.Preferences.bWorldBuilding )
+            return {};
+
+        if ( !Frame )
+        {
+            std::optional<FaceID_t> Face;
+            Frame = BlockFrame( View, Size, Pixel, Modifiers, Face );
+
+            if ( bDrag )
+                Frame->vecOffset = Frame->vecOffset + Frame->vecZAxis * Dot( vecAnchor - Frame->vecOffset, Frame->vecZAxis );
+        }
+
+        return ClipPoint( View, Size, Pixel, Modifiers, *Frame );
+    }
+
     bool BrushEditing::SetClipPlane( const SurfaceWorkplane_t &Frame )
     {
         if ( !m_bWorldBuilding || m_Tool != ViewTool::Clip || m_Selection.empty() || PointerDown() )

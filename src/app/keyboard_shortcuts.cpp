@@ -69,6 +69,7 @@ namespace pble
             fnKey( "annotation.delete", "Delete camera or path node", "Camera / Path tool", "Del" );
             fnKey( "annotation.previous", "Previous stored camera", "Camera tool", "PgUp" );
             fnKey( "annotation.next", "Next stored camera", "Camera tool", "PgDown" );
+            fnKey( "curve.remove", "Remove last curve control", "Draw Curve", "Backspace" );
             fnKey( "block.undoCorner", "Remove last polygon point", "Block", "Backspace" );
             fnKey( "ortho.clip", "Toggle clipping dimensions", "2D Clip", "O" );
             fnKey( "ortho.cycle", "Cycle orthographic view", "2D views", "Tab" );
@@ -125,6 +126,7 @@ namespace pble
             fnGesture( "drag.clipDepth", "Pick face plane or adjust cut depth", "Clip", Qt::ControlModifier );
             fnGesture( "drag.model", "Toggle modeled faces or edges", "3D modeling", Qt::ControlModifier );
             fnGesture( "drag.newCordon", "Create a new cordon", "Cordon", Qt::ShiftModifier );
+            fnGesture( "curve.extend", "Extend a curve", "Draw Curve", Qt::ShiftModifier );
             fnGesture( "drag.newPath", "Create a new path", "Path tool", Qt::ShiftModifier );
             fnGesture( "drag.newCamera", "Create a camera", "Camera tool", Qt::ShiftModifier );
             fnGesture( "drag.insert", "Insert path node", "Path tool", Qt::ControlModifier );
@@ -307,7 +309,7 @@ namespace pble
             {
                 const auto strSection = Item.strID.section( '.', 0, 0 );
 
-                if ( strSection == "terrain" || strSection == "selection" || strSection == "annotation" || strSection == "block" || strSection == "face" )
+                if ( strSection == "curve" || strSection == "terrain" || strSection == "selection" || strSection == "annotation" || strSection == "block" || strSection == "face" )
                     return strSection;
 
                 if ( Item.strID == "ortho.clip" || Item.strID.startsWith( "clip." ) )
