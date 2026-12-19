@@ -609,6 +609,11 @@ namespace pble
             std::size_t iFirst;
             std::size_t iSecond;
 
+            bool IsEdge() const
+            {
+                return iFirst != iSecond;
+            }
+
             auto operator<=>( const VertexHandle_t & ) const = default;
         };
 
@@ -680,6 +685,7 @@ namespace pble
         std::map<ObjectID_t, std::set<std::size_t>> SelectedVertexIndices( const std::set<VertexHandle_t> &Handles ) const;
         std::optional<std::vector<BrushGeometryReplacement_t>> VertexReplacements( const BrushTransform_t &Transform,
                                                                                    bool *pMerges = nullptr, const VertexScale_t *pScale = nullptr ) const;
+        void SelectVertexBox( const ViewState_t &View, QSize Size, QRectF Area, bool bToggle, bool bContained );
         void SelectVertexHandles( std::set<VertexHandle_t> Handles );
         void RetainVertexHandles( const std::set<VertexHandle_t> &Handles );
         bool EditVertices( const BrushTransform_t &Transform );
@@ -718,6 +724,16 @@ namespace pble
         HandleMode m_CameraHandles = HandleMode::Resize;
         Projection m_MarqueeProjection = Projection::Top;
         bool m_bMarqueeAdd{};
+        struct VertexMarquee_t
+        {
+            QSize Size;
+            QVector3D vecCenter;
+            double dblZoom{};
+            qreal dblPixelRatio{};
+            bool bContained{};
+        };
+
+        VertexMarquee_t m_VertexMarquee;
         const ViewState_t *m_pHitView{};
         const ViewState_t *m_pLastHoveredOrtho{};
         std::vector<ObjectID_t> m_Hits;

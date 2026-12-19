@@ -190,6 +190,8 @@ namespace pble
         bool bShowInCamera{};
     };
 
+    inline constexpr double VERTEX_GRIP_DIAMETER = 9;
+
     struct GeometryHandle_t
     {
         Vec3 vecPosition;
@@ -401,6 +403,7 @@ namespace pble
         double dblOrthoHalfWidth = 256.0;
         CameraPose_t PerspectivePose;
         double dblZoom = 0.25;
+        qreal dblPixelRatio = 1;
         int nGridSize = DEFAULT_GRID_SIZE;
         bool bGridVisible = true;
         bool bSnapEnabled = true;

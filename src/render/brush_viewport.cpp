@@ -638,7 +638,7 @@ namespace pble
                 }
             };
 
-            fnGrip( 4.5, { 0, 0, 0 } );
+            fnGrip( VERTEX_GRIP_DIAMETER * 0.5, { 0, 0, 0 } );
             fnGrip( 3.5, vecFill );
         }
 

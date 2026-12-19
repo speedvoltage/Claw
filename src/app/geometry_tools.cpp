@@ -485,7 +485,7 @@ namespace pble
             if ( !CheckVertexScaleVersion() )
                 return;
 
-            if ( m_VertexScale && PointerDown() )
+            if ( m_VertexDrag || ( m_VertexScale && PointerDown() ) )
                 CancelPointerGesture();
 
             m_VertexMode = m_VertexMode == VertexMode::Both       ? VertexMode::Vertices
@@ -913,9 +913,79 @@ namespace pble
         return Handles;
     }
 
+    void BrushEditing::SelectVertexBox( const ViewState_t &View, QSize Size, QRectF Area, bool bToggle, bool bContained )
+    {
+        const bool bCamera = View.ProjectionValue == Projection::Camera;
+        const double dblRatio = View.dblPixelRatio;
+        const double dblSize = qRound( VERTEX_GRIP_DIAMETER * dblRatio );
+        const auto vecForward = World( View.CameraForward() );
+        std::set<VertexHandle_t> Hits;
+
+        for ( const auto &[Handle, vecAt] : VertexHandles() )
+        {
+            if ( !Hits.empty() && !Hits.begin()->IsEdge() && Handle.IsEdge() )
+                continue;
+
+            const auto Center = View.HandleScreenPosition( vecAt, Size );
+
+            if ( !Center )
+                continue;
+
+            // Peter: Match the pixel-aligned outside of the grip in overlay.vert, including its outline.
+            const auto fnStart = [&]( double dblCenter )
+            {
+                return std::floor( dblCenter * dblRatio - dblSize * 0.5 + 0.5 ) / dblRatio;
+            };
+            const QRectF Grip( fnStart( Center->x() ), fnStart( Center->y() ), dblSize / dblRatio, dblSize / dblRatio );
+
+            if ( bContained )
+            {
+                if ( Grip.left() <= Area.left() || Grip.right() >= Area.right() || Grip.top() <= Area.top() || Grip.bottom() >= Area.bottom() )
+                    continue;
+            }
+            else if ( Grip.left() > Area.right() || Grip.right() < Area.left() || Grip.top() > Area.bottom() || Grip.bottom() < Area.top() )
+                continue;
+
+            if ( bCamera )
+            {
+                if ( Dot( vecAt - World( View.vecCameraPosition ), vecForward ) <= 0 ||
+                     !VisibleViewportBrush( View, Handle.Brush, *m_Document.FindBrush( Handle.Brush ) ) )
+                    continue;
+
+                if ( !View.Preferences.bSelectThrough )
+                {
+                    const auto Hit = View.PickFace( m_Document, *Center, Size );
+
+                    if ( Hit && Dot( vecAt - Hit->vecPoint, vecForward ) > 1e-4 )
+                        continue;
+                }
+            }
+
+            if ( !Hits.empty() && !Handle.IsEdge() && Hits.begin()->IsEdge() )
+                Hits.clear();
+
+            Hits.insert( Handle );
+        }
+
+        if ( bToggle && Hits.empty() )
+            return;
+
+        if ( bToggle && !m_VerticesSelected.empty() && Hits.begin()->IsEdge() == m_VerticesSelected.begin()->IsEdge() )
+        {
+            for ( const auto &Previous : m_VerticesSelected )
+                if ( !Hits.erase( Previous ) )
+                    Hits.insert( Previous );
+        }
+
+        SelectVertexHandles( std::move( Hits ) );
+    }
+
     void BrushEditing::SelectVertexHandles( std::set<VertexHandle_t> Handles )
     {
-        if ( Handles == m_VerticesSelected && ( !m_VertexScale || Handles.size() == m_VertexScale->Handles.size() ) )
+        if ( m_VertexAnchor && !Handles.contains( *m_VertexAnchor ) )
+            m_VertexAnchor.reset();
+
+        if ( Handles == m_VerticesSelected && ( !m_VertexScale || Handles == m_VertexScale->Handles ) )
             return;
 
         m_VerticesSelected = std::move( Handles );
@@ -933,6 +1003,9 @@ namespace pble
                 ValidHandles.insert( Handle );
 
         m_VerticesSelected = std::move( ValidHandles );
+
+        if ( m_VertexAnchor && !m_VerticesSelected.contains( *m_VertexAnchor ) )
+            m_VertexAnchor.reset();
     }
 
     std::optional<Vec3> BrushEditing::ClipPoint( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
@@ -2237,7 +2310,8 @@ namespace pble
                 {
                     const auto iA = std::size_t( First - Brush.Vertices().begin() );
                     const auto iB = std::size_t( Second - Brush.Vertices().begin() );
-                    RetainedSelection.insert( { ID, std::min( iA, iB ), std::max( iA, iB ) } );
+                    if ( Old.IsEdge() == ( iA != iB ) )
+                        RetainedSelection.insert( { ID, std::min( iA, iB ), std::max( iA, iB ) } );
                 }
             }
         }
@@ -2808,7 +2882,7 @@ namespace pble
 
             for ( const auto &[Handle, vecCenter] : Handles )
             {
-                const bool bEdge = Handle.iFirst != Handle.iSecond;
+                const bool bEdge = Handle.IsEdge();
 
                 if ( SelectionValue.contains( Handle ) )
                     SelectedHandles.push_back( { Replacements ? vecCenter : Transform.Apply( vecCenter ), SELECTED_HANDLE, bEdge } );

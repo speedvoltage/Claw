@@ -1108,26 +1108,7 @@ namespace pble
 
         if ( m_Tool == ViewTool::Vertex )
         {
-            auto Handles = bToggle ? m_VerticesSelected : std::set<VertexHandle_t>{};
-
-            for ( const auto &[Handle, vecAt] : VertexHandles() )
-            {
-                if ( Handle.iFirst != Handle.iSecond || Dot( vecAt - vecEye, vecForward ) <= 0 ||
-                     !VisibleViewportBrush( View, Handle.Brush, *m_Document.FindBrush( Handle.Brush ) ) )
-                    continue;
-
-                const auto Pixel = View.HandleScreenPosition( vecAt, Size );
-
-                if ( !Pixel || !Area.contains( *Pixel ) )
-                    continue;
-
-                if ( !Handles.erase( Handle ) )
-                    Handles.insert( Handle );
-            }
-
-            if ( bToggle || !Handles.empty() )
-                SelectVertexHandles( std::move( Handles ) );
-
+            SelectVertexBox( View, Size, Box.normalized(), bToggle, bContained );
             return;
         }
 
@@ -3442,6 +3423,10 @@ namespace pble
             return;
         }
 
+        // Peter: Enter may arrive in a different pane after the user releases the vertex marquee.
+        if ( m_Tool == ViewTool::Vertex && Gesture.Target == OverlayKind::Marquee && Gesture.bMoved )
+            m_VertexMarquee = { Size, View.vecCenter, View.dblZoom, View.dblPixelRatio, GestureActive( "drag.inside", Modifiers ) };
+
         if ( Gesture.bMoved && Gesture.Target == OverlayKind::Selection && m_Overlay.Transform )
         {
             const auto Transform = *m_Overlay.Transform;
@@ -3572,14 +3557,14 @@ namespace pble
         }
         else if ( m_Tool == ViewTool::Vertex )
         {
-            const auto Frame = Axes( m_MarqueeProjection );
-            auto Handles = m_bMarqueeAdd ? m_VerticesSelected : std::set<VertexHandle_t>{};
-
-            for ( const auto &[Handle, vecCenter] : VertexHandles() )
-                if ( ProjectedInside( View.GridCoordinates( vecCenter ), Bounds, Frame ) )
-                    Handles.insert( Handle );
-
-            SelectVertexHandles( std::move( Handles ) );
+            ViewState_t Source;
+            Source.ProjectionValue = m_MarqueeProjection;
+            Source.OrthoWorkplane = m_Overlay.DraftFrame;
+            Source.vecCenter = m_VertexMarquee.vecCenter;
+            Source.dblZoom = m_VertexMarquee.dblZoom;
+            Source.dblPixelRatio = m_VertexMarquee.dblPixelRatio;
+            const auto Area = Source.GridRect( Bounds, m_VertexMarquee.Size );
+            SelectVertexBox( Source, m_VertexMarquee.Size, Area, m_bMarqueeAdd, bContained || m_VertexMarquee.bContained );
             RestoreSelectionOverlay();
 
             emit changed();

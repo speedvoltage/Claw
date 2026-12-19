@@ -2849,6 +2849,7 @@ namespace pble
             return QWidget::eventFilter( pObject, pEvent );
 
         auto &Pane = m_Panes[iIndex];
+        Pane.State.dblPixelRatio = Pane.pViewport->devicePixelRatioF();
         const auto Type = pEvent->type();
 
         if ( DragBrushOrigin( iIndex, *pEvent ) )
