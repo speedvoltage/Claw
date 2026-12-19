@@ -33,6 +33,75 @@ namespace pble
         bool bRetain;
     };
 
+    class CFaceSelection
+    {
+    public:
+        void Select( FaceID_t Face )
+        {
+            if ( m_Faces.insert( Face ).second )
+                m_Order.push_back( Face );
+        }
+
+        void Deselect( FaceID_t Face )
+        {
+            m_Faces.erase( Face );
+            std::erase( m_Order, Face );
+        }
+
+        void Clear()
+        {
+            m_Faces.clear();
+            m_Order.clear();
+        }
+
+        const std::set<FaceID_t> &Faces() const
+        {
+            return m_Faces;
+        }
+
+        const std::vector<FaceID_t> &Order() const
+        {
+            return m_Order;
+        }
+
+        std::optional<FaceID_t> Latest( const auto &fnEligible ) const
+        {
+            // Peter: Keep chronological order for remapping, but use the newest surviving pick as the donor.
+            for ( auto It = m_Order.rbegin(); It != m_Order.rend(); ++It )
+                if ( fnEligible( *It ) )
+                    return *It;
+
+            return {};
+        }
+
+        void Prune( const auto &fnUnavailable )
+        {
+            std::erase_if( m_Order, [&]( FaceID_t Face )
+                           {
+                               if ( !fnUnavailable( Face ) )
+                                   return false;
+
+                               m_Faces.erase( Face );
+                               return true;
+                           } );
+        }
+
+        void Remap( const auto &fnRemap )
+        {
+            CFaceSelection Updated;
+
+            for ( const auto Face : m_Order )
+                if ( const auto Replacement = fnRemap( Face ) )
+                    Updated.Select( *Replacement );
+
+            *this = std::move( Updated );
+        }
+
+    private:
+        std::set<FaceID_t> m_Faces;
+        std::vector<FaceID_t> m_Order;
+    };
+
     struct OpenMap_t
     {
         CDocument Document;
@@ -100,8 +169,7 @@ namespace pble
         std::optional<QStringList> TextureMounts;
         CTextureCatalog TextureCatalog;
         std::optional<QString> FaceTextureOverride;
-        std::set<FaceID_t> SelectedFaces;
-        std::vector<FaceID_t> FaceSelectionOrder;
+        CFaceSelection FaceSelection;
         bool bNeedsFaceSeed{};
         std::optional<FaceID_t> LiftedFace;
         FaceClickMode FaceClickModeValue = FaceClickMode::LiftAndSelect;
@@ -133,22 +201,9 @@ namespace pble
 
         QString FaceMaterial() const;
 
-        void SelectFace( FaceID_t Face )
-        {
-            if ( SelectedFaces.insert( Face ).second )
-                FaceSelectionOrder.push_back( Face );
-        }
-
-        void DeselectFace( FaceID_t Face )
-        {
-            SelectedFaces.erase( Face );
-            std::erase( FaceSelectionOrder, Face );
-        }
-
         void ResetFaceSelection()
         {
-            SelectedFaces.clear();
-            FaceSelectionOrder.clear();
+            FaceSelection.Clear();
             bNeedsFaceSeed = false;
             LiftedFace.reset();
             FaceTextureOverride.reset();
@@ -163,11 +218,7 @@ namespace pble
                 return !pBrush || Face.iFace >= pBrush->Faces().size() || ( bDiscardHidden && Hidden.contains( Face.Brush ) );
             };
 
-            std::erase_if( SelectedFaces, fnUnavailable );
-            std::erase_if( FaceSelectionOrder, [&]( FaceID_t Face )
-                           {
-                               return !SelectedFaces.contains( Face );
-                           } );
+            FaceSelection.Prune( fnUnavailable );
 
             if ( LiftedFace && fnUnavailable( *LiftedFace ) )
                 LiftedFace.reset();
@@ -175,7 +226,7 @@ namespace pble
 
         void ReconcileFaceSelection( const EditResult &Edit )
         {
-            if ( SelectedFaces.empty() && !LiftedFace )
+            if ( FaceSelection.Faces().empty() && !LiftedFace )
                 return;
 
             std::map<ObjectID_t, std::vector<const FaceRemap_t *>> Remapped;
@@ -200,13 +251,7 @@ namespace pble
                     return {};
                 };
 
-                const auto Previous = std::move( FaceSelectionOrder );
-                SelectedFaces.clear();
-                FaceSelectionOrder.clear();
-
-                for ( const auto Face : Previous )
-                    if ( const auto Replacement = fnRemap( Face ) )
-                        SelectFace( *Replacement );
+                FaceSelection.Remap( fnRemap );
 
                 if ( LiftedFace )
                     LiftedFace = fnRemap( *LiftedFace );

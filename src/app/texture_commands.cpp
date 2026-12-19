@@ -323,7 +323,7 @@ namespace pble
 
         if ( Map.FaceTextureOverride ||
              ( bExplicitChoice && ( Map.Tool == ViewTool::Face || Map.LiftedFace ||
-                                    !Map.SelectedFaces.empty() || !Map.Editing.GetSelection().empty() ) ) )
+                                    !Map.FaceSelection.Faces().empty() || !Map.Editing.GetSelection().empty() ) ) )
             Map.FaceTextureOverride = strName;
 
         Map.Editing.SetCurrentTexture( strName.toStdString() );
@@ -530,7 +530,7 @@ namespace pble
 
                 for ( std::size_t iLoopIndex = 0; iLoopIndex < Brush.Faces().size(); ++iLoopIndex )
                     if ( fnMatches( Brush.Faces()[iLoopIndex] ) )
-                        pMap->SelectFace( { ID, iLoopIndex } );
+                        pMap->FaceSelection.Select( { ID, iLoopIndex } );
             }
 
             pMap->bNeedsFaceSeed = false;
@@ -552,7 +552,7 @@ namespace pble
     {
         const auto pMap = Window.Map();
         const bool bFaceMode = pMap->Tool == ViewTool::Face;
-        const auto Faces = bFaceMode ? pMap->SelectedFaces : std::set<FaceID_t>{};
+        const auto Faces = bFaceMode ? pMap->FaceSelection.Faces() : std::set<FaceID_t>{};
         const auto Brushes = bFaceMode ? std::set<ObjectID_t>{} : pMap->Editing.GetSelection();
         const auto &Document = pMap->Document;
         bool bVisibleSelection = false;
@@ -657,7 +657,7 @@ namespace pble
             pMap->ResetFaceSelection();
 
             for ( auto ID : MarkedFaces )
-                pMap->SelectFace( ID );
+                pMap->FaceSelection.Select( ID );
 
             UpdateFaceViews( *pMap );
         }

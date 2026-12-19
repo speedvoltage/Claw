@@ -458,10 +458,9 @@ namespace pble
         m_BlockFace.reset();
         m_ExtrudeFace.reset();
         m_VertexContextFace.reset();
-        m_VertexAnchor.reset();
         m_ClipDraft.reset();
         m_ClipDrag.reset();
-        m_VerticesSelected.clear();
+        SetVertexSelection( {} );
         m_VerticesInserted.clear();
         m_VertexDrag.reset();
 
@@ -496,8 +495,8 @@ namespace pble
             auto Handles = m_VerticesSelected;
             std::erase_if( Handles, [this]( const VertexHandle_t &Handle )
                            {
-                               return ( m_VertexMode == VertexMode::Vertices && Handle.iFirst != Handle.iSecond ) ||
-                                      ( m_VertexMode == VertexMode::Edges && Handle.iFirst == Handle.iSecond );
+                               return ( m_VertexMode == VertexMode::Vertices && Handle.IsEdge() ) ||
+                                      ( m_VertexMode == VertexMode::Edges && !Handle.IsEdge() );
                            } );
 
             SelectVertexHandles( std::move( Handles ) );
@@ -1083,15 +1082,31 @@ namespace pble
         SelectVertexHandles( std::move( Hits ) );
     }
 
-    void BrushEditing::SelectVertexHandles( std::set<VertexHandle_t> Handles )
+    void BrushEditing::SetVertexSelection( std::set<VertexHandle_t> Handles )
     {
+        if ( !Handles.empty() )
+        {
+            const bool bEdges = Handles.begin()->IsEdge();
+
+            std::erase_if( Handles, [bEdges]( const VertexHandle_t &Handle )
+                           {
+                               return Handle.IsEdge() != bEdges;
+                           } );
+        }
+
         if ( m_VertexAnchor && !Handles.contains( *m_VertexAnchor ) )
             m_VertexAnchor.reset();
 
-        if ( Handles == m_VerticesSelected && ( !m_VertexScale || Handles == m_VertexScale->Handles ) )
-            return;
-
         m_VerticesSelected = std::move( Handles );
+    }
+
+    void BrushEditing::SelectVertexHandles( std::set<VertexHandle_t> Handles )
+    {
+        const bool bChanged = Handles != m_VerticesSelected;
+        SetVertexSelection( std::move( Handles ) );
+
+        if ( !bChanged && ( !m_VertexScale || m_VerticesSelected == m_VertexScale->Handles ) )
+            return;
 
         if ( m_VertexScale )
             ResetVertexScaleTarget();
@@ -1105,10 +1120,7 @@ namespace pble
             if ( Handles.contains( Handle ) )
                 ValidHandles.insert( Handle );
 
-        m_VerticesSelected = std::move( ValidHandles );
-
-        if ( m_VertexAnchor && !m_VerticesSelected.contains( *m_VertexAnchor ) )
-            m_VertexAnchor.reset();
+        SetVertexSelection( std::move( ValidHandles ) );
     }
 
     std::optional<Vec3> BrushEditing::ClipPoint( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
@@ -2185,7 +2197,7 @@ namespace pble
         const auto First = *m_VerticesSelected.begin();
         const auto Second = *m_VerticesSelected.rbegin();
 
-        if ( First.Brush != Second.Brush || First.iFirst == First.iSecond || Second.iFirst == Second.iSecond ||
+        if ( First.Brush != Second.Brush || !First.IsEdge() || !Second.IsEdge() ||
              First.iFirst == Second.iFirst || First.iFirst == Second.iSecond || First.iSecond == Second.iFirst || First.iSecond == Second.iSecond )
             return false;
 
@@ -2234,7 +2246,6 @@ namespace pble
             return;
 
         SelectVertexHandles( {} );
-        m_VertexAnchor.reset();
         m_VertexContextFace.reset();
 
         emit changed();
@@ -2281,7 +2292,7 @@ namespace pble
         if ( !CheckVertexScaleVersion() || m_VerticesSelected.empty() || iGrid < 1 )
             return false;
 
-        const auto Anchor = m_VertexAnchor && m_VerticesSelected.contains( *m_VertexAnchor ) ? *m_VertexAnchor : *m_VerticesSelected.begin();
+        const auto Anchor = m_VertexAnchor.value_or( *m_VerticesSelected.begin() );
         const auto Points = MappedPoints( Anchor.Brush );
 
         if ( Anchor.iSecond >= Points.size() )
@@ -2310,7 +2321,7 @@ namespace pble
         const auto B = *m_VerticesSelected.rbegin();
         const auto *pBrush = m_Document.FindBrush( A.Brush );
 
-        if ( A.Brush != B.Brush || A.iFirst != A.iSecond || B.iFirst != B.iSecond || !pBrush )
+        if ( A.Brush != B.Brush || A.IsEdge() || B.IsEdge() || !pBrush )
             return false;
 
         for ( const auto &Face : pBrush->Faces() )

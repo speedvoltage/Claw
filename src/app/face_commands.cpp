@@ -44,17 +44,15 @@ namespace pble
 
         std::optional<TextureFace_t> LatestSelectedFace( const OpenMap_t &Map )
         {
-            // Peter: Selection order is stored oldest first for face remapping. The newest surviving pick is the donor.
-            for ( const auto ID : Map.FaceSelectionOrder | std::views::reverse )
-            {
-                if ( Map.Hidden.contains( ID.Brush ) )
-                    continue;
+            const auto Face = Map.FaceSelection.Latest( [&]( FaceID_t ID )
+                                                        {
+                                                            return !Map.Hidden.contains( ID.Brush ) && FaceBrush( Map, ID );
+                                                        } );
 
-                if ( const auto *pBrush = FaceBrush( Map, ID ) )
-                    return TextureFace_t{ *pBrush, ID.iFace };
-            }
+            if ( !Face )
+                return {};
 
-            return {};
+            return TextureFace_t{ *Map.Document.FindBrush( Face->Brush ), Face->iFace };
         }
 
         FaceValues ProjectionValues( const TextureProjection_t &Texture )
@@ -71,7 +69,7 @@ namespace pble
                     Common.reset();
             };
 
-            for ( const auto ID : Map.SelectedFaces )
+            for ( const auto ID : Map.FaceSelection.Faces() )
             {
                 const auto *pBrush = FaceBrush( Map, ID );
 
@@ -178,7 +176,7 @@ namespace pble
 
         std::optional<QString> Common;
 
-        for ( const auto ID : SelectedFaces )
+        for ( const auto ID : FaceSelection.Faces() )
         {
             if ( const auto *pBrush = FaceBrush( *this, ID ) )
             {
@@ -315,7 +313,7 @@ namespace pble
 
                      std::vector<std::pair<FaceID_t, TextureProjection_t>> Changes;
 
-                     for ( auto ID : Map.SelectedFaces )
+                     for ( auto ID : Map.FaceSelection.Faces() )
                      {
                          const auto *pBrush = FaceBrush( Map, ID );
 
@@ -386,7 +384,7 @@ namespace pble
             {
                 const auto &Brushes = pMap->Editing.GetSelection();
 
-                if ( bSeedFaceSelection && ( pMap->bNeedsFaceSeed || ( pMap->SelectedFaces.empty() && !pMap->LiftedFace ) ) && !Brushes.empty() )
+                if ( bSeedFaceSelection && ( pMap->bNeedsFaceSeed || ( pMap->FaceSelection.Faces().empty() && !pMap->LiftedFace ) ) && !Brushes.empty() )
                 {
                     const auto ExplicitTexture = pMap->FaceTextureOverride;
                     pMap->ResetFaceSelection();
@@ -399,7 +397,7 @@ namespace pble
 
                         if ( const auto *pBrush = pMap->Document.FindBrush( ID ) )
                             for ( std::size_t iLoopIndex = 0; iLoopIndex < pBrush->Faces().size(); ++iLoopIndex )
-                                pMap->SelectFace( { ID, iLoopIndex } );
+                                pMap->FaceSelection.Select( { ID, iLoopIndex } );
                     }
                 }
 
@@ -428,7 +426,7 @@ namespace pble
     void CMainWindow::UpdateFaceViews( OpenMap_t &Map )
     {
         for ( auto pWindow : Windows( &Map ) )
-            pWindow->Views()->SetFaceMask( Map.SelectedFaces, Map.bFaceHighlight && Map.Tool == ViewTool::Face );
+            pWindow->Views()->SetFaceMask( Map.FaceSelection.Faces(), Map.bFaceHighlight && Map.Tool == ViewTool::Face );
 
         if ( ActiveDocument() == &Map.Document )
         {
@@ -570,20 +568,20 @@ namespace pble
         {
             for ( std::size_t iLoopIndex = 0; iLoopIndex < pBrush->Faces().size(); ++iLoopIndex )
                 if ( iLoopIndex != HitValue.ID.iFace )
-                    Map.SelectFace( { HitValue.ID.Brush, iLoopIndex } );
+                    Map.FaceSelection.Select( { HitValue.ID.Brush, iLoopIndex } );
 
-            Map.SelectFace( HitValue.ID );
+            Map.FaceSelection.Select( HitValue.ID );
         }
-        else if ( Map.SelectedFaces.contains( HitValue.ID ) )
+        else if ( Map.FaceSelection.Faces().contains( HitValue.ID ) )
         {
-            Map.DeselectFace( HitValue.ID );
+            Map.FaceSelection.Deselect( HitValue.ID );
         }
         else
         {
-            Map.SelectFace( HitValue.ID );
+            Map.FaceSelection.Select( HitValue.ID );
         }
 
-        if ( Mode == FaceClickMode::LiftAndSelect && Map.SelectedFaces.contains( HitValue.ID ) )
+        if ( Mode == FaceClickMode::LiftAndSelect && Map.FaceSelection.Faces().contains( HitValue.ID ) )
             SetCurrentTexture( Map, QString::fromStdString( pBrush->Faces()[HitValue.ID.iFace].Texture.strName ) );
 
         UpdateFaceViews( Map );
@@ -645,11 +643,11 @@ namespace pble
     {
         std::vector<TextureFace_t> Faces;
 
-        for ( const auto ID : Map.SelectedFaces )
+        for ( const auto ID : Map.FaceSelection.Faces() )
             if ( const auto *pBrush = FaceBrush( Map, ID ) )
                 Faces.push_back( { *pBrush, ID.iFace } );
 
-        if ( Faces.empty() || Faces.size() != Map.SelectedFaces.size() )
+        if ( Faces.empty() || Faces.size() != Map.FaceSelection.Faces().size() )
             return;
 
         const bool bFitOrJustify = Adjustment == FaceAdjustment::Fit || Adjustment == FaceAdjustment::Justify;
@@ -659,7 +657,7 @@ namespace pble
         std::vector<std::pair<FaceID_t, TextureProjection_t>> Changes;
         auto Target = Faces.begin();
 
-        for ( const auto ID : Map.SelectedFaces )
+        for ( const auto ID : Map.FaceSelection.Faces() )
         {
             const auto &Face = Target->Brush.get().Faces()[Target->iIndex];
             std::optional<TextureProjection_t> ProjectionValue;

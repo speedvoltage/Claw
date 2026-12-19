@@ -714,6 +714,7 @@ namespace pble
         std::optional<std::vector<BrushGeometryReplacement_t>> VertexReplacements( const BrushTransform_t &Transform,
                                                                                    bool *pMerges = nullptr, const VertexScale_t *pScale = nullptr ) const;
         void SelectVertexBox( const ViewState_t &View, QSize Size, QRectF Area, bool bToggle, bool bContained );
+        void SetVertexSelection( std::set<VertexHandle_t> Handles );
         void SelectVertexHandles( std::set<VertexHandle_t> Handles );
         void RetainVertexHandles( const std::set<VertexHandle_t> &Handles );
         bool EditVertices( const BrushTransform_t &Transform );

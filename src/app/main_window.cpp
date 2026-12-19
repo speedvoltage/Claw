@@ -723,7 +723,7 @@ namespace pble
         UpdateSkybox( *pMap );
         pViews->SetSkybox( pMap->pSkybox );
         pViews->SetTextureLights( pMap->pTextureLights );
-        pViews->SetFaceMask( pMap->SelectedFaces, pMap->bFaceHighlight && pMap->Tool == ViewTool::Face );
+        pViews->SetFaceMask( pMap->FaceSelection.Faces(), pMap->bFaceHighlight && pMap->Tool == ViewTool::Face );
         pViews->SetPointEntities( pMap->pPointDisplay );
         pViews->SetEntityPlacement( pMap->EntityDraft );
         pViews->SetHiddenBrushes( pMap->Hidden );
@@ -1620,10 +1620,10 @@ namespace pble
                                              {
                                                  auto &Map = *Window.Map();
 
-                                                 if ( Map.FaceSelectionOrder.empty() )
+                                                 if ( Map.FaceSelection.Order().empty() )
                                                      return;
 
-                                                 const auto Face = Map.FaceSelectionOrder.back();
+                                                 const auto Face = Map.FaceSelection.Order().back();
 
                                                  if ( const auto Frame = SurfaceWorkplane_t::FromFace( Map.Document, { Face, {} } ) )
                                                      Map.Editing.SetWorkplane( *Frame );
@@ -2961,7 +2961,7 @@ namespace pble
         m_pSnapIndividually->setEnabled( bSelect && M.Editing.HasObjectSelection() );
         m_pTransform->setEnabled( bSelected || !M.PointSelection.empty() );
         m_pCenter->setEnabled( bSelected || bPointSelected );
-        m_pClearSelection->setEnabled( M.Tool == ViewTool::Face ? !M.SelectedFaces.empty() : bSelected || M.SelectedEntity.has_value() );
+        m_pClearSelection->setEnabled( M.Tool == ViewTool::Face ? !M.FaceSelection.Faces().empty() : bSelected || M.SelectedEntity.has_value() );
 
         m_pObjectProperties->setEnabled( !M.PointSelection.empty() || bSelected );
         m_pTieEntity->setEnabled( bSelected );
@@ -3353,7 +3353,7 @@ namespace pble
 
             pWindow->setWindowModified( Document.IsModified() );
             pWindow->Views()->ApplyEdit( Edit );
-            pWindow->Views()->SetFaceMask( M.SelectedFaces, M.bFaceHighlight && M.Tool == ViewTool::Face );
+            pWindow->Views()->SetFaceMask( M.FaceSelection.Faces(), M.bFaceHighlight && M.Tool == ViewTool::Face );
         }
 
         if ( pChangedMap )
