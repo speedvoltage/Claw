@@ -957,7 +957,7 @@ namespace pble
             {
                 const auto Plane = MapFacePlane( Points );
 
-                if ( !Plane || !Texture.ValidForNormal( Plane->vecNormal ) )
+                if ( !Plane || !Texture.ProjectionNormal() )
                     throw CMapTextError( "A brush plane or its texture axes could not be represented as MAP coordinates." );
 
                 if ( Texture.strName.empty() )

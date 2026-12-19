@@ -24,8 +24,15 @@ namespace pble
         LiftAndSelect,
         Material,
         MaterialAndValues,
+        MaterialAxesAndValues,
         ProjectFromView
     };
+
+    inline bool PaintsFaceValues( FaceClickMode Mode )
+    {
+        return Mode == FaceClickMode::MaterialAndValues || Mode == FaceClickMode::MaterialAxesAndValues;
+    }
+
     enum class FaceAdjustment
     {
         Values,
@@ -87,6 +94,7 @@ namespace pble
         void projectionEdited( FaceValues values, bool continuing );
 
     private:
+        bool m_bPainting{};
         QPushButton *m_pMode;
         QPushButton *m_pHide;
         QComboBox *m_pGroups;

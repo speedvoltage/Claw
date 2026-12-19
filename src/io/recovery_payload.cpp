@@ -702,7 +702,7 @@ namespace pble
                                   const auto Points = SourcePoints();
                                   auto Texture = TextureRecord();
 
-                                  if ( !Texture.ValidForNormal( MapFacePlane( Points )->vecNormal ) )
+                                  if ( !Texture.ProjectionNormal() )
                                       Fail( "Invalid source texture projection." );
 
                                   return MapSourceFace_t{ Points, std::move( Texture ) };

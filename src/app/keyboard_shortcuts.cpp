@@ -84,6 +84,8 @@ namespace pble
                 fnKey( "ortho.copy" + strDirection, "Duplicate and nudge " + strDirection.toLower(), "2D views", "Shift+" + strDirection );
             }
 
+            fnKey( "face.values", "Apply (texture + values)", "Face", "Shift+F5" );
+            fnKey( "face.axes", "Apply (texture + axes + values)", "Face", "Shift+F6" );
             fnKey( "dialog.entityHelp", "Entity definition help", "Object Properties", "F1" );
             fnKey( "dialog.class", "Accept entity class", "Class search", "Return; Enter" );
             fnKey( "dialog.choose", "Choose texture", "Textures", "Return; Enter" );
@@ -292,7 +294,7 @@ namespace pble
             {
                 const auto strSection = Item.strID.section( '.', 0, 0 );
 
-                if ( strSection == "terrain" || strSection == "selection" || strSection == "annotation" || strSection == "block" )
+                if ( strSection == "terrain" || strSection == "selection" || strSection == "annotation" || strSection == "block" || strSection == "face" )
                     return strSection;
 
                 if ( Item.strID == "ortho.clip" )

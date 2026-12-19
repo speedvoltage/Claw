@@ -93,7 +93,7 @@ namespace pble
 
         std::optional<double> Setting() const
         {
-            if ( lineEdit()->text().trimmed().isEmpty() )
+            if ( !isEnabled() || lineEdit()->text().trimmed().isEmpty() )
                 return {};
 
             if ( value() == m_dblDisplayed )
@@ -374,8 +374,17 @@ namespace pble
 
             connect( pButton, &QPushButton::clicked, this, [this, iDegrees]
                      {
+                         const int iDelta = GestureActive( "drag.reverse", QApplication::keyboardModifiers() ) ? -iDegrees : iDegrees;
+
+                         if ( m_bPainting )
+                         {
+                             m_pRotation->setValue( iDegrees ? m_pRotation->Setting().value_or( 0 ) + iDelta : 0 );
+
+                             return;
+                         }
+
                          FaceValues Edit;
-                         Edit.Rotation = GestureActive( "drag.reverse", QApplication::keyboardModifiers() ) ? -iDegrees : iDegrees;
+                         Edit.Rotation = iDelta;
                          Edit.bRelativeRotation = iDegrees != 0;
                          emit projectionEdited( Edit, false );
                      } );
@@ -467,11 +476,18 @@ namespace pble
         m_pMode->setMenu( pModes );
 
         for ( const QString &strName : { tr( "Select" ), tr( "Lift Values" ), tr( "Lift+Select" ), tr( "Apply Texture" ),
-                                         tr( "Apply Texture and Values" ), tr( "Align to View" ) } )
+                                         tr( "Apply (texture + values)" ), tr( "Apply (texture + axes + values)" ), tr( "Align to View" ) } )
         {
             auto pAction = pModes->addAction( strName );
             pAction->setCheckable( true );
             const auto Mode = static_cast<FaceClickMode>( pModes->actions().size() - 1 );
+
+            if ( PaintsFaceValues( Mode ) )
+            {
+                BindShortcut( Mode == FaceClickMode::MaterialAndValues ? "face.values" : "face.axes", *pAction );
+                addAction( pAction );
+            }
+
             connect( pAction, &QAction::triggered, this, [this, Mode]
                      {
                          emit clickModeChanged( Mode );
@@ -535,7 +551,10 @@ namespace pble
         auto pCurrent = Actions.at( static_cast<int>( Mode ) );
 
         for ( auto pAction : Actions )
+        {
+            pAction->setEnabled( isEnabled() );
             pAction->setChecked( pAction == pCurrent );
+        }
 
         m_pMode->setText( tr( "Mode: %1" ).arg( pCurrent->text() ) );
         m_pMode->setToolTip( pCurrent->text() );
@@ -547,14 +566,18 @@ namespace pble
         m_pWorld->setEnabled( Sheet.iSelected != 0 );
         m_pFace->setEnabled( Sheet.iSelected != 0 );
         m_pTogether->setEnabled( Sheet.iSelected != 0 );
-        m_pShiftU->Synchronize( Sheet.Values.OffsetU, bResetValues, Sheet.iSelected != 0 );
-        m_pShiftV->Synchronize( Sheet.Values.OffsetV, bResetValues, Sheet.iSelected != 0 );
-        m_pScaleU->Synchronize( Sheet.Values.ScaleU, bResetValues, Sheet.iSelected != 0 );
-        m_pScaleV->Synchronize( Sheet.Values.ScaleV, bResetValues, Sheet.iSelected != 0 );
-        m_pRotation->Synchronize( Sheet.Values.Rotation, bResetValues, Sheet.iSelected != 0 );
+
+        // Peter: In paint modes the fields describe the next click. Typing must not edit the donor.
+        m_bPainting = PaintsFaceValues( Mode );
+        const bool bLiveEdit = Sheet.iSelected != 0 && !m_bPainting;
+        m_pShiftU->Synchronize( Sheet.Values.OffsetU, bResetValues, bLiveEdit );
+        m_pShiftV->Synchronize( Sheet.Values.OffsetV, bResetValues, bLiveEdit );
+        m_pScaleU->Synchronize( Sheet.Values.ScaleU, bResetValues, bLiveEdit );
+        m_pScaleV->Synchronize( Sheet.Values.ScaleV, bResetValues, bLiveEdit );
+        m_pRotation->Synchronize( Sheet.Values.Rotation, bResetValues, bLiveEdit );
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < m_Axes.size(); ++iLoopIndex )
-            m_Axes[iLoopIndex]->Synchronize( Sheet.Values.Axes[iLoopIndex], bResetValues, Sheet.iSelected != 0 );
+            m_Axes[iLoopIndex]->Synchronize( Sheet.Values.Axes[iLoopIndex], bResetValues, bLiveEdit );
 
         const auto fnSetAlignment = [&]( QCheckBox *pBox, std::size_t nCount )
         {

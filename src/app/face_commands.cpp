@@ -44,6 +44,7 @@ namespace pble
 
         std::optional<TextureFace_t> LatestSelectedFace( const OpenMap_t &Map )
         {
+            // Peter: Selection order is stored oldest first for face remapping. The newest surviving pick is the donor.
             for ( const auto ID : Map.FaceSelectionOrder | std::views::reverse )
             {
                 if ( Map.Hidden.contains( ID.Brush ) )
@@ -113,18 +114,18 @@ namespace pble
             return Sheet;
         }
 
-        std::optional<TextureProjection_t> WithValues( const BrushFace_t &Face, const FaceValues &Values,
+        std::optional<TextureProjection_t> WithValues( const TextureProjection_t &Texture, Vec3 vecRotationAxis, const FaceValues &Values,
                                                        const TextureProjection_t *pRotationSource = nullptr )
         {
-            auto ProjectionValue = Values.Rotation ? RotateFaceTexture( pRotationSource ? *pRotationSource : Face.Texture,
-                                                                        Face.Plane.vecNormal, *Values.Rotation )
-                                                   : std::optional{ Face.Texture };
+            auto ProjectionValue = Values.Rotation ? RotateFaceTexture( pRotationSource ? *pRotationSource : Texture,
+                                                                        vecRotationAxis, *Values.Rotation )
+                                                   : std::optional{ Texture };
 
             if ( !ProjectionValue )
                 return {};
 
-            ProjectionValue->vecOffset = { Values.OffsetU.value_or( Face.Texture.vecOffset.dblX ), Values.OffsetV.value_or( Face.Texture.vecOffset.dblY ) };
-            ProjectionValue->vecScale = { Values.ScaleU.value_or( Face.Texture.vecScale.dblX ), Values.ScaleV.value_or( Face.Texture.vecScale.dblY ) };
+            ProjectionValue->vecOffset = { Values.OffsetU.value_or( Texture.vecOffset.dblX ), Values.OffsetV.value_or( Texture.vecOffset.dblY ) };
+            ProjectionValue->vecScale = { Values.ScaleU.value_or( Texture.vecScale.dblX ), Values.ScaleV.value_or( Texture.vecScale.dblY ) };
             const std::array Components{ &ProjectionValue->vecUAxis.dblX, &ProjectionValue->vecUAxis.dblY, &ProjectionValue->vecUAxis.dblZ,
                                          &ProjectionValue->vecVAxis.dblX, &ProjectionValue->vecVAxis.dblY, &ProjectionValue->vecVAxis.dblZ };
 
@@ -133,6 +134,36 @@ namespace pble
                     *Components[iLoopIndex] = *Values.Axes[iLoopIndex];
 
             return ProjectionValue;
+        }
+
+        std::optional<TextureProjection_t> PaintValues( const TextureProjection_t &Texture, FaceValues Values )
+        {
+            // Peter: Rotate the existing projection frame, including skew, independently of the face winding.
+            const auto Axis = Texture.ProjectionNormal();
+
+            if ( !Axis )
+                return {};
+
+            if ( Values.ScaleU && std::abs( *Values.ScaleU ) < 0.001 )
+                Values.ScaleU = 1;
+
+            if ( Values.ScaleV && std::abs( *Values.ScaleV ) < 0.001 )
+                Values.ScaleV = 1;
+
+            Values.Axes = {};
+
+            return WithValues( Texture, *Axis, Values );
+        }
+
+        void NormalizeShifts( TextureProjection_t &Texture, const OpenMap_t &Map )
+        {
+            const auto pMaterial = Map.TextureCatalog.Find( QString::fromStdString( Texture.strName ) );
+
+            if ( !pMaterial || pMaterial->Image.isNull() )
+                return;
+
+            Texture.vecOffset.dblX = std::fmod( Texture.vecOffset.dblX, pMaterial->Image.width() );
+            Texture.vecOffset.dblY = std::fmod( Texture.vecOffset.dblY, pMaterial->Image.height() );
         }
     }
 
@@ -201,6 +232,7 @@ namespace pble
         m_pFaceSheet->setWindowTitle( tr( "Face Properties" ) );
         m_pFaceSheet->addAction( m_Tools.at( static_cast<std::size_t>( ViewTool::Face ) ) );
         m_pFaceInspector = new FaceInspector( m_pFaceSheet );
+        addActions( m_pFaceInspector->actions() );
         auto pUV = m_pFaceInspector->findChild<QCheckBox *>( "ShowTextureAxes" );
         pUV->setChecked( m_Options.Views.bShowUV );
         connect( pUV, &QCheckBox::toggled, this, [this]( bool bChecked )
@@ -307,7 +339,7 @@ namespace pble
                              *Edit.Rotation += Face.Texture.dblRotation;
 
                          const auto *pRotationSource = Edit.Rotation ? &RotationSources.try_emplace( ID, Face.Texture ).first->second : nullptr;
-                         auto Projected = WithValues( Face, Edit, pRotationSource );
+                         auto Projected = WithValues( Face.Texture, Face.Plane.vecNormal, Edit, pRotationSource );
 
                          if ( !Projected )
                              return;
@@ -445,12 +477,14 @@ namespace pble
         const bool bRightClick = Button == Qt::RightButton;
         const bool bFromView = !bRightClick && Mode == FaceClickMode::ProjectFromView;
 
-        if ( bRightClick || bFromView || Mode == FaceClickMode::Material || Mode == FaceClickMode::MaterialAndValues )
+        if ( bRightClick || bFromView || Mode == FaceClickMode::Material || PaintsFaceValues( Mode ) )
         {
-            const bool bTransfer = bRightClick && GestureActive( "drag.transfer", Modifiers );
-            const auto Donor = bTransfer ? LatestSelectedFace( Map ) : std::nullopt;
-            const bool bApplyValues = !bTransfer && !bFromView && ( bRightClick || Mode == FaceClickMode::MaterialAndValues );
-            const auto Values = bApplyValues ? m_pFaceInspector->Values() : FaceValues{};
+            const bool bApplyValues = bRightClick || PaintsFaceValues( Mode );
+            const bool bCopyAxes = !bRightClick && Mode == FaceClickMode::MaterialAxesAndValues;
+            const bool bTransfer = bApplyValues && ( GestureActive( "drag.transfer", Modifiers ) ||
+                                                     ( !bRightClick && ( GestureActive( "drag.whole", Modifiers ) || GestureActive( "drag.faceToggle", Modifiers ) ) ) );
+            const auto Donor = bTransfer || bCopyAxes ? LatestSelectedFace( Map ) : std::nullopt;
+            const auto Values = bApplyValues && !bTransfer ? m_pFaceInspector->Values() : FaceValues{};
             const auto strMaterial = bFromView ? std::string{} : Map.FaceMaterial().toStdString();
             const bool bWholeBrush = bRightClick && GestureActive( "drag.whole", Modifiers );
             const std::size_t iBegin = bWholeBrush ? 0 : HitValue.ID.iFace;
@@ -463,10 +497,13 @@ namespace pble
                 const auto &Face = pBrush->Faces()[iLoopIndex];
                 std::optional<TextureProjection_t> ProjectionValue = Face.Texture;
 
-                if ( Donor )
-                    ProjectionValue = TransferFaceTexture( *Donor, { *pBrush, iLoopIndex } );
+                if ( bTransfer )
+                {
+                    if ( Donor )
+                        ProjectionValue = TransferFaceTexture( *Donor, { *pBrush, iLoopIndex } );
+                }
                 else if ( bApplyValues )
-                    ProjectionValue = WithValues( Face, Values );
+                    ProjectionValue = PaintValues( Face.Texture, Values );
                 else if ( bFromView )
                     ProjectionValue = ProjectFaceTextureFromView( Face.Texture, Face.Plane.vecNormal, HitValue.vecPoint, Point( vecRight ), Point( -vecUp ) );
 
@@ -478,6 +515,22 @@ namespace pble
                 }
 
                 ProjectionValue->strName = strMaterial.empty() ? Face.Texture.strName : strMaterial;
+
+                if ( Donor && bTransfer )
+                    NormalizeShifts( *ProjectionValue, Map );
+
+                if ( Donor && bCopyAxes )
+                {
+                    const auto &Source = Donor->Brush.get().Faces()[Donor->iIndex];
+
+                    if ( &Source != &Face )
+                    {
+                        ProjectionValue->vecUAxis = Source.Texture.vecUAxis;
+                        ProjectionValue->vecVAxis = Source.Texture.vecVAxis;
+                        ProjectionValue->vecOffset = Source.Texture.vecOffset;
+                    }
+                }
+
                 Changes.emplace_back( FaceID_t{ HitValue.ID.Brush, iLoopIndex }, std::move( *ProjectionValue ) );
             }
 
@@ -646,7 +699,7 @@ namespace pble
             }
             else if ( Adjustment == FaceAdjustment::Values )
             {
-                ProjectionValue = WithValues( Face, Values );
+                ProjectionValue = WithValues( Face.Texture, Face.Plane.vecNormal, Values );
 
                 if ( ProjectionValue && !strMaterial.empty() )
                     ProjectionValue->strName = strMaterial;

@@ -220,7 +220,7 @@ namespace pble
                 Texture.vecVAxis = fnReproject( Texture.vecVAxis );
             }
 
-            return Texture.ValidForNormal( vecNormal );
+            return Texture.ProjectionNormal().has_value();
         }
 
         double Residual( const Plane_t &Plane, Vec3 vecPoint )
@@ -461,7 +461,7 @@ namespace pble
             return vecOffset;
         }
 
-        bool RepresentableProjection( const TextureProjection_t &Texture, std::span<const std::size_t> Winding,
+        bool RepresentableProjection( const TextureProjection_t &Texture, Vec3 vecNormal, std::span<const std::size_t> Winding,
                                       std::span<const Vec3> Vertices )
         {
             const Vec2_t vecOrigin = Texture.Texels( Vertices[Winding.front()] );
@@ -482,6 +482,10 @@ namespace pble
                 vecExtent.dblY = std::max( vecExtent.dblY, std::abs( vecDisplacement.dblY ) );
                 Displacements.push_back( vecDisplacement );
             }
+
+            // Peter: Independent Valve 220 rows can intentionally sample just a line on the receiving face.
+            if ( !Texture.ValidForNormal( vecNormal ) )
+                return vecExtent.dblX > 0 || vecExtent.dblY > 0;
 
             if ( vecExtent.dblX == 0 || vecExtent.dblY == 0 )
             {
@@ -554,7 +558,7 @@ namespace pble
                 }
             }
 
-            return RepresentableProjection( Face.Texture, Face.Winding, Vertices );
+            return RepresentableProjection( Face.Texture, Face.Plane.vecNormal, Face.Winding, Vertices );
         }
 
         bool ClosedSurface( const std::vector<BrushFace_t> &Faces, std::size_t nVertexCount )
@@ -704,25 +708,38 @@ namespace pble
         return { Dot( vecUAxis, vecPosition ) / vecScale.dblX + vecOffset.dblX, Dot( vecVAxis, vecPosition ) / vecScale.dblY + vecOffset.dblY };
     }
 
-    bool TextureProjection_t::ValidForNormal( Vec3 vecNormal ) const
+    std::optional<Vec3> TextureProjection_t::ProjectionNormal() const
     {
         const auto U = Normalized( { vecUAxis, 0 } );
         const auto V = Normalized( { vecVAxis, 0 } );
+
+        if ( !U || !V || !std::isfinite( vecOffset.dblX ) || !std::isfinite( vecOffset.dblY ) ||
+             !std::isfinite( vecScale.dblX ) || !std::isfinite( vecScale.dblY ) || !std::isfinite( dblRotation ) ||
+             vecScale.dblX == 0 || vecScale.dblY == 0 || !ValidTextureName( strName ) )
+            return {};
+
+        const auto Normal = Normalized( { Cross( U->vecNormal, V->vecNormal ), 0 } );
+
+        if ( !Normal )
+            return {};
+
+        return Normal->vecNormal;
+    }
+
+    bool TextureProjection_t::ValidForNormal( Vec3 vecNormal ) const
+    {
+        const auto AreaNormal = ProjectionNormal();
         const double dblNormalScale = MaxComponent( vecNormal );
 
-        if ( !U || !V || !IsFinite( vecNormal ) || dblNormalScale == 0 || !std::isfinite( vecOffset.dblX ) || !std::isfinite( vecOffset.dblY ) || !std::isfinite( vecScale.dblX ) || !std::isfinite( vecScale.dblY ) || !std::isfinite( dblRotation ) || vecScale.dblX == 0 || vecScale.dblY == 0 || !ValidTextureName( strName ) )
-        {
+        if ( !AreaNormal || !IsFinite( vecNormal ) || dblNormalScale == 0 )
             return false;
-        }
-
-        const Vec3 vecAreaNormal = Cross( U->vecNormal, V->vecNormal );
 
         if ( dblNormalScale > 1 || dblNormalScale < 0.5 )
         {
             vecNormal = Divided( vecNormal, dblNormalScale );
         }
 
-        return std::abs( Dot( vecNormal, vecAreaNormal ) ) > ROUNDOFF * DotMagnitude( vecNormal, vecAreaNormal );
+        return std::abs( Dot( vecNormal, *AreaNormal ) ) > ROUNDOFF * DotMagnitude( vecNormal, *AreaNormal );
     }
 
     std::optional<Plane_t> Plane_t::Unit() const
@@ -788,7 +805,7 @@ namespace pble
             const auto &Definition = Planes[iLoopIndex];
             const auto Plane = Normalized( Definition.Plane );
 
-            if ( !Plane || !Definition.Texture.ValidForNormal( Plane->vecNormal ) )
+            if ( !Plane || !Definition.Texture.ProjectionNormal() )
             {
                 return std::nullopt;
             }
@@ -1044,7 +1061,7 @@ namespace pble
                 Plane = Normalized( Face.Plane );
             }
 
-            if ( !Plane || !Face.Texture.ValidForNormal( Plane->vecNormal ) || Face.Winding.size() < 3 || Face.Winding.size() > Vertices.size() )
+            if ( !Plane || !Face.Texture.ProjectionNormal() || Face.Winding.size() < 3 || Face.Winding.size() > Vertices.size() )
             {
                 return {};
             }
@@ -1150,7 +1167,7 @@ namespace pble
 
             const auto &Face = m_Faces[Change.iIndex];
 
-            if ( !Change.ProjectionValue.ValidForNormal( Face.Plane.vecNormal ) || !RepresentableProjection( Change.ProjectionValue, Face.Winding, m_Vertices ) )
+            if ( !Change.ProjectionValue.ProjectionNormal() || !RepresentableProjection( Change.ProjectionValue, Face.Plane.vecNormal, Face.Winding, m_Vertices ) )
             {
                 return {};
             }
@@ -1290,7 +1307,7 @@ namespace pble
                 fnPreserveLength( OriginalTexture.vecUAxis, Texture.vecUAxis, Texture.vecScale.dblX );
                 fnPreserveLength( OriginalTexture.vecVAxis, Texture.vecVAxis, Texture.vecScale.dblY );
 
-                if ( !Texture.ValidForNormal( Face.Plane.vecNormal ) )
+                if ( !Texture.ProjectionNormal() )
                     return {};
             }
 
