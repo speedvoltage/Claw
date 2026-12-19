@@ -300,59 +300,6 @@ namespace pble
             return Offsets;
         }
 
-        bool PreviewStroke( TerrainInteraction_t &Stroke, const TerrainBrushSettings_t &Brush, Vec3 vecAxis, double dblDelta, double dblStep, bool &bRefresh )
-        {
-            auto Offsets = StrokeOffsets( Stroke, Brush, vecAxis, dblDelta, dblStep );
-            const auto Heightfields = TopDrafts( Stroke, vecAxis, Offsets );
-            std::vector<std::optional<TerrainPatch_t>> DraftsValue;
-            bool bChanged = false;
-
-            for ( std::size_t iLayer = 0; iLayer < Stroke.Layers.size(); ++iLayer )
-            {
-                const auto &Layer = Stroke.Layers[iLayer];
-                DraftsValue.push_back( LayerDraft( Layer, Stroke.Domain.Nodes[iLayer], Offsets, vecAxis, Stroke.Domain, Heightfields[iLayer] ) );
-                bChanged |= DraftsValue.back() ? *DraftsValue.back() != Layer.Draft : bool( Layer.pGenerated );
-            }
-
-            if ( !bChanged )
-                return true;
-
-            std::vector<std::shared_ptr<const std::vector<CBrush>>> Previews( DraftsValue.size() );
-
-            for ( std::size_t iLayer = 0; iLayer < DraftsValue.size(); ++iLayer )
-            {
-                const auto &Layer = Stroke.Layers[iLayer];
-
-                if ( !DraftsValue[iLayer] )
-                    continue;
-
-                auto Brushes = BuildTerrainBrushes( *DraftsValue[iLayer], Layer.Target.SourceValue );
-
-                if ( !Brushes )
-                    return false;
-
-                Previews[iLayer] = std::make_shared<std::vector<CBrush>>( std::move( *Brushes ) );
-            }
-
-            Stroke.bEnrollOnClick = false;
-
-            for ( std::size_t iLayer = 0; iLayer < DraftsValue.size(); ++iLayer )
-            {
-                auto &Layer = Stroke.Layers[iLayer];
-
-                if ( DraftsValue[iLayer] )
-                    Layer.Draft = std::move( *DraftsValue[iLayer] );
-                else if ( Layer.pGenerated )
-                    Layer.Draft = Layer.Target.Patch;
-
-                Layer.pGenerated = std::move( Previews[iLayer] );
-            }
-
-            bRefresh = true;
-
-            return true;
-        }
-
         bool Visible( const TerrainTarget_t &Target, const ViewState_t &State, const CDocument &Document )
         {
             return VisibleTerrainMembers( Target.Members, State, Document );
@@ -509,6 +456,60 @@ namespace pble
                 }
             }
         }
+    }
+
+    bool TerrainInteraction_t::Preview( const TerrainBrushSettings_t &Brush, Vec3 vecAxis, double dblDelta, double dblStep, bool &bRefresh )
+    {
+        auto Offsets = StrokeOffsets( *this, Brush, vecAxis, dblDelta, dblStep );
+        const auto Heightfields = TopDrafts( *this, vecAxis, Offsets );
+        std::vector<std::optional<TerrainPatch_t>> DraftsValue;
+        bool bChanged = false;
+
+        for ( std::size_t iLayer = 0; iLayer < Layers.size(); ++iLayer )
+        {
+            const auto &Layer = Layers[iLayer];
+            DraftsValue.push_back( LayerDraft( Layer, Domain.Nodes[iLayer], Offsets, vecAxis, Domain, Heightfields[iLayer] ) );
+            bChanged |= DraftsValue.back() ? *DraftsValue.back() != Layer.Draft : bool( Layer.pGenerated );
+        }
+
+        if ( !bChanged )
+            return true;
+
+        std::vector<std::shared_ptr<const std::vector<CBrush>>> Previews( DraftsValue.size() );
+
+        for ( std::size_t iLayer = 0; iLayer < DraftsValue.size(); ++iLayer )
+        {
+            const auto &Layer = Layers[iLayer];
+
+            if ( !DraftsValue[iLayer] )
+                continue;
+
+            auto Brushes = BuildTerrainBrushes( *DraftsValue[iLayer], Layer.Target.SourceValue );
+
+            if ( !Brushes )
+                return false;
+
+            Previews[iLayer] = std::make_shared<std::vector<CBrush>>( std::move( *Brushes ) );
+        }
+
+        // Peter: Publish all sewn layers together so a failed stroke leaves the previous preview intact.
+        bEnrollOnClick = false;
+
+        for ( std::size_t iLayer = 0; iLayer < DraftsValue.size(); ++iLayer )
+        {
+            auto &Layer = Layers[iLayer];
+
+            if ( DraftsValue[iLayer] )
+                Layer.Draft = std::move( *DraftsValue[iLayer] );
+            else if ( Layer.pGenerated )
+                Layer.Draft = Layer.Target.Patch;
+
+            Layer.pGenerated = std::move( Previews[iLayer] );
+        }
+
+        bRefresh = true;
+
+        return true;
     }
 
     QString MapViews::TerrainStatus() const
@@ -949,7 +950,7 @@ namespace pble
         }
 
         bool bRefresh = false;
-        const bool bBlocked = !PreviewStroke( *m_pTerrain, m_TerrainBrush, vecAxis, dblDelta, dblStep, bRefresh );
+        const bool bBlocked = !m_pTerrain->Preview( m_TerrainBrush, vecAxis, dblDelta, dblStep, bRefresh );
 
         if ( bBlocked )
         {
@@ -965,7 +966,7 @@ namespace pble
                 {
                     const double dblMiddle = ( dblValid + dblInvalid ) * 0.5;
 
-                    if ( PreviewStroke( *m_pTerrain, m_TerrainBrush, vecAxis, dblMiddle, dblStep, bRefresh ) )
+                    if ( m_pTerrain->Preview( m_TerrainBrush, vecAxis, dblMiddle, dblStep, bRefresh ) )
                         dblValid = dblMiddle;
                     else
                         dblInvalid = dblMiddle;

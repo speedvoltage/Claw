@@ -7,6 +7,8 @@
 
 namespace pble
 {
+    struct TerrainBrushSettings_t;
+
     struct TerrainBrushLayer_t
     {
         explicit TerrainBrushLayer_t( TerrainTarget_t Initial )
@@ -38,5 +40,7 @@ namespace pble
         QString strIssue;
         bool bShiftFlatten{};
         bool bEnrollOnClick{};
+
+        bool Preview( const TerrainBrushSettings_t &Brush, Vec3 vecAxis, double dblDelta, double dblStep, bool &bRefresh );
     };
 }
