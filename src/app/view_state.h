@@ -538,7 +538,6 @@ namespace pble
         QVector3D Snap( QVector3D vecPoint ) const;
         Vec3 PlanarTranslation( Vec3 vecDelta, Vec3 vecAnchor, bool bSnapToGrid ) const;
         BrushTransform_t SelectionRotation( Vec3 angDegrees, Vec3 vecPivot, Bounds_t Bounds, bool bSnapToGrid ) const;
-        static double PresetZoom( int iDigit );
         std::vector<GizmoHandle_t> GizmoHandles( const CDocument &Document, QSize Size ) const;
         std::optional<GizmoHandle_t> GizmoHandleAt( const CDocument &Document, QPointF Pixel, QSize Size ) const;
         std::optional<Vec3> GizmoHit( QPointF Pixel, QSize Size, Plane_t Plane ) const;

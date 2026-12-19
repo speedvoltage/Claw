@@ -154,12 +154,6 @@ namespace pble
                    A.vecMins.dblY <= B.vecMaxs.dblY + TOLERANCE && A.vecMaxs.dblY >= B.vecMins.dblY - TOLERANCE &&
                    A.vecMins.dblZ <= B.vecMaxs.dblZ + TOLERANCE && A.vecMaxs.dblZ >= B.vecMins.dblZ - TOLERANCE;
         }
-
-        void Include( Bounds_t &Bounds, Vec3 vecPoint )
-        {
-            Bounds.vecMins = { std::min( Bounds.vecMins.dblX, vecPoint.dblX ), std::min( Bounds.vecMins.dblY, vecPoint.dblY ), std::min( Bounds.vecMins.dblZ, vecPoint.dblZ ) };
-            Bounds.vecMaxs = { std::max( Bounds.vecMaxs.dblX, vecPoint.dblX ), std::max( Bounds.vecMaxs.dblY, vecPoint.dblY ), std::max( Bounds.vecMaxs.dblZ, vecPoint.dblZ ) };
-        }
     }
 
     std::string LightStylePattern( int iStyle )
@@ -492,7 +486,7 @@ namespace pble
                     }
                     else
                     {
-                        Include( Face.Bounds, vecPoint );
+                        Face.Bounds.Include( vecPoint );
                         vecLo = { std::min( vecLo.dblX, dblU ), std::min( vecLo.dblY, dblV ) };
                         vecHi = { std::max( vecHi.dblX, dblU ), std::max( vecHi.dblY, dblV ) };
                     }
@@ -579,7 +573,7 @@ namespace pble
 
         for ( const auto iLoopIndex : Face.Winding )
         {
-            Include( Bounds, Brush.Vertices()[iLoopIndex] );
+            Bounds.Include( Brush.Vertices()[iLoopIndex] );
             PolygonValue.push_back( Brush.Vertices()[iLoopIndex] );
         }
 
@@ -630,8 +624,8 @@ namespace pble
         return ResultValue;
     }
 
-    std::optional<Vec3> CBSPLighting::Sample( const std::vector<const BSPLightFace_t *> &Patches, Vec3 vecPoint, double dblPadding,
-                                              const BSPLightFace_t **ppSource, LightmapTap_t *pLocation )
+    std::optional<Vec3> SampleBspPatches( const std::vector<const BSPLightFace_t *> &Patches, Vec3 vecPoint, double dblPadding,
+                                          const BSPLightFace_t **ppSource, LightmapTap_t *pLocation )
     {
         const BSPLightFace_t *pBest = nullptr;
         double dblNearest = dblPadding * dblPadding;

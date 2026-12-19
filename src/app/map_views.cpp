@@ -310,6 +310,11 @@ namespace pble
             }
         }
 
+        double PresetZoom( int iDigit )
+        {
+            return std::ldexp( 1.0, iDigit == 0 ? 4 : std::clamp( iDigit, 1, 9 ) - 6 );
+        }
+
         QPointF Middle( QSize Size )
         {
             return { Size.width() * 0.5, Size.height() * 0.5 };
@@ -2787,7 +2792,7 @@ namespace pble
                     if ( Type == QEvent::ShortcutOverride )
                         pEvent->accept();
                     else
-                        pSibling->ZoomPane( pSibling->m_iHovered, ViewState_t::PresetZoom( iPreset ), *Pane.Cursor, false );
+                        pSibling->ZoomPane( pSibling->m_iHovered, PresetZoom( iPreset ), *Pane.Cursor, false );
                 }
 
                 return true;
@@ -2845,7 +2850,7 @@ namespace pble
         }
         else if ( bZoomKey )
         {
-            const double dblZoom = bDigitKey ? ViewState_t::PresetZoom( iPreset )
+            const double dblZoom = bDigitKey ? PresetZoom( iPreset )
                                              : Pane.State.dblZoom * ( bZoomOut ? 0.5 : 2 );
             ZoomPane( iIndex, dblZoom, Pane.Cursor.value_or( Middle( Pane.pViewport->size() ) ), bAll );
         }

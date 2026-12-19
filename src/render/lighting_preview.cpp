@@ -3188,7 +3188,7 @@ namespace pble
                             const auto vecP = fnPointAt( iX, iY );
                             const BSPLightFace_t *pSource = nullptr;
                             LightmapTap_t Tap;
-                            const auto Retail = pPatches ? CBSPLighting::Sample( *pPatches, vecP, dblPadding, &pSource, &Tap ) : std::nullopt;
+                            const auto Retail = pPatches ? SampleBspPatches( *pPatches, vecP, dblPadding, &pSource, &Tap ) : std::nullopt;
 
                             if ( pSource && pSource->pAnimation )
                             {

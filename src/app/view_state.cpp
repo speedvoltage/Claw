@@ -1210,11 +1210,6 @@ namespace pble
         return Rotation;
     }
 
-    double ViewState_t::PresetZoom( int iDigit )
-    {
-        return std::ldexp( 1.0, iDigit == 0 ? 4 : std::clamp( iDigit, 1, 9 ) - 6 );
-    }
-
     bool ViewState_t::InOrthoPickBounds( const Bounds_t &Bounds, QPointF Pixel, QSize Size ) const
     {
         return GridRect( GridBounds( Bounds ), Size ).adjusted( -4, -4, 4, 4 ).contains( Pixel );

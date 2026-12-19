@@ -85,13 +85,14 @@ namespace pble
         std::shared_ptr<const StyledLightmap_t> pAnimation;
     };
 
+    std::optional<Vec3> SampleBspPatches( const std::vector<const BSPLightFace_t *> &Patches, Vec3 vecPoint, double dblPadding,
+                                          const BSPLightFace_t **ppSource = nullptr, LightmapTap_t *pLocation = nullptr );
+
     class CBSPLighting
     {
     public:
         static std::shared_ptr<CBSPLighting> Read( const QString &strPath, const LightGamma_t &Gamma, const QByteArray &ExpectedHash = {} );
         std::vector<const BSPLightFace_t *> Patches( const CBrush &Brush, const BrushFace_t &Face, const std::string &strOwner ) const;
-        static std::optional<Vec3> Sample( const std::vector<const BSPLightFace_t *> &Patches, Vec3 vecPoint, double dblPadding,
-                                           const BSPLightFace_t **ppSource = nullptr, LightmapTap_t *pLocation = nullptr );
 
         size_t FaceCount() const
         {

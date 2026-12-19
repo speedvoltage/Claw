@@ -46,6 +46,17 @@ namespace pble
             return pField;
         }
 
+        QSpinBox *GetIntegerField( QFormLayout &Form, const QString &strLabel, const char *pszName, int iMin, int iMax, int iValue )
+        {
+            auto pSpin = new IntegerField;
+            pSpin->setObjectName( pszName );
+            pSpin->setRange( iMin, iMax );
+            pSpin->setValue( iValue );
+            Form.addRow( strLabel, pSpin );
+
+            return pSpin;
+        }
+
         QDialogButtonBox *AddDialogButtons( QDialog &Dialog, QVBoxLayout &Layout )
         {
             auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &Dialog );
@@ -152,17 +163,6 @@ namespace pble
             }
 
         private:
-            static QSpinBox *GetIntegerField( QFormLayout &Form, const QString &strLabel, const char *pszName, int iMin, int iMax, int iValue )
-            {
-                auto pSpin = new IntegerField;
-                pSpin->setObjectName( pszName );
-                pSpin->setRange( iMin, iMax );
-                pSpin->setValue( iValue );
-                Form.addRow( strLabel, pSpin );
-
-                return pSpin;
-            }
-
             void AddStairFields( QFormLayout &Form, BrushEditing &Editing )
             {
                 const auto &S = Editing.StairParameters();
