@@ -9,10 +9,29 @@ namespace pble
 {
     namespace
     {
-        constexpr std::string_view HEADER = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1008\n";
-        constexpr std::string_view ENTITIES_SECTION = "0\nENDSEC\n0\nSECTION\n2\nENTITIES\n";
-        constexpr std::string_view FOOTER = "0\nENDSEC\n0\nEOF\n";
-        constexpr std::string_view ZERO_POINT = "10\n0\n20\n0\n30\n0\n";
+        // Peter: https://help.autodesk.com/cloudhelp/2020/ENU/AutoCAD-DXF/files/GUID-D939EA11-0CEC-4636-91A8-756640A031D3.htm
+        // AC1008 is what PBLE has been writing. Autodesk lists AC1009 for R11 and R12.
+        // https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DXF/files/GUID-A85E8E67-27CD-4C59-BE61-4DC9FADBE74A.htm
+        constexpr std::string_view HEADER =
+            "0\nSECTION\n"
+            "2\nHEADER\n"
+            "9\n$ACADVER\n"
+            "1\nAC1008\n";
+
+        constexpr std::string_view ENTITIES_SECTION =
+            "0\nENDSEC\n"
+            "0\nSECTION\n"
+            "2\nENTITIES\n";
+
+        constexpr std::string_view FOOTER =
+            "0\nENDSEC\n"
+            "0\nEOF\n";
+
+        constexpr std::string_view ZERO_POINT =
+            "10\n0\n"
+            "20\n0\n"
+            "30\n0\n";
+
         constexpr std::size_t MAX_POLYFACE_COUNT = std::numeric_limits<std::int16_t>::max();
 
         class CDxfWriter
@@ -136,9 +155,14 @@ namespace pble
 
                 strLayer.append( strOrdinal );
 
+                // Peter: The polyline header uses a dummy point. I leave its elevation at zero.
+                // https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DXF/files/GUID-ABF6B778-BE20-4B49-9B58-A94E64CEFFF3.htm
                 AppendRecord( "POLYLINE", strLayer );
                 m_strOutput.append( "66\n1\n" );
                 m_strOutput.append( ZERO_POINT );
+
+                // Peter: Flag 64 makes this a polyface mesh. Groups 71 and 72 count vertices and faces.
+                // https://help.autodesk.com/cloudhelp/2023/ENU/AutoCAD-DXF/files/GUID-96B6288E-F413-46C0-968A-A314171C0AAE.htm
                 m_strOutput.append( "70\n64\n" );
                 AppendInteger( "71\n", static_cast<int>( Vertices.size() ) );
                 AppendInteger( "72\n", static_cast<int>( nTriangleCount ) );
@@ -156,6 +180,10 @@ namespace pble
                     {
                         const int iSecond = static_cast<int>( Winding[iLoopIndex] + 1 );
                         const int iThird = static_cast<int>( Winding[iLoopIndex + 1] + 1 );
+
+                        // Peter: A negative index hides the edge starting at that vertex.
+                        // I use it to hide the diagonals inside a brush face.
+                        // https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DXF/files/GUID-0741E831-599E-4CBF-91E1-8ADBCFD6556D.htm
                         const int iFirstEdge = iLoopIndex == 1 ? iFirst : -iFirst;
                         const int iLastEdge = iLoopIndex + 2 == Winding.size() ? iThird : -iThird;
 
@@ -217,6 +245,7 @@ namespace pble
                 if ( !AppendPoint( vecVertex ) )
                     return false;
 
+                // Peter: Both records are called VERTEX. Flags 128 + 64 mark a coordinate, while 128 alone marks a face.
                 m_strOutput.append( "70\n192\n" );
 
                 return CheckFileSize();
@@ -226,6 +255,8 @@ namespace pble
             {
                 AppendRecord( "VERTEX", strLayer );
                 m_strOutput.append( ZERO_POINT );
+
+                // Peter: A face stores zero coordinates and refers back to the vertices by their one-based indices.
                 m_strOutput.append( "70\n128\n" );
                 AppendInteger( "71\n", iFirst );
                 AppendInteger( "72\n", iSecond );
