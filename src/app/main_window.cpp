@@ -2410,12 +2410,6 @@ namespace pble
         m_pTextures->setObjectName( "CurrentTexture" );
         m_pTextures->setEditable( true );
         m_pTextures->setInsertPolicy( QComboBox::NoInsert );
-        InstallTextureListThumbnails( *m_pTextures, [this]() -> const CTextureCatalog *
-                                      {
-                                          auto pWindow = CurrentMapWindow();
-
-                                          return pWindow ? &pWindow->Map()->TextureCatalog : nullptr;
-                                      } );
         m_pTextures->setSizeAdjustPolicy( QComboBox::AdjustToMinimumContentsLengthWithIcon );
         m_pTextures->setMinimumContentsLength( 10 );
 
@@ -2667,6 +2661,16 @@ namespace pble
         m_pGridStatus->setMinimumWidth( fontMetrics().horizontalAdvance( "Grid 512   Snap Off (1 unit)" ) + 12 );
         m_pGridStatus->setObjectName( "GridStatus" );
         InitializeFaceInspector();
+
+        const auto fnCatalog = [this]() -> const CTextureCatalog *
+        {
+            auto pWindow = CurrentMapWindow();
+
+            return pWindow ? &pWindow->Map()->TextureCatalog : nullptr;
+        };
+
+        InstallTextureListThumbnails( *m_pTextures, fnCatalog );
+        InstallTextureListThumbnails( *m_pFaceInspector->findChild<QComboBox *>( "FaceCurrentTexture" ), fnCatalog );
 
         m_pMessagesDock = new QDockWidget( "Messages", this );
         m_pMessagesDock->installEventFilter( this );
