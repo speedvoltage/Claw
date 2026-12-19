@@ -1765,14 +1765,7 @@ namespace pble
         if ( m_VertexDrag && View.ProjectionValue == Projection::Camera )
         {
             if ( !InsideViewport( Pixel, Size ) )
-            {
-                m_VertexDrag.reset();
-                m_vecVertexDelta = {};
-
-                emit changed();
-
-                return;
-            }
+                m_VertexDrag->IsolateOnClick.reset();
 
             // Peter: Use the displayed vertex displacement, including the last valid position at a convexity limit.
             if ( Pixel == m_VertexDrag->ClickPixel )

@@ -1693,6 +1693,7 @@ namespace pble
         auto &Gesture = *m_Gesture;
         const auto &Frame = *m_Overlay.DraftFrame;
         Gesture.dblStartHeight = m_Overlay.GridBounds->vecMins.dblZ + m_Overlay.GridBounds->vecMaxs.dblZ;
+        Gesture.bRebaseBlock = false;
         Gesture.PressPixel = Pixel;
         Gesture.HeightPerPixel = View.BlockHeightPerPixel( Pixel, Size, Gesture.vecPressWorld, Frame.vecZAxis );
     }
@@ -1849,6 +1850,17 @@ namespace pble
         }
 
         const bool bFirst = !m_Overlay.DraftFrame;
+        const bool bInside = InsideViewport( Pixel, Size );
+
+        if ( !bInside && !bLockFootprint )
+        {
+            if ( bFirst )
+                CancelPointerGesture();
+            else if ( Gesture.ActionValue == Action::BlockHeight )
+                Gesture.bRebaseBlock = true;
+
+            return;
+        }
 
         if ( bFirst )
         {
@@ -1863,11 +1875,10 @@ namespace pble
 
         auto &Basis = *m_Overlay.DraftFrame;
         auto Local = Gesture.Bounds;
-        m_Overlay.BlockSnap.reset();
-        bool bValid = std::isfinite( Pixel.x() ) && std::isfinite( Pixel.y() ) && !Size.isEmpty();
+        bool bValid = true;
 
         // Peter: Keep the last world corner under a virtual cursor when resuming from camera navigation.
-        if ( Gesture.bRebaseBlock && bValid )
+        if ( Gesture.bRebaseBlock && !bLockFootprint )
         {
             if ( Gesture.ActionValue == Action::BlockHeight )
                 ReanchorBlockHeight( View, Size, Pixel );
@@ -1880,28 +1891,30 @@ namespace pble
             Gesture.PressPixel = Pixel;
             Gesture.Modifiers = Modifiers;
 
-            if ( !bLockFootprint )
-                return;
+            return;
         }
 
-        // Peter: A release outside the pane or after wheel navigation locks the footprint that was last drawn.
-        const bool bOutside = !QRectF( QPointF{}, Size ).contains( Pixel );
-
-        if ( bValid && bLockFootprint && ( bOutside || ( Pixel.toPoint() == Gesture.PressPixel.toPoint() && Modifiers == Gesture.Modifiers ) ) )
+        if ( Gesture.ActionValue == Action::BlockFootprint )
         {
-            bValid = m_Overlay.GridBounds.has_value();
-
-            if ( bValid )
-                Local = *m_Overlay.GridBounds;
-        }
-        else if ( bValid && Gesture.ActionValue == Action::BlockFootprint )
-        {
+            const bool bKeep = bLockFootprint && ( !bInside || Gesture.bRebaseBlock ||
+                                                   ( Pixel.toPoint() == Gesture.PressPixel.toPoint() && Modifiers == Gesture.Modifiers ) );
             const auto Cursor = Pixel + Gesture.BlockGrabOffset;
-            const auto Hit = View.BlockPlaneHit( Cursor, Size, Basis );
-            bValid = Hit.has_value();
+            const auto Hit = bKeep ? std::nullopt : View.BlockPlaneHit( Cursor, Size, Basis );
 
-            if ( Hit )
+            // Peter: A missing ray cannot replace a drawn corner. A projected zero-area footprint still replaces it.
+            if ( !Hit )
             {
+                if ( !bFirst && !bLockFootprint )
+                    return;
+
+                bValid = m_Overlay.GridBounds.has_value();
+
+                if ( bValid )
+                    Local = *m_Overlay.GridBounds;
+            }
+            else
+            {
+                m_Overlay.BlockSnap.reset();
                 const auto Snap = CameraPlaneSnap( View, Size, Cursor, Modifiers, { Basis.vecZAxis, Dot( Basis.vecZAxis, Basis.vecOffset ) }, bFirst );
 
                 if ( bFirst && Snap && m_ConstructionSettings.Space == SnapSpace::Spatial )
@@ -1941,8 +1954,9 @@ namespace pble
                 Gesture.Modifiers = Modifiers;
             }
         }
-        else if ( bValid )
+        else
         {
+            m_Overlay.BlockSnap.reset();
             const double dblHeight = BlockHeight( View, Size, Pixel, Modifiers );
             bValid = std::isfinite( dblHeight );
             Local.vecMins.dblZ = std::min( 0.0, dblHeight );
@@ -1965,10 +1979,15 @@ namespace pble
         if ( bLockFootprint )
         {
             m_Overlay.BlockSnap.reset();
-            Gesture.HeightPerPixel = View.BlockHeightPerPixel( Pixel, Size, Gesture.vecPressWorld, Basis.vecZAxis );
             Gesture.Bounds = Local;
             Gesture.ActionValue = Action::BlockHeight;
-            Gesture.PressPixel = Pixel;
+            Gesture.bRebaseBlock = !bInside;
+
+            if ( bInside )
+            {
+                Gesture.HeightPerPixel = View.BlockHeightPerPixel( Pixel, Size, Gesture.vecPressWorld, Basis.vecZAxis );
+                Gesture.PressPixel = Pixel;
+            }
         }
 
         m_Overlay.GridBounds = bValid ? std::optional( Local ) : std::nullopt;
@@ -1985,7 +2004,7 @@ namespace pble
 
     void BrushEditing::PlacePolygonNode( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bPreview )
     {
-        if ( View.ProjectionValue == Projection::Camera && ( !m_bWorldBuilding || !View.Preferences.bWorldBuilding ) )
+        if ( View.ProjectionValue == Projection::Camera && ( !m_bWorldBuilding || !View.Preferences.bWorldBuilding || !InsideViewport( Pixel, Size ) ) )
             return;
 
         const bool bFirst = m_PolygonNodes.empty();
