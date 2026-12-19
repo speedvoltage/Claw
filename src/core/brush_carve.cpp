@@ -554,15 +554,7 @@ namespace pble
                 auto Bounds = Ring.Sectors.front().pCutter->Bounds();
 
                 for ( const auto &Sector : Ring.Sectors )
-                {
-                    const auto Extents = Sector.pCutter->Bounds();
-
-                    for ( const auto pC : COMPONENTS )
-                    {
-                        Bounds.vecMins.*pC = std::min( Bounds.vecMins.*pC, Extents.vecMins.*pC );
-                        Bounds.vecMaxs.*pC = std::max( Bounds.vecMaxs.*pC, Extents.vecMaxs.*pC );
-                    }
-                }
+                    Bounds.Include( Sector.pCutter->Bounds() );
 
                 const auto Enclosure = BoxPlanes( Bounds );
                 Planes.insert( Planes.end(), Enclosure.begin(), Enclosure.end() );

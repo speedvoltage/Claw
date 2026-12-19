@@ -833,18 +833,10 @@ namespace pble
             if ( !IsFinite( Part.vecMins ) || !IsFinite( Part.vecMaxs ) )
                 return;
 
-            if ( !Bounds )
-            {
+            if ( Bounds )
+                Bounds->Include( Part );
+            else
                 Bounds = Part;
-
-                return;
-            }
-
-            for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-            {
-                Bounds->vecMins.*pAxis = std::min( Bounds->vecMins.*pAxis, Part.vecMins.*pAxis );
-                Bounds->vecMaxs.*pAxis = std::max( Bounds->vecMaxs.*pAxis, Part.vecMaxs.*pAxis );
-            }
         }
 
         void IncludeSolid( std::optional<Bounds_t> &Bounds, const MapSolid_t &Solid )

@@ -253,11 +253,7 @@ namespace pble
             Bounds_t Box{ Root.Geometry.front(), Root.Geometry.front() };
 
             for ( const auto vecP : Root.Geometry )
-                for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-                {
-                    Box.vecMins.*pAxis = std::min( Box.vecMins.*pAxis, vecP.*pAxis );
-                    Box.vecMaxs.*pAxis = std::max( Box.vecMaxs.*pAxis, vecP.*pAxis );
-                }
+                Box.Include( vecP );
 
             const auto vecCenter = ( Box.vecMins + Box.vecMaxs ) * 0.5;
             const auto Floor = SupportBelow( m_Document, Root, m_Selection, View );

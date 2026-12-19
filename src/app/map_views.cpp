@@ -1525,13 +1525,7 @@ namespace pble
                     if ( !Overlay.Bounds )
                         Overlay.Bounds = Box;
                     else
-                    {
-                        for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-                        {
-                            Overlay.Bounds->vecMins.*pAxis = std::min( Overlay.Bounds->vecMins.*pAxis, Box.vecMins.*pAxis );
-                            Overlay.Bounds->vecMaxs.*pAxis = std::max( Overlay.Bounds->vecMaxs.*pAxis, Box.vecMaxs.*pAxis );
-                        }
-                    }
+                        Overlay.Bounds->Include( Box );
 
                     Overlay.KindValue = OverlayKind::Selection;
                 }

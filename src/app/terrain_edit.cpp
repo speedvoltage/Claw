@@ -235,12 +235,7 @@ namespace pble
                             return {};
                 }
 
-                Bounds.vecMins.dblZ = std::min( Bounds.vecMins.dblZ, B.vecMins.dblZ );
-                Bounds.vecMins.dblX = std::min( Bounds.vecMins.dblX, B.vecMins.dblX );
-                Bounds.vecMins.dblY = std::min( Bounds.vecMins.dblY, B.vecMins.dblY );
-                Bounds.vecMaxs.dblX = std::max( Bounds.vecMaxs.dblX, B.vecMaxs.dblX );
-                Bounds.vecMaxs.dblY = std::max( Bounds.vecMaxs.dblY, B.vecMaxs.dblY );
-                Bounds.vecMaxs.dblZ = std::max( Bounds.vecMaxs.dblZ, B.vecMaxs.dblZ );
+                Bounds.Include( B );
             }
 
             auto SourceValue = CBrush::FromBox( Bounds.vecMins, Bounds.vecMaxs );

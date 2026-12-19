@@ -1836,11 +1836,7 @@ namespace pble
                         if ( !Bounds )
                             Bounds = Bounds_t{ vecP, vecP };
                         else
-                            for ( auto pComponent : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-                            {
-                                Bounds->vecMins.*pComponent = std::min( Bounds->vecMins.*pComponent, vecP.*pComponent );
-                                Bounds->vecMaxs.*pComponent = std::max( Bounds->vecMaxs.*pComponent, vecP.*pComponent );
-                            }
+                            Bounds->Include( vecP );
                     };
 
                     for ( const auto &Member : pEntity->Solids )
@@ -3896,7 +3892,7 @@ namespace pble
                 auto Local = Overlay.GridBounds.value_or( m_State.GridBounds( *Overlay.Bounds ) );
 
                 if ( Overlay.bCameraBlock && Overlay.GridBounds && Overlay.DraftFrame && Overlay.DraftFrame != m_State.OrthoWorkplane )
-                    Local = ViewState_t::TransformBounds( *Overlay.GridBounds, Overlay.DraftFrame->Then( m_State.WorldToGrid() ) );
+                    Local = TransformBounds( *Overlay.GridBounds, Overlay.DraftFrame->Then( m_State.WorldToGrid() ) );
 
                 SelectionFrame( m_State, size(), devicePixelRatioF(), Local, Res.DimensionLabels,
                                 EditLines, Sprites, SpriteVertices, BoundsKind == OverlayKind::Selection );

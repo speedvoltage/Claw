@@ -777,7 +777,7 @@ namespace pble
             if ( m_Gesture->ActionValue == Action::Resize && m_Overlay.Bounds )
             {
                 const auto &Basis = m_Gesture->Basis;
-                const auto Scale = Basis.Then( m_Overlay.Transform.value_or( BrushTransform_t{} ) ).Then( ViewState_t::WorldToGrid( Basis ) );
+                const auto Scale = Basis.Then( m_Overlay.Transform.value_or( BrushTransform_t{} ) ).Then( InverseOrthonormalFrame( Basis ) );
                 const auto vecSize = Basis == BrushTransform_t{} ? m_Overlay.Bounds->vecMaxs - m_Overlay.Bounds->vecMins
                                                                  : Scale.Apply( m_Gesture->Bounds.vecMaxs ) - Scale.Apply( m_Gesture->Bounds.vecMins );
 
@@ -1127,7 +1127,7 @@ namespace pble
         if ( !View.bSnapEnabled || GestureActive( "drag.snap", Modifiers ) )
             return Hit;
 
-        const auto Local = ViewState_t::WorldToGrid( Frame ).Apply( *Hit );
+        const auto Local = InverseOrthonormalFrame( Frame ).Apply( *Hit );
 
         return Frame.Apply( { ConstructionCoordinate( Local.dblX, View, Modifiers ), ConstructionCoordinate( Local.dblY, View, Modifiers ), 0 } );
     }

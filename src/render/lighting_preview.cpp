@@ -913,12 +913,6 @@ namespace pble
                                                                  : vecP.dblZ;
         }
 
-        Bounds_t Encompass( Bounds_t A, const Bounds_t &B )
-        {
-            return { { std::min( A.vecMins.dblX, B.vecMins.dblX ), std::min( A.vecMins.dblY, B.vecMins.dblY ), std::min( A.vecMins.dblZ, B.vecMins.dblZ ) },
-                     { std::max( A.vecMaxs.dblX, B.vecMaxs.dblX ), std::max( A.vecMaxs.dblY, B.vecMaxs.dblY ), std::max( A.vecMaxs.dblZ, B.vecMaxs.dblZ ) } };
-        }
-
         double RayEntry( const Bounds_t &Bounds, Vec3 vecPoint, Vec3 vecInverse, double dblExtent )
         {
             constexpr double MISS = std::numeric_limits<double>::infinity();
@@ -1089,7 +1083,7 @@ namespace pble
                 auto Bounds = m_Solids[m_Indices[iFirst]].Brush.Bounds();
 
                 for ( auto iLoopIndex = iFirst + 1; iLoopIndex < iEnd; ++iLoopIndex )
-                    Bounds = Encompass( Bounds, m_Solids[m_Indices[iLoopIndex]].Brush.Bounds() );
+                    Bounds.Include( m_Solids[m_Indices[iLoopIndex]].Brush.Bounds() );
 
                 const auto iIndex = m_Nodes.size();
                 m_Nodes.push_back( { Bounds, iFirst, iEnd } );
@@ -2797,7 +2791,7 @@ namespace pble
             Bounds_t Bounds{ PolygonValue.front(), PolygonValue.front() };
 
             for ( const auto vecP : PolygonValue )
-                Bounds = Encompass( Bounds, { vecP, vecP } );
+                Bounds.Include( vecP );
 
             constexpr Vec3 PADDING{ 16, 16, 16 };
             Bounds.vecMins = Bounds.vecMins - PADDING;

@@ -21,14 +21,6 @@ namespace pble
         constexpr qsizetype FACE_BYTES = LEGACY_FACE_BYTES + 8;
         constexpr qsizetype BRUSH_HEADER_BYTES = 8;
 
-        void IncludeBounds( Bounds_t &Bounds, const Bounds_t &Other )
-        {
-            Bounds.vecMins = { std::min( Bounds.vecMins.dblX, Other.vecMins.dblX ), std::min( Bounds.vecMins.dblY, Other.vecMins.dblY ),
-                               std::min( Bounds.vecMins.dblZ, Other.vecMins.dblZ ) };
-            Bounds.vecMaxs = { std::max( Bounds.vecMaxs.dblX, Other.vecMaxs.dblX ), std::max( Bounds.vecMaxs.dblY, Other.vecMaxs.dblY ),
-                               std::max( Bounds.vecMaxs.dblZ, Other.vecMaxs.dblZ ) };
-        }
-
         QDataStream &operator<<( QDataStream &Stream, Vec3 vecV )
         {
             return Stream << vecV.dblX << vecV.dblY << vecV.dblZ;
@@ -156,7 +148,7 @@ namespace pble
             if ( iLoopIndex == 0 )
                 ResultValue.Bounds = Brush->Bounds();
             else
-                IncludeBounds( ResultValue.Bounds, Brush->Bounds() );
+                ResultValue.Bounds.Include( Brush->Bounds() );
 
             ResultValue.Brushes.push_back( { std::move( *Brush ), iGroup } );
         }

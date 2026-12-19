@@ -306,12 +306,8 @@ namespace pble
 
             if ( !Draft.Bounds )
                 Draft.Bounds = Box;
-
-            for ( auto pAxis : AXES )
-            {
-                Draft.Bounds->vecMins.*pAxis = std::min( Draft.Bounds->vecMins.*pAxis, Box.vecMins.*pAxis );
-                Draft.Bounds->vecMaxs.*pAxis = std::max( Draft.Bounds->vecMaxs.*pAxis, Box.vecMaxs.*pAxis );
-            }
+            else
+                Draft.Bounds->Include( Box );
         }
 
         if ( !Draft.Bounds )
@@ -601,7 +597,7 @@ namespace pble
 
                 if ( const auto Hit = View.BlockPlaneHit( Pixel, Size, Frame ) )
                 {
-                    const auto P = ViewState_t::WorldToGrid( Frame ).Apply( *Hit );
+                    const auto P = InverseOrthonormalFrame( Frame ).Apply( *Hit );
                     Target = Frame.Apply( { ConstructionCoordinate( P.dblX, View, Modifiers ), ConstructionCoordinate( P.dblY, View, Modifiers ), 0 } );
                 }
             }

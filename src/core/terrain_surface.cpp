@@ -1017,10 +1017,7 @@ namespace pble
                 {
                     const auto vecEdge = Pts[( iLoopIndex + 1 ) % 3] - Pts[iLoopIndex];
                     Tri.Inward[iLoopIndex] = Cross( Normal->vecNormal, vecEdge ) * ( 1 / std::sqrt( Dot( vecEdge, vecEdge ) ) );
-                    Tri.Bounds.vecMins = { std::min( Tri.Bounds.vecMins.dblX, Pts[iLoopIndex].dblX ), std::min( Tri.Bounds.vecMins.dblY, Pts[iLoopIndex].dblY ),
-                                           std::min( Tri.Bounds.vecMins.dblZ, Pts[iLoopIndex].dblZ ) };
-                    Tri.Bounds.vecMaxs = { std::max( Tri.Bounds.vecMaxs.dblX, Pts[iLoopIndex].dblX ), std::max( Tri.Bounds.vecMaxs.dblY, Pts[iLoopIndex].dblY ),
-                                           std::max( Tri.Bounds.vecMaxs.dblZ, Pts[iLoopIndex].dblZ ) };
+                    Tri.Bounds.Include( Pts[iLoopIndex] );
                 }
 
                 Triangles.push_back( Tri );

@@ -592,10 +592,7 @@ namespace pble
             Bounds_t Bounds{ Vertices.front(), Vertices.front() };
 
             for ( const auto vecP : Vertices )
-            {
-                Bounds.vecMins = { std::min( Bounds.vecMins.dblX, vecP.dblX ), std::min( Bounds.vecMins.dblY, vecP.dblY ), std::min( Bounds.vecMins.dblZ, vecP.dblZ ) };
-                Bounds.vecMaxs = { std::max( Bounds.vecMaxs.dblX, vecP.dblX ), std::max( Bounds.vecMaxs.dblY, vecP.dblY ), std::max( Bounds.vecMaxs.dblZ, vecP.dblZ ) };
-            }
+                Bounds.Include( vecP );
 
             return Bounds;
         }
@@ -624,6 +621,54 @@ namespace pble
         {
             return std::tuple{ vecP.dblX, vecP.dblY, vecP.dblZ };
         }
+    }
+
+    Bounds_t Bounds_t::Between( Vec3 vecA, Vec3 vecB )
+    {
+        Bounds_t Bounds{ vecA, vecA };
+        Bounds.Include( vecB );
+
+        return Bounds;
+    }
+
+    void Bounds_t::Include( Vec3 vecPoint )
+    {
+        vecMins.dblX = std::min( vecMins.dblX, vecPoint.dblX );
+        vecMins.dblY = std::min( vecMins.dblY, vecPoint.dblY );
+        vecMins.dblZ = std::min( vecMins.dblZ, vecPoint.dblZ );
+
+        vecMaxs.dblX = std::max( vecMaxs.dblX, vecPoint.dblX );
+        vecMaxs.dblY = std::max( vecMaxs.dblY, vecPoint.dblY );
+        vecMaxs.dblZ = std::max( vecMaxs.dblZ, vecPoint.dblZ );
+    }
+
+    void Bounds_t::Include( const Bounds_t &Other )
+    {
+        Include( Other.vecMins );
+        Include( Other.vecMaxs );
+    }
+
+    Bounds_t TransformBounds( Bounds_t Bounds, const BrushTransform_t &Transform )
+    {
+        const auto vecStart = Transform.Apply( Bounds.vecMins );
+        Bounds_t ResultValue{ vecStart, vecStart };
+
+        for ( const double dblX : { Bounds.vecMins.dblX, Bounds.vecMaxs.dblX } )
+            for ( const double dblY : { Bounds.vecMins.dblY, Bounds.vecMaxs.dblY } )
+                for ( const double dblZ : { Bounds.vecMins.dblZ, Bounds.vecMaxs.dblZ } )
+                    ResultValue.Include( Transform.Apply( { dblX, dblY, dblZ } ) );
+
+        return ResultValue;
+    }
+
+    BrushTransform_t InverseOrthonormalFrame( const BrushTransform_t &Frame )
+    {
+        const auto &X = Frame.vecXAxis;
+        const auto &Y = Frame.vecYAxis;
+        const auto &Z = Frame.vecZAxis;
+        const Vec3 vecOffset{ -Dot( Frame.vecOffset, X ), -Dot( Frame.vecOffset, Y ), -Dot( Frame.vecOffset, Z ) };
+
+        return { { X.dblX, Y.dblX, Z.dblX }, { X.dblY, Y.dblY, Z.dblY }, { X.dblZ, Y.dblZ, Z.dblZ }, vecOffset };
     }
 
     Vec3 BrushTransform_t::Apply( Vec3 vecPoint ) const

@@ -506,8 +506,6 @@ namespace pble
         QVector3D CameraForward() const;
         QVector3D RightAxis() const;
         QVector3D UpAxis() const;
-        static BrushTransform_t WorldToGrid( const BrushTransform_t &Frame );
-        static Bounds_t TransformBounds( Bounds_t Bounds, const BrushTransform_t &Transform );
         BrushTransform_t WorldToGrid() const;
         Vec3 GridCoordinates( Vec3 vecPosition ) const;
         Vec3 GridPosition( Vec3 vecCoordinates ) const;

@@ -425,12 +425,8 @@ namespace pble
 
                     if ( iLoopIndex == 0 )
                         Extent = { Points[iLoopIndex], Points[iLoopIndex] };
-
-                    for ( auto pComponent : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-                    {
-                        Extent.vecMins.*pComponent = std::min( Extent.vecMins.*pComponent, Points[iLoopIndex].*pComponent );
-                        Extent.vecMaxs.*pComponent = std::max( Extent.vecMaxs.*pComponent, Points[iLoopIndex].*pComponent );
-                    }
+                    else
+                        Extent.Include( Points[iLoopIndex] );
                 }
 
                 for ( auto &vecPoint : Points )

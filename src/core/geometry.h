@@ -64,8 +64,15 @@ namespace pble
         Vec3 vecMins;
         Vec3 vecMaxs;
 
+        static Bounds_t Between( Vec3 vecA, Vec3 vecB );
+        void Include( Vec3 vecPoint );
+        void Include( const Bounds_t &Other );
+
         bool operator==( const Bounds_t & ) const = default;
     };
+
+    Bounds_t TransformBounds( Bounds_t Bounds, const BrushTransform_t &Transform );
+    BrushTransform_t InverseOrthonormalFrame( const BrushTransform_t &Frame );
 
     struct TextureProjection_t
     {

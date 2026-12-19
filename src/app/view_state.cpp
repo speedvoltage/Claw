@@ -614,12 +614,7 @@ namespace pble
         if ( ProjectionValue == Projection::Camera || !OrthoWorkplane )
             return {};
 
-        return WorldToGrid( *OrthoWorkplane );
-    }
-
-    BrushTransform_t ViewState_t::WorldToGrid( const BrushTransform_t &Frame )
-    {
-        return { { Frame.vecXAxis.dblX, Frame.vecYAxis.dblX, Frame.vecZAxis.dblX }, { Frame.vecXAxis.dblY, Frame.vecYAxis.dblY, Frame.vecZAxis.dblY }, { Frame.vecXAxis.dblZ, Frame.vecYAxis.dblZ, Frame.vecZAxis.dblZ }, { -Dot( Frame.vecOffset, Frame.vecXAxis ), -Dot( Frame.vecOffset, Frame.vecYAxis ), -Dot( Frame.vecOffset, Frame.vecZAxis ) } };
+        return InverseOrthonormalFrame( *OrthoWorkplane );
     }
 
     Vec3 ViewState_t::GridCoordinates( Vec3 vecPosition ) const
@@ -630,27 +625,6 @@ namespace pble
     Vec3 ViewState_t::GridPosition( Vec3 vecCoordinates ) const
     {
         return ProjectionValue != Projection::Camera && OrthoWorkplane ? OrthoWorkplane->Apply( vecCoordinates ) : vecCoordinates;
-    }
-
-    Bounds_t ViewState_t::TransformBounds( Bounds_t Bounds, const BrushTransform_t &Transform )
-    {
-        const auto vecStart = Transform.Apply( Bounds.vecMins );
-        Bounds_t ResultValue{ vecStart, vecStart };
-
-        for ( const double dblX : { Bounds.vecMins.dblX, Bounds.vecMaxs.dblX } )
-            for ( const double dblY : { Bounds.vecMins.dblY, Bounds.vecMaxs.dblY } )
-                for ( const double dblZ : { Bounds.vecMins.dblZ, Bounds.vecMaxs.dblZ } )
-                {
-                    const auto vecP = Transform.Apply( { dblX, dblY, dblZ } );
-
-                    for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-                    {
-                        ResultValue.vecMins.*pAxis = std::min( ResultValue.vecMins.*pAxis, vecP.*pAxis );
-                        ResultValue.vecMaxs.*pAxis = std::max( ResultValue.vecMaxs.*pAxis, vecP.*pAxis );
-                    }
-                }
-
-        return ResultValue;
     }
 
     Bounds_t ViewState_t::GridBounds( Bounds_t World ) const

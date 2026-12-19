@@ -543,11 +543,7 @@ namespace pble
             if ( !Bounds )
                 Bounds = Part;
             else
-                for ( auto pComponent : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-                {
-                    Bounds->vecMins.*pComponent = std::min( Bounds->vecMins.*pComponent, Part.vecMins.*pComponent );
-                    Bounds->vecMaxs.*pComponent = std::max( Bounds->vecMaxs.*pComponent, Part.vecMaxs.*pComponent );
-                }
+                Bounds->Include( Part );
 
             if ( !Hinge && std::ranges::all_of( pBrush->Faces(), fnOriginFace ) )
                 Hinge = ( Part.vecMins + Part.vecMaxs ) * 0.5;

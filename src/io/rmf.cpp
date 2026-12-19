@@ -557,11 +557,7 @@ namespace pble
 
                 for ( auto vecV : PolygonValue )
                 {
-                    for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-                    {
-                        CacheBounds.vecMins.*pAxis = std::min( CacheBounds.vecMins.*pAxis, vecV.*pAxis );
-                        CacheBounds.vecMaxs.*pAxis = std::max( CacheBounds.vecMaxs.*pAxis, vecV.*pAxis );
-                    }
+                    CacheBounds.Include( vecV );
 
                     const auto dblDisplacement = std::abs( Dot( Face.Plane.vecNormal, vecV ) - Face.Plane.dblDistance );
 

@@ -202,15 +202,6 @@ namespace pble
             }
         }
 
-        void Extend( Bounds_t &Bounds, Vec3 vecPoint )
-        {
-            for ( auto pComponent : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
-            {
-                Bounds.vecMins.*pComponent = std::min( Bounds.vecMins.*pComponent, vecPoint.*pComponent );
-                Bounds.vecMaxs.*pComponent = std::max( Bounds.vecMaxs.*pComponent, vecPoint.*pComponent );
-            }
-        }
-
         struct BoneVector_t
         {
             QVector3D vecValue;
@@ -240,7 +231,7 @@ namespace pble
                     if ( !Box )
                         Box = Bounds_t{ vecP, vecP };
                     else
-                        Extend( *Box, vecP );
+                        Box->Include( vecP );
                 }
 
                 ResultValue.push_back( { { float( vecP.dblX ), float( vecP.dblY ), float( vecP.dblZ ) }, std::uint8_t( iBone ) } );
@@ -716,7 +707,7 @@ namespace pble
                         return {};
 
                     if ( ResultValue )
-                        Extend( *ResultValue, vecPoint );
+                        ResultValue->Include( vecPoint );
                     else
                         ResultValue = Bounds_t{ vecPoint, vecPoint };
                 }
@@ -747,7 +738,7 @@ namespace pble
                         if ( !ResultValue )
                             ResultValue = Bounds_t{ vecP, vecP };
                         else
-                            Extend( *ResultValue, vecP );
+                            ResultValue->Include( vecP );
                     }
         }
 

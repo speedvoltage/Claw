@@ -117,12 +117,6 @@ namespace pble
             return Found == Nodes.end() ? nullptr : &*Found;
         }
 
-        Bounds_t Between( Vec3 vecA, Vec3 vecB )
-        {
-            return { { std::min( vecA.dblX, vecB.dblX ), std::min( vecA.dblY, vecB.dblY ), std::min( vecA.dblZ, vecB.dblZ ) },
-                     { std::max( vecA.dblX, vecB.dblX ), std::max( vecA.dblY, vecB.dblY ), std::max( vecA.dblZ, vecB.dblZ ) } };
-        }
-
         Bounds_t CordonBounds( const MapAnnotations_t &Annotations, const Drag &DragValue )
         {
             if ( Annotations.Cordon && DragValue.CordonHandle )
@@ -142,10 +136,10 @@ namespace pble
                         Bounds.vecMaxs.*pAxis += vecDelta.*pAxis;
                 }
 
-                return Between( Bounds.vecMins, Bounds.vecMaxs );
+                return Bounds_t::Between( Bounds.vecMins, Bounds.vecMaxs );
             }
 
-            auto Bounds = Between( DragValue.vecStart, DragValue.vecCurrent );
+            auto Bounds = Bounds_t::Between( DragValue.vecStart, DragValue.vecCurrent );
             const auto pDepth = DepthAxis( DragValue.ProjectionValue );
 
             if ( Annotations.Cordon )
