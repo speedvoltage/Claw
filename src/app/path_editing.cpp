@@ -27,6 +27,151 @@ namespace pble
         {
             return { float( P.dblX ), float( P.dblY ), float( P.dblZ ) };
         }
+
+        bool NeutralField( const OpenMap_t &Map, const MapEntity_t &Entity, const std::string &strKey, const std::string &strValue )
+        {
+            const auto Key = FoldedEntityName( strKey );
+
+            if ( Key == "origin" || Key == "classname" || Key == "targetname" || Key == "target" || strValue.empty() )
+                return true;
+
+            if ( Key == "speed" || Key == "wait" || Key == "delay" || Key == "spawnflags" || Key == "angle" )
+            {
+                bool bValid = false;
+                const auto dblValue = QString::fromStdString( strValue ).toDouble( &bValid );
+
+                return bValid && dblValue == 0;
+            }
+
+            if ( Key == "angles" && strValue == "0 0 0" )
+                return true;
+
+            if ( Key == "message" || Key == "netname" || Key == "altpath" || Key == "killtarget" || Key == "master" )
+                return false;
+
+            const auto pClass = Map.pClassCatalog ? Map.pClassCatalog->Find( Entity.strClassName ) : nullptr;
+
+            if ( pClass )
+                for ( const auto &Field : pClass->Properties )
+                    if ( FoldedEntityName( Field.strKey ) == Key )
+                        return Field.DefaultValue == strValue;
+
+            return false;
+        }
+
+        bool InsertPath( std::vector<MapObject_t> &Objects, EntityId Middle, std::vector<MapObject_t> &Interior )
+        {
+            for ( auto It = Objects.begin(); It != Objects.end(); ++It )
+            {
+                if ( auto pGroup = std::get_if<MapGroup_t>( &It->Data ) )
+                {
+                    if ( InsertPath( pGroup->Objects, Middle, Interior ) )
+                        return true;
+                }
+                else if ( auto pEntity = std::get_if<MapEntity_t>( &It->Data ); pEntity && pEntity->ID == Middle )
+                {
+                    It = Objects.erase( It );
+                    Objects.insert( It, std::make_move_iterator( Interior.begin() ), std::make_move_iterator( Interior.end() ) );
+
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    QString ResolvePathCorner( OpenMap_t &Map, PathCorner_t &Corner )
+    {
+        if ( !Map.Editing.GetSelection().empty() || Map.PointSelection.size() != 1 )
+            return "Select one middle path_track or path_corner.";
+
+        const auto pB = Map.Document.FindEntity( *Map.PointSelection.begin() );
+
+        if ( !pB || ( pB->strClassName != "path_corner" && pB->strClassName != "path_track" ) )
+            return "Select a path_track or path_corner.";
+
+        const auto &Targets = Map.CurrentEntityTargets();
+        const auto strName = FoldedEntityName( EntityProperty( *pB, "targetname" ) );
+        const auto strNext = FoldedEntityName( EntityProperty( *pB, "target" ) );
+        const MapEntity_t *pA = nullptr;
+
+        for ( const auto &Link : Targets.Links )
+        {
+            if ( Link.strDestination != strName )
+                continue;
+
+            if ( pA || Link.KindValue != EntityTargets_t::LinkKind::Path || FoldedEntityName( EntityProperty( *Link.pSource, "target" ) ) != strName )
+                return "This corner is referenced by another path, switch or gameplay entity.";
+
+            pA = Link.pSource;
+        }
+
+        const auto pC = Targets.First( strNext );
+
+        if ( !pA || !pC || pA == pB || pB == pC || pA == pC )
+            return "The corner needs a distinct predecessor and successor.";
+
+        Corner = { pA->ID, pB->ID, pC->ID, {}, pB->strClassName, std::string( EntityProperty( *pB, "targetname" ) ) };
+
+        for ( const auto pNode : { pA, pB, pC } )
+        {
+            if ( !pNode->IsPoint() || pNode->strClassName != Corner.strClass || Map.Document.FindEntity( pNode->ID ) != pNode || Map.HiddenPoints.contains( pNode->ID ) )
+                return "All three nodes must be visible ordinary points of the same path class.";
+
+            const auto Name = FoldedEntityName( EntityProperty( *pNode, "targetname" ) );
+            const auto Found = Targets.Named.find( Name );
+
+            if ( !IsLiteralEntityName( Name ) || Found == Targets.Named.end() || Found->second.size() != 1 ||
+                 ( pNode == pC && Name != strNext ) )
+                return "Every node needs a unique literal targetname.";
+
+            std::set<std::string> Keys;
+
+            for ( const auto &[Key, Value] : pNode->Properties )
+            {
+                const auto Field = FoldedEntityName( Key );
+
+                if ( ( Field == "target" || Field == "targetname" || Field == "origin" ) && !Keys.insert( Field ).second )
+                    return "Duplicate path properties make this corner ambiguous.";
+
+                if ( ( Field == "altpath" && !Value.empty() ) || ( pNode == pB && !NeutralField( Map, *pNode, Key, Value ) ) )
+                    return QStringLiteral( "Cannot move this corner safely. Check '%1'." ).arg( QString::fromStdString( Key ) );
+            }
+
+            const auto Origin = EntityOrigin( *pNode );
+
+            if ( !Origin || !IsFinite( *Origin ) )
+                return "A path origin is invalid.";
+
+            Corner.Controls.push_back( *Origin );
+        }
+
+        if ( const auto pClass = Map.pClassCatalog ? Map.pClassCatalog->Find( pB->strClassName ) : nullptr )
+        {
+            for ( const auto &Field : pClass->Properties )
+            {
+                if ( Field.DefaultValue && !Field.DefaultValue->empty() && EntityProperty( *pB, Field.strKey ).empty() &&
+                     !NeutralField( Map, *pB, Field.strKey, *Field.DefaultValue ) )
+                    return QStringLiteral( "Check the gameplay default for '%1'." ).arg( QString::fromStdString( Field.strKey ) );
+            }
+        }
+
+        if ( pB->RMFSpawnFlags.value_or( 0 ) != 0 )
+            return "The middle node has gameplay flags.";
+
+        // Peter: Path pass events can target the corner even without a loaded FGD.
+        for ( const auto &[ID, pEntity] : Map.Document.Entities() )
+        {
+            if ( !PathLinkKey( *pEntity ).empty() && FoldedEntityName( EntityProperty( *pEntity, "message" ) ) == strName )
+                return "A path pass event references the middle node.";
+        }
+
+        for ( const auto &[Key, Value] : Map.Document.Metadata().WorldProperties )
+            if ( FoldedEntityName( Value ) == strName )
+                return "The world references the middle node.";
+
+        return {};
     }
 
     PathDraft_t BevelPath( const std::vector<Vec3> &Controls, double dblRadius, int nSegments, double dblTolerance )
@@ -175,5 +320,103 @@ namespace pble
         }
 
         return {};
+    }
+
+    std::vector<MapEntity_t> PathEntities( OpenMap_t &Map, const PathDraft_t &Draft, const PathCorner_t *pCorner, std::string strClass, std::string strBase )
+    {
+        const auto fnSchema = [&Map]( const MapEntity_t &Entity, std::string_view Key )
+        {
+            return Map.FGDLinkRole( Entity, Key );
+        };
+        const auto fnManager = [&Map]( const MapEntity_t &Entity, std::string_view Key )
+        {
+            return Map.ManagerTarget( Entity, Key );
+        };
+        auto Reserved = ReservedLinkNames( Map.Document, fnSchema, fnManager );
+        MapEntity_t World;
+        World.strClassName = "worldspawn";
+        World.Properties = Map.Document.Metadata().WorldProperties;
+        ReserveEntityLinks( Reserved, World, fnSchema, fnManager );
+        for ( const auto &[ID, pEntity] : Map.Document.Entities() )
+        {
+            if ( !PathLinkKey( *pEntity ).empty() )
+                Reserved.insert( FoldedEntityName( EntityProperty( *pEntity, "message" ) ) );
+        }
+
+        CEntityNameAllocator Names( std::move( Reserved ) );
+        std::vector<MapEntity_t> Nodes( Draft.Nodes.size() );
+
+        for ( std::size_t i = 0; i < Nodes.size(); ++i )
+        {
+            auto &Node = Nodes[i];
+
+            if ( pCorner && ( !i || i == Draft.iMiddle || i + 1 == Nodes.size() ) )
+            {
+                const auto ID = !i ? pCorner->First : i == Draft.iMiddle ? pCorner->Middle
+                                                                         : pCorner->Last;
+                Node = *Map.Document.FindEntity( ID );
+
+                if ( ID != pCorner->Middle )
+                    continue;
+            }
+            else
+            {
+                Node.strClassName = strClass;
+
+                if ( pCorner )
+                    Node.Header = Map.Document.FindEntity( pCorner->Middle )->Header;
+
+                const auto Name = Names.Next( strBase );
+
+                if ( Name.size() > 254 || !IsLiteralEntityName( Name ) )
+                    return {};
+
+                AssignEntityProperty( Node, "targetname", Name );
+            }
+
+            if ( !SetEntityOrigin( Node, Draft.Nodes[i] ) )
+                return {};
+        }
+
+        for ( std::size_t i = 1; i < Nodes.size(); ++i )
+            AssignEntityProperty( Nodes[i - 1], "target", std::string( EntityProperty( Nodes[i], "targetname" ) ) );
+
+        return Nodes;
+    }
+
+    std::optional<EditResult> CommitPath( CDocument &Document, const PathCorner_t *pCorner, std::vector<MapEntity_t> Nodes )
+    {
+        if ( Nodes.size() < ( pCorner ? 3u : 2u ) )
+            return {};
+
+        auto Metadata = Document.Metadata();
+        std::vector<MapObject_t> Interior;
+
+        if ( pCorner )
+        {
+            VisitMapEntities( Metadata.Objects, [&]( MapEntity_t &Entity )
+                              {
+                                  if ( Entity.ID == pCorner->First )
+                                      Entity = Nodes.front();
+
+                                  return true;
+                              } );
+
+            for ( std::size_t i = 1; i + 1 < Nodes.size(); ++i )
+                Interior.push_back( { std::move( Nodes[i] ) } );
+
+            if ( !InsertPath( Metadata.Objects, pCorner->Middle, Interior ) )
+                return {};
+        }
+        else
+        {
+            for ( auto &Node : Nodes )
+                Metadata.Objects.push_back( { std::move( Node ) } );
+        }
+
+        auto Edit = Document.BeginEdit();
+        Edit.SetMetadata( std::move( Metadata ) );
+
+        return Document.Commit( Edit );
     }
 }

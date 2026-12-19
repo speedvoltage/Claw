@@ -1215,6 +1215,9 @@ namespace pble
 
         Window.Views()->AddObjectsAction( *pMenu );
 
+        if ( m_pBevelPath->isEnabled() )
+            pMenu->addAction( m_pBevelPath );
+
         fnItem( tr( "Cut" ), m_pCut );
         fnItem( tr( "Copy" ), m_pCopy );
         fnItem( tr( "Delete" ), m_pRemove );
@@ -2927,6 +2930,10 @@ namespace pble
 
         UpdateOrganizationActions( M );
         UpdateAnnotationActions( M );
+        const auto pPathPoint = M.PointSelection.size() == 1 ? M.Document.FindEntity( *M.PointSelection.begin() ) : nullptr;
+        m_pBevelPath->setEnabled( pPathPoint && M.Editing.GetSelection().empty() &&
+                                  ( pPathPoint->strClassName == "path_track" || pPathPoint->strClassName == "path_corner" ) );
+
         m_pCycleClip->setEnabled( M.Tool == ViewTool::Clip );
         m_pThreePointClip->setEnabled( M.Editing.CanToggleClipPoints() );
         m_pThreePointClip->setChecked( M.Editing.ThreePointClip() );

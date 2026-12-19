@@ -78,6 +78,12 @@ namespace pble
         void SetBrushEntityColors( std::shared_ptr<const BrushEntityColors> pColors );
         void SetFaceMask( const std::set<FaceID_t> &Faces, bool bVisible );
         void SetEntityPlacement( std::optional<Vec3> Position );
+        void SetPathPreview( std::shared_ptr<const GeometryOverlay_t> pPreview );
+        CBrushViewport *Viewport( int iIndex ) const
+        {
+            return m_Panes.at( iIndex ).pViewport;
+        }
+
         void SetPointEntities( std::shared_ptr<const PointEntityDisplay_t> pDisplay );
         void SetAnnotations( std::shared_ptr<const GeometryOverlay_t> pOrthographic,
                              std::shared_ptr<const GeometryOverlay_t> pCordon, bool bHasLeakPoints );

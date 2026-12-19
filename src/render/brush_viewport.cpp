@@ -3413,6 +3413,22 @@ namespace pble
             if ( bCamera && m_State.Tool == ViewTool::Clip && Prefs.bWorldBuilding && m_State.ClipMarker )
                 OutlinedGrip( *m_State.ClipMarker, { 0, 1, 1 }, devicePixelRatioF(), HandleVertices, true );
 
+            if ( m_State.pPathPreview && ( m_State.ProjectionValue != Projection::Camera || m_State.Preferences.bWorldBuilding ) )
+            {
+                const auto &Preview = *m_State.pPathPreview;
+
+                if ( bCamera )
+                {
+                    for ( const auto &Line : Preview.Lines )
+                        CameraEdge( m_State, size(), Res.pDevice->isYUpInNDC(), Line.vecStart, Line.vecEnd, Line.vecColor, 1.3, HandleVertices );
+
+                    for ( const auto &Grip : Preview.Handles )
+                        OutlinedGrip( Grip.vecPosition, Grip.vecColor, devicePixelRatioF(), HandleVertices, Grip.bEdge );
+                }
+                else
+                    GeometryToolOverlay( &Preview, false, EditLines, HandleVertices );
+            }
+
             if ( Res.pTerrainGrid != m_State.pTerrainGrid )
             {
                 std::vector<Vertex_t> Vertices;
@@ -3555,7 +3571,7 @@ namespace pble
             if ( !bFilled && pMask )
                 FaceMaskEdges( m_Document, m_State, *pMask, EditLines );
 
-            if ( bCamera && ( m_State.Overlay.GizmoPivot || m_State.Overlay.CameraBox || !m_State.CandidateOutline.empty() ) )
+            if ( bCamera && !m_State.pPathPreview && ( m_State.Overlay.GizmoPivot || m_State.Overlay.CameraBox || !m_State.CandidateOutline.empty() ) )
                 SelectionGizmo( m_Document, m_State, size(), Res.pDevice->isYUpInNDC(), HandleVertices );
 
             if ( bCamera && m_State.Overlay.Grip )

@@ -1291,6 +1291,15 @@ namespace pble
         }
     }
 
+    void MapViews::SetPathPreview( std::shared_ptr<const GeometryOverlay_t> pPreview )
+    {
+        for ( int i = 0; i < m_nCount; ++i )
+        {
+            m_Panes[i].State.pPathPreview = pPreview;
+            m_Panes[i].pViewport->RequestFrame();
+        }
+    }
+
     void MapViews::SetPointEntities( std::shared_ptr<const PointEntityDisplay_t> pDisplay )
     {
         if ( m_OriginDrag && ( m_OriginDrag->Version != m_Document.Version() || !pDisplay || !pDisplay->BrushOrigin ||

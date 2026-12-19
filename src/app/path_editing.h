@@ -3,10 +3,25 @@
 #include "core/document.h"
 #include <QString>
 
+class QDialog;
 
 namespace pble
 {
     struct OpenMap_t;
+    class CMapWindow;
+    void ShowPathDialog( CMapWindow &Window, QDialog *pDialog );
+
+    struct PathCorner_t
+    {
+        EntityId First;
+        EntityId Middle;
+        EntityId Last;
+        std::vector<Vec3> Controls;
+        std::string strClass;
+        std::string strBase;
+
+        bool operator==( const PathCorner_t & ) const = default;
+    };
 
     struct PathDraft_t
     {
@@ -20,6 +35,9 @@ namespace pble
         std::size_t iMiddle{};
     };
 
+    QString ResolvePathCorner( OpenMap_t &Map, PathCorner_t &Corner );
     PathDraft_t BevelPath( const std::vector<Vec3> &Controls, double dblRadius, int nSegments, double dblTolerance );
     QString ValidatePath( OpenMap_t &Map, const PathDraft_t &Draft, int nExisting, int nExtent );
+    std::vector<MapEntity_t> PathEntities( OpenMap_t &Map, const PathDraft_t &Draft, const PathCorner_t *pCorner, std::string strClass, std::string strBase );
+    std::optional<EditResult> CommitPath( CDocument &Document, const PathCorner_t *pCorner, std::vector<MapEntity_t> Nodes );
 }

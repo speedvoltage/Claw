@@ -345,6 +345,8 @@ namespace pble
         QAction *m_pCordonEnabled{};
         QAction *m_pHideItems{};
         QAction *m_pHidePaths{};
+        QAction *m_pBevelPath{};
+        void EditPathCorner( CMapWindow &Window );
         QAction *m_pShowConnections{};
         QAction *m_pGrid{};
         QAction *m_pSnap{};

@@ -436,6 +436,7 @@ namespace pble
         bool bTerrainMaskHidden = false;
         std::shared_ptr<const std::vector<TerrainGridPatch_t>> pTerrainGrid;
         std::shared_ptr<const GeometryOverlay_t> pMapAnnotations;
+        std::shared_ptr<const GeometryOverlay_t> pPathPreview;
         std::shared_ptr<const GeometryOverlay_t> pCordonOverlay;
         std::set<ObjectID_t> HiddenBrushes;
         std::set<ObjectID_t> VISGroupMembers;

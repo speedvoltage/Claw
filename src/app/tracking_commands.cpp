@@ -295,6 +295,12 @@ namespace pble
     void CMainWindow::InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMenu, QMenu *pAdditional )
     {
         auto pPaths = pAdditional->addMenu( "Paths" );
+        m_pBevelPath = MapAction( pPaths, "Bevel Path Corner...", {}, [this]( CMapWindow &Window )
+                                  {
+                                      EditPathCorner( Window );
+                                  } );
+        pPaths->addSeparator();
+
         auto pEditLegacy = MapAction( pPaths, "Edit Legacy Path Nodes", {}, [this]( CMapWindow &Window )
                                       {
                                           SetMapTool( Window, ViewTool::Path );
