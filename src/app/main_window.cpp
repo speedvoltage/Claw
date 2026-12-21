@@ -1551,7 +1551,17 @@ namespace pble
 
         MapAction( pPlaneMenu, tr( "Reset to World Axes" ), {}, []( CMapWindow &Window )
                    {
-                       Window.Map()->Editing.ClearWorkplane();
+                       auto &Editing = Window.Map()->Editing;
+                       auto Settings = Editing.ConstructionSettings();
+
+                       // Peter: Older maps may have locked the plane in the retired construction dialog.
+                       if ( Settings.bLocked )
+                       {
+                           Settings.bLocked = false;
+                           Editing.ConfigureConstruction( Settings );
+                       }
+
+                       Editing.ClearWorkplane();
                    } );
 
         m_pWorkplaneGrid = MapAction( pPlaneMenu, tr( "Show Workplane Grid" ), {}, []( CMapWindow &Window )
@@ -1596,38 +1606,6 @@ namespace pble
         m_pGizmoPivot = fnGizmoAction( tr( "Pivot" ), GizmoMode::Pivot );
         m_BuildingActions = { m_pGizmoMenu, m_pGizmoMove, m_pGizmoRotate, m_pGizmoScale, m_pGizmoPivot, m_pShowGizmo, pHandles,
                               m_pWorkplaneGrid, pSnapToEdge, pThrough };
-
-        m_BuildingActions.append( MapAction( pPlaneMenu, tr( "Construction grid and snapping..." ), {}, []( CMapWindow &Window )
-                                             {
-                                                 Window.Views()->OpenConstructionControls( false );
-                                             } ) );
-        m_BuildingActions.append( MapAction( pPlaneMenu, tr( "Exact dimensions..." ), {}, []( CMapWindow &Window )
-                                             {
-                                                 Window.Views()->OpenConstructionControls( true );
-                                             } ) );
-        const auto fnPickPlane = [&]( const QString &strLabel, PlanePick Pick )
-        {
-            m_BuildingActions.append( MapAction( pPlaneMenu, strLabel, {}, [Pick]( CMapWindow &Window )
-                                                 {
-                                                     Window.Views()->StartWorkplanePick( Pick );
-                                                 } ) );
-        };
-
-        fnPickPlane( tr( "Align to edge" ), PlanePick::Edge );
-        fnPickPlane( tr( "Origin at vertex" ), PlanePick::Vertex );
-        fnPickPlane( tr( "Origin at surface point" ), PlanePick::Origin );
-        m_BuildingActions.append( MapAction( pPlaneMenu, tr( "Align to selected face" ), {}, []( CMapWindow &Window )
-                                             {
-                                                 auto &Map = *Window.Map();
-
-                                                 if ( Map.FaceSelection.Order().empty() )
-                                                     return;
-
-                                                 const auto Face = Map.FaceSelection.Order().back();
-
-                                                 if ( const auto Frame = SurfaceWorkplane_t::FromFace( Map.Document, { Face, {} } ) )
-                                                     Map.Editing.SetWorkplane( *Frame );
-                                             } ) );
 
         m_pGizmoMove->setChecked( true );
 

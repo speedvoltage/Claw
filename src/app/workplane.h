@@ -4,14 +4,6 @@
 
 namespace pble
 {
-    enum class PlanePick
-    {
-        Face,
-        Edge,
-        Vertex,
-        Origin
-    };
-
     enum class SnapSpace
     {
         InPlane,

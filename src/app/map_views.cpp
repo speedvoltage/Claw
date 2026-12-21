@@ -978,11 +978,11 @@ namespace pble
             m_Panes[m_iActive].pViewport->RequestFrame();
     }
 
-    void MapViews::StartWorkplanePick( PlanePick Pick )
+    void MapViews::StartWorkplanePick()
     {
         CancelPointer();
         EndNavigation();
-        m_Editing.SetPickingWorkplane( true, Pick );
+        m_Editing.SetPickingWorkplane( true );
     }
 
     void MapViews::SetTool( ViewTool Tool, bool bActivateCamera )
@@ -2494,7 +2494,7 @@ namespace pble
             pEvent->accept();
 
             if ( Type == QEvent::KeyPress && !pEvent->isAutoRepeat() )
-                OpenConstructionControls( true );
+                OpenBlockDimensions();
 
             return true;
         }

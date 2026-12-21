@@ -347,7 +347,7 @@ namespace pble
         bool TriangulateFace();
         bool WeldSelectedVertices();
         bool SnapByVertex( int iGrid );
-        void SetPickingWorkplane( bool bPicking, PlanePick Pick = PlanePick::Face );
+        void SetPickingWorkplane( bool bPicking );
         bool SetWorkplane( const SurfaceWorkplane_t &Frame );
         const ConstructionSettings_t &ConstructionSettings() const
         {
@@ -717,7 +717,6 @@ namespace pble
         Projection m_PrimitiveProjection = Projection::Top;
         bool m_bReorientPrimitives = true;
         std::optional<SurfaceWorkplane_t> m_Workplane;
-        PlanePick m_PlanePick = PlanePick::Face;
         ConstructionSettings_t m_ConstructionSettings;
         double m_dblWorldLimit = 4096;
         std::optional<FaceID_t> m_ConstructionFace;
