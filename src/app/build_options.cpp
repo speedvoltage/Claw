@@ -148,7 +148,20 @@ QHash<QString, QString> Variables( const GameProfile_t &Profile, const CompilePa
     const auto strMapName = QFileInfo( Paths.strDestinationBSP.isEmpty() ? Paths.strMapPath : Paths.strDestinationBSP ).completeBaseName();
     const auto strMapsDirectory = Paths.strDestinationBSP.isEmpty() ? QString{} : QFileInfo( Paths.strDestinationBSP ).absolutePath();
     const auto strBaseGame = PathRelativeTo( Profile.strBaseGameDirectory, strGameDirectory );
-    QHash<QString, QString> Values{ { "map", Paths.strMapPath }, { "staged_bsp", Paths.strStagedBSP }, { "target_bsp", Paths.strDestinationBSP }, { "stage_dir", Paths.strWorkingDirectory }, { "game_dir", strGameDirectory }, { "mod_dir", strModDirectory }, { "maps_dir", strMapsDirectory }, { "game_exe", Profile.strExecutable }, { "csg", Profile.strCSG }, { "bsp", Profile.strBSP }, { "vis", Profile.strVIS }, { "rad", Profile.strRAD }, { "gamedir", strBaseGame.isEmpty() ? strGameDirectory : strBaseGame } };
+    QHash<QString, QString> Values{
+        { "map", Paths.strMapPath },
+        { "staged_bsp", Paths.strStagedBSP },
+        { "target_bsp", Paths.strDestinationBSP },
+        { "stage_dir", Paths.strWorkingDirectory },
+        { "game_dir", strGameDirectory },
+        { "mod_dir", strModDirectory },
+        { "maps_dir", strMapsDirectory },
+        { "game_exe", Profile.strExecutable },
+        { "csg", Profile.strCSG },
+        { "bsp", Profile.strBSP },
+        { "vis", Profile.strVIS },
+        { "rad", Profile.strRAD },
+        { "gamedir", strBaseGame.isEmpty() ? strGameDirectory : strBaseGame } };
 
     if ( !bLongFilenames )
     {
@@ -395,7 +408,20 @@ QList<CompileSequence_t> StandardSequences()
         VISArguments.append( "$path\\$file" );
         RADArguments.append( "$path\\$file" );
 
-        return CompileSequence_t{ std::move( strName ), false, { { "CSG", true, NamedProgram( "$csg_exe", { "$path\\$file.$ext" } ) }, { "BSP", true, NamedProgram( "$bsp_exe", { "$path\\$file" } ) }, { "Verify BSP", true, BuildCheck_t{ "${staged_bsp}" } }, { "VIS", true, NamedProgram( "$vis_exe", std::move( VISArguments ) ) }, { "RAD", true, NamedProgram( "$light_exe", std::move( RADArguments ) ) }, { "Require BSP", true, BuildCheck_t{ "${staged_bsp}" } }, { "Publish BSP", true, BuildCopy_t{ "${staged_bsp}", "${target_bsp}" } }, Game } };
+        return CompileSequence_t{
+            std::move( strName ),
+            false,
+            {
+                { "CSG", true, NamedProgram( "$csg_exe", { "$path\\$file.$ext" } ) },
+                { "BSP", true, NamedProgram( "$bsp_exe", { "$path\\$file" } ) },
+                { "Verify BSP", true, BuildCheck_t{ "${staged_bsp}" } },
+                { "VIS", true, NamedProgram( "$vis_exe", std::move( VISArguments ) ) },
+                { "RAD", true, NamedProgram( "$light_exe", std::move( RADArguments ) ) },
+                { "Require BSP", true, BuildCheck_t{ "${staged_bsp}" } },
+                { "Publish BSP", true, BuildCopy_t{ "${staged_bsp}", "${target_bsp}" } },
+                Game,
+            },
+        };
     };
 
     return { fnSequence( "Default", {}, {} ), fnSequence( "Fast", { "-fast" }, {} ), fnSequence( "Final", {}, { "-extra" } ) };
@@ -403,7 +429,12 @@ QList<CompileSequence_t> StandardSequences()
 
 QVariantMap SaveProgram( const BuildProgram_t &Program )
 {
-    QVariantMap Fields{ { "executable", Program.strExecutable }, { "arguments", Program.Arguments }, { "directory", Program.strWorkingDirectory }, { "window", static_cast<int>( Program.Window ) }, { "encoding", static_cast<int>( Program.OutputEncoding ) } };
+    QVariantMap Fields{
+        { "executable", Program.strExecutable },
+        { "arguments", Program.Arguments },
+        { "directory", Program.strWorkingDirectory },
+        { "window", static_cast<int>( Program.Window ) },
+        { "encoding", static_cast<int>( Program.OutputEncoding ) } };
 
     if ( Program.Environment )
     {
@@ -440,7 +471,13 @@ BuildProgram_t LoadProgram( const QVariantMap &Fields )
 
 QVariantMap SaveStep( const BuildStep_t &StepValue )
 {
-    QVariantMap Fields{ { "name", StepValue.strName }, { "enabled", StepValue.bEnabled }, { "action", static_cast<int>( StepValue.OperationValue.index() ) }, { "longFilenames", StepValue.bLongFilenames }, { "ensureFile", StepValue.bEnsureFile }, { "postFile", StepValue.strPostFile } };
+    QVariantMap Fields{
+        { "name", StepValue.strName },
+        { "enabled", StepValue.bEnabled },
+        { "action", static_cast<int>( StepValue.OperationValue.index() ) },
+        { "longFilenames", StepValue.bLongFilenames },
+        { "ensureFile", StepValue.bEnsureFile },
+        { "postFile", StepValue.strPostFile } };
 
     if ( StepValue.UseProcessWindow )
         Fields.insert( "useProcessWindow", *StepValue.UseProcessWindow );
@@ -2132,7 +2169,14 @@ CompileOptions_t LoadCompileOptions( QSettings &Settings, const QString &strProf
 void SaveCompileOptions( QSettings &Settings, const QString &strProfileID, const CompileOptions_t &Options )
 {
     const auto &Normal = Options.Normal;
-    const QVariantMap NormalValues{ { "csg", static_cast<int>( Normal.CSG ) }, { "bsp", Normal.bBSP }, { "vis", static_cast<int>( Normal.VIS ) }, { "rad", static_cast<int>( Normal.RAD ) }, { "visibleOnly", Normal.bVisibleOnly }, { "launchGame", Normal.bLaunchGame }, { "gameArguments", Normal.GameArguments } };
+    const QVariantMap NormalValues{
+        { "csg", static_cast<int>( Normal.CSG ) },
+        { "bsp", Normal.bBSP },
+        { "vis", static_cast<int>( Normal.VIS ) },
+        { "rad", static_cast<int>( Normal.RAD ) },
+        { "visibleOnly", Normal.bVisibleOnly },
+        { "launchGame", Normal.bLaunchGame },
+        { "gameArguments", Normal.GameArguments } };
     QVariantList Sequences;
 
     for ( const auto &Sequence : Options.Sequences )
@@ -2146,7 +2190,12 @@ void SaveCompileOptions( QSettings &Settings, const QString &strProfileID, const
     }
 
     auto Profiles = Settings.value( SETTINGS_KEY ).toMap();
-    Profiles.insert( strProfileID, QVariantMap{ { "mode", static_cast<int>( Options.Mode ) }, { "normal", NormalValues }, { "standardSequencesInstalled", true }, { "sequences", Sequences }, { "selectedSequence", static_cast<qlonglong>( Options.iSelectedSequence ) } } );
+    Profiles.insert( strProfileID, QVariantMap{
+                                       { "mode", static_cast<int>( Options.Mode ) },
+                                       { "normal", NormalValues },
+                                       { "standardSequencesInstalled", true },
+                                       { "sequences", Sequences },
+                                       { "selectedSequence", static_cast<qlonglong>( Options.iSelectedSequence ) } } );
     Settings.setValue( SETTINGS_KEY, Profiles );
 }
 
@@ -2175,7 +2224,86 @@ RADBuildSettings_t RADBuildSettings( const GameProfile_t &Profile, const Compile
 
     QDir Working( Plan.Plan->strWorkingDirectory );
     const QFileInfo LightCompiler( Profile.ResourcePath( Profile.strRAD ) );
-    const QMap<QString, int> Parameters{ { "-lights", 1 }, { "-bounce", 1 }, { "-chop", 1 }, { "-maxchop", 1 }, { "-texchop", 1 }, { "-ambient", 3 }, { "-gamma", 1 }, { "-scale", 1 }, { "-direct", 1 }, { "-dscale", 1 }, { "-smooth", 1 }, { "-texreflectgamma", 1 }, { "-texreflectscale", 1 }, { "-minlight", 1 }, { "-dlight", 1 }, { "-lightskip", 1 }, { "-sky", 1 }, { "-limiter", 1 }, { "-threads", 1 }, { "-extra", 0 }, { "-notexscale", 0 }, { "-circus", 0 }, { "-nolerp", 0 }, { "-noskyfix", 0 }, { "-pre25", 0 }, { "-fast", 0 }, { "-blur", 1 }, { "-nopaque", 0 }, { "-fade", 1 }, { "-falloff", 1 }, { "-smooth2", 1 }, { "-coring", 1 }, { "-texlightgap", 1 }, { "-nospread", 0 }, { "-pcf", 1 }, { "-blurclamp", 1 }, { "-ao", 0 }, { "-aoall", 0 }, { "-aoscale", 1 }, { "-aogain", 1 }, { "-aolevel", 1 }, { "-aominweight", 1 }, { "-aoopacity", 1 }, { "-aocolor", 3 }, { "-colourgamma", 3 }, { "-colourscale", 3 }, { "-colourjitter", 3 }, { "-jitter", 3 }, { "-softsky", 1 }, { "-skylevel", 1 }, { "-depth", 1 }, { "-blockopaque", 1 }, { "-notextures", 0 }, { "-customshadowwithbounce", 0 }, { "-rgbtransfers", 0 }, { "-compress", 1 }, { "-rgbcompress", 1 }, { "-noemitterrange", 0 }, { "-nobleedfix", 0 }, { "-nostudioshadow", 0 }, { "-nostudiolightspot", 0 }, { "-vismatrix", 1 }, { "-noallocblockcheck", 0 }, { "-texdata", 1 }, { "-lightdata", 1 }, { "-incremental", 0 }, { "-gpu", 0 }, { "-gpuauto", 0 }, { "-gpu-gather", 0 }, { "-gpu-transfers", 0 }, { "-gpuadapter", 1 }, { "-nogpu-gather", 0 }, { "-nogpu-transfers", 0 }, { "-nolog", 0 }, { "-estimate", 0 }, { "-noinfo", 0 }, { "-profile", 0 }, { "-chart", 0 }, { "-verbose", 0 } };
+    const QMap<QString, int> Parameters{
+        { "-lights", 1 },
+        { "-bounce", 1 },
+        { "-chop", 1 },
+        { "-maxchop", 1 },
+        { "-texchop", 1 },
+        { "-ambient", 3 },
+        { "-gamma", 1 },
+        { "-scale", 1 },
+        { "-direct", 1 },
+        { "-dscale", 1 },
+        { "-smooth", 1 },
+        { "-texreflectgamma", 1 },
+        { "-texreflectscale", 1 },
+        { "-minlight", 1 },
+        { "-dlight", 1 },
+        { "-lightskip", 1 },
+        { "-sky", 1 },
+        { "-limiter", 1 },
+        { "-threads", 1 },
+        { "-extra", 0 },
+        { "-notexscale", 0 },
+        { "-circus", 0 },
+        { "-nolerp", 0 },
+        { "-noskyfix", 0 },
+        { "-pre25", 0 },
+        { "-fast", 0 },
+        { "-blur", 1 },
+        { "-nopaque", 0 },
+        { "-fade", 1 },
+        { "-falloff", 1 },
+        { "-smooth2", 1 },
+        { "-coring", 1 },
+        { "-texlightgap", 1 },
+        { "-nospread", 0 },
+        { "-pcf", 1 },
+        { "-blurclamp", 1 },
+        { "-ao", 0 },
+        { "-aoall", 0 },
+        { "-aoscale", 1 },
+        { "-aogain", 1 },
+        { "-aolevel", 1 },
+        { "-aominweight", 1 },
+        { "-aoopacity", 1 },
+        { "-aocolor", 3 },
+        { "-colourgamma", 3 },
+        { "-colourscale", 3 },
+        { "-colourjitter", 3 },
+        { "-jitter", 3 },
+        { "-softsky", 1 },
+        { "-skylevel", 1 },
+        { "-depth", 1 },
+        { "-blockopaque", 1 },
+        { "-notextures", 0 },
+        { "-customshadowwithbounce", 0 },
+        { "-rgbtransfers", 0 },
+        { "-compress", 1 },
+        { "-rgbcompress", 1 },
+        { "-noemitterrange", 0 },
+        { "-nobleedfix", 0 },
+        { "-nostudioshadow", 0 },
+        { "-nostudiolightspot", 0 },
+        { "-vismatrix", 1 },
+        { "-noallocblockcheck", 0 },
+        { "-texdata", 1 },
+        { "-lightdata", 1 },
+        { "-incremental", 0 },
+        { "-gpu", 0 },
+        { "-gpuauto", 0 },
+        { "-gpu-gather", 0 },
+        { "-gpu-transfers", 0 },
+        { "-gpuadapter", 1 },
+        { "-nogpu-gather", 0 },
+        { "-nogpu-transfers", 0 },
+        { "-nolog", 0 },
+        { "-estimate", 0 },
+        { "-noinfo", 0 },
+        { "-profile", 0 },
+        { "-chart", 0 },
+        { "-verbose", 0 } };
 
     for ( qsizetype iStepIndex = 0; iStepIndex < Plan.Plan->Steps.size(); ++iStepIndex )
     {

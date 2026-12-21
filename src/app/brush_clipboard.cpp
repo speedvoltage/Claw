@@ -186,7 +186,10 @@ std::optional<EditResult> PasteBrushesAtCenter( CDocument &Document, const Clipb
 std::optional<EditResult> PasteSpecialBrushes( CDocument &Document, const ClipboardSelection_t &SourceValue,
                                                const PasteSettings_t &Settings, Vec3 vecViewCenter )
 {
-    if ( Settings.iCopies <= 0 || SourceValue.Brushes.empty() || !IsFinite( vecViewCenter ) || !IsFinite( Settings.vecOffset ) || !IsFinite( Settings.angRotation ) || SourceValue.Brushes.size() > MAX_BRUSHES / std::size_t( Settings.iCopies ) || SourceValue.nEncodedSize > MAX_BYTES / Settings.iCopies )
+    if ( Settings.iCopies <= 0 || SourceValue.Brushes.empty() || !IsFinite( vecViewCenter ) ||
+         !IsFinite( Settings.vecOffset ) || !IsFinite( Settings.angRotation ) ||
+         SourceValue.Brushes.size() > MAX_BRUSHES / std::size_t( Settings.iCopies ) ||
+         SourceValue.nEncodedSize > MAX_BYTES / Settings.iCopies )
         return {};
 
     MapFile_t Map;

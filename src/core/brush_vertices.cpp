@@ -807,7 +807,8 @@ optional<BrushFragment_t> ReshapeBrush( const CBrush &Brush, span<const MappedVe
         const auto &Face = Result->Brush.Faces()[iFace];
         const auto vecNormal = Face.Plane.vecNormal;
         vector<std::size_t> Shared;
-        Vec3 vecOldCenter{}, vecNewCenter{};
+        Vec3 vecOldCenter{};
+        Vec3 vecNewCenter{};
         bool bChanged = false;
 
         for ( auto iVertex : Source.Winding )
@@ -838,7 +839,9 @@ optional<BrushFragment_t> ReshapeBrush( const CBrush &Brush, span<const MappedVe
         const auto vecX = *Moved[Shared.front()] - vecNewCenter;
         const auto vecY = Cross( vecNormal, vecX );
         const auto vecUV = Source.Texture.Texels( vecOldCenter );
-        double dblXX = 0, dblXY = 0, dblYY = 0;
+        double dblXX = 0;
+        double dblXY = 0;
+        double dblYY = 0;
         Vec2_t vecU{}, vecV{};
 
         for ( auto iVertex : Shared )

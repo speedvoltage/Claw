@@ -38,7 +38,9 @@ const CatalogTexture_t *DecalTexture( const MapEntity_t &Entity, const CTextureC
 
 bool NearBounds( Vec3 vecPoint, Bounds_t Bounds )
 {
-    return vecPoint.dblX >= Bounds.vecMins.dblX - PLANE_ALLOWANCE && vecPoint.dblX <= Bounds.vecMaxs.dblX + PLANE_ALLOWANCE && vecPoint.dblY >= Bounds.vecMins.dblY - PLANE_ALLOWANCE && vecPoint.dblY <= Bounds.vecMaxs.dblY + PLANE_ALLOWANCE && vecPoint.dblZ >= Bounds.vecMins.dblZ - PLANE_ALLOWANCE && vecPoint.dblZ <= Bounds.vecMaxs.dblZ + PLANE_ALLOWANCE;
+    return vecPoint.dblX >= Bounds.vecMins.dblX - PLANE_ALLOWANCE && vecPoint.dblX <= Bounds.vecMaxs.dblX + PLANE_ALLOWANCE &&
+           vecPoint.dblY >= Bounds.vecMins.dblY - PLANE_ALLOWANCE && vecPoint.dblY <= Bounds.vecMaxs.dblY + PLANE_ALLOWANCE &&
+           vecPoint.dblZ >= Bounds.vecMins.dblZ - PLANE_ALLOWANCE && vecPoint.dblZ <= Bounds.vecMaxs.dblZ + PLANE_ALLOWANCE;
 }
 
 bool InsideFace( Vec3 vecPoint, const BrushFace_t &Face, std::span<const Vec3> Vertices )

@@ -820,7 +820,10 @@ bool CDocument::PrepareMetadata( const MapFile_t &SourceValue, HistoryStep_t &St
             {
                 const auto nEntityProperties = pEntity->Properties.size() + ( pEntity->strEditorComments.empty() ? 0 : 1 );
 
-                if ( pEntity->strClassName.empty() || pEntity->strClassName == "worldspawn" || ( pEntity->RMFOrigin && !IsFinite( *pEntity->RMFOrigin ) ) || pEntity->RetainedBrushes.size() > MAX_MAP_OBJECTS - nObjectCount || nEntityProperties > MAX_MAP_PROPERTIES - nPropertyCount )
+                if ( pEntity->strClassName.empty() || pEntity->strClassName == "worldspawn" ||
+                     ( pEntity->RMFOrigin && !IsFinite( *pEntity->RMFOrigin ) ) ||
+                     pEntity->RetainedBrushes.size() > MAX_MAP_OBJECTS - nObjectCount ||
+                     nEntityProperties > MAX_MAP_PROPERTIES - nPropertyCount )
                 {
                     return false;
                 }

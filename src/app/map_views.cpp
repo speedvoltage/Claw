@@ -1606,10 +1606,20 @@ void MapViews::SyncEditing()
         else
             Overlay.CameraBox.reset();
 
-        if ( !bChangedFrame && !bChangedGrid && Pane.State.Tool == m_Tool && Pane.State.SelectionValue == m_Editing.GetSelection() && Old.KindValue == Overlay.KindValue &&
-             Old.Handles == Overlay.Handles && Old.GridBounds == Overlay.GridBounds && Old.Bounds == Overlay.Bounds && Old.Transform == Overlay.Transform && Old.bDragging == Overlay.bDragging && Old.DraftFrame == Overlay.DraftFrame &&
-             Old.CameraBox == Overlay.CameraBox && Old.bEnclose == Overlay.bEnclose && Old.Grip == Overlay.Grip && Old.DragFace == Overlay.DragFace && Old.bDuplicate == Overlay.bDuplicate && Old.bCameraBlock == Overlay.bCameraBlock && Old.BlockSnap == Overlay.BlockSnap && Old.BlockGuide == Overlay.BlockGuide && Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot && Old.Highlight == Overlay.Highlight &&
-             Old.GizmoBasis == Overlay.GizmoBasis && Old.ScaleHandles == Overlay.ScaleHandles && Old.bScaleTextureLock == Overlay.bScaleTextureLock &&
+        if ( !bChangedFrame && !bChangedGrid &&
+             Pane.State.Tool == m_Tool && Pane.State.SelectionValue == m_Editing.GetSelection() &&
+             Old.KindValue == Overlay.KindValue &&
+             Old.Handles == Overlay.Handles && Old.GridBounds == Overlay.GridBounds &&
+             Old.Bounds == Overlay.Bounds && Old.Transform == Overlay.Transform &&
+             Old.bDragging == Overlay.bDragging && Old.DraftFrame == Overlay.DraftFrame &&
+             Old.CameraBox == Overlay.CameraBox && Old.bEnclose == Overlay.bEnclose &&
+             Old.Grip == Overlay.Grip && Old.DragFace == Overlay.DragFace &&
+             Old.bDuplicate == Overlay.bDuplicate && Old.bCameraBlock == Overlay.bCameraBlock &&
+             Old.BlockSnap == Overlay.BlockSnap && Old.BlockGuide == Overlay.BlockGuide &&
+             Old.GizmoModeValue == Overlay.GizmoModeValue && Old.GizmoPivot == Overlay.GizmoPivot &&
+             Old.Highlight == Overlay.Highlight &&
+             Old.GizmoBasis == Overlay.GizmoBasis && Old.ScaleHandles == Overlay.ScaleHandles &&
+             Old.bScaleTextureLock == Overlay.bScaleTextureLock &&
              Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
         {
             if ( iPreviousGesturePane == iLoopIndex || m_iHovered == iLoopIndex )
@@ -2351,7 +2361,15 @@ bool MapViews::HandleCameraMovement( QKeyEvent *pEvent )
 
     // Peter: Keep the physical key for release even if the user lets go of a chord's modifier first.
     static const std::pair<const char *, int> Controls[] = {
-        { "camera.forward", Qt::Key_W }, { "camera.back", Qt::Key_S }, { "camera.left", Qt::Key_A }, { "camera.right", Qt::Key_D }, { "camera.turnLeft", Qt::Key_Left }, { "camera.turnRight", Qt::Key_Right }, { "camera.up", Qt::Key_Up }, { "camera.down", Qt::Key_Down } };
+        { "camera.forward", Qt::Key_W },
+        { "camera.back", Qt::Key_S },
+        { "camera.left", Qt::Key_A },
+        { "camera.right", Qt::Key_D },
+        { "camera.turnLeft", Qt::Key_Left },
+        { "camera.turnRight", Qt::Key_Right },
+        { "camera.up", Qt::Key_Up },
+        { "camera.down", Qt::Key_Down } };
+
     const auto Found = std::ranges::find_if( Controls, [&]( const auto &Control )
                                              {
                                                  return ShortcutMatches( Control.first, *pEvent );

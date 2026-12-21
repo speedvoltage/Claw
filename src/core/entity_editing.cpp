@@ -849,7 +849,9 @@ optional<EditResult> ReplaceEntity( CDocument &Document, EntityId ID, MapEntity_
 {
     const auto *pEntity = Document.FindEntity( ID );
 
-    if ( !pEntity || ( Replacement.ID != EntityId{} && Replacement.ID != ID ) || !SyncEditedProperty( pEntity->Properties, Replacement.Properties, "origin", Replacement.RMFOrigin, ParsePosition, !pEntity->IsPoint() ) || !SyncEditedProperty( pEntity->Properties, Replacement.Properties, "spawnflags", Replacement.RMFSpawnFlags, ParseFlags ) )
+    if ( !pEntity || ( Replacement.ID != EntityId{} && Replacement.ID != ID ) ||
+         !SyncEditedProperty( pEntity->Properties, Replacement.Properties, "origin", Replacement.RMFOrigin, ParsePosition, !pEntity->IsPoint() ) ||
+         !SyncEditedProperty( pEntity->Properties, Replacement.Properties, "spawnflags", Replacement.RMFSpawnFlags, ParseFlags ) )
     {
         return {};
     }

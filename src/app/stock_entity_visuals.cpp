@@ -141,7 +141,18 @@ struct StockIcon_t
 };
 
 constexpr StockIcon_t ICONS[] = {
-    { "ambient_generic", "ambient_generic", "speaker" }, { "env_global", "env_global" }, { "env_sound", "speaker" }, { "light", "light", "lightbulb" }, { "light_environment", "light_environment", "lightbulb" }, { "multi_manager", "multi_manager" }, { "multisource", "multisource" }, { "speaker", "speaker" }, { "trigger_auto", "trigger_auto" }, { "trigger_camera", "trigger_camera" }, { "trigger_changetarget", "trigger_changetarget" }, { "trigger_relay", "trigger_relay" } };
+    { "ambient_generic", "ambient_generic", "speaker" },
+    { "env_global", "env_global" },
+    { "env_sound", "speaker" },
+    { "light", "light", "lightbulb" },
+    { "light_environment", "light_environment", "lightbulb" },
+    { "multi_manager", "multi_manager" },
+    { "multisource", "multisource" },
+    { "speaker", "speaker" },
+    { "trigger_auto", "trigger_auto" },
+    { "trigger_camera", "trigger_camera" },
+    { "trigger_changetarget", "trigger_changetarget" },
+    { "trigger_relay", "trigger_relay" } };
 
 constexpr StockStudioModel_t MODELS[] = {
     { "ammo_357", "w_357ammobox" },

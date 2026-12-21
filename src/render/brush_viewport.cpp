@@ -487,7 +487,14 @@ void PrepareTriangles( QRhi &Device, QRhiResourceUpdateBatch &Updates, BrushMesh
                 const auto vecTexels = Face.Texture.Texels( vecP );
                 const auto vecOffset = vecP - vecOrigin;
                 const auto vecUV = pLighting ? pLighting->Coordinates( pChart, vecP ) : Vec2_t{};
-                Triangles.push_back( { { float( vecP.dblX ), float( vecP.dblY ), float( vecP.dblZ ) }, { float( vecTexels.dblX ), float( vecTexels.dblY ) }, flLight, { float( vecOffset.dblX ), float( vecOffset.dblY ), float( vecOffset.dblZ ) }, iSurfaceFlags, { float( vecTint.dblX ), float( vecTint.dblY ), float( vecTint.dblZ ), flOpacity }, bScroll ? float( Appearance.dblConveyor ) : 0.0f, { float( vecUV.dblX ), float( vecUV.dblY ), bWaves ? float( Appearance.dblWaveHeight ) : 0.0f } } );
+                Triangles.push_back( { { float( vecP.dblX ), float( vecP.dblY ), float( vecP.dblZ ) },
+                                       { float( vecTexels.dblX ), float( vecTexels.dblY ) },
+                                       flLight,
+                                       { float( vecOffset.dblX ), float( vecOffset.dblY ), float( vecOffset.dblZ ) },
+                                       iSurfaceFlags,
+                                       { float( vecTint.dblX ), float( vecTint.dblY ), float( vecTint.dblZ ), flOpacity },
+                                       bScroll ? float( Appearance.dblConveyor ) : 0.0f,
+                                       { float( vecUV.dblX ), float( vecUV.dblY ), bWaves ? float( Appearance.dblWaveHeight ) : 0.0f } } );
             }
         };
 
@@ -1525,7 +1532,10 @@ void AppendSpotLightVolume( const PointEntityView_t &Point, const QImage &White,
     const auto fnEmitVertex = [&]( Vec3 vecOffset, double dblOpacity )
     {
         const auto vecP = Point.vecOrigin + vecOffset;
-        Vertices.push_back( { { float( vecP.dblX ), float( vecP.dblY ), float( vecP.dblZ ) }, {}, { float( Light.vecColor.dblX ), float( Light.vecColor.dblY ), float( Light.vecColor.dblZ ), float( std::clamp( dblOpacity * dblGain, 0.0, 1.0 ) ) }, 0 } );
+        Vertices.push_back( { { float( vecP.dblX ), float( vecP.dblY ), float( vecP.dblZ ) },
+                              {},
+                              { float( Light.vecColor.dblX ), float( Light.vecColor.dblY ), float( Light.vecColor.dblZ ), float( std::clamp( dblOpacity * dblGain, 0.0, 1.0 ) ) },
+                              0 } );
     };
 
     const auto fnQuad = [&]( Vec3 vecA, Vec3 vecB, double dblFrontAlpha, Vec3 vecC, Vec3 vecD, double dblBackAlpha )
@@ -1630,7 +1640,11 @@ void AppendPointSurfaces( const PointEntityView_t &Point, bool bTextured, bool b
 
     const auto fnEmitVertex = [&]( Vec3 vecP, Vec2_t vecUV, Vec3 vecTint, bool bMasked )
     {
-        Vertices.push_back( { { float( vecP.dblX ), float( vecP.dblY ), float( vecP.dblZ ) }, { float( vecUV.dblX ), float( vecUV.dblY ) }, { float( vecTint.dblX ), float( vecTint.dblY ), float( vecTint.dblZ ), float( Appearance.dblAmount ) }, bMasked ? 1.0f : 0.0f, bSelected ? 1.0f : 0.0f } );
+        Vertices.push_back( { { float( vecP.dblX ), float( vecP.dblY ), float( vecP.dblZ ) },
+                              { float( vecUV.dblX ), float( vecUV.dblY ) },
+                              { float( vecTint.dblX ), float( vecTint.dblY ), float( vecTint.dblZ ), float( Appearance.dblAmount ) },
+                              bMasked ? 1.0f : 0.0f,
+                              bSelected ? 1.0f : 0.0f } );
     };
 
     if ( Point.Studio )
@@ -2098,7 +2112,11 @@ std::optional<SpriteBatchEntry_t> AppendSprite( const PointEntityView_t &Point, 
     for ( const auto iLoopIndex : { 0, 1, 2, 0, 2, 3 } )
     {
         const auto vecP = Corners[iLoopIndex];
-        Vertices.push_back( { { float( vecP.dblX ), float( vecP.dblY ), float( vecP.dblZ ) }, { float( UV[iLoopIndex].dblX ), float( UV[iLoopIndex].dblY ) }, { float( vecColor.dblX ), float( vecColor.dblY ), float( vecColor.dblZ ), flOpacity }, flCutout, Appearance.iMode == 1 ? -1.0f : 0.0f } );
+        Vertices.push_back( { { float( vecP.dblX ), float( vecP.dblY ), float( vecP.dblZ ) },
+                              { float( UV[iLoopIndex].dblX ), float( UV[iLoopIndex].dblY ) },
+                              { float( vecColor.dblX ), float( vecColor.dblY ), float( vecColor.dblZ ), flOpacity },
+                              flCutout,
+                              Appearance.iMode == 1 ? -1.0f : 0.0f } );
     }
 
     const double dblDepth = QVector3D::dotProduct( QVector3D( float( Point.vecOrigin.dblX ), float( Point.vecOrigin.dblY ), float( Point.vecOrigin.dblZ ) ) - View.vecCameraPosition, View.CameraForward() );
@@ -2160,8 +2178,12 @@ std::optional<SpriteBatchEntry_t> AppendDecal( const DecalView_t &Decal, bool bS
             const float flU = float( 0.5 + Dot( vecRelative, Decal.vecRight ) / Decal.Image.width() );
             const float flV = float( 0.5 + Dot( vecRelative, Decal.vecDown ) / Decal.Image.height() );
             const auto vecTint = Appearance.iMode == 1 ? Appearance.vecColor : Vec3{ 1, 1, 1 };
-            Vertices.push_back( { { float( vecPoint.dblX ), float( vecPoint.dblY ), float( vecPoint.dblZ ) }, { flU, flV }, { float( vecTint.dblX ), float( vecTint.dblY ), float( vecTint.dblZ ), float( Appearance.dblAmount ) }, Appearance.Blend() == SpriteBlend::Additive ? -2.0f : -1.0f, bSelected ? 1.0f : Appearance.iMode == 1 ? -1.0f
-                                                                                                                                                                                                                                                                                                                                          : 0.0f } );
+            Vertices.push_back( { { float( vecPoint.dblX ), float( vecPoint.dblY ), float( vecPoint.dblZ ) },
+                                  { flU, flV },
+                                  { float( vecTint.dblX ), float( vecTint.dblY ), float( vecTint.dblZ ), float( Appearance.dblAmount ) },
+                                  Appearance.Blend() == SpriteBlend::Additive ? -2.0f : -1.0f,
+                                  bSelected ? 1.0f : Appearance.iMode == 1 ? -1.0f
+                                                                           : 0.0f } );
         }
     };
 

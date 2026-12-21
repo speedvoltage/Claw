@@ -84,7 +84,11 @@ bool ReadLegacyNavigation( QDataStream &Stream, std::optional<LegacyGrid_t> &Sha
         return std::isfinite( vecPoint.x() ) && std::isfinite( vecPoint.y() ) && std::isfinite( vecPoint.z() );
     };
 
-    if ( Stream.status() != QDataStream::Ok || !fnFinite( vecCenter ) || !fnFinite( vecCameraPosition ) || !std::isfinite( dblYaw ) || !std::isfinite( dblPitch ) || std::abs( dblPitch ) > 89.0 || !std::isfinite( dblZoom ) || dblZoom < ViewState_t::MIN_ZOOM || dblZoom > ViewState_t::MAX_ZOOM || !std::has_single_bit( Grid.nSize ) || Grid.nSize > 512 || Grid.iSnap > 1 || Grid.iVisible > 1 || iCameraGridVisible > 1 || ( SharedGrid && *SharedGrid != Grid ) )
+    if ( Stream.status() != QDataStream::Ok || !fnFinite( vecCenter ) || !fnFinite( vecCameraPosition ) ||
+         !std::isfinite( dblYaw ) || !std::isfinite( dblPitch ) || std::abs( dblPitch ) > 89.0 ||
+         !std::isfinite( dblZoom ) || dblZoom < ViewState_t::MIN_ZOOM || dblZoom > ViewState_t::MAX_ZOOM ||
+         !std::has_single_bit( Grid.nSize ) || Grid.nSize > 512 || Grid.iSnap > 1 || Grid.iVisible > 1 ||
+         iCameraGridVisible > 1 || ( SharedGrid && *SharedGrid != Grid ) )
         return false;
 
     SharedGrid = Grid;
