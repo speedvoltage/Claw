@@ -124,7 +124,6 @@ namespace pble
             fnGesture( "drag.extend", "Extend original instead of extruding", "Extrude Face", Qt::ShiftModifier );
             fnGesture( "drag.clipRestart", "Start a new cut", "Clip", Qt::ShiftModifier );
             fnGesture( "drag.clipDepth", "Pick face plane or adjust cut depth", "Clip", Qt::ControlModifier );
-            fnGesture( "drag.model", "Toggle modeled faces or edges", "3D modeling", Qt::ControlModifier );
             fnGesture( "drag.newCordon", "Create a new cordon", "Cordon", Qt::ShiftModifier );
             fnGesture( "curve.extend", "Extend a curve", "Draw Curve", Qt::ShiftModifier );
             fnGesture( "drag.newPath", "Create a new path", "Path tool", Qt::ShiftModifier );
@@ -701,6 +700,9 @@ namespace pble
 
         for ( const auto &strID : Settings.childKeys() )
         {
+            if ( strID == "drag.model" )
+                continue;
+
             auto &Keys = Overrides[strID];
 
             for ( const auto &Value : Settings.value( strID ).toList() )
