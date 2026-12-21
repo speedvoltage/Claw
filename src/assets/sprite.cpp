@@ -6,7 +6,7 @@
 #include <limits>
 #include <utility>
 
-namespace pble
+namespace claw
 {
     namespace
     {

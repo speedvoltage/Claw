@@ -6,7 +6,7 @@
 
 #include <algorithm>
 
-namespace pble
+namespace claw
 {
     inline int EditorButtonHeight( const QWidget &Widget )
     {

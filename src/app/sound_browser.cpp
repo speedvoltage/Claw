@@ -31,7 +31,7 @@
 #include <wrl/client.h>
 #endif
 
-namespace pble
+namespace claw
 {
     namespace
     {

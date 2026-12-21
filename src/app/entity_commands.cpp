@@ -31,7 +31,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace pble
+namespace claw
 {
     class CEntityPicker final : public QObject
     {

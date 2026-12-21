@@ -85,7 +85,7 @@ static void RegisterToolbarIcons()
     Q_UNUSED( bLoaded );
 }
 
-namespace pble
+namespace claw
 {
     namespace
     {

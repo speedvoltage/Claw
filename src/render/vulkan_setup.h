@@ -4,7 +4,7 @@
 
 class QRhi;
 
-namespace pble
+namespace claw
 {
     bool PrepareViewportVulkan( QString &strError );
     bool VerifyViewportVulkan( QRhi *pDevice, QString &strError );

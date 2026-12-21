@@ -20,7 +20,7 @@
 #include <optional>
 #include <set>
 
-namespace pble
+namespace claw
 {
     using ObjectDepths = std::vector<std::pair<double, MapMemberID>>;
 

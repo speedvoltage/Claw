@@ -9,7 +9,7 @@
 #include <numeric>
 #include <tuple>
 
-namespace pble
+namespace claw
 {
     namespace
     {

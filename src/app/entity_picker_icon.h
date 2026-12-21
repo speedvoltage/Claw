@@ -3,7 +3,7 @@
 #include <QPainter>
 #include <QPixmap>
 
-namespace pble
+namespace claw
 {
     inline QPixmap EntityPickerPixmap( qreal dblScale )
     {

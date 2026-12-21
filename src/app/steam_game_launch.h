@@ -2,7 +2,7 @@
 
 #include <QStringList>
 
-namespace pble
+namespace claw
 {
     struct BuildProgram_t;
     struct GameProfile_t;

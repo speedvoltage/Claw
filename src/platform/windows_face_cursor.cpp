@@ -10,7 +10,7 @@
 
 #include <algorithm>
 
-namespace pble
+namespace claw
 {
     namespace
     {

@@ -39,7 +39,7 @@
 #include <numbers>
 #include <utility>
 
-namespace pble
+namespace claw
 {
     class CViewSplitter final : public QSplitter
     {

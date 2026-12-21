@@ -6,7 +6,7 @@
 #include <array>
 #include <set>
 
-namespace pble
+namespace claw
 {
     struct FGDClass_t;
     struct FGDCatalog_t;

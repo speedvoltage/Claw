@@ -6,7 +6,7 @@
 #include <cmath>
 #include <memory>
 
-namespace pble
+namespace claw
 {
     struct StudioPreview_t;
     struct PointStudioView_t;

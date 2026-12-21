@@ -5,7 +5,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace pble
+namespace claw
 {
     std::optional<BrushTransform_t> RotationAboutAxis( Vec3 vecAxis, double dblDegrees, Vec3 vecPivot )
     {

@@ -6,7 +6,7 @@
 
 #include <set>
 
-namespace pble
+namespace claw
 {
     inline constexpr auto BRUSH_CLIPBOARD_FORMAT = "application/x-projectw-brushes";
     inline constexpr auto OBJECT_CLIPBOARD_FORMAT = "application/x-projectw-objects";

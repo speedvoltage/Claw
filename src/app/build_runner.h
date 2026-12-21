@@ -12,7 +12,7 @@
 #include <optional>
 #include <variant>
 
-namespace pble
+namespace claw
 {
     struct BuildResult;
 }
@@ -20,10 +20,10 @@ namespace pble
 namespace projectw
 {
     // Peter: Qt string-based connections use this qualified argument name.
-    using BuildResult = pble::BuildResult;
+    using BuildResult = claw::BuildResult;
 }
 
-namespace pble
+namespace claw
 {
     enum class BuildWindowMode
     {

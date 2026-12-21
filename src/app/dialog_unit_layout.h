@@ -4,7 +4,7 @@
 #include <QLayout>
 #include <QWidget>
 
-namespace pble
+namespace claw
 {
     struct DialogUnits_t
     {

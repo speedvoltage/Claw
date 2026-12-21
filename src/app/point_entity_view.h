@@ -15,7 +15,7 @@
 #include <optional>
 #include <vector>
 
-namespace pble
+namespace claw
 {
     inline constexpr Bounds_t DEFAULT_POINT_ENTITY_BOUNDS{ { -8, -8, -8 }, { 8, 8, 8 } };
     inline constexpr Bounds_t SPRITE_ENTITY_BOUNDS{ { -16, -16, -16 }, { 16, 16, 16 } };

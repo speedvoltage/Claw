@@ -2,7 +2,7 @@
 
 #include "brush_cuts.h"
 
-namespace pble::partition
+namespace claw::partition
 {
     bool Separated( const CBrush &First, const CBrush &Second );
     std::optional<BrushSplit_t> SplitFragment( const BrushFragment_t &SourceValue, Plane_t Plane, std::string_view strMaterial );

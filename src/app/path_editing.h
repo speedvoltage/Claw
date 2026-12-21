@@ -5,7 +5,7 @@
 
 class QDialog;
 
-namespace pble
+namespace claw
 {
     struct OpenMap_t;
     class CMapWindow;

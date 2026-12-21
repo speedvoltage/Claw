@@ -7,7 +7,7 @@
 #include <variant>
 #include <vector>
 
-namespace pble
+namespace claw
 {
     inline constexpr std::size_t MAX_WAD_BYTES = 128 * 1024 * 1024;
     inline constexpr std::size_t MAX_WAD_DECODED_BYTES = 192 * 1024 * 1024;

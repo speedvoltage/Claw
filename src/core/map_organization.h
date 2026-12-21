@@ -4,7 +4,7 @@
 
 #include <span>
 
-namespace pble
+namespace claw
 {
     using MapMemberID = std::variant<ObjectID_t, EntityId>;
 

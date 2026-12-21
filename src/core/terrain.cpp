@@ -9,7 +9,7 @@
 #include <set>
 #include <tuple>
 
-namespace pble
+namespace claw
 {
     std::optional<std::vector<CBrush>> BuildSurfaceTerrain( const TerrainPatch_t &Patch, const CBrush &SourceValue );
 

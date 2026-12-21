@@ -7,7 +7,7 @@
 
 class QDir;
 
-namespace pble
+namespace claw
 {
     class CTextureCatalog;
     struct OpenMap_t;

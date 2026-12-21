@@ -8,7 +8,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace pble
+namespace claw
 {
     double EntityMotionSeconds()
     {

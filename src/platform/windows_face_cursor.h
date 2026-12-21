@@ -8,7 +8,7 @@
 
 class QPainter;
 
-namespace pble
+namespace claw
 {
     class WindowsFaceCursors final : public QObject, public QAbstractNativeEventFilter
     {

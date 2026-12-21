@@ -8,7 +8,7 @@
 
 #include <atomic>
 
-namespace pble
+namespace claw
 {
     struct LightCompiler_t
     {

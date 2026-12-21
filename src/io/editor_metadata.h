@@ -3,7 +3,7 @@
 #include "core/map_metadata.h"
 #include <string_view>
 
-namespace pble
+namespace claw
 {
     MapProperties PropertiesWithComments( const MapEntity_t &Entity );
     void ReadEntityComments( MapEntity_t &Entity );

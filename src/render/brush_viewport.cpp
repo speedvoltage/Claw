@@ -42,7 +42,7 @@ static void RegisterViewportShaders()
     Q_UNUSED( bLoaded );
 }
 
-namespace pble
+namespace claw
 {
     namespace
     {

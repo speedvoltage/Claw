@@ -9,7 +9,7 @@
 #include <io.h>
 #endif
 
-namespace pble
+namespace claw
 {
     bool OpenResourceForReading( QFile &File )
     {

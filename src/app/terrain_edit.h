@@ -3,7 +3,7 @@
 #include "core/terrain.h"
 #include "view_state.h"
 
-namespace pble
+namespace claw
 {
     struct TerrainTarget_t
     {

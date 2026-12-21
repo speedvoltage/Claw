@@ -2,7 +2,7 @@
 
 #include "terrain_edit.h"
 
-namespace pble
+namespace claw
 {
     struct TerrainManualSewResult_t
     {

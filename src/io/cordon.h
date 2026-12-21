@@ -2,7 +2,7 @@
 
 #include "map_file.h"
 
-namespace pble
+namespace claw
 {
     bool TouchesCordon( Bounds_t Bounds, Bounds_t Region );
     bool TouchesCordon( const CBrush &Brush, Bounds_t Region );

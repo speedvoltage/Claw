@@ -34,7 +34,7 @@ class QTreeWidget;
 class QToolBar;
 class QVBoxLayout;
 
-namespace pble
+namespace claw
 {
     class FaceInspector;
     class CBuildOutputDialog;

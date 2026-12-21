@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-namespace pble
+namespace claw
 {
     struct BrushFragment_t
     {

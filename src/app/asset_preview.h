@@ -5,7 +5,7 @@
 #include <QWidget>
 #include <memory>
 
-namespace pble
+namespace claw
 {
     struct MapEntity_t;
     struct GameProfile_t;

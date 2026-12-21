@@ -7,7 +7,7 @@
 #include <random>
 #include <sstream>
 
-namespace pble
+namespace claw
 {
     namespace
     {

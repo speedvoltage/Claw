@@ -13,7 +13,7 @@
 #include <variant>
 #include <vector>
 
-namespace pble
+namespace claw
 {
     inline constexpr std::size_t MAX_MAP_OBJECTS = 65536;
     inline constexpr std::size_t MAX_MAP_GROUP_DEPTH = 32;

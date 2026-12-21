@@ -13,7 +13,7 @@ class QComboBox;
 class QLabel;
 class QPushButton;
 
-namespace pble
+namespace claw
 {
     class CFaceValueField;
 

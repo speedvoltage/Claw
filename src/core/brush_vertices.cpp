@@ -8,7 +8,7 @@
 #include <map>
 #include <tuple>
 
-namespace pble
+namespace claw
 {
     namespace
     {

@@ -9,7 +9,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace pble
+namespace claw
 {
     namespace
     {

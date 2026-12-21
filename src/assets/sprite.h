@@ -7,7 +7,7 @@
 #include <variant>
 #include <vector>
 
-namespace pble
+namespace claw
 {
     inline constexpr std::size_t MAX_SPRITE_BYTES = 64 * 1024 * 1024;
     inline constexpr std::size_t MAX_SPRITE_DECODED_BYTES = 64 * 1024 * 1024;

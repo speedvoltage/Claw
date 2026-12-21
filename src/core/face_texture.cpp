@@ -6,7 +6,7 @@
 #include <numbers>
 #include <numeric>
 
-namespace pble
+namespace claw
 {
     namespace
     {

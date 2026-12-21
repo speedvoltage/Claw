@@ -19,7 +19,7 @@
 #include <set>
 #include <vector>
 
-namespace pble
+namespace claw
 {
     struct FGDCatalog_t;
     class CMainWindow;

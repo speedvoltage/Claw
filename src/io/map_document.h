@@ -4,7 +4,7 @@
 
 #include <set>
 
-namespace pble
+namespace claw
 {
     struct MapBrushVisibility_t
     {

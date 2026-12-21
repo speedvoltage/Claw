@@ -20,7 +20,7 @@
 #include <QStatusBar>
 #include <QWheelEvent>
 
-namespace pble
+namespace claw
 {
     namespace
     {

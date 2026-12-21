@@ -9,7 +9,7 @@
 #include <functional>
 #include <string_view>
 
-namespace pble
+namespace claw
 {
     struct EntityAppearance_t
     {

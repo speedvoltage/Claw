@@ -7,7 +7,7 @@
 #include <QLockFile>
 #include <QStandardPaths>
 
-namespace pble
+namespace claw
 {
     namespace
     {

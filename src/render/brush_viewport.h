@@ -10,7 +10,7 @@
 
 class QLabel;
 
-namespace pble
+namespace claw
 {
     class CDocument;
     struct EditResult;

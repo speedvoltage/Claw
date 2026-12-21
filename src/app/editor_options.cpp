@@ -44,7 +44,7 @@
 #include <array>
 #include <cmath>
 
-namespace pble
+namespace claw
 {
     namespace
     {

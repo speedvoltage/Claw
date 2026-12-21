@@ -16,7 +16,7 @@
 
 #include <algorithm>
 
-namespace pble
+namespace claw
 {
     MapReadResult CompileMapSnapshot( const OpenMap_t &Map, bool bVisibleOnly, bool bIncludeBrushSources )
     {

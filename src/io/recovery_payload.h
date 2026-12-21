@@ -2,7 +2,7 @@
 
 #include "map_file.h"
 
-namespace pble
+namespace claw
 {
     MapWriteResult WriteRecoveryPayload( const MapFile_t &Snapshot );
     MapReadResult ReadRecoveryPayload( std::string_view strBytes );

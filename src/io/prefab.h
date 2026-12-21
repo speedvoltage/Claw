@@ -7,7 +7,7 @@
 #include <memory>
 #include <set>
 
-namespace pble
+namespace claw
 {
     enum class PrefabLibraryFormat
     {

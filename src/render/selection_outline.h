@@ -4,7 +4,7 @@
 
 #include <memory>
 
-namespace pble
+namespace claw
 {
     class CSelectionOutline
     {

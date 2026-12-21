@@ -5,7 +5,7 @@
 #include <QStyleFactory>
 #include <QStyleOptionComplex>
 
-namespace pble
+namespace claw
 {
     class CMapControlStyle final : public QProxyStyle
     {

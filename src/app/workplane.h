@@ -2,7 +2,7 @@
 
 #include "view_state.h"
 
-namespace pble
+namespace claw
 {
     enum class SnapSpace
     {

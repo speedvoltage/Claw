@@ -14,7 +14,7 @@
 
 class QWidget;
 
-namespace pble
+namespace claw
 {
     struct FGDCatalog_t;
     struct MapAnnotations_t;

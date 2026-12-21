@@ -4,7 +4,7 @@
 #include <cmath>
 #include <limits>
 
-namespace pble
+namespace claw
 {
     std::optional<GizmoHandle_t> ViewState_t::GizmoHandleAt( const CDocument &Document, QPointF Pixel, QSize Size ) const
     {

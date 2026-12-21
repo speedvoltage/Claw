@@ -4,7 +4,7 @@
 #include <cmath>
 #include <limits>
 
-namespace pble
+namespace claw
 {
     bool ConstructionPointValid( Vec3 vecPoint, double dblLimit )
     {

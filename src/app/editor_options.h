@@ -9,7 +9,7 @@ class QDialog;
 class QSettings;
 class QTabWidget;
 
-namespace pble
+namespace claw
 {
     void ApplyDialogStyle( QDialog &Dialog );
 

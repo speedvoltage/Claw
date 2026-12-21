@@ -11,7 +11,7 @@
 #include <set>
 #include <vector>
 
-namespace pble
+namespace claw
 {
     struct DocumentVersion_t
     {

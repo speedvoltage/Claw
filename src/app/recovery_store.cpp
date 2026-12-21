@@ -26,7 +26,7 @@
 #include <QtCore/qt_windows.h>
 #endif
 
-namespace pble
+namespace claw
 {
     namespace
     {

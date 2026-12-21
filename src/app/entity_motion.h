@@ -4,7 +4,7 @@
 
 #include <tuple>
 
-namespace pble
+namespace claw
 {
     struct EntityTargets_t;
     struct BrushEntityFrame_t;

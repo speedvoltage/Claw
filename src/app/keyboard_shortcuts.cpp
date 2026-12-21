@@ -17,7 +17,7 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
-namespace pble
+namespace claw
 {
     namespace
     {

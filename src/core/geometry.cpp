@@ -10,7 +10,7 @@
 #include <tuple>
 #include <utility>
 
-namespace pble
+namespace claw
 {
     Vec3 operator+( Vec3 vecLeft, Vec3 vecRight )
     {

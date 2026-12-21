@@ -7,7 +7,7 @@
 #include <memory>
 #include <vector>
 
-namespace pble
+namespace claw
 {
     struct CatalogTexture_t
     {

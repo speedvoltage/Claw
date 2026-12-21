@@ -9,7 +9,7 @@
 #include <array>
 #include <bit>
 
-namespace pble
+namespace claw
 {
     struct WorldcraftLibrarySource_t
     {

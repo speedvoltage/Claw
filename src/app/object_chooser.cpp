@@ -14,7 +14,7 @@
 #include <QVBoxLayout>
 #include <QVariantAnimation>
 
-namespace pble
+namespace claw
 {
     namespace
     {

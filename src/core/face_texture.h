@@ -4,7 +4,7 @@
 
 #include <functional>
 
-namespace pble
+namespace claw
 {
     struct TextureFace_t
     {

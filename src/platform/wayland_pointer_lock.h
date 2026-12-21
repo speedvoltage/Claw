@@ -10,7 +10,7 @@ class QWindow;
 struct zwp_locked_pointer_v1;
 struct zwp_relative_pointer_v1;
 
-namespace pble
+namespace claw
 {
     class WaylandPointerLock final : public QObject
     {

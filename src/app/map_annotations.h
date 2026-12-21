@@ -5,7 +5,7 @@
 
 #include <QTemporaryFile>
 
-namespace pble
+namespace claw
 {
     struct MapAnnotationDrag_t
     {

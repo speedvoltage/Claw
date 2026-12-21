@@ -7,7 +7,7 @@
 
 class QWidget;
 
-namespace pble
+namespace claw
 {
     struct FGDClass_t;
     struct FGDProperty_t;

@@ -12,7 +12,7 @@
 #include <variant>
 #include <vector>
 
-namespace pble
+namespace claw
 {
     inline constexpr std::size_t MAX_MAP_FILE_BYTES = 64 * 1024 * 1024;
     inline constexpr std::size_t MAX_MAP_PLANE_WORK = 250'000'000;

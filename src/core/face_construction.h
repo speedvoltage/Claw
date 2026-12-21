@@ -1,7 +1,7 @@
 #pragma once
 #include "brush_vertices.h"
 
-namespace pble
+namespace claw
 {
     enum class FaceOperation
     {

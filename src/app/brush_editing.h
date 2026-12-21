@@ -15,7 +15,7 @@
 #include <functional>
 #include <utility>
 
-namespace pble
+namespace claw
 {
     enum class BlockShape
     {

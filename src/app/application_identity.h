@@ -4,7 +4,7 @@
 
 class QApplication;
 
-namespace pble
+namespace claw
 {
     QSettings OpenEditorSettings();
     QString InitializeApplicationIdentity( QApplication &Application );

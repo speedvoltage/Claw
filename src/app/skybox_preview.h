@@ -6,7 +6,7 @@
 
 #include <memory>
 
-namespace pble
+namespace claw
 {
     struct SkyboxPreview_t
     {

@@ -4,7 +4,7 @@
 
 #include <array>
 
-namespace pble
+namespace claw
 {
     struct TerrainPatch_t
     {

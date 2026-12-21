@@ -10,7 +10,7 @@
 #include <QResizeEvent>
 #include <QStyle>
 
-namespace pble
+namespace claw
 {
     namespace
     {

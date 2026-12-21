@@ -11,11 +11,11 @@
 int main( int nArgc, char *Argv[] )
 {
     if ( nArgc == 3 && std::string_view( Argv[1] ) == "--compile-terminal" )
-        return pble::RunCompileTerminal( nArgc, Argv );
+        return claw::RunCompileTerminal( nArgc, Argv );
 
     QApplication Application( nArgc, Argv );
-    pble::CSecondaryWindowIcons SecondaryIcons( Application );
-    const auto strSettingsError = pble::InitializeApplicationIdentity( Application );
+    claw::CSecondaryWindowIcons SecondaryIcons( Application );
+    const auto strSettingsError = claw::InitializeApplicationIdentity( Application );
 
     if ( !strSettingsError.isEmpty() )
     {
@@ -24,7 +24,7 @@ int main( int nArgc, char *Argv[] )
         return 1;
     }
 
-    pble::CMainWindow Window;
+    claw::CMainWindow Window;
     Window.show();
 
     return Application.exec();

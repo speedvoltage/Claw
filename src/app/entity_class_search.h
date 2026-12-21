@@ -4,7 +4,7 @@
 
 class QComboBox;
 
-namespace pble
+namespace claw
 {
     void EnableEntityClassSearch( QComboBox &Box, std::function<void()> fnAccepted = {} );
     void ResolveEntityClassSearch( QComboBox &Box );

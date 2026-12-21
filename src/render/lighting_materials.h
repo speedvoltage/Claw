@@ -13,7 +13,7 @@
 
 class QObject;
 
-namespace pble
+namespace claw
 {
     class CLightingMaterials : public std::enable_shared_from_this<CLightingMaterials>
     {

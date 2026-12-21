@@ -21,7 +21,7 @@
 #include <functional>
 #include <tuple>
 
-namespace pble
+namespace claw
 {
     class CFaceValueField final : public DecimalField
     {

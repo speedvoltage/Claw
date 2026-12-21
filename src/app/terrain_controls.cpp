@@ -18,7 +18,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace pble
+namespace claw
 {
     void CMainWindow::FocusTerrainViewport( QWidget *pEntered )
     {

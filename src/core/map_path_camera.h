@@ -4,7 +4,7 @@
 
 #include <span>
 
-namespace pble
+namespace claw
 {
     enum class MapPathTopology : std::int32_t
     {

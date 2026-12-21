@@ -8,7 +8,7 @@
 
 class QWidget;
 
-namespace pble
+namespace claw
 {
     struct GameProfile_t;
     struct FGDCatalog_t;

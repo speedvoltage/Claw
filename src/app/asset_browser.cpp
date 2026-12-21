@@ -39,7 +39,7 @@
 #include <atomic>
 #include <memory>
 
-namespace pble
+namespace claw
 {
     namespace
     {

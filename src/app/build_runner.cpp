@@ -27,7 +27,7 @@
 #include <unistd.h>
 #endif
 
-namespace pble
+namespace claw
 {
     namespace
     {

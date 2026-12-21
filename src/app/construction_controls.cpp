@@ -9,7 +9,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 
-namespace pble
+namespace claw
 {
     namespace
     {

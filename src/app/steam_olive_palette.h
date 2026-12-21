@@ -2,7 +2,7 @@
 
 #include <QPalette>
 
-namespace pble
+namespace claw
 {
     inline QPalette SteamOlivePalette()
     {

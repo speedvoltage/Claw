@@ -24,7 +24,7 @@
 #include <limits>
 #include <set>
 
-namespace pble
+namespace claw
 {
     namespace
     {

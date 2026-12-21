@@ -10,7 +10,7 @@
 #include <QtWaylandClient/private/qwaylandwindow_p.h>
 #include <QWidget>
 
-namespace pble
+namespace claw
 {
     std::unique_ptr<WaylandPointerLock> WaylandPointerLock::Request( QWidget &Viewport )
     {

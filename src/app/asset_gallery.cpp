@@ -20,7 +20,7 @@
 #include <cmath>
 #include <memory>
 
-namespace pble
+namespace claw
 {
     namespace
     {

@@ -9,7 +9,7 @@ class QComboBox;
 class QSettings;
 class QWidget;
 
-namespace pble
+namespace claw
 {
     class CTextureCatalog;
 

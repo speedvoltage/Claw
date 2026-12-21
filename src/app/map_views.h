@@ -17,7 +17,7 @@ class QScrollBar;
 class QSplitter;
 class QToolButton;
 
-namespace pble
+namespace claw
 {
     class CBrushViewport;
     class CViewSplitter;

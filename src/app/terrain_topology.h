@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <numeric>
 
-namespace pble
+namespace claw
 {
     class CTerrainComponents
     {

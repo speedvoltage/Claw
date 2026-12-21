@@ -5,7 +5,7 @@
 #include <QSortFilterProxyModel>
 #include <cmath>
 
-namespace pble
+namespace claw
 {
     class CManagerSchedule final : public QSortFilterProxyModel
     {

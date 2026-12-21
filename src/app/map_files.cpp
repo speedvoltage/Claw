@@ -29,7 +29,7 @@
 #include <limits>
 #include <numeric>
 
-namespace pble
+namespace claw
 {
     namespace
     {

@@ -13,7 +13,7 @@ class QColor;
 class QSettings;
 class QWidget;
 
-namespace pble
+namespace claw
 {
     struct EditorOptions_t;
 

@@ -4,7 +4,7 @@
 
 #include <QString>
 
-namespace pble
+namespace claw
 {
     struct FGDClass_t;
     struct GameProfile_t;

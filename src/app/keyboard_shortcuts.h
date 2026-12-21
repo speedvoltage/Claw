@@ -10,7 +10,7 @@ class QShortcut;
 class QTabWidget;
 class QWidget;
 
-namespace pble
+namespace claw
 {
     using ShortcutBindings = QMap<QString, QList<QKeySequence>>;
 

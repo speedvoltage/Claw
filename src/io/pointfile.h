@@ -2,7 +2,7 @@
 
 #include "map_file.h"
 
-namespace pble
+namespace claw
 {
     inline constexpr std::size_t MAX_POINTFILE_BYTES = 16 * 1024 * 1024;
     inline constexpr std::size_t MAX_POINTFILE_POINTS = 262'144;

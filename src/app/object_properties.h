@@ -7,7 +7,7 @@
 #include <QPointer>
 #include <QVBoxLayout>
 
-namespace pble
+namespace claw
 {
     class CObjectInspectorHost;
 

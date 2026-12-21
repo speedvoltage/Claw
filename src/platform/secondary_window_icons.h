@@ -12,7 +12,7 @@
 #include <cwchar>
 #endif
 
-namespace pble
+namespace claw
 {
     class CSecondaryWindowIcons final : public QObject
     {

@@ -66,7 +66,7 @@
 #include <string_view>
 #include <utility>
 
-namespace pble
+namespace claw
 {
     bool BrushEntityOptions_t::PickOwner( QWidget &Parent, bool bAllowNew, std::optional<EntityId> &Owner ) const
     {

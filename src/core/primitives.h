@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace pble
+namespace claw
 {
     enum class PrimitiveKind
     {

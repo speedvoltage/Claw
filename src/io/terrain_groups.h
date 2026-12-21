@@ -4,7 +4,7 @@
 #include <map>
 #include <string_view>
 
-namespace pble
+namespace claw
 {
     using TerrainGroupRanges = std::map<std::size_t, TerrainGroupRange_t>;
     TerrainGroupRanges GetTerrainGroupRanges( const MapFile_t &Map );

@@ -8,7 +8,7 @@
 #include <cmath>
 #include <limits>
 
-namespace pble
+namespace claw
 {
     namespace
     {

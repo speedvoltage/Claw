@@ -34,7 +34,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace pble
+namespace claw
 {
     namespace
     {

@@ -2,7 +2,7 @@
 
 class QStyle;
 
-namespace pble
+namespace claw
 {
     QStyle *WindowsButtonStyle( QStyle *pTheme );
 }

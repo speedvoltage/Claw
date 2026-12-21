@@ -13,7 +13,7 @@
 #include <optional>
 #include <variant>
 
-namespace pble
+namespace claw
 {
     struct RecoveryMetadata_t
     {

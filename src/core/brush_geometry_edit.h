@@ -3,7 +3,7 @@
 #include "brush_cuts.h"
 #include "document.h"
 
-namespace pble
+namespace claw
 {
     struct BrushGeometryReplacement_t
     {

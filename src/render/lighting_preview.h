@@ -15,7 +15,7 @@
 
 class QTemporaryDir;
 
-namespace pble
+namespace claw
 {
     struct CompiledLightingSource_t;
     struct InteractiveLighting_t;

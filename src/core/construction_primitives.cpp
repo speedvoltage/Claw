@@ -5,7 +5,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace pble
+namespace claw
 {
     std::optional<std::vector<CBrush>> MakeStairs( Bounds_t Bounds, BuildAxis Axis, const StairParameters_t &Settings, bool bCurved,
                                                    bool bRamp, std::string_view strMaterial )

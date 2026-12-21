@@ -12,7 +12,7 @@ class QLineEdit;
 class QListWidget;
 class QTreeWidget;
 
-namespace pble
+namespace claw
 {
     struct OpenMap_t;
     void AddSelectionAutoVISGroups( QTreeWidget &Tree, const OpenMap_t &Map );

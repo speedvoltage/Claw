@@ -3,7 +3,7 @@
 class QDialog;
 class QWidget;
 
-namespace pble
+namespace claw
 {
     struct GameProfile_t;
     struct MapEntity_t;

@@ -19,7 +19,7 @@
 
 #include <algorithm>
 
-namespace pble
+namespace claw
 {
     void CMainWindow::InitializeDiagnosticCommands( QMenu *pMenu )
     {

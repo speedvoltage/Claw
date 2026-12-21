@@ -4,7 +4,7 @@
 
 #include <string_view>
 
-namespace pble
+namespace claw
 {
     std::optional<Vec3> EntityOrigin( const MapEntity_t &Entity );
     std::string_view MissingLightBrightness( const MapEntity_t &Entity );

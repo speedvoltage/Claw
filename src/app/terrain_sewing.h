@@ -4,7 +4,7 @@
 
 #include <utility>
 
-namespace pble
+namespace claw
 {
     struct TerrainSewPatch_t
     {

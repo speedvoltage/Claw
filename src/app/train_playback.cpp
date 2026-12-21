@@ -20,7 +20,7 @@
 #include <QSlider>
 #include <QVBoxLayout>
 
-namespace pble
+namespace claw
 {
     namespace
     {

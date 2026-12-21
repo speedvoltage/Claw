@@ -2,7 +2,7 @@
 
 #include <stdexcept>
 
-namespace pble
+namespace claw
 {
     std::unique_ptr<CSelectionOutline> CSelectionOutline::Create( QRhi &Device, QSize Size, QRhiRenderPassDescriptor *pScenePass,
                                                                   QRhiSampler *pSampler, const QShader &Vertex, const QShader &Fragment )

@@ -8,7 +8,7 @@
 
 #include <numeric>
 
-namespace pble
+namespace claw
 {
     QString CTextureCatalog::AddWAD( const QString &strPath, WADSource SourceValue )
     {

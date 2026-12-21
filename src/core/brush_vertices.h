@@ -2,7 +2,7 @@
 
 #include "brush_cuts.h"
 
-namespace pble
+namespace claw
 {
     struct MappedVertex_t
     {

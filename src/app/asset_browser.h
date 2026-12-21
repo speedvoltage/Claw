@@ -5,7 +5,7 @@
 
 class QWidget;
 
-namespace pble
+namespace claw
 {
     struct GameProfile_t;
     struct SoundBinding_t;

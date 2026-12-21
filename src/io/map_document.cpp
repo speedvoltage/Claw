@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <tuple>
 
-namespace pble
+namespace claw
 {
     namespace
     {

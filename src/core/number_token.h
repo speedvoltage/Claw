@@ -6,7 +6,7 @@
 #include <string_view>
 #include <type_traits>
 
-namespace pble
+namespace claw
 {
     template <typename Number>
     std::optional<Number> ParseFiniteNumber( std::string_view strToken )

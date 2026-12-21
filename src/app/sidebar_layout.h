@@ -6,7 +6,7 @@
 class QDockWidget;
 class QMainWindow;
 
-namespace pble
+namespace claw
 {
     class CSidebarLayout final : public QObject
     {

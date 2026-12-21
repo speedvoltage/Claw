@@ -13,7 +13,7 @@
 #include <bit>
 #include <cmath>
 
-namespace pble
+namespace claw
 {
     namespace
     {

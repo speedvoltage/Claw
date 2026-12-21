@@ -10,7 +10,7 @@
 #include <map>
 #include <memory>
 
-namespace pble
+namespace claw
 {
     struct LightGamma_t
     {

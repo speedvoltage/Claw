@@ -14,7 +14,7 @@
 #include <variant>
 #include <vector>
 
-namespace pble
+namespace claw
 {
     enum class FGDClassKind
     {

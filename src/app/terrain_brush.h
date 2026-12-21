@@ -1,6 +1,6 @@
 #pragma once
 
-namespace pble
+namespace claw
 {
     enum class TerrainBrushMode
     {

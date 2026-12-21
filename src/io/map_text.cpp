@@ -12,7 +12,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace pble
+namespace claw
 {
     namespace
     {

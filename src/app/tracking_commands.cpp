@@ -34,7 +34,7 @@
 #include <limits>
 #include <map>
 
-namespace pble
+namespace claw
 {
     namespace
     {

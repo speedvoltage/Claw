@@ -5,7 +5,7 @@
 #include <cmath>
 #include <limits>
 
-namespace pble
+namespace claw
 {
     inline std::optional<Plane_t> MapFacePlane( const std::array<Vec3, 3> &Points )
     {

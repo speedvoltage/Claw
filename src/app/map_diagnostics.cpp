@@ -32,7 +32,7 @@
 #include <map>
 #include <utility>
 
-namespace pble
+namespace claw
 {
     namespace
     {

@@ -19,7 +19,7 @@
 #include <sstream>
 #include <string_view>
 
-namespace pble
+namespace claw
 {
     enum class StockPose
     {

@@ -28,7 +28,7 @@
 #include <unistd.h>
 #endif
 
-namespace pble
+namespace claw
 {
     bool CompileLeakDiagnostic( QStringView strLine, bool bFollowsLeak )
     {

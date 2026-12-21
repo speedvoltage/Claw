@@ -5,7 +5,7 @@
 #include <atomic>
 #include <functional>
 
-namespace pble
+namespace claw
 {
     struct RadiatingPolygon_t
     {

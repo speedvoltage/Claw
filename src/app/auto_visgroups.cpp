@@ -9,7 +9,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 
-namespace pble
+namespace claw
 {
     namespace
     {

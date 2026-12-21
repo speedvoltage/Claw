@@ -10,7 +10,7 @@
 #include <QVariantAnimation>
 #include <QtCore/qt_windows.h>
 
-namespace pble
+namespace claw
 {
     namespace
     {

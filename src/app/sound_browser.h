@@ -5,7 +5,7 @@
 #include <functional>
 #include <memory>
 
-namespace pble
+namespace claw
 {
     struct GameProfile_t;
     struct FGDProperty_t;

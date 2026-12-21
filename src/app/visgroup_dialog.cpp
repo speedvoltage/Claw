@@ -22,7 +22,7 @@
 #include <set>
 #include <utility>
 
-namespace pble
+namespace claw
 {
     namespace
     {

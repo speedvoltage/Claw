@@ -5,7 +5,7 @@
 
 #include <memory>
 
-namespace pble
+namespace claw
 {
     struct TerrainBrushSettings_t;
 

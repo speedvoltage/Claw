@@ -3,7 +3,7 @@
 #include <QBitArray>
 #include <QListView>
 
-namespace pble
+namespace claw
 {
     enum class AssetKind;
     struct GameProfile_t;

@@ -7,7 +7,7 @@
 #include <cmath>
 #include <map>
 
-namespace pble
+namespace claw
 {
     namespace
     {

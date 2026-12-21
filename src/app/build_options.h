@@ -5,7 +5,7 @@
 class QSettings;
 class QWidget;
 
-namespace pble
+namespace claw
 {
     struct GameProfile_t;
 
