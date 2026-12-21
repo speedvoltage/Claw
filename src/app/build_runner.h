@@ -15,21 +15,6 @@
 namespace claw
 {
 
-struct BuildResult;
-
-}
-
-namespace projectw
-{
-
-// Peter: Qt string-based connections use this qualified argument name.
-using BuildResult = claw::BuildResult;
-
-}
-
-namespace claw
-{
-
 enum class BuildWindowMode
 {
     Default,
@@ -154,7 +139,7 @@ signals:
     void stepStarted( qsizetype index, const QString &name );
     void stepSucceeded( qsizetype index );
     void transcriptChanged();
-    void finished( const projectw::BuildResult &result );
+    void finished( const claw::BuildResult &result );
 
 private:
     struct State_t;
@@ -163,4 +148,4 @@ private:
 
 }
 
-Q_DECLARE_METATYPE( projectw::BuildResult )
+Q_DECLARE_METATYPE( claw::BuildResult )
