@@ -459,6 +459,7 @@ namespace pble
         std::shared_ptr<const std::map<ObjectID_t, Vec3>> pVISGroupColors;
         std::shared_ptr<const BrushEntityColors> pBrushEntityColors;
         std::shared_ptr<const MaterialImages> pMaterialImages;
+        std::shared_ptr<const QMap<QString, int>> pTextureTransparency;
         std::shared_ptr<const SkyboxPreview_t> pSkybox;
         std::shared_ptr<const TextureLights_t> pTextureLights;
         bool bFastLightingBake{ true };

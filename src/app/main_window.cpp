@@ -720,6 +720,10 @@ namespace pble
         pViews->SetPreferences( m_Options.Views );
         pViews->SetTool( pMap->Tool, false );
         pViews->SetMaterialImages( pMap->TextureCatalog.GetImages() );
+
+        if ( const auto pProfile = m_GameProfiles.Find( pMap->strProfileID ) )
+            pViews->SetTextureTransparency( pProfile->TextureTransparency, pProfile->nNullTransparency );
+
         UpdateSkybox( *pMap );
         pViews->SetSkybox( pMap->pSkybox );
         pViews->SetTextureLights( pMap->pTextureLights );

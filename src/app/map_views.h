@@ -70,6 +70,7 @@ namespace pble
         }
 
         bool TryPickEntity( QObject *pReceiver, const QMouseEvent &Mouse, std::optional<EntityId> &Target );
+        void SetTextureTransparency( const QMap<QString, int> &Rules, int nNull );
         void SetMaterialImages( std::shared_ptr<const MaterialImages> pImages );
         void SetSkybox( std::shared_ptr<const SkyboxPreview_t> pSkybox );
         void SetTextureLights( std::shared_ptr<const TextureLights_t> pLights );

@@ -698,6 +698,7 @@ namespace pble
         Updated.pTerrainGrid = Previous.pTerrainGrid;
         Updated.bTerrainMaskHidden = Previous.bTerrainMaskHidden;
         Updated.pMaterialImages = Previous.pMaterialImages;
+        Updated.pTextureTransparency = Previous.pTextureTransparency;
         Updated.pSkybox = Previous.pSkybox;
         Updated.pTextureLights = Previous.pTextureLights;
         Updated.pDecalPreview = Previous.pDecalPreview;
@@ -1176,6 +1177,24 @@ namespace pble
             ClearTerrain();
 
         UpdateTerrainGrid();
+    }
+
+    void MapViews::SetTextureTransparency( const QMap<QString, int> &Rules, int nNull )
+    {
+        auto pValues = std::make_shared<QMap<QString, int>>();
+
+        for ( auto It = Rules.cbegin(); It != Rules.cend(); ++It )
+            pValues->insert( It.key().toCaseFolded(), It.value() );
+
+        pValues->insert( "null", nNull );
+
+        for ( auto &Pane : m_Panes )
+        {
+            Pane.State.pTextureTransparency = pValues;
+
+            if ( Pane.pViewport && Pane.State.FilledCamera() )
+                Pane.pViewport->RequestFrame();
+        }
     }
 
     void MapViews::SetMaterialImages( std::shared_ptr<const MaterialImages> pImages )

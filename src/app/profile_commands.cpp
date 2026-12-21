@@ -128,6 +128,10 @@ namespace pble
 
         Map.Editing.SetConstructionLimit( Profile.Engine == GameEngine::Xash3D ? 32768 : 4096 );
         Map.strProfileID = Profile.strID;
+
+        for ( auto pWindow : Windows( &Map ) )
+            pWindow->Views()->SetTextureTransparency( Profile.TextureTransparency, Profile.nNullTransparency );
+
         Map.ProfileDiagnostics.clear();
         Map.SpritePreviews.clear();
         Map.nSpriteBytes = 0;
