@@ -310,13 +310,24 @@ bool FindRingJoints( Ring_t &Ring, Cutters CuttersValue, double &dblTolerance )
             const auto &Other = *CuttersValue[B->iSector];
             const auto &Opposite = Other.Faces()[B->iFace];
 
-            if ( Face.Winding.size() != Opposite.Winding.size() || Dot( Face.Plane.vecNormal, Opposite.Plane.vecNormal ) > -0.999999 || !MeetsPlane( Brush, Face, Opposite.Plane, dblRoundoff ) || !MeetsPlane( Other, Opposite, Face.Plane, dblRoundoff ) || !std::ranges::all_of( Face.Winding, [&]( std::size_t iLoopIndex )
-                                                                                                                                                                                                                                                                                    {
-                                                                                                                                                                                                                                                                                        return std::ranges::any_of( Opposite.Winding, [&]( std::size_t iInnerIndex )
-                                                                                                                                                                                                                                                                                                                    {
-                                                                                                                                                                                                                                                                                                                        return Length( Brush.Vertices()[iLoopIndex] - Other.Vertices()[iInnerIndex] ) <= dblTolerance;
-                                                                                                                                                                                                                                                                                                                    } );
-                                                                                                                                                                                                                                                                                    } ) )
+            if ( Face.Winding.size() != Opposite.Winding.size() ||
+                 Dot( Face.Plane.vecNormal, Opposite.Plane.vecNormal ) > -0.999999 ||
+                 !MeetsPlane( Brush, Face, Opposite.Plane, dblRoundoff ) ||
+                 !MeetsPlane( Other, Opposite, Face.Plane, dblRoundoff ) )
+                continue;
+
+            const auto fnMatchesVertex = [&]( std::size_t iVertex )
+            {
+                for ( const auto iOther : Opposite.Winding )
+                {
+                    if ( Length( Brush.Vertices()[iVertex] - Other.Vertices()[iOther] ) <= dblTolerance )
+                        return true;
+                }
+
+                return false;
+            };
+
+            if ( !std::ranges::all_of( Face.Winding, fnMatchesVertex ) )
                 continue;
 
             const auto vecNormal = Plane_t{ Face.Plane.vecNormal - Opposite.Plane.vecNormal, 0 }.Unit()->vecNormal;

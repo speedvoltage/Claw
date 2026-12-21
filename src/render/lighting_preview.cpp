@@ -3234,7 +3234,16 @@ shared_ptr<BakedLighting_t> Bake( const Scene_t &Scene, DocumentVersion_t Versio
                     }
                     else
                     {
-                        vecColor = DirectSamples.empty() ? Illuminate( OnPolygon( ShadowGrid.Position( vecP ), Solid.Brush, Face, vecCenter, Settings.bNeutralReflectance, Settings.bModern ), vecN, Sources, Shadows, Scene.vecAmbient, true ) : Filter.At( DirectSamples, nSampleWidth, nSampleHeight, iX * iDensity, iY * iDensity );
+                        if ( DirectSamples.empty() )
+                        {
+                            vecColor = Illuminate(
+                                OnPolygon( ShadowGrid.Position( vecP ), Solid.Brush, Face, vecCenter, Settings.bNeutralReflectance, Settings.bModern ),
+                                vecN, Sources, Shadows, Scene.vecAmbient, true );
+                        }
+                        else
+                        {
+                            vecColor = Filter.At( DirectSamples, nSampleWidth, nSampleHeight, iX * iDensity, iY * iDensity );
+                        }
 
                         if ( Indirect != Radiosity.Faces.end() )
                             vecColor = vecColor + Indirect->second[iLoopIndex].Indirect( vecP, Radiosity.Mesh );
