@@ -1,13 +1,13 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(PBLE LANGUAGES CXX)
+project(Claw LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
-    message(FATAL_ERROR "P.B.L.E. requires an x86-64 target.")
+    message(FATAL_ERROR "Claw requires an x86-64 target.")
 endif()
 
 if(MSVC)
@@ -18,18 +18,22 @@ endif()
 
 find_package(Qt6 6.10.2 EXACT REQUIRED COMPONENTS Widgets GuiPrivate Network)
 find_path(Vulkan_INCLUDE_DIR NAMES vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/include" REQUIRED)
-find_program(PBLE_QSB NAMES qsb HINTS "$ENV{QT_HOST_PATH}" PATH_SUFFIXES bin lib/qt6/bin REQUIRED)
+# Keep existing build directories usable when qsb is outside PATH.
+if(DEFINED PBLE_QSB AND NOT DEFINED CLAW_QSB)
+    set(CLAW_QSB "${PBLE_QSB}" CACHE FILEPATH "Qt shader baker")
+endif()
+find_program(CLAW_QSB NAMES qsb HINTS "$ENV{QT_HOST_PATH}" PATH_SUFFIXES bin lib/qt6/bin REQUIRED)
 
 foreach(module IN ITEMS Core Gui Widgets Network)
     get_target_property(library_type Qt6::${module} TYPE)
 
     if(NOT library_type STREQUAL "SHARED_LIBRARY")
-        message(FATAL_ERROR "P.B.L.E. requires shared Qt libraries. Qt6::${module} is ${library_type}.")
+        message(FATAL_ERROR "Claw requires shared Qt libraries. Qt6::${module} is ${library_type}.")
     endif()
 endforeach()
 
 set(core_sources src/core/geometry.cpp src/core/document.cpp)
-add_library(pble-core STATIC ${core_sources}
+add_library(claw-core STATIC ${core_sources}
     src/core/face_texture.cpp
     src/core/entity_editing.cpp
     src/core/entity_links.cpp
@@ -45,13 +49,13 @@ add_library(pble-core STATIC ${core_sources}
     src/core/face_construction.cpp
     src/core/primitives.cpp
 )
-target_include_directories(pble-core PUBLIC src/core)
+target_include_directories(claw-core PUBLIC src/core)
 
-add_library(pble-assets STATIC src/assets/wad3.cpp src/assets/fgd.cpp src/assets/sprite.cpp)
-target_include_directories(pble-assets PUBLIC src src/assets)
-target_link_libraries(pble-assets PUBLIC pble-core)
+add_library(claw-assets STATIC src/assets/wad3.cpp src/assets/fgd.cpp src/assets/sprite.cpp)
+target_include_directories(claw-assets PUBLIC src src/assets)
+target_link_libraries(claw-assets PUBLIC claw-core)
 
-add_library(pble-map-io STATIC
+add_library(claw-map-io STATIC
     src/io/terrain_groups.cpp
     src/io/map_text.cpp
     src/io/rmf.cpp
@@ -63,10 +67,10 @@ add_library(pble-map-io STATIC
     src/io/prefab.cpp
     src/io/recovery_payload.cpp
 )
-target_include_directories(pble-map-io PUBLIC src)
-target_link_libraries(pble-map-io PUBLIC pble-core)
+target_include_directories(claw-map-io PUBLIC src)
+target_link_libraries(claw-map-io PUBLIC claw-core)
 
-add_library(pble-shell STATIC
+add_library(claw-shell STATIC
     src/platform/resource_file.cpp
     src/app/main_window.cpp
     src/app/application_identity.cpp
@@ -145,14 +149,14 @@ add_library(pble-shell STATIC
     src/render/selection_outline.cpp
     src/render/vulkan_setup.cpp
 )
-set_target_properties(pble-shell PROPERTIES AUTOMOC ON)
-target_include_directories(pble-shell PUBLIC src src/app PRIVATE "${Vulkan_INCLUDE_DIR}")
-target_link_libraries(pble-shell PUBLIC pble-core Qt6::Widgets
-    PRIVATE pble-assets pble-map-io Qt6::GuiPrivate Qt6::Network)
+set_target_properties(claw-shell PROPERTIES AUTOMOC ON)
+target_include_directories(claw-shell PUBLIC src src/app PRIVATE "${Vulkan_INCLUDE_DIR}")
+target_link_libraries(claw-shell PUBLIC claw-core Qt6::Widgets
+    PRIVATE claw-assets claw-map-io Qt6::GuiPrivate Qt6::Network)
 
 if(WIN32)
-    target_link_libraries(pble-shell PRIVATE windowsapp mfplat mfreadwrite mfuuid ole32)
-    target_sources(pble-shell PRIVATE src/platform/windows_button_style.cpp src/platform/windows_face_cursor.cpp)
+    target_link_libraries(claw-shell PRIVATE windowsapp mfplat mfreadwrite mfuuid ole32)
+    target_sources(claw-shell PRIVATE src/platform/windows_button_style.cpp src/platform/windows_face_cursor.cpp)
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -169,12 +173,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             COMMAND Wayland::Scanner client-header "${xml}" "${header}"
             COMMAND Wayland::Scanner private-code "${xml}" "${code}"
             DEPENDS "${xml}" Wayland::Scanner VERBATIM)
-        target_sources(pble-shell PRIVATE "${header}" "${code}")
+        target_sources(claw-shell PRIVATE "${header}" "${code}")
     endforeach()
 
-    target_sources(pble-shell PRIVATE src/platform/wayland_pointer_lock.cpp)
-    target_include_directories(pble-shell PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-    target_link_libraries(pble-shell PRIVATE Qt6::WaylandClientPrivate Wayland::Client)
+    target_sources(claw-shell PRIVATE src/platform/wayland_pointer_lock.cpp)
+    target_include_directories(claw-shell PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(claw-shell PRIVATE Qt6::WaylandClientPrivate Wayland::Client)
 endif()
 
 set(viewport_shaders)
@@ -190,13 +194,13 @@ foreach(shader IN ITEMS surface.vert surface.frag overlay.vert overlay.frag grid
     endif()
 
     add_custom_command(OUTPUT "${output}"
-        COMMAND "${CMAKE_COMMAND}" -E env QT_QPA_PLATFORM=offscreen "${PBLE_QSB}" -o "${output}" "${input}"
+        COMMAND "${CMAKE_COMMAND}" -E env QT_QPA_PLATFORM=offscreen "${CLAW_QSB}" -o "${output}" "${input}"
         DEPENDS ${dependencies} VERBATIM)
     set_source_files_properties("${output}" PROPERTIES GENERATED TRUE QT_RESOURCE_ALIAS "${shader}.qsb")
     list(APPEND viewport_shaders "${output}")
 endforeach()
 
-qt_add_resources(pble-shell "viewport_shaders" PREFIX "/projectw/shaders" FILES ${viewport_shaders})
+qt_add_resources(claw-shell "viewport_shaders" PREFIX "/claw/shaders" FILES ${viewport_shaders})
 
 set(toolbar_icons
     edit-pivot.png run-map.png entity-preview.png show-sprites.png show-beams.png models-2d.png entity-motion.png
@@ -213,24 +217,28 @@ set(toolbar_icons
 )
 set(toolbar_icon_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/app/icons/toolbar")
 list(TRANSFORM toolbar_icons PREPEND "${toolbar_icon_dir}/")
-qt_add_resources(pble-shell "toolbar_icons" PREFIX "/toolbar" BASE "${toolbar_icon_dir}" FILES ${toolbar_icons})
+qt_add_resources(claw-shell "toolbar_icons" PREFIX "/toolbar" BASE "${toolbar_icon_dir}" FILES ${toolbar_icons})
 
-qt_add_executable(pble WIN32 src/app/main.cpp)
-target_link_libraries(pble PRIVATE pble-shell)
+qt_add_executable(claw WIN32 src/app/main.cpp)
+target_link_libraries(claw PRIVATE claw-shell)
 
 if(WIN32)
-    target_sources(pble PRIVATE resources/windows/application.rc)
+    set_target_properties(claw PROPERTIES OUTPUT_NAME Claw)
+    target_sources(claw PRIVATE resources/windows/application.rc)
 endif()
 
-option(BUILD_TESTING "Build the local PBLE regression suite" OFF)
+option(BUILD_TESTING "Build the local Claw regression suite" OFF)
 
 if(BUILD_TESTING)
-    set(PBLE_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tests" CACHE PATH "Directory containing the PBLE regression suite")
+    if(DEFINED PBLE_TEST_DIR AND NOT DEFINED CLAW_TEST_DIR)
+        set(CLAW_TEST_DIR "${PBLE_TEST_DIR}" CACHE PATH "Directory containing the Claw regression suite")
+    endif()
+    set(CLAW_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tests" CACHE PATH "Directory containing the Claw regression suite")
 
-    if(NOT EXISTS "${PBLE_TEST_DIR}/tests.cmake")
-        message(FATAL_ERROR "BUILD_TESTING requires the local regression suite. Set PBLE_TEST_DIR to its directory or configure with BUILD_TESTING=OFF.")
+    if(NOT EXISTS "${CLAW_TEST_DIR}/tests.cmake")
+        message(FATAL_ERROR "BUILD_TESTING requires the local regression suite. Set CLAW_TEST_DIR to its directory or configure with BUILD_TESTING=OFF.")
     endif()
 
     include(CTest)
-    include("${PBLE_TEST_DIR}/tests.cmake")
+    include("${CLAW_TEST_DIR}/tests.cmake")
 endif()

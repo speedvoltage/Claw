@@ -203,7 +203,7 @@ namespace claw
 
         QShader Shader( const QString &strName )
         {
-            QFile File( QStringLiteral( ":/projectw/shaders/" ) + strName + QStringLiteral( ".qsb" ) );
+            QFile File( QStringLiteral( ":/claw/shaders/" ) + strName + QStringLiteral( ".qsb" ) );
 
             if ( !File.open( QIODevice::ReadOnly ) )
                 throw std::runtime_error( ( "Could not open shader " + File.fileName() ).toStdString() );

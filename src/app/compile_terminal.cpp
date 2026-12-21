@@ -84,9 +84,9 @@ namespace claw
         {
             const QDir Directory( QCoreApplication::applicationDirPath() );
 #if defined( Q_OS_WIN )
-            const auto strViewer = Directory.filePath( "pble.exe" );
+            const auto strViewer = Directory.filePath( "Claw.exe" );
 #else
-            const auto strViewer = Directory.filePath( "pble" );
+            const auto strViewer = Directory.filePath( "claw" );
 #endif
 
             if ( !QFileInfo( strViewer ).isExecutable() )
@@ -105,9 +105,9 @@ namespace claw
             Process.setWorkingDirectory( System.absolutePath() );
 
             auto Environment = QProcessEnvironment::systemEnvironment();
-            Environment.insert( "PBLE_TERMINAL_VIEWER", QDir::toNativeSeparators( strViewer ) );
+            Environment.insert( "CLAW_TERMINAL_VIEWER", QDir::toNativeSeparators( strViewer ) );
             Process.setProcessEnvironment( Environment );
-            Process.setNativeArguments( QStringLiteral( R"(/d /q /v:off /c start "" /b /wait "%PBLE_TERMINAL_VIEWER%" --compile-terminal )" ) + strServer );
+            Process.setNativeArguments( QStringLiteral( R"(/d /q /v:off /c start "" /b /wait "%CLAW_TERMINAL_VIEWER%" --compile-terminal )" ) + strServer );
             Process.setCreateProcessArgumentsModifier( []( QProcess::CreateProcessArguments *pArgs )
                                                        {
                                                            pArgs->flags &= ~( DETACHED_PROCESS | CREATE_NO_WINDOW );
@@ -628,7 +628,7 @@ namespace claw
         }
 
         auto pServer = new CTerminalSession( Runner, *this );
-        const auto strName = QStringLiteral( "pble-compile-" ) + QUuid::createUuid().toString( QUuid::WithoutBraces );
+        const auto strName = QStringLiteral( "claw-compile-" ) + QUuid::createUuid().toString( QUuid::WithoutBraces );
         const auto strError = pServer->listen( strName ) ? LaunchViewer( strName ) : tr( "Could not open the terminal output connection: %1" ).arg( pServer->errorString() );
 
         if ( !strError.isEmpty() )
