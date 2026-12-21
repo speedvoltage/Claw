@@ -1722,7 +1722,7 @@ namespace pble
         fnCameraSwitch( pBrushVisibility, "Show Trigger Brushes", "ShowTriggers", "trigger-brushes", &ViewPreferences_t::bShowTriggers );
         fnCameraSwitch( pBrushVisibility, "Show Clip Brushes", "ShowClip", "clip-brushes", &ViewPreferences_t::bShowClip );
         m_pNullFaces = fnCameraSwitch( pBrushVisibility, "Show NULL Faces", "ShowNullFaces", "null-faces", &ViewPreferences_t::bShowNullFaces );
-
+        m_pTransparentNullFaces = fnCameraSwitch( pBrushVisibility, "Transparent NULL Faces", "TransparentNullFaces", "null-faces", &ViewPreferences_t::bTransparentNullFaces );
         auto pSkyPreview = fnCameraSwitch( pMaterials, "Sky Preview", "SkyPreview", "sky-preview", &ViewPreferences_t::bPreviewSky );
         pSkyPreview->setToolTip( tr( "Render Skybox" ) );
         fnCameraSwitch( pMaterials, "Animate Materials", "AnimateMaterials", "animate-textures", &ViewPreferences_t::bAnimateMaterials );

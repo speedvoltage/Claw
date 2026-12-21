@@ -123,6 +123,7 @@ namespace pble
             quint32 iFirst{};
             quint32 nCount{};
             ToolMaterial Tool{};
+            int nTransparency{};
             std::optional<Vec2_t> TileMinimum;
         };
 
@@ -150,6 +151,7 @@ namespace pble
             BrushHighlight Highlight{};
             EntityAppearance_t Appearance;
             bool bToolTransparency{};
+            bool bNullTransparency{};
             bool bDirectionalShade{};
             bool bMapLighting{};
             bool bCurrentTileGeometry{};
@@ -402,7 +404,8 @@ namespace pble
 
         void PrepareTriangles( QRhi &Device, QRhiResourceUpdateBatch &Updates, BrushMesh_t &Mesh, ObjectID_t ID, const CBrush &Brush,
                                const std::set<FaceID_t> *pMask, BrushHighlight Highlight, const EntityAppearance_t &Appearance,
-                               bool bTransparentTools, bool bSky, bool bDirectionalShade, bool bMapLighting, const BakedLighting_t *pLighting,
+                               bool bTransparentTools, bool bTransparentNull,
+                               bool bSky, bool bDirectionalShade, bool bMapLighting, const BakedLighting_t *pLighting,
                                bool bCurrentLighting )
         {
             const bool bCurrentTiles = bCurrentLighting && !Mesh.pVertexPreview;
@@ -414,12 +417,14 @@ namespace pble
             Mesh.bCurrentTileGeometry = bCurrentTiles;
 
             if ( Mesh.Triangles.nCount && !bTilesChanged && Mesh.Highlight == Highlight && Mesh.Appearance == Appearance &&
-                 Mesh.bToolTransparency == bTransparentTools && Mesh.bSky == bSky && Mesh.bDirectionalShade == bDirectionalShade &&
+                 Mesh.bToolTransparency == bTransparentTools && Mesh.bNullTransparency == bTransparentNull &&
+                 Mesh.bSky == bSky && Mesh.bDirectionalShade == bDirectionalShade &&
                  Mesh.bMapLighting == bMapLighting )
                 return;
 
             Mesh.Appearance = Appearance;
             Mesh.bToolTransparency = bTransparentTools;
+            Mesh.bNullTransparency = bTransparentNull;
             Mesh.bDirectionalShade = bDirectionalShade;
             Mesh.bMapLighting = bMapLighting;
             Mesh.bSky = bSky;
@@ -449,9 +454,14 @@ namespace pble
                 const bool bEnvironment = bSky && strName == "sky";
                 const bool bWaves = strName.startsWith( '!' ) || strName.startsWith( '*' );
                 const bool bScroll = strName.startsWith( "scroll" );
-                const bool bToolOverlay = bTransparentTools && TranslucentToolMaterial( Tool );
+                const bool bFade = Tool == ToolMaterial::Null ? bTransparentNull : bTransparentTools;
+                int nTransparency = 0;
+
+                if ( bFade )
+                    nTransparency = Tool == ToolMaterial::None ? 0 : 65;
+
                 const auto vecTint = Appearance.iMode == 1 ? Appearance.vecColor : Vec3{ 1, 1, 1 };
-                const auto flOpacity = float( std::max( EntityAppearance_t::MINIMUM_OPACITY, Appearance.dblAmount * ( bToolOverlay ? 0.35 : 1.0 ) ) );
+                const auto flOpacity = float( std::max( EntityAppearance_t::MINIMUM_OPACITY, Appearance.dblAmount ) * ( 100 - nTransparency ) / 100.0 );
                 const quint32 iSurfaceFlags = static_cast<quint32>( Highlight ) | ( bEnvironment ? 64u : 0u ) |
                                               ( strName.startsWith( '{' ) ? 2048u | ( Appearance.iMode == 4 ? 128u : 0u ) : 0u ) |
                                               ( Appearance.iMode == 1 ? 256u : 0u ) | ( bWaves ? 512u : 0u ) |
@@ -479,7 +489,7 @@ namespace pble
                     if ( !Mesh.Faces.empty() && Mesh.Faces.back().strMaterial == strName && Mesh.Faces.back().TileMinimum == TileMinimum )
                         Mesh.Faces.back().nCount += nCount;
                     else
-                        Mesh.Faces.push_back( { strName, iFirst, nCount, Tool, TileMinimum } );
+                        Mesh.Faces.push_back( { strName, iFirst, nCount, Tool, nTransparency, TileMinimum } );
                 };
 
                 if ( bTiled && bCurrentTiles && pChart && pChart->pMaterialTiles )
@@ -3195,7 +3205,8 @@ namespace pble
                     const double dblDepth = fnDepthAt( vecCenter );
                     const auto Style = fnStyleAt( m_Document.OwnerOf( ID ), dblDepth, Prefs.bBrushEntityOpacity );
                     PrepareTriangles( *Res.pDevice, *pUpdates, Mesh, ID, Brush, pMask.get(), Highlight, Style,
-                                      Prefs.bTransparentToolTextures && bFilled, bTextured && Prefs.bPreviewSky && bool( Res.Sky.pTexture ),
+                                      Prefs.bTransparentToolTextures && bFilled, Prefs.bTransparentNullFaces && bFilled,
+                                      bTextured && Prefs.bPreviewSky && bool( Res.Sky.pTexture ),
                                       bDirectionalShade, bLit && !bDraft, bDraft ? nullptr : pLighting.get(),
                                       !bDraft && !bScaling && pLighting && pLighting->Version == m_Document.Version() );
 
@@ -3314,10 +3325,10 @@ namespace pble
 
                         auto Blend = Prefs.bBrushEntityOpacity ? Style.Blend() : SpriteBlend::Opaque;
 
-                        if ( Prefs.bTransparentToolTextures && TranslucentToolMaterial( Face.Tool ) && Blend == SpriteBlend::Opaque )
+                        if ( Face.nTransparency > 0 && Blend == SpriteBlend::Opaque )
                             Blend = SpriteBlend::Alpha;
 
-                        if ( bFilled && Blend != SpriteBlend::Opaque && !bVertexBrush )
+                        if ( bFilled && Blend != SpriteBlend::Opaque && ( !bVertexBrush || Face.nTransparency > 0 ) )
                         {
                             auto &pPipeline = Res.TranslucentSurfaces[Blend == SpriteBlend::Additive ? 1 : 0];
 

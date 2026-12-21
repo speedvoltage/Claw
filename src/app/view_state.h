@@ -360,6 +360,7 @@ namespace pble
         bool bShowTriggers = true;
         bool bShowClip = true;
         bool bShowNullFaces = true;
+        bool bTransparentNullFaces{};
         bool bPreviewSky = true;
         bool bAnimateMaterials = true;
         bool bSelectionOutline = false;

@@ -418,6 +418,7 @@ namespace pble
         Views.bShowHintSkip = Settings.value( "showHintSkip", Views.bShowHintSkip ).toBool();
         Views.bShowTriggers = Settings.value( "showTriggers", Views.bShowTriggers ).toBool();
         Views.bShowClip = Settings.value( "showClip", Views.bShowClip ).toBool();
+        Views.bTransparentNullFaces = Settings.value( "transparentNullFaces", false ).toBool();
         Views.bShowNullFaces = Settings.value( "showNullFaces", Views.bShowNullFaces ).toBool();
         Views.bPreviewSky = Settings.value( "previewSky", Views.bPreviewSky ).toBool();
         Views.bAnimateMaterials = Settings.value( "animateMaterials", Views.bAnimateMaterials ).toBool();
@@ -505,6 +506,7 @@ namespace pble
         Settings.setValue( "showHintSkip", Views.bShowHintSkip );
         Settings.setValue( "showTriggers", Views.bShowTriggers );
         Settings.setValue( "showClip", Views.bShowClip );
+        Settings.setValue( "transparentNullFaces", Views.bTransparentNullFaces );
         Settings.setValue( "showNullFaces", Views.bShowNullFaces );
         Settings.setValue( "previewSky", Views.bPreviewSky );
         Settings.setValue( "animateMaterials", Views.bAnimateMaterials );

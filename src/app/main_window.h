@@ -309,7 +309,8 @@ namespace pble
         QPointer<QDialog> m_pScriptDialog;
         std::weak_ptr<OpenMap_t> m_pScriptMap;
         QAction *m_pNullFaces{};
-        qint64 m_iNullTextureKey{};
+        QAction *m_pTransparentNullFaces{};
+        qint64 m_iNullTextureKey = -1;
         QStringList m_NullToolDirectories;
         QImage m_ToolNullImage;
         QAction *m_pDefaultTextureAlignment{};
