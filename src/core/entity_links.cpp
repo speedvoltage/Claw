@@ -6,224 +6,228 @@
 
 namespace claw
 {
-    namespace
-    {
-        char Lower( char iC )
+
+namespace
+{
+
+char Lower( char iC )
+{
+    return iC >= 'A' && iC <= 'Z' ? static_cast<char>( iC + 'a' - 'A' ) : iC;
+}
+
+bool Same( std::string_view strA, std::string_view strB )
+{
+    return std::ranges::equal( strA, strB, []( char iLeft, char iRight )
+                               {
+                                   return Lower( iLeft ) == Lower( iRight );
+                               } );
+}
+
+}
+
+std::string FoldedEntityName( std::string_view strText )
+{
+    std::string strResult( strText );
+    std::ranges::transform( strResult, strResult.begin(), Lower );
+
+    return strResult;
+}
+
+std::string_view EntityProperty( const MapEntity_t &Entity, std::string_view strKey )
+{
+    for ( auto It = Entity.Properties.rbegin(); It != Entity.Properties.rend(); ++It )
+        if ( Same( It->first, strKey ) )
+            return It->second;
+
+    return {};
+}
+
+void AssignEntityProperty( MapEntity_t &Entity, std::string_view strKey, std::string strValue )
+{
+    bool bFound = false;
+
+    for ( auto &[strName, strOld] : Entity.Properties )
+        if ( Same( strName, strKey ) )
         {
-            return iC >= 'A' && iC <= 'Z' ? static_cast<char>( iC + 'a' - 'A' ) : iC;
+            strOld = strValue;
+            bFound = true;
         }
 
-        bool Same( std::string_view strA, std::string_view strB )
-        {
-            return std::ranges::equal( strA, strB, []( char iLeft, char iRight )
-                                       {
-                                           return Lower( iLeft ) == Lower( iRight );
-                                       } );
-        }
+    if ( !bFound )
+        Entity.Properties.emplace_back( strKey, std::move( strValue ) );
+}
+
+EntityLinkRole GetEntityLinkRole( const MapEntity_t &Entity, std::string_view strKey, const EntityLinkSchema &fnSchema )
+{
+    if ( Same( strKey, "targetname" ) )
+        return EntityLinkRole::Name;
+
+    if ( Same( strKey, "target" ) || Same( strKey, "killtarget" ) || Same( strKey, "master" ) )
+        return EntityLinkRole::Target;
+
+    if ( ( Same( Entity.strClassName, "env_beam" ) && ( Same( strKey, "LightningStart" ) || Same( strKey, "LightningEnd" ) ) ) ||
+         ( Same( Entity.strClassName, "env_laser" ) && Same( strKey, "LaserTarget" ) ) )
+        return EntityLinkRole::Target;
+
+    if ( Same( Entity.strClassName, "path_track" ) && Same( strKey, "altpath" ) )
+        return EntityLinkRole::Target;
+
+    if ( Same( strKey, "NextKey" ) && PathLinkKey( Entity ) == "NextKey" )
+        return EntityLinkRole::Target;
+
+    return fnSchema ? fnSchema( Entity, strKey ) : EntityLinkRole::None;
+}
+
+std::string_view PathLinkKey( const MapEntity_t &Entity )
+{
+    if ( Same( Entity.strClassName, "path_corner" ) || Same( Entity.strClassName, "path_track" ) ||
+         Same( Entity.strClassName, "env_rope" ) || Same( Entity.strClassName, "rope_segment" ) )
+        return "target";
+
+    if ( Same( Entity.strClassName, "move_rope" ) || Same( Entity.strClassName, "keyframe_rope" ) )
+        return "NextKey";
+
+    return {};
+}
+
+std::set<std::string> ReservedEntityNames( const CDocument &Document, const EntityLinkSchema &fnSchema )
+{
+    std::set<std::string> Names;
+    const auto &Map = Document.Metadata();
+    std::vector<const MapEntity_t *> Ordinary;
+
+    for ( const auto &[ID, pEntity] : Document.Entities() )
+    {
+        Ordinary.push_back( pEntity );
+
+        for ( const auto &[strKey, strValue] : pEntity->Properties )
+            if ( !strValue.empty() && GetEntityLinkRole( *pEntity, strKey, fnSchema ) == EntityLinkRole::Name )
+                Names.insert( FoldedEntityName( strValue ) );
     }
 
-    std::string FoldedEntityName( std::string_view strText )
-    {
-        std::string strResult( strText );
-        std::ranges::transform( strResult, strResult.begin(), Lower );
-
-        return strResult;
-    }
-
-    std::string_view EntityProperty( const MapEntity_t &Entity, std::string_view strKey )
-    {
-        for ( auto It = Entity.Properties.rbegin(); It != Entity.Properties.rend(); ++It )
-            if ( Same( It->first, strKey ) )
-                return It->second;
-
-        return {};
-    }
-
-    void AssignEntityProperty( MapEntity_t &Entity, std::string_view strKey, std::string strValue )
-    {
-        bool bFound = false;
-
-        for ( auto &[strName, strOld] : Entity.Properties )
-            if ( Same( strName, strKey ) )
-            {
-                strOld = strValue;
-                bFound = true;
-            }
-
-        if ( !bFound )
-            Entity.Properties.emplace_back( strKey, std::move( strValue ) );
-    }
-
-    EntityLinkRole GetEntityLinkRole( const MapEntity_t &Entity, std::string_view strKey, const EntityLinkSchema &fnSchema )
-    {
+    for ( const auto &[strKey, strValue] : Map.WorldProperties )
         if ( Same( strKey, "targetname" ) )
-            return EntityLinkRole::Name;
+            Names.insert( FoldedEntityName( strValue ) );
 
-        if ( Same( strKey, "target" ) || Same( strKey, "killtarget" ) || Same( strKey, "master" ) )
-            return EntityLinkRole::Target;
+    if ( Map.RMF && !Map.RMF->Paths.empty() )
+    {
+        const auto Assigned = MapPathNodeNames( Map.RMF->Paths, Ordinary, Map.WorldProperties );
 
-        if ( ( Same( Entity.strClassName, "env_beam" ) && ( Same( strKey, "LightningStart" ) || Same( strKey, "LightningEnd" ) ) ) ||
-             ( Same( Entity.strClassName, "env_laser" ) && Same( strKey, "LaserTarget" ) ) )
-            return EntityLinkRole::Target;
-
-        if ( Same( Entity.strClassName, "path_track" ) && Same( strKey, "altpath" ) )
-            return EntityLinkRole::Target;
-
-        if ( Same( strKey, "NextKey" ) && PathLinkKey( Entity ) == "NextKey" )
-            return EntityLinkRole::Target;
-
-        return fnSchema ? fnSchema( Entity, strKey ) : EntityLinkRole::None;
+        if ( const auto *pNodes = std::get_if<std::vector<std::string>>( &Assigned ) )
+            for ( const auto &strName : *pNodes )
+                Names.insert( FoldedEntityName( strName ) );
     }
 
-    std::string_view PathLinkKey( const MapEntity_t &Entity )
-    {
-        if ( Same( Entity.strClassName, "path_corner" ) || Same( Entity.strClassName, "path_track" ) ||
-             Same( Entity.strClassName, "env_rope" ) || Same( Entity.strClassName, "rope_segment" ) )
-            return "target";
+    return Names;
+}
 
-        if ( Same( Entity.strClassName, "move_rope" ) || Same( Entity.strClassName, "keyframe_rope" ) )
-            return "NextKey";
-
+std::optional<std::string_view> ManagerTargetName( const MapEntity_t &Entity, std::string_view strKey )
+{
+    if ( FoldedEntityName( Entity.strClassName ) != "multi_manager" )
         return {};
-    }
 
-    std::set<std::string> ReservedEntityNames( const CDocument &Document, const EntityLinkSchema &fnSchema )
+    const auto strTarget = strKey.substr( 0, strKey.find( '#' ) );
+
+    if ( strTarget.empty() )
+        return {};
+
+    const auto strField = FoldedEntityName( strKey );
+    static const std::set<std::string> Reserved{ "classname", "origin", "angles", "angle", "targetname", "target",
+                                            "master", "killtarget", "wait", "spawnflags", "model", "rendercolor", "renderamt", "renderfx", "rendermode",
+                                            "message", "health", "speed", "skin", "body", "frame", "scale", "framerate", "effects", "delay", "globalname" };
+
+    if ( Reserved.contains( strField ) )
+        return {};
+
+    return strTarget;
+}
+
+bool IsLiteralEntityName( std::string_view strName )
+{
+    return !strName.empty() && strName.find_first_of( "!*$@" ) != 0 && strName.find_first_of( "\"\r\n" ) == std::string_view::npos;
+}
+
+void ReserveEntityLinks( std::set<std::string> &Names, const MapEntity_t &Entity, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
+{
+    for ( const auto &[strKey, strValue] : Entity.Properties )
     {
-        std::set<std::string> Names;
-        const auto &Map = Document.Metadata();
-        std::vector<const MapEntity_t *> Ordinary;
+        if ( !strValue.empty() && GetEntityLinkRole( Entity, strKey, fnSchema ) != EntityLinkRole::None )
+            Names.insert( FoldedEntityName( strValue ) );
 
-        for ( const auto &[ID, pEntity] : Document.Entities() )
+        if ( const auto Target = fnManagerKey ? fnManagerKey( Entity, strKey ) : ManagerTargetName( Entity, strKey ) )
+            Names.insert( FoldedEntityName( *Target ) );
+    }
+}
+
+std::set<std::string> ReservedLinkNames( const CDocument &Document, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
+{
+    auto Names = ReservedEntityNames( Document, fnSchema );
+
+    for ( const auto &[ID, pEntity] : Document.Entities() )
+        ReserveEntityLinks( Names, *pEntity, fnSchema, fnManagerKey );
+
+    const auto &Map = Document.Metadata();
+
+    if ( Map.RMF )
+    {
+        for ( const auto &Path : Map.RMF->Paths )
         {
-            Ordinary.push_back( pEntity );
+            MapEntity_t Entity;
+            Entity.strClassName = Path.strClassName;
 
-            for ( const auto &[strKey, strValue] : pEntity->Properties )
-                if ( !strValue.empty() && GetEntityLinkRole( *pEntity, strKey, fnSchema ) == EntityLinkRole::Name )
-                    Names.insert( FoldedEntityName( strValue ) );
-        }
-
-        for ( const auto &[strKey, strValue] : Map.WorldProperties )
-            if ( Same( strKey, "targetname" ) )
-                Names.insert( FoldedEntityName( strValue ) );
-
-        if ( Map.RMF && !Map.RMF->Paths.empty() )
-        {
-            const auto Assigned = MapPathNodeNames( Map.RMF->Paths, Ordinary, Map.WorldProperties );
-
-            if ( const auto *pNodes = std::get_if<std::vector<std::string>>( &Assigned ) )
-                for ( const auto &strName : *pNodes )
-                    Names.insert( FoldedEntityName( strName ) );
-        }
-
-        return Names;
-    }
-
-    std::optional<std::string_view> ManagerTargetName( const MapEntity_t &Entity, std::string_view strKey )
-    {
-        if ( FoldedEntityName( Entity.strClassName ) != "multi_manager" )
-            return {};
-
-        const auto strTarget = strKey.substr( 0, strKey.find( '#' ) );
-
-        if ( strTarget.empty() )
-            return {};
-
-        const auto strField = FoldedEntityName( strKey );
-        static const std::set<std::string> Reserved{ "classname", "origin", "angles", "angle", "targetname", "target",
-                                                     "master", "killtarget", "wait", "spawnflags", "model", "rendercolor", "renderamt", "renderfx", "rendermode",
-                                                     "message", "health", "speed", "skin", "body", "frame", "scale", "framerate", "effects", "delay", "globalname" };
-
-        if ( Reserved.contains( strField ) )
-            return {};
-
-        return strTarget;
-    }
-
-    bool IsLiteralEntityName( std::string_view strName )
-    {
-        return !strName.empty() && strName.find_first_of( "!*$@" ) != 0 && strName.find_first_of( "\"\r\n" ) == std::string_view::npos;
-    }
-
-    void ReserveEntityLinks( std::set<std::string> &Names, const MapEntity_t &Entity, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
-    {
-        for ( const auto &[strKey, strValue] : Entity.Properties )
-        {
-            if ( !strValue.empty() && GetEntityLinkRole( Entity, strKey, fnSchema ) != EntityLinkRole::None )
-                Names.insert( FoldedEntityName( strValue ) );
-
-            if ( const auto Target = fnManagerKey ? fnManagerKey( Entity, strKey ) : ManagerTargetName( Entity, strKey ) )
-                Names.insert( FoldedEntityName( *Target ) );
-        }
-    }
-
-    std::set<std::string> ReservedLinkNames( const CDocument &Document, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
-    {
-        auto Names = ReservedEntityNames( Document, fnSchema );
-
-        for ( const auto &[ID, pEntity] : Document.Entities() )
-            ReserveEntityLinks( Names, *pEntity, fnSchema, fnManagerKey );
-
-        const auto &Map = Document.Metadata();
-
-        if ( Map.RMF )
-        {
-            for ( const auto &Path : Map.RMF->Paths )
+            for ( const auto &Node : Path.Nodes )
             {
-                MapEntity_t Entity;
-                Entity.strClassName = Path.strClassName;
-
-                for ( const auto &Node : Path.Nodes )
-                {
-                    Entity.Properties = Node.Properties;
-                    ReserveEntityLinks( Names, Entity, fnSchema, fnManagerKey );
-                }
+                Entity.Properties = Node.Properties;
+                ReserveEntityLinks( Names, Entity, fnSchema, fnManagerKey );
             }
         }
-
-        return Names;
     }
 
-    std::string CEntityNameAllocator::Next( std::string strBase )
+    return Names;
+}
+
+std::string CEntityNameAllocator::Next( std::string strBase )
+{
+    const auto iLast = strBase.find_last_not_of( "0123456789" );
+    const auto iDigits = iLast == std::string::npos ? 0 : iLast + 1;
+    auto strSuffix = strBase.substr( iDigits );
+    strBase.resize( iDigits );
+    std::vector<std::string> Occupied;
+    const auto fnIncrement = [&]
     {
-        const auto iLast = strBase.find_last_not_of( "0123456789" );
-        const auto iDigits = iLast == std::string::npos ? 0 : iLast + 1;
-        auto strSuffix = strBase.substr( iDigits );
-        strBase.resize( iDigits );
-        std::vector<std::string> Occupied;
-        const auto fnIncrement = [&]
-        {
-            auto iDigit = strSuffix.size();
+        auto iDigit = strSuffix.size();
 
-            while ( iDigit && strSuffix[iDigit - 1] == '9' )
-                strSuffix[--iDigit] = '0';
+        while ( iDigit && strSuffix[iDigit - 1] == '9' )
+            strSuffix[--iDigit] = '0';
 
-            if ( iDigit )
-                ++strSuffix[iDigit - 1];
-            else
-                strSuffix.insert( strSuffix.begin(), '1' );
-        };
+        if ( iDigit )
+            ++strSuffix[iDigit - 1];
+        else
+            strSuffix.insert( strSuffix.begin(), '1' );
+    };
 
-        fnIncrement();
+    fnIncrement();
 
-        for ( ;; )
-        {
-            auto strCandidate = FoldedEntityName( strBase + strSuffix );
+    for ( ;; )
+    {
+        auto strCandidate = FoldedEntityName( strBase + strSuffix );
 
-            if ( m_Reserved.insert( strCandidate ).second )
-                break;
+        if ( m_Reserved.insert( strCandidate ).second )
+            break;
 
-            const auto Found = m_OccupiedSuffixes.find( strCandidate );
-            Occupied.push_back( std::move( strCandidate ) );
+        const auto Found = m_OccupiedSuffixes.find( strCandidate );
+        Occupied.push_back( std::move( strCandidate ) );
 
-            if ( Found != m_OccupiedSuffixes.end() )
-                strSuffix = Found->second;
-            else
-                fnIncrement();
-        }
-
-        for ( auto &strName : Occupied )
-            m_OccupiedSuffixes.insert_or_assign( std::move( strName ), strSuffix );
-
-        return strBase + strSuffix;
+        if ( Found != m_OccupiedSuffixes.end() )
+            strSuffix = Found->second;
+        else
+            fnIncrement();
     }
+
+    for ( auto &strName : Occupied )
+        m_OccupiedSuffixes.insert_or_assign( std::move( strName ), strSuffix );
+
+    return strBase + strSuffix;
+}
+
 }

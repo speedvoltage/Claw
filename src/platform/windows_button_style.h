@@ -4,5 +4,7 @@ class QStyle;
 
 namespace claw
 {
-    QStyle *WindowsButtonStyle( QStyle *pTheme );
+
+QStyle *WindowsButtonStyle( QStyle *pTheme );
+
 }

@@ -11,24 +11,26 @@ class QWidget;
 
 namespace claw
 {
-    class CTextureCatalog;
 
-    enum class TextureLibraryAction
-    {
-        Choose,
-        Mark,
-        Replace
-    };
+class CTextureCatalog;
 
-    struct TextureLibraryResult_t
-    {
-        QString strMaterial;
-        TextureLibraryAction ActionValue;
-        QString strGroup;
-    };
+enum class TextureLibraryAction
+{
+    Choose,
+    Mark,
+    Replace
+};
 
-    void InstallTextureListThumbnails( QComboBox &Box, std::function<const CTextureCatalog *()> fnCatalog );
-    void PopulateTextureGroups( QComboBox &Combo, const QStringList &Paths, const QString &strSelected, const QString &strAllLabel );
-    std::optional<TextureLibraryResult_t> BrowseTextures( QWidget &Parent, QSettings &Settings, CTextureCatalog &Catalog,
-                                                          const QString &strCurrent, const QStringList &Used, const QStringList &Recent, const QString &strGroup = {}, bool bChooseOnly = false );
+struct TextureLibraryResult_t
+{
+    QString strMaterial;
+    TextureLibraryAction ActionValue;
+    QString strGroup;
+};
+
+void InstallTextureListThumbnails( QComboBox &Box, std::function<const CTextureCatalog *()> fnCatalog );
+void PopulateTextureGroups( QComboBox &Combo, const QStringList &Paths, const QString &strSelected, const QString &strAllLabel );
+std::optional<TextureLibraryResult_t> BrowseTextures( QWidget &Parent, QSettings &Settings, CTextureCatalog &Catalog,
+                                                      const QString &strCurrent, const QStringList &Used, const QStringList &Recent, const QString &strGroup = {}, bool bChooseOnly = false );
+
 }

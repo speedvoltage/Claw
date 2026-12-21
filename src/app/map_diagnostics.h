@@ -16,141 +16,143 @@ class QWidget;
 
 namespace claw
 {
-    struct FGDCatalog_t;
-    struct MapAnnotations_t;
-    class CTextureCatalog;
 
-    enum class EntityReportType
-    {
-        Any,
-        Point,
-        Brush
-    };
-    enum class EntityReportVisibility
-    {
-        Any,
-        Visible,
-        Hidden
-    };
-    enum class EntityReportCommand
-    {
-        Mark,
-        Center,
-        Properties,
-        Delete
-    };
+struct FGDCatalog_t;
+struct MapAnnotations_t;
+class CTextureCatalog;
 
-    struct EntityReportFilter_t
-    {
-        EntityReportType Type = EntityReportType::Any;
-        EntityReportVisibility Visibility = EntityReportVisibility::Any;
-        QString strClassName;
-        QString strKey;
-        QString strValue;
-        bool bExact = false;
-    };
+enum class EntityReportType
+{
+    Any,
+    Point,
+    Brush
+};
+enum class EntityReportVisibility
+{
+    Any,
+    Visible,
+    Hidden
+};
+enum class EntityReportCommand
+{
+    Mark,
+    Center,
+    Properties,
+    Delete
+};
 
-    struct EntityReportRow_t
-    {
-        EntityId ID;
-        QString strClassName;
-        QString strTargetName;
-        QString strTarget;
-        EntityReportType Type;
-        bool bHidden;
-    };
+struct EntityReportFilter_t
+{
+    EntityReportType Type = EntityReportType::Any;
+    EntityReportVisibility Visibility = EntityReportVisibility::Any;
+    QString strClassName;
+    QString strKey;
+    QString strValue;
+    bool bExact = false;
+};
 
-    struct EntityReportResults_t
-    {
-        std::vector<EntityReportRow_t> Rows;
-        std::size_t nTotal{};
-    };
+struct EntityReportRow_t
+{
+    EntityId ID;
+    QString strClassName;
+    QString strTargetName;
+    QString strTarget;
+    EntityReportType Type;
+    bool bHidden;
+};
 
-    struct EntityReportAction_t
-    {
-        EntityReportCommand Command;
-        std::vector<EntityId> Entities;
-    };
+struct EntityReportResults_t
+{
+    std::vector<EntityReportRow_t> Rows;
+    std::size_t nTotal{};
+};
 
-    EntityReportResults_t ReportEntities( const CDocument &Document, const std::set<ObjectID_t> &HiddenBrushes,
-                                          const std::set<EntityId> &HiddenPoints, const EntityReportFilter_t &Filter, const MapAnnotations_t *pAnnotations = nullptr );
-    std::optional<EntityReportAction_t> ShowEntityReport( QWidget &Parent, const CDocument &Document,
-                                                          const std::set<ObjectID_t> &HiddenBrushes, const std::set<EntityId> &HiddenPoints,
-                                                          const std::function<bool( const std::vector<EntityId> &, bool )> &fnQuickHide = {},
-                                                          const MapAnnotations_t *pAnnotations = nullptr );
+struct EntityReportAction_t
+{
+    EntityReportCommand Command;
+    std::vector<EntityId> Entities;
+};
 
-    enum class MapIssueKind
-    {
-        MissingPlayerStart,
-        UnknownClass,
-        WrongClassType,
-        UnknownKey,
-        PointPosition,
-        MissingMaterial,
-        EmptyMaterial,
-        UnmatchedTarget,
-        EmptySourceBrush
-    };
-    enum class MapDiagnosticCommand
-    {
-        Navigate,
-        Properties,
-        Fix,
-        FixAll
-    };
+EntityReportResults_t ReportEntities( const CDocument &Document, const std::set<ObjectID_t> &HiddenBrushes,
+                                      const std::set<EntityId> &HiddenPoints, const EntityReportFilter_t &Filter, const MapAnnotations_t *pAnnotations = nullptr );
+std::optional<EntityReportAction_t> ShowEntityReport( QWidget &Parent, const CDocument &Document,
+                                                      const std::set<ObjectID_t> &HiddenBrushes, const std::set<EntityId> &HiddenPoints,
+                                                      const std::function<bool( const std::vector<EntityId> &, bool )> &fnQuickHide = {},
+                                                      const MapAnnotations_t *pAnnotations = nullptr );
 
-    using MapIssueTarget = std::variant<std::monostate, EntityId, FaceID_t, RetainedMapBrushLocation_t>;
+enum class MapIssueKind
+{
+    MissingPlayerStart,
+    UnknownClass,
+    WrongClassType,
+    UnknownKey,
+    PointPosition,
+    MissingMaterial,
+    EmptyMaterial,
+    UnmatchedTarget,
+    EmptySourceBrush
+};
+enum class MapDiagnosticCommand
+{
+    Navigate,
+    Properties,
+    Fix,
+    FixAll
+};
 
-    struct MapIssue_t
-    {
-        MapIssueKind KindValue;
-        QString strMessage;
-        MapIssueTarget Target;
-        std::optional<std::size_t> PropertyRow{};
-    };
+using MapIssueTarget = std::variant<std::monostate, EntityId, FaceID_t, RetainedMapBrushLocation_t>;
 
-    struct MapCheckResults_t
-    {
-        std::vector<MapIssue_t> Issues;
-        std::size_t nTotal{};
-    };
+struct MapIssue_t
+{
+    MapIssueKind KindValue;
+    QString strMessage;
+    MapIssueTarget Target;
+    std::optional<std::size_t> PropertyRow{};
+};
 
-    struct MapDiagnosticAction_t
-    {
-        MapDiagnosticCommand Command;
-        MapIssue_t Issue;
-    };
+struct MapCheckResults_t
+{
+    std::vector<MapIssue_t> Issues;
+    std::size_t nTotal{};
+};
 
-    MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClasses, const CTextureCatalog &Textures );
-    bool CanRepairMaterial( MapIssueKind KindValue, const QString &strCurrentMaterial, const CTextureCatalog &Textures );
-    std::vector<std::pair<FaceID_t, TextureProjection_t>> MaterialRepairs( const CDocument &Document, const CTextureCatalog &Textures,
-                                                                           const QString &strCurrentMaterial, MapIssueKind KindValue, FaceID_t Face, bool bAll );
-    void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCatalog_t *pClasses,
-                             const CTextureCatalog &Textures, const QString &strCurrentMaterial,
-                             const std::function<void( const MapDiagnosticAction_t & )> &fnHandle );
+struct MapDiagnosticAction_t
+{
+    MapDiagnosticCommand Command;
+    MapIssue_t Issue;
+};
 
-    struct MapWADUsage_t
-    {
-        QString strPath;
-        std::size_t iReferencedTextures{};
-        std::size_t nReferencedDecodedBytes{};
-    };
+MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClasses, const CTextureCatalog &Textures );
+bool CanRepairMaterial( MapIssueKind KindValue, const QString &strCurrentMaterial, const CTextureCatalog &Textures );
+std::vector<std::pair<FaceID_t, TextureProjection_t>> MaterialRepairs( const CDocument &Document, const CTextureCatalog &Textures,
+                                                                       const QString &strCurrentMaterial, MapIssueKind KindValue, FaceID_t Face, bool bAll );
+void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCatalog_t *pClasses,
+                         const CTextureCatalog &Textures, const QString &strCurrentMaterial,
+                         const std::function<void( const MapDiagnosticAction_t & )> &fnHandle );
 
-    struct MapInformation_t
-    {
-        std::size_t iSolids{};
-        std::size_t iFaces{};
-        std::size_t iPointEntities{};
-        std::size_t iBrushEntities{};
-        std::size_t iReferencedTextures{};
-        std::size_t iUnresolvedTextures{};
-        std::size_t nReferencedDecodedBytes{};
-        std::size_t nCatalogDecodedBytes{};
-        std::vector<MapWADUsage_t> Archives;
-    };
+struct MapWADUsage_t
+{
+    QString strPath;
+    std::size_t iReferencedTextures{};
+    std::size_t nReferencedDecodedBytes{};
+};
 
-    MapInformation_t MapInformation( const CDocument &Document, const CTextureCatalog &Textures );
-    void ShowMapInformation( QWidget &Parent, const MapInformation_t &Info );
-    std::optional<ObjectID_t> CompilerBrushAt( const CDocument &Document, std::size_t nZeroBasedEntityNumber,
-                                               std::size_t nZeroBasedBrushNumber, const std::set<ObjectID_t> *pExcluded = nullptr );
+struct MapInformation_t
+{
+    std::size_t iSolids{};
+    std::size_t iFaces{};
+    std::size_t iPointEntities{};
+    std::size_t iBrushEntities{};
+    std::size_t iReferencedTextures{};
+    std::size_t iUnresolvedTextures{};
+    std::size_t nReferencedDecodedBytes{};
+    std::size_t nCatalogDecodedBytes{};
+    std::vector<MapWADUsage_t> Archives;
+};
+
+MapInformation_t MapInformation( const CDocument &Document, const CTextureCatalog &Textures );
+void ShowMapInformation( QWidget &Parent, const MapInformation_t &Info );
+std::optional<ObjectID_t> CompilerBrushAt( const CDocument &Document, std::size_t nZeroBasedEntityNumber,
+                                           std::size_t nZeroBasedBrushNumber, const std::set<ObjectID_t> *pExcluded = nullptr );
+
 }

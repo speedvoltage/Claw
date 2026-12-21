@@ -2,9 +2,11 @@
 
 namespace claw
 {
-    enum class GameEngine
-    {
-        GoldSrc,
-        Xash3D
-    };
+
+enum class GameEngine
+{
+    GoldSrc,
+    Xash3D
+};
+
 }

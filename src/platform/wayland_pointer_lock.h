@@ -12,29 +12,31 @@ struct zwp_relative_pointer_v1;
 
 namespace claw
 {
-    class WaylandPointerLock final : public QObject
+
+class WaylandPointerLock final : public QObject
+{
+    Q_OBJECT
+
+public:
+    static std::unique_ptr<WaylandPointerLock> Request( QWidget &Viewport );
+    ~WaylandPointerLock() override;
+
+    bool Locked() const
     {
-        Q_OBJECT
+        return m_bLocked;
+    }
 
-    public:
-        static std::unique_ptr<WaylandPointerLock> Request( QWidget &Viewport );
-        ~WaylandPointerLock() override;
+signals:
+    void motion( QPointF delta );
+    void released();
 
-        bool Locked() const
-        {
-            return m_bLocked;
-        }
+private:
+    WaylandPointerLock() = default;
 
-    signals:
-        void motion( QPointF delta );
-        void released();
+    QWindow *m_pWindow{};
+    zwp_locked_pointer_v1 *m_pConstraint{};
+    zwp_relative_pointer_v1 *m_pRelative{};
+    bool m_bLocked{};
+};
 
-    private:
-        WaylandPointerLock() = default;
-
-        QWindow *m_pWindow{};
-        zwp_locked_pointer_v1 *m_pConstraint{};
-        zwp_relative_pointer_v1 *m_pRelative{};
-        bool m_bLocked{};
-    };
 }

@@ -14,31 +14,33 @@
 
 namespace claw
 {
-    inline constexpr std::size_t MAX_MAP_FILE_BYTES = 64 * 1024 * 1024;
-    inline constexpr std::size_t MAX_MAP_PLANE_WORK = 250'000'000;
 
-    struct MapFileError_t
-    {
-        std::string strMessage;
-    };
+inline constexpr std::size_t MAX_MAP_FILE_BYTES = 64 * 1024 * 1024;
+inline constexpr std::size_t MAX_MAP_PLANE_WORK = 250'000'000;
 
-    template <typename Value>
-    using MapResult = std::variant<Value, MapFileError_t>;
+struct MapFileError_t
+{
+    std::string strMessage;
+};
 
-    using MapReadResult = MapResult<MapFile_t>;
-    using MapWriteResult = MapResult<std::string>;
+template <typename Value>
+using MapResult = std::variant<Value, MapFileError_t>;
 
-    MapReadResult ReadMap( std::string_view strBytes );
-    enum class MapTextPurpose
-    {
-        GameExport,
-        Editable,
-        ValveCSG,
-        Compiler
-    };
-    MapWriteResult WriteMap( const MapFile_t &Map, MapTextPurpose Purpose = MapTextPurpose::GameExport );
-    MapResult<std::optional<ObjectID_t>> MapBrushSourceAt( const MapFile_t &Map, std::size_t nEntityNumber,
-                                                           std::size_t nBrushNumber );
-    MapReadResult ReadRMF( std::string_view strBytes );
-    MapWriteResult WriteRMF( const MapFile_t &Map );
+using MapReadResult = MapResult<MapFile_t>;
+using MapWriteResult = MapResult<std::string>;
+
+MapReadResult ReadMap( std::string_view strBytes );
+enum class MapTextPurpose
+{
+    GameExport,
+    Editable,
+    ValveCSG,
+    Compiler
+};
+MapWriteResult WriteMap( const MapFile_t &Map, MapTextPurpose Purpose = MapTextPurpose::GameExport );
+MapResult<std::optional<ObjectID_t>> MapBrushSourceAt( const MapFile_t &Map, std::size_t nEntityNumber,
+                                                       std::size_t nBrushNumber );
+MapReadResult ReadRMF( std::string_view strBytes );
+MapWriteResult WriteRMF( const MapFile_t &Map );
+
 }

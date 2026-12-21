@@ -12,18 +12,20 @@ class QWidget;
 
 namespace claw
 {
-    using ShortcutBindings = QMap<QString, QList<QKeySequence>>;
 
-    void LoadShortcuts( QSettings &Settings, ShortcutBindings &Overrides );
-    void SaveShortcuts( QSettings &Settings, const ShortcutBindings &Overrides );
-    void RegisterEditorShortcuts( QWidget &Editor, const ShortcutBindings &Overrides );
-    void ApplyShortcuts( const ShortcutBindings &Overrides );
-    void BindShortcut( const QString &strID, QAction &Action );
-    void BindShortcut( const QString &strID, QShortcut &Shortcut );
-    void AddShortcutPage( QTabWidget &Tabs, ShortcutBindings &Draft );
+using ShortcutBindings = QMap<QString, QList<QKeySequence>>;
 
-    bool ShortcutMatches( const QString &strID, const QKeyEvent &Event );
-    bool GestureActive( const QString &strID, Qt::KeyboardModifiers Modifiers );
-    QString ShortcutLabel( const QString &strID );
-    void BindGestureTip( QObject &Target, const QString &strID, const QString &strTip );
+void LoadShortcuts( QSettings &Settings, ShortcutBindings &Overrides );
+void SaveShortcuts( QSettings &Settings, const ShortcutBindings &Overrides );
+void RegisterEditorShortcuts( QWidget &Editor, const ShortcutBindings &Overrides );
+void ApplyShortcuts( const ShortcutBindings &Overrides );
+void BindShortcut( const QString &strID, QAction &Action );
+void BindShortcut( const QString &strID, QShortcut &Shortcut );
+void AddShortcutPage( QTabWidget &Tabs, ShortcutBindings &Draft );
+
+bool ShortcutMatches( const QString &strID, const QKeyEvent &Event );
+bool GestureActive( const QString &strID, Qt::KeyboardModifiers Modifiers );
+QString ShortcutLabel( const QString &strID );
+void BindGestureTip( QObject &Target, const QString &strID, const QString &strTip );
+
 }

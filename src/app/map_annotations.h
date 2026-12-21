@@ -7,63 +7,65 @@
 
 namespace claw
 {
-    struct MapAnnotationDrag_t
+
+struct MapAnnotationDrag_t
+{
+    enum class Kind
     {
-        enum class Kind
-        {
-            NewCamera,
-            CameraEye,
-            CameraTarget,
-            NewPath,
-            PathNode,
-            InsertNode,
-            Cordon,
-            PointMove
-        };
-        Kind KindValue;
-        Projection ProjectionValue;
-        Vec3 vecStart;
-        Vec3 vecCurrent;
-        std::size_t iObject{};
-        std::int32_t iNode{};
-        DocumentVersion_t Base{};
-        EntityId Entity{};
-        Vec3 vecCursor{};
-        bool bGroupMove{};
-        std::optional<Vec3> CordonHandle;
-        bool bClone{};
+        NewCamera,
+        CameraEye,
+        CameraTarget,
+        NewPath,
+        PathNode,
+        InsertNode,
+        Cordon,
+        PointMove
     };
+    Kind KindValue;
+    Projection ProjectionValue;
+    Vec3 vecStart;
+    Vec3 vecCurrent;
+    std::size_t iObject{};
+    std::int32_t iNode{};
+    DocumentVersion_t Base{};
+    EntityId Entity{};
+    Vec3 vecCursor{};
+    bool bGroupMove{};
+    std::optional<Vec3> CordonHandle;
+    bool bClone{};
+};
 
-    struct MapAnnotations_t
+struct MapAnnotations_t
+{
+    bool bPointsVisible = true;
+    bool bPathsVisible = true;
+    bool bConnectionsVisible = true;
+    bool bPreviewMotion = false;
+    double dblMotionStartSeconds{};
+    bool bCordonEnabled = false;
+    QString strCordonMaterial = "SKY";
+    std::optional<Bounds_t> Cordon;
+
+    bool ShowsPoint( const MapEntity_t &Entity ) const
     {
-        bool bPointsVisible = true;
-        bool bPathsVisible = true;
-        bool bConnectionsVisible = true;
-        bool bPreviewMotion = false;
-        double dblMotionStartSeconds{};
-        bool bCordonEnabled = false;
-        QString strCordonMaterial = "SKY";
-        std::optional<Bounds_t> Cordon;
+        return bPointsVisible && ( bPathsVisible || PathLinkKey( Entity ).empty() );
+    }
 
-        bool ShowsPoint( const MapEntity_t &Entity ) const
-        {
-            return bPointsVisible && ( bPathsVisible || PathLinkKey( Entity ).empty() );
-        }
+    std::optional<Bounds_t> ActiveCordon() const
+    {
+        return bCordonEnabled ? Cordon : std::nullopt;
+    }
 
-        std::optional<Bounds_t> ActiveCordon() const
-        {
-            return bCordonEnabled ? Cordon : std::nullopt;
-        }
+    QString strPointfilePath;
+    std::unique_ptr<QTemporaryFile> pPointfileCopy;
+    std::vector<Vec3> LeakPoints;
+    std::size_t iLeakPointIndex{};
+    std::optional<std::size_t> SelectedPath;
+    std::optional<std::int32_t> SelectedNode;
+    std::optional<MapCamera_t> LastCamera;
+    std::optional<MapAnnotationDrag_t> DragValue;
+    std::shared_ptr<const GeometryOverlay_t> pOrthographic;
+    std::shared_ptr<const GeometryOverlay_t> pCordonOverlay;
+};
 
-        QString strPointfilePath;
-        std::unique_ptr<QTemporaryFile> pPointfileCopy;
-        std::vector<Vec3> LeakPoints;
-        std::size_t iLeakPointIndex{};
-        std::optional<std::size_t> SelectedPath;
-        std::optional<std::int32_t> SelectedNode;
-        std::optional<MapCamera_t> LastCamera;
-        std::optional<MapAnnotationDrag_t> DragValue;
-        std::shared_ptr<const GeometryOverlay_t> pOrthographic;
-        std::shared_ptr<const GeometryOverlay_t> pCordonOverlay;
-    };
 }

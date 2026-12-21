@@ -6,6 +6,8 @@ class QApplication;
 
 namespace claw
 {
-    QSettings OpenEditorSettings();
-    QString InitializeApplicationIdentity( QApplication &Application );
+
+QSettings OpenEditorSettings();
+QString InitializeApplicationIdentity( QApplication &Application );
+
 }

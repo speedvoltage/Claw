@@ -14,147 +14,153 @@
 
 namespace claw
 {
-    struct BuildResult;
+
+struct BuildResult;
+
 }
 
 namespace projectw
 {
-    // Peter: Qt string-based connections use this qualified argument name.
-    using BuildResult = claw::BuildResult;
+
+// Peter: Qt string-based connections use this qualified argument name.
+using BuildResult = claw::BuildResult;
+
 }
 
 namespace claw
 {
-    enum class BuildWindowMode
+
+enum class BuildWindowMode
+{
+    Default,
+    Hidden,
+    NewConsole
+};
+
+struct BuildProgram_t
+{
+    QString strExecutable;
+    QStringList Arguments;
+    QString strWorkingDirectory;
+    std::optional<QProcessEnvironment> Environment;
+    BuildWindowMode Window{};
+    QStringConverter::Encoding OutputEncoding = QStringConverter::Utf8;
+};
+
+struct BuildChangeDirectory_t
+{
+    QString strPath;
+};
+
+struct BuildCopy_t
+{
+    QString strSource;
+    QString strDestination;
+};
+
+struct BuildCheck_t
+{
+    QString strPath;
+    bool bRequired = true;
+};
+
+struct BuildLaunch_t
+{
+    BuildProgram_t Program;
+};
+
+struct BuildRename_t
+{
+    QString strSource;
+    QString strDestination;
+};
+
+struct BuildDelete_t
+{
+    QString strPath;
+};
+
+struct BuildStep_t
+{
+    QString strName;
+    bool bEnabled = true;
+    std::variant<BuildProgram_t, BuildChangeDirectory_t, BuildCopy_t, BuildCheck_t, BuildLaunch_t, BuildRename_t, BuildDelete_t> OperationValue;
+    bool bLongFilenames = true;
+    bool bEnsureFile{};
+    QString strPostFile{};
+    std::optional<bool> UseProcessWindow{};
+    std::optional<QString> ParameterText{};
+    bool bDefaultGameDirectory{};
+
+    bool UsesProcessWindow() const
     {
-        Default,
-        Hidden,
-        NewConsole
-    };
+        return UseProcessWindow.value_or( !std::holds_alternative<BuildLaunch_t>( OperationValue ) );
+    }
+};
 
-    struct BuildProgram_t
-    {
-        QString strExecutable;
-        QStringList Arguments;
-        QString strWorkingDirectory;
-        std::optional<QProcessEnvironment> Environment;
-        BuildWindowMode Window{};
-        QStringConverter::Encoding OutputEncoding = QStringConverter::Utf8;
-    };
+struct BuildInputFile_t
+{
+    qsizetype iStep{};
+    qsizetype iArgument{};
+    QString strSourcePath;
+    QString strPrefixFile{};
+    QString strMergedFile{};
 
-    struct BuildChangeDirectory_t
-    {
-        QString strPath;
-    };
+    bool operator==( const BuildInputFile_t & ) const = default;
+};
 
-    struct BuildCopy_t
-    {
-        QString strSource;
-        QString strDestination;
-    };
+struct BuildPlan_t
+{
+    QString strWorkingDirectory;
+    QProcessEnvironment Environment = QProcessEnvironment::systemEnvironment();
+    QList<BuildStep_t> Steps;
+    QList<BuildInputFile_t> InputFallbacks{};
+    bool bBackgroundBake{};
+    bool bRetainFullTranscript{};
+};
 
-    struct BuildCheck_t
-    {
-        QString strPath;
-        bool bRequired = true;
-    };
+enum class BuildStatus
+{
+    Succeeded,
+    Failed,
+    Cancelled
+};
 
-    struct BuildLaunch_t
-    {
-        BuildProgram_t Program;
-    };
+struct BuildResult
+{
+    BuildStatus Status{};
+    qsizetype iStep = -1;
+    QString strMessage;
+    bool bProcessCrashed{};
+};
 
-    struct BuildRename_t
-    {
-        QString strSource;
-        QString strDestination;
-    };
+class BuildRunner final : public QObject
+{
+    Q_OBJECT
 
-    struct BuildDelete_t
-    {
-        QString strPath;
-    };
+public:
+    explicit BuildRunner( QObject *pParent = nullptr );
+    ~BuildRunner() override;
 
-    struct BuildStep_t
-    {
-        QString strName;
-        bool bEnabled = true;
-        std::variant<BuildProgram_t, BuildChangeDirectory_t, BuildCopy_t, BuildCheck_t, BuildLaunch_t, BuildRename_t, BuildDelete_t> OperationValue;
-        bool bLongFilenames = true;
-        bool bEnsureFile{};
-        QString strPostFile{};
-        std::optional<bool> UseProcessWindow{};
-        std::optional<QString> ParameterText{};
-        bool bDefaultGameDirectory{};
+    bool Start( BuildPlan_t Plan );
+    void Cancel();
+    bool Running() const;
+    QString Transcript() const;
+    QString ReadTranscript( quint64 &iPosition, qsizetype iMaxCharacters ) const;
+    using TranscriptReader = std::function<QString( quint64 &, qsizetype )>;
+    TranscriptReader RetainedTranscript() const;
 
-        bool UsesProcessWindow() const
-        {
-            return UseProcessWindow.value_or( !std::holds_alternative<BuildLaunch_t>( OperationValue ) );
-        }
-    };
+signals:
+    void stepStarted( qsizetype index, const QString &name );
+    void stepSucceeded( qsizetype index );
+    void transcriptChanged();
+    void finished( const projectw::BuildResult &result );
 
-    struct BuildInputFile_t
-    {
-        qsizetype iStep{};
-        qsizetype iArgument{};
-        QString strSourcePath;
-        QString strPrefixFile{};
-        QString strMergedFile{};
+private:
+    struct State_t;
+    std::unique_ptr<State_t> m_pState;
+};
 
-        bool operator==( const BuildInputFile_t & ) const = default;
-    };
-
-    struct BuildPlan_t
-    {
-        QString strWorkingDirectory;
-        QProcessEnvironment Environment = QProcessEnvironment::systemEnvironment();
-        QList<BuildStep_t> Steps;
-        QList<BuildInputFile_t> InputFallbacks{};
-        bool bBackgroundBake{};
-        bool bRetainFullTranscript{};
-    };
-
-    enum class BuildStatus
-    {
-        Succeeded,
-        Failed,
-        Cancelled
-    };
-
-    struct BuildResult
-    {
-        BuildStatus Status{};
-        qsizetype iStep = -1;
-        QString strMessage;
-        bool bProcessCrashed{};
-    };
-
-    class BuildRunner final : public QObject
-    {
-        Q_OBJECT
-
-    public:
-        explicit BuildRunner( QObject *pParent = nullptr );
-        ~BuildRunner() override;
-
-        bool Start( BuildPlan_t Plan );
-        void Cancel();
-        bool Running() const;
-        QString Transcript() const;
-        QString ReadTranscript( quint64 &iPosition, qsizetype iMaxCharacters ) const;
-        using TranscriptReader = std::function<QString( quint64 &, qsizetype )>;
-        TranscriptReader RetainedTranscript() const;
-
-    signals:
-        void stepStarted( qsizetype index, const QString &name );
-        void stepSucceeded( qsizetype index );
-        void transcriptChanged();
-        void finished( const projectw::BuildResult &result );
-
-    private:
-        struct State_t;
-        std::unique_ptr<State_t> m_pState;
-    };
 }
 
 Q_DECLARE_METATYPE( projectw::BuildResult )

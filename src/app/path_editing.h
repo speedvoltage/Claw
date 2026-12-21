@@ -7,39 +7,41 @@ class QDialog;
 
 namespace claw
 {
-    struct OpenMap_t;
-    class CMapWindow;
-    void ShowPathDialog( CMapWindow &Window, QDialog *pDialog );
-    void ShowTrainPlayback( CMapWindow &Window, std::vector<MapEntity_t> Path );
 
-    struct PathCorner_t
-    {
-        EntityId First;
-        EntityId Middle;
-        EntityId Last;
-        std::vector<Vec3> Controls;
-        std::string strClass;
-        std::string strBase;
+struct OpenMap_t;
+class CMapWindow;
+void ShowPathDialog( CMapWindow &Window, QDialog *pDialog );
+void ShowTrainPlayback( CMapWindow &Window, std::vector<MapEntity_t> Path );
 
-        bool operator==( const PathCorner_t & ) const = default;
-    };
+struct PathCorner_t
+{
+    EntityId First;
+    EntityId Middle;
+    EntityId Last;
+    std::vector<Vec3> Controls;
+    std::string strClass;
+    std::string strBase;
 
-    struct PathDraft_t
-    {
-        std::vector<Vec3> Nodes;
-        std::vector<Vec3> Guide;
-        QString strIssue;
-        Vec3 vecHandle;
-        double dblRadius{};
-        double dblDeviation{};
-        int nSegments{};
-        std::size_t iMiddle{};
-    };
+    bool operator==( const PathCorner_t & ) const = default;
+};
 
-    QString ResolvePathCorner( OpenMap_t &Map, PathCorner_t &Corner );
-    PathDraft_t DrawPathCurve( const std::vector<Vec3> &Points, int nSegments, double dblTolerance );
-    PathDraft_t BevelPath( const std::vector<Vec3> &Controls, double dblRadius, int nSegments, double dblTolerance );
-    QString ValidatePath( OpenMap_t &Map, const PathDraft_t &Draft, int nExisting, int nExtent );
-    std::vector<MapEntity_t> PathEntities( OpenMap_t &Map, const PathDraft_t &Draft, const PathCorner_t *pCorner, std::string strClass, std::string strBase );
-    std::optional<EditResult> CommitPath( CDocument &Document, const PathCorner_t *pCorner, std::vector<MapEntity_t> Nodes );
+struct PathDraft_t
+{
+    std::vector<Vec3> Nodes;
+    std::vector<Vec3> Guide;
+    QString strIssue;
+    Vec3 vecHandle;
+    double dblRadius{};
+    double dblDeviation{};
+    int nSegments{};
+    std::size_t iMiddle{};
+};
+
+QString ResolvePathCorner( OpenMap_t &Map, PathCorner_t &Corner );
+PathDraft_t DrawPathCurve( const std::vector<Vec3> &Points, int nSegments, double dblTolerance );
+PathDraft_t BevelPath( const std::vector<Vec3> &Controls, double dblRadius, int nSegments, double dblTolerance );
+QString ValidatePath( OpenMap_t &Map, const PathDraft_t &Draft, int nExisting, int nExtent );
+std::vector<MapEntity_t> PathEntities( OpenMap_t &Map, const PathDraft_t &Draft, const PathCorner_t *pCorner, std::string strClass, std::string strBase );
+std::optional<EditResult> CommitPath( CDocument &Document, const PathCorner_t *pCorner, std::vector<MapEntity_t> Nodes );
+
 }

@@ -4,6 +4,8 @@
 
 namespace claw
 {
-    MapWriteResult WriteRecoveryPayload( const MapFile_t &Snapshot );
-    MapReadResult ReadRecoveryPayload( std::string_view strBytes );
+
+MapWriteResult WriteRecoveryPayload( const MapFile_t &Snapshot );
+MapReadResult ReadRecoveryPayload( std::string_view strBytes );
+
 }

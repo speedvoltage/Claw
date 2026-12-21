@@ -4,17 +4,19 @@
 
 namespace claw
 {
-    struct BuildProgram_t;
-    struct GameProfile_t;
 
-    struct SteamInstallation_t
-    {
-        QString strRoot;
-        QString strExecutable;
-        QStringList Arguments;
+struct BuildProgram_t;
+struct GameProfile_t;
 
-        bool LaunchHalfLife( BuildProgram_t &Command ) const;
-    };
+struct SteamInstallation_t
+{
+    QString strRoot;
+    QString strExecutable;
+    QStringList Arguments;
 
-    void ConfigureGameLaunch( BuildProgram_t &Command, const GameProfile_t &Profile );
+    bool LaunchHalfLife( BuildProgram_t &Command ) const;
+};
+
+void ConfigureGameLaunch( BuildProgram_t &Command, const GameProfile_t &Profile );
+
 }

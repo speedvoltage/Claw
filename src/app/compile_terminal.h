@@ -5,28 +5,30 @@
 
 namespace claw
 {
-    class BuildRunner;
 
-    enum class CompileLineKind
-    {
-        Normal,
-        Warning,
-        Error
-    };
+class BuildRunner;
 
-    bool CompileLeakDiagnostic( QStringView strLine, bool bFollowsLeak = false );
-    CompileLineKind GetCompileLineKind( QStringView strLine, bool bFollowsLeak = false );
-    int RunCompileTerminal( int nArgc, char *Argv[] );
+enum class CompileLineKind
+{
+    Normal,
+    Warning,
+    Error
+};
 
-    class CompileTerminal final : public QObject
-    {
-        Q_OBJECT
+bool CompileLeakDiagnostic( QStringView strLine, bool bFollowsLeak = false );
+CompileLineKind GetCompileLineKind( QStringView strLine, bool bFollowsLeak = false );
+int RunCompileTerminal( int nArgc, char *Argv[] );
 
-    public:
-        using QObject::QObject;
-        void Open( BuildRunner &Runner );
+class CompileTerminal final : public QObject
+{
+    Q_OBJECT
 
-    signals:
-        void unavailable( const QString &reason );
-    };
+public:
+    using QObject::QObject;
+    void Open( BuildRunner &Runner );
+
+signals:
+    void unavailable( const QString &reason );
+};
+
 }

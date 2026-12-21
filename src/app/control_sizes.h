@@ -8,46 +8,48 @@
 
 namespace claw
 {
-    inline int EditorButtonHeight( const QWidget &Widget )
+
+inline int EditorButtonHeight( const QWidget &Widget )
+{
+    return std::max( 24, Widget.fontMetrics().height() + 8 );
+}
+
+inline void PadEditorValue( QLineEdit &Edit )
+{
+    Edit.setTextMargins( 4, 1, 4, 1 );
+}
+
+template <typename SpinBox>
+class CNumericField : public SpinBox
+{
+public:
+    explicit CNumericField( QWidget *pParent = nullptr )
+        : SpinBox( pParent )
     {
-        return std::max( 24, Widget.fontMetrics().height() + 8 );
+        PadEditorValue( *this->lineEdit() );
     }
 
-    inline void PadEditorValue( QLineEdit &Edit )
+    QSize sizeHint() const override
     {
-        Edit.setTextMargins( 4, 1, 4, 1 );
+        return Padded( SpinBox::sizeHint() );
     }
 
-    template <typename SpinBox>
-    class CNumericField : public SpinBox
+    QSize minimumSizeHint() const override
     {
-    public:
-        explicit CNumericField( QWidget *pParent = nullptr )
-            : SpinBox( pParent )
-        {
-            PadEditorValue( *this->lineEdit() );
-        }
+        return Padded( SpinBox::minimumSizeHint() );
+    }
 
-        QSize sizeHint() const override
-        {
-            return Padded( SpinBox::sizeHint() );
-        }
+private:
+    QSize Padded( QSize Size ) const
+    {
+        const auto Margins = this->lineEdit()->textMargins();
 
-        QSize minimumSizeHint() const override
-        {
-            return Padded( SpinBox::minimumSizeHint() );
-        }
+        return { Size.width() + Margins.left() + Margins.right(),
+                 std::max( Size.height(), EditorButtonHeight( *this ) ) };
+    }
+};
 
-    private:
-        QSize Padded( QSize Size ) const
-        {
-            const auto Margins = this->lineEdit()->textMargins();
+using IntegerField = CNumericField<QSpinBox>;
+using DecimalField = CNumericField<QDoubleSpinBox>;
 
-            return { Size.width() + Margins.left() + Margins.right(),
-                     std::max( Size.height(), EditorButtonHeight( *this ) ) };
-        }
-    };
-
-    using IntegerField = CNumericField<QSpinBox>;
-    using DecimalField = CNumericField<QDoubleSpinBox>;
 }

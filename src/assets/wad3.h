@@ -9,32 +9,34 @@
 
 namespace claw
 {
-    inline constexpr std::size_t MAX_WAD_BYTES = 128 * 1024 * 1024;
-    inline constexpr std::size_t MAX_WAD_DECODED_BYTES = 192 * 1024 * 1024;
-    inline constexpr std::size_t MAX_WAD_TEXTURES = 8192;
-    inline constexpr std::uint32_t MAX_WAD_TEXTURE_DIMENSION = 4096;
 
-    struct WADTexture_t
-    {
-        std::string strName;
-        std::uint32_t nWidth{};
-        std::uint32_t nHeight{};
-        std::vector<std::uint8_t> RGBAValue;
-        std::vector<std::uint8_t> DecalRGBA{};
-    };
+inline constexpr std::size_t MAX_WAD_BYTES = 128 * 1024 * 1024;
+inline constexpr std::size_t MAX_WAD_DECODED_BYTES = 192 * 1024 * 1024;
+inline constexpr std::size_t MAX_WAD_TEXTURES = 8192;
+inline constexpr std::uint32_t MAX_WAD_TEXTURE_DIMENSION = 4096;
 
-    struct WADArchive_t
-    {
-        std::vector<WADTexture_t> Textures;
-        std::size_t iSkippedEntries{};
-    };
+struct WADTexture_t
+{
+    std::string strName;
+    std::uint32_t nWidth{};
+    std::uint32_t nHeight{};
+    std::vector<std::uint8_t> RGBAValue;
+    std::vector<std::uint8_t> DecalRGBA{};
+};
 
-    struct WADError_t
-    {
-        std::string strMessage;
-    };
+struct WADArchive_t
+{
+    std::vector<WADTexture_t> Textures;
+    std::size_t iSkippedEntries{};
+};
 
-    using WADReadResult = std::variant<WADArchive_t, WADError_t>;
+struct WADError_t
+{
+    std::string strMessage;
+};
 
-    WADReadResult ReadWAD3( std::string_view strBytes );
+using WADReadResult = std::variant<WADArchive_t, WADError_t>;
+
+WADReadResult ReadWAD3( std::string_view strBytes );
+
 }

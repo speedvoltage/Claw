@@ -7,34 +7,36 @@
 
 namespace claw
 {
-    struct MapEntity_t;
-    struct GameProfile_t;
-    struct PointEntityAsset_t;
 
-    class CAssetPreview final : public QWidget
-    {
-        Q_OBJECT
+struct MapEntity_t;
+struct GameProfile_t;
+struct PointEntityAsset_t;
 
-    public:
-        explicit CAssetPreview( QWidget *pParent = nullptr, Qt::Orientation Orientation = Qt::Vertical );
-        ~CAssetPreview() override;
-        void ShowModel( const QString &strPath, const MapEntity_t *pEntity = nullptr, const PointEntityAsset_t *pAsset = nullptr,
-                        const GameProfile_t *pProfile = nullptr );
-        void ShowSprite( const QString &strPath );
-        void StopPlayback();
-        void Clear( const QString &strMessage = {} );
+class CAssetPreview final : public QWidget
+{
+    Q_OBJECT
 
-    signals:
-        void modelFrameChanged( const QString &strFile, const PointStudioView_t &Model, double dblSeconds );
-        void spriteFrameChanged( const QString &strFile, const QImage &Frame, QRect Canvas, bool bAdditive );
+public:
+    explicit CAssetPreview( QWidget *pParent = nullptr, Qt::Orientation Orientation = Qt::Vertical );
+    ~CAssetPreview() override;
+    void ShowModel( const QString &strPath, const MapEntity_t *pEntity = nullptr, const PointEntityAsset_t *pAsset = nullptr,
+                    const GameProfile_t *pProfile = nullptr );
+    void ShowSprite( const QString &strPath );
+    void StopPlayback();
+    void Clear( const QString &strMessage = {} );
 
-    protected:
-        bool eventFilter( QObject *pObject, QEvent *pEvent ) override;
-        void showEvent( QShowEvent *pEvent ) override;
-        void hideEvent( QHideEvent *pEvent ) override;
+signals:
+    void modelFrameChanged( const QString &strFile, const PointStudioView_t &Model, double dblSeconds );
+    void spriteFrameChanged( const QString &strFile, const QImage &Frame, QRect Canvas, bool bAdditive );
 
-    private:
-        struct Contents_t;
-        std::unique_ptr<Contents_t> m_pView;
-    };
+protected:
+    bool eventFilter( QObject *pObject, QEvent *pEvent ) override;
+    void showEvent( QShowEvent *pEvent ) override;
+    void hideEvent( QHideEvent *pEvent ) override;
+
+private:
+    struct Contents_t;
+    std::unique_ptr<Contents_t> m_pView;
+};
+
 }

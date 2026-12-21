@@ -4,49 +4,51 @@
 
 namespace claw
 {
-    std::unique_ptr<CSelectionOutline> CSelectionOutline::Create( QRhi &Device, QSize Size, QRhiRenderPassDescriptor *pScenePass,
-                                                                  QRhiSampler *pSampler, const QShader &Vertex, const QShader &Fragment )
-    {
-        auto pResult = std::make_unique<CSelectionOutline>();
-        auto &pMask = pResult->m_pMask;
-        pMask.reset( Device.newTexture( QRhiTexture::RGBA8, Size, 1, QRhiTexture::RenderTarget ) );
 
-        if ( !pMask->create() )
-            throw std::runtime_error( "Could not allocate the selection mask." );
+std::unique_ptr<CSelectionOutline> CSelectionOutline::Create( QRhi &Device, QSize Size, QRhiRenderPassDescriptor *pScenePass,
+                                                              QRhiSampler *pSampler, const QShader &Vertex, const QShader &Fragment )
+{
+    auto pResult = std::make_unique<CSelectionOutline>();
+    auto &pMask = pResult->m_pMask;
+    pMask.reset( Device.newTexture( QRhiTexture::RGBA8, Size, 1, QRhiTexture::RenderTarget ) );
 
-        auto &pTarget = pResult->m_pTarget;
-        pTarget.reset( Device.newTextureRenderTarget( QRhiTextureRenderTargetDescription( QRhiColorAttachment( pMask.get() ) ) ) );
-        pResult->m_pPass.reset( pTarget->newCompatibleRenderPassDescriptor() );
-        pTarget->setRenderPassDescriptor( pResult->m_pPass.get() );
+    if ( !pMask->create() )
+        throw std::runtime_error( "Could not allocate the selection mask." );
 
-        if ( !pTarget->create() )
-            throw std::runtime_error( "Could not create the selection mask target." );
+    auto &pTarget = pResult->m_pTarget;
+    pTarget.reset( Device.newTextureRenderTarget( QRhiTextureRenderTargetDescription( QRhiColorAttachment( pMask.get() ) ) ) );
+    pResult->m_pPass.reset( pTarget->newCompatibleRenderPassDescriptor() );
+    pTarget->setRenderPassDescriptor( pResult->m_pPass.get() );
 
-        auto &pBindings = pResult->m_pBindings;
-        pBindings.reset( Device.newShaderResourceBindings() );
-        pBindings->setBindings( { QRhiShaderResourceBinding::sampledTexture( 0, QRhiShaderResourceBinding::FragmentStage,
-                                                                             pMask.get(), pSampler ) } );
+    if ( !pTarget->create() )
+        throw std::runtime_error( "Could not create the selection mask target." );
 
-        if ( !pBindings->create() )
-            throw std::runtime_error( "Could not bind the selection mask." );
+    auto &pBindings = pResult->m_pBindings;
+    pBindings.reset( Device.newShaderResourceBindings() );
+    pBindings->setBindings( { QRhiShaderResourceBinding::sampledTexture( 0, QRhiShaderResourceBinding::FragmentStage,
+                                                                         pMask.get(), pSampler ) } );
 
-        auto &pPipeline = pResult->m_pPipeline;
-        pPipeline.reset( Device.newGraphicsPipeline() );
-        pPipeline->setShaderStages( { { QRhiShaderStage::Vertex, Vertex }, { QRhiShaderStage::Fragment, Fragment } } );
-        pPipeline->setShaderResourceBindings( pBindings.get() );
-        pPipeline->setRenderPassDescriptor( pScenePass );
+    if ( !pBindings->create() )
+        throw std::runtime_error( "Could not bind the selection mask." );
 
-        if ( !pPipeline->create() )
-            throw std::runtime_error( "Could not create the selection outline pipeline." );
+    auto &pPipeline = pResult->m_pPipeline;
+    pPipeline.reset( Device.newGraphicsPipeline() );
+    pPipeline->setShaderStages( { { QRhiShaderStage::Vertex, Vertex }, { QRhiShaderStage::Fragment, Fragment } } );
+    pPipeline->setShaderResourceBindings( pBindings.get() );
+    pPipeline->setRenderPassDescriptor( pScenePass );
 
-        return pResult;
-    }
+    if ( !pPipeline->create() )
+        throw std::runtime_error( "Could not create the selection outline pipeline." );
 
-    void CSelectionOutline::Composite( QRhiCommandBuffer &Commands, const QRhiViewport &Viewport ) const
-    {
-        Commands.setGraphicsPipeline( m_pPipeline.get() );
-        Commands.setViewport( Viewport );
-        Commands.setShaderResources( m_pBindings.get() );
-        Commands.draw( 3 );
-    }
+    return pResult;
+}
+
+void CSelectionOutline::Composite( QRhiCommandBuffer &Commands, const QRhiViewport &Viewport ) const
+{
+    Commands.setGraphicsPipeline( m_pPipeline.get() );
+    Commands.setViewport( Viewport );
+    Commands.setShaderResources( m_pBindings.get() );
+    Commands.draw( 3 );
+}
+
 }

@@ -10,20 +10,22 @@ class QPainter;
 
 namespace claw
 {
-    class WindowsFaceCursors final : public QObject, public QAbstractNativeEventFilter
-    {
-        Q_OBJECT
 
-    public:
-        WindowsFaceCursors();
-        static WindowsFaceCursors &Instance();
-        QCursor Cursor( qreal dblDevicePixelRatio, void ( *fnDrawBucket )( QPainter & ) );
+class WindowsFaceCursors final : public QObject, public QAbstractNativeEventFilter
+{
+    Q_OBJECT
 
-    signals:
-        void changed();
+public:
+    WindowsFaceCursors();
+    static WindowsFaceCursors &Instance();
+    QCursor Cursor( qreal dblDevicePixelRatio, void ( *fnDrawBucket )( QPainter & ) );
 
-    private:
-        bool nativeEventFilter( const QByteArray &, void *pMessage, qintptr * ) override;
-        std::map<qreal, QCursor> m_Cursors;
-    };
+signals:
+    void changed();
+
+private:
+    bool nativeEventFilter( const QByteArray &, void *pMessage, qintptr * ) override;
+    std::map<qreal, QCursor> m_Cursors;
+};
+
 }

@@ -4,5 +4,7 @@
 
 namespace claw
 {
-    MapWriteResult WriteDxf( const MapFile_t &Snapshot, Bounds_t DrawingBounds );
+
+MapWriteResult WriteDxf( const MapFile_t &Snapshot, Bounds_t DrawingBounds );
+
 }
