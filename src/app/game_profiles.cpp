@@ -32,6 +32,9 @@
 #include <QSet>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QHeaderView>
+#include <QSpinBox>
+#include <QTableWidget>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QUuid>
@@ -806,6 +809,147 @@ namespace pble
             }
         }
 
+        void EditTextureTransparency( QWidget &Parent, GameProfile_t &Profile, const QStringList &Shared )
+        {
+            QDialog Dialog( &Parent );
+            Dialog.setWindowTitle( QObject::tr( "Texture transparency - %1" ).arg( Profile.strName ) );
+            Dialog.setObjectName( "TextureTransparency" );
+            Dialog.setSizeGripEnabled( true );
+            auto pLayout = new QVBoxLayout( &Dialog );
+            CTextureCatalog Catalog;
+
+            for ( const auto &strWAD : Profile.WADFiles + Shared )
+                Catalog.AddWAD( Profile.ResourcePath( strWAD ), WADSource::Configuration );
+
+            auto pNullRow = new QHBoxLayout;
+            auto pTile = new QLabel;
+            const auto pNull = Catalog.Find( "NULL" );
+            const auto Image = pNull ? pNull->Image : QImage( ":/toolbar/null-faces.png" );
+            pTile->setPixmap( QPixmap::fromImage( Image.scaled( 32, 32, Qt::KeepAspectRatio, Qt::FastTransformation ) ) );
+            pNullRow->addWidget( pTile );
+            pNullRow->addWidget( new QLabel( QObject::tr( "NULL  (Transparent NULL Faces)" ) ), 1 );
+            auto pPercent = new QSpinBox;
+            pPercent->setObjectName( "NullTransparency" );
+            pPercent->setRange( 0, 100 );
+            pPercent->setSuffix( "%" );
+            pPercent->setValue( Profile.nNullTransparency );
+            pNullRow->addWidget( pPercent );
+            pLayout->addLayout( pNullRow );
+
+            pLayout->addWidget( new QLabel( QObject::tr( "Transparent Tool Textures controls the following list." ) ) );
+            auto pTable = new QTableWidget( 0, 2 );
+            pTable->setObjectName( "TextureTransparencyRules" );
+            pTable->setHorizontalHeaderLabels( { QObject::tr( "Texture" ), QObject::tr( "Transparency (%)" ) } );
+            pTable->horizontalHeader()->setSectionResizeMode( 0, QHeaderView::Stretch );
+            pTable->horizontalHeader()->setSectionResizeMode( 1, QHeaderView::ResizeToContents );
+            pTable->verticalHeader()->hide();
+            pTable->verticalHeader()->setDefaultSectionSize( 38 );
+            pTable->setIconSize( { 32, 32 } );
+            pTable->setSelectionBehavior( QAbstractItemView::SelectRows );
+            pTable->setSelectionMode( QAbstractItemView::SingleSelection );
+            pTable->setEditTriggers( QAbstractItemView::NoEditTriggers );
+            pLayout->addWidget( pTable, 1 );
+
+            const auto fnAppend = [&]( const QString &strName, int nValue )
+            {
+                const int iRow = pTable->rowCount();
+                pTable->insertRow( iRow );
+                auto pItem = new QTableWidgetItem( strName );
+
+                if ( const auto pTexture = Catalog.Find( strName ) )
+                {
+                    pItem->setText( pTexture->strName );
+                    pItem->setIcon( QPixmap::fromImage( pTexture->Image.scaled( 32, 32, Qt::KeepAspectRatio ) ) );
+                }
+                else
+                    pItem->setToolTip( QObject::tr( "Unavailable in the configured WADs" ) );
+
+                pTable->setItem( iRow, 0, pItem );
+                auto pSpin = new QSpinBox;
+                pSpin->setRange( 0, 100 );
+                pSpin->setValue( nValue );
+                pTable->setCellWidget( iRow, 1, pSpin );
+            };
+
+            const auto fnLoad = [&]( const QMap<QString, int> &Rules )
+            {
+                pTable->setRowCount( 0 );
+
+                for ( auto It = Rules.cbegin(); It != Rules.cend(); ++It )
+                    fnAppend( It.key(), It.value() );
+            };
+
+            fnLoad( Profile.TextureTransparency );
+            auto pActions = new QHBoxLayout;
+            auto pAdd = new QPushButton( QObject::tr( "Add..." ) );
+            auto pRemove = new QPushButton( QObject::tr( "Remove" ) );
+            auto pDefaults = new QPushButton( QObject::tr( "Restore Defaults" ) );
+            pRemove->setEnabled( false );
+            pActions->addWidget( pAdd );
+            pActions->addWidget( pRemove );
+            pActions->addStretch();
+            pActions->addWidget( pDefaults );
+            pLayout->addLayout( pActions );
+
+            QObject::connect( pAdd, &QPushButton::clicked, &Dialog, [&]
+                              {
+                                  auto Settings = OpenEditorSettings();
+                                  const auto Pick = BrowseTextures( Dialog, Settings, Catalog, {}, {}, {}, {}, true );
+
+                                  if ( !Pick )
+                                      return;
+
+                                  if ( Pick->strMaterial.compare( "NULL", Qt::CaseInsensitive ) == 0 )
+                                  {
+                                      pPercent->setFocus();
+                                      pPercent->selectAll();
+
+                                      return;
+                                  }
+
+                                  const auto Matches = pTable->findItems( Pick->strMaterial, Qt::MatchFixedString );
+
+                                  if ( Matches.isEmpty() )
+                                      fnAppend( Pick->strMaterial, 65 );
+
+                                  const int iRow = Matches.isEmpty() ? pTable->rowCount() - 1 : Matches.first()->row();
+                                  pTable->setCurrentCell( iRow, 0 );
+                                  pTable->cellWidget( iRow, 1 )->setFocus();
+                              } );
+            QObject::connect( pTable, &QTableWidget::currentCellChanged, &Dialog, [pRemove]( int iRow )
+                              {
+                                  pRemove->setEnabled( iRow >= 0 );
+                              } );
+            QObject::connect( pRemove, &QPushButton::clicked, &Dialog, [pTable]
+                              {
+                                  pTable->removeRow( pTable->currentRow() );
+                              } );
+            QObject::connect( pDefaults, &QPushButton::clicked, &Dialog, [&]
+                              {
+                                  fnLoad( DefaultTextureTransparency() );
+                                  pPercent->setValue( 65 );
+                              } );
+
+            auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
+            pLayout->addWidget( pButtons );
+            QObject::connect( pButtons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );
+            QObject::connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
+            ApplyDialogStyle( Dialog );
+            Dialog.resize( 434, 476 );
+
+            if ( Dialog.exec() != QDialog::Accepted )
+                return;
+
+            Profile.nNullTransparency = pPercent->value();
+            Profile.TextureTransparency.clear();
+
+            for ( int iRow = 0; iRow < pTable->rowCount(); ++iRow )
+            {
+                const auto pSpin = static_cast<QSpinBox *>( pTable->cellWidget( iRow, 1 ) );
+                Profile.TextureTransparency.insert( pTable->item( iRow, 0 )->text(), pSpin->value() );
+            }
+        }
+
         class CGameProfileDialog final : public QDialog
         {
         public:
@@ -842,6 +986,22 @@ namespace pble
                 pTextureLayout->addLayout( pTextureForm );
                 m_pWAD = new COrderedFiles( "GameProfileWadFiles" );
                 pTextureLayout->addWidget( m_pWAD->ArchiveGroup( tr( "Additional archives for this configuration" ), strWADFilter ), 1 );
+
+                auto pTransparency = new QGroupBox( tr( "Texture transparency" ) );
+                auto pRow = new QHBoxLayout( pTransparency );
+                m_pTransparencySummary = new QLabel;
+                auto pConfigure = new QPushButton( tr( "Configure..." ) );
+                pConfigure->setObjectName( "ConfigureTextureTransparency" );
+                pRow->addWidget( m_pTransparencySummary, 1 );
+                pRow->addWidget( pConfigure );
+                pTextureLayout->addWidget( pTransparency );
+                connect( pConfigure, &QPushButton::clicked, this, [this]
+                         {
+                             StoreActive();
+                             EditTextureTransparency( *this, m_Draft.Profiles[m_iActive], m_pGlobalWads->Paths() );
+                             UpdateTransparencySummary();
+                         } );
+
                 m_pTabs->addTab( pTextures, tr( "Textures" ) );
 
                 m_pConfigurations = new QWidget;
@@ -1342,6 +1502,12 @@ namespace pble
                 }
             }
 
+            void UpdateTransparencySummary()
+            {
+                const auto &Profile = m_Draft.Profiles[m_iActive];
+                m_pTransparencySummary->setText( tr( "%1 textures    NULL %2%" ).arg( Profile.TextureTransparency.size() ).arg( Profile.nNullTransparency ) );
+            }
+
             void ShowProfile( int iRow )
             {
                 m_iActive = iRow;
@@ -1368,6 +1534,7 @@ namespace pble
 
                 m_pPointClass->setEditText( Profile.strDefaultPointClass );
                 m_pBrushClass->setEditText( Profile.strDefaultBrushClass );
+                UpdateTransparencySummary();
                 m_pFGD->SetPaths( Profile.FGDFiles );
                 m_pWAD->SetPaths( Profile.WADFiles );
 
@@ -1471,6 +1638,7 @@ namespace pble
             QWidget *m_pConfigurations{};
             QDialogButtonBox *m_pButtons{};
             COrderedFiles *m_pFGD{};
+            QLabel *m_pTransparencySummary{};
             COrderedFiles *m_pWAD{};
             COrderedFiles *m_pGlobalWads{};
             QPushButton *m_pRemove{};

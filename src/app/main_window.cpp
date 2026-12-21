@@ -1716,7 +1716,8 @@ namespace pble
             return pAction;
         };
 
-        fnCameraSwitch( pBrushVisibility, "Transparent Tool Textures", "TransparentToolTextures", "transparent-tools", &ViewPreferences_t::bTransparentToolTextures );
+        auto pTransparent = fnCameraSwitch( pBrushVisibility, "Transparent Tool Textures", "TransparentToolTextures", "transparent-tools", &ViewPreferences_t::bTransparentToolTextures );
+        pTransparent->setToolTip( tr( "Preview transparency for tool textures and other textures configured in Options > Textures." ) );
         fnCameraSwitch( pBrushVisibility, "Brush Entity Opacity", "BrushEntityOpacity", "brush-entity-opacity", &ViewPreferences_t::bBrushEntityOpacity );
         fnCameraSwitch( pBrushVisibility, "Show HINT and SKIP Brushes", "ShowHintSkip", "hint-skip", &ViewPreferences_t::bShowHintSkip );
         fnCameraSwitch( pBrushVisibility, "Show Trigger Brushes", "ShowTriggers", "trigger-brushes", &ViewPreferences_t::bShowTriggers );
