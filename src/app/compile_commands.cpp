@@ -451,7 +451,7 @@ namespace pble
                 strName += bValid ? Letter : QChar( '_' );
             }
 
-            return strName.isEmpty() ? QStringLiteral( "pble_map" ) : strName;
+            return strName.isEmpty() ? QStringLiteral( "claw_map" ) : strName;
         }
 
         bool StageCompileLights( const GameProfile_t &Profile, const QString &strSourcePath, const RADBuildSettings_t &Lights,
@@ -561,7 +561,7 @@ namespace pble
         if ( !bRun || Windows( pMap.get() ).isEmpty() )
             return;
 
-        const auto pDirectory = std::make_shared<QTemporaryDir>( QDir::temp().filePath( "pble-build-XXXXXX" ) );
+        const auto pDirectory = std::make_shared<QTemporaryDir>( QDir::temp().filePath( "claw-build-XXXXXX" ) );
 
         if ( !pDirectory->isValid() )
         {

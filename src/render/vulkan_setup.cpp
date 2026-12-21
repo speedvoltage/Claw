@@ -214,7 +214,7 @@ namespace pble
             }
 
             g_QualifiedDevice = Qualification_t{ DeviceUuid( Instance, pDevice ), strName, std::move( Queues ) };
-            qInfo().noquote() << "P.B.L.E. qualified Vulkan adapter" << strName << g_QualifiedDevice->Uuid.toHex();
+            qInfo().noquote() << "Claw qualified Vulkan adapter" << strName << g_QualifiedDevice->Uuid.toHex();
 
             return true;
         }
@@ -260,7 +260,7 @@ namespace pble
             return false;
         }
 
-        qInfo().noquote() << "P.B.L.E. viewport Vulkan adapter" << g_QualifiedDevice->strName << Uuid.toHex()
+        qInfo().noquote() << "Claw viewport Vulkan adapter" << g_QualifiedDevice->strName << Uuid.toHex()
                           << "queue family" << pHandles->gfxQueueFamilyIdx;
 
         return true;

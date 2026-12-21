@@ -190,7 +190,7 @@ namespace pble
                     {
                         if ( !m_pArchive )
                         {
-                            m_pArchive = std::make_shared<QTemporaryFile>( QDir::temp().filePath( "pble-compile-XXXXXX.log" ) );
+                            m_pArchive = std::make_shared<QTemporaryFile>( QDir::temp().filePath( "claw-compile-XXXXXX.log" ) );
 
                             if ( !m_pArchive->open() )
                                 m_strArchiveError = m_pArchive->errorString();

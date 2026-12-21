@@ -551,7 +551,7 @@ namespace pble
                     {
                         SourceValue.Expect( TokenKind::Open, "Expected '(' after @mapsize." );
                         SourceValue.SkipHelper( Location );
-                        Warn( Location, "The FGD @mapsize directive does not set P.B.L.E. map bounds." );
+                        Warn( Location, "The FGD @mapsize directive does not set Claw map bounds." );
                     }
                     else
                     {

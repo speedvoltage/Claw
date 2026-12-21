@@ -674,7 +674,7 @@ namespace pble
         if ( !Options.bMark && !Changes.empty() )
         {
             const auto strResult = Changes.size() == 1 ? tr( "1 texture replaced." ) : tr( "%1 textures replaced." ).arg( Changes.size() );
-            QMessageBox::information( pParent, tr( "P.B.L.E." ), strResult );
+            QMessageBox::information( pParent, tr( "Claw" ), strResult );
         }
 
         statusBar()->showMessage( strCount.arg( nMatches ), 5000 );

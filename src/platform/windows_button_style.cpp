@@ -18,7 +18,7 @@ namespace pble
         {
             const bool bHot = State.testFlag( QStyle::State_MouseOver );
             const auto Direction = bHot ? QAbstractAnimation::Forward : QAbstractAnimation::Backward;
-            constexpr auto NAME = "ProjectWButtonHover";
+            constexpr auto NAME = "ClawButtonHover";
             auto pFade = Button.findChild<QVariantAnimation *>( NAME, Qt::FindDirectChildrenOnly );
 
             if ( !pFade )

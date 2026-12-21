@@ -46,7 +46,7 @@ namespace pble
         QIcon TextureListThumbnail( const QImage &Image, qreal dblScale )
         {
             const int iPixels = qRound( 26 * dblScale );
-            const auto strKey = QStringLiteral( "pble.texture.%1.%2" ).arg( Image.cacheKey() ).arg( iPixels );
+            const auto strKey = QStringLiteral( "claw.texture.%1.%2" ).arg( Image.cacheKey() ).arg( iPixels );
             QPixmap Thumbnail;
 
             if ( !QPixmapCache::find( strKey, &Thumbnail ) )

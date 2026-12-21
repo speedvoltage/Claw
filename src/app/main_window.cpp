@@ -281,7 +281,7 @@ namespace pble
         : m_Settings( OpenEditorSettings() )
     {
         installEventFilter( this );
-        setWindowTitle( "P.B.L.E." );
+        setWindowTitle( "Claw" );
         resize( 1180, 760 );
         setDockOptions( AnimatedDocks | AllowNestedDocks );
         m_Options.Load( m_Settings );
@@ -517,7 +517,7 @@ namespace pble
         if ( !pHandle )
             return;
 
-        QString strTitle = QStringLiteral( "P.B.L.E." );
+        QString strTitle = QStringLiteral( "Claw" );
 
         if ( const auto *pWindow = CurrentMapWindow() )
         {
@@ -1910,10 +1910,10 @@ namespace pble
         auto pTopics = pHelp->addAction( "Help Topics" );
         pTopics->setShortcut( QKeySequence( "F1" ) );
         connect( pTopics, &QAction::triggered, this, &CMainWindow::ShowHelp );
-        connect( pHelp->addAction( "About P.B.L.E." ), &QAction::triggered, this, [this]
+        connect( pHelp->addAction( "About Claw" ), &QAction::triggered, this, [this]
                  {
-                     QMessageBox::about( this, "About",
-                                         "P.B.L.E. (Peter Brev's Level Editor) is an independently developed brush-map editor for GoldSrc and Xash3D. "
+                     QMessageBox::about( this, "About Claw",
+                                         "Claw is an independently developed brush-map editor by Peter Brev for GoldSrc and Xash3D. "
                                          "Its multiple-document workspace uses Qt Widgets and Vulkan viewports." );
                  } );
 

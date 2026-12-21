@@ -136,7 +136,7 @@ namespace pble
             if ( !Entry || Entry->nSize > nSizeLimit || !Archive.seek( Entry->iOffset ) )
                 return {};
 
-            pTemporary = std::make_unique<QTemporaryDir>( QDir::temp().filePath( "pble-sound-XXXXXX" ) );
+            pTemporary = std::make_unique<QTemporaryDir>( QDir::temp().filePath( "claw-sound-XXXXXX" ) );
 
             if ( !pTemporary->isValid() )
                 return {};

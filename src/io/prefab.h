@@ -11,7 +11,7 @@ namespace pble
 {
     enum class PrefabLibraryFormat
     {
-        PBLE,
+        Claw,
         Worldcraft
     };
 
@@ -30,7 +30,7 @@ namespace pble
     struct PrefabLibrary_t
     {
         std::vector<PrefabEntry_t> Entries;
-        PrefabLibraryFormat Format{ PrefabLibraryFormat::PBLE };
+        PrefabLibraryFormat Format{ PrefabLibraryFormat::Claw };
         std::string strDescription;
         std::shared_ptr<const WorldcraftLibrarySource_t> pOriginalLibrary;
     };

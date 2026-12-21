@@ -175,7 +175,7 @@ namespace pble
 
         if ( bSaveAs || strPath.isEmpty() )
         {
-            const QString strProjectFilter = "P.B.L.E. prefab libraries (*.pwl)";
+            const QString strProjectFilter = "Claw prefab libraries (*.pwl)";
             const QString strWorldcraftFilter = "Worldcraft prefab libraries (*.ol)";
             auto strFilter = Format == PrefabLibraryFormat::Worldcraft ? strWorldcraftFilter : strProjectFilter;
             strPath = QFileDialog::getSaveFileName( &Parent, "Save Prefab Library", strPath,
@@ -194,7 +194,7 @@ namespace pble
                 return false;
             }
 
-            Format = strExtension == "ol" ? PrefabLibraryFormat::Worldcraft : PrefabLibraryFormat::PBLE;
+            Format = strExtension == "ol" ? PrefabLibraryFormat::Worldcraft : PrefabLibraryFormat::Claw;
         }
 
         if ( !WriteBytes( Parent, strPath, WritePrefabLibrary( m_Prefabs, Format ) ) )

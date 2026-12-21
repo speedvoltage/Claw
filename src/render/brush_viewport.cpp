@@ -2591,7 +2591,7 @@ namespace pble
             return;
 
         m_strError = strError;
-        qWarning().noquote() << "P.B.L.E. viewport:" << strError;
+        qWarning().noquote() << "Claw viewport:" << strError;
 
         if ( !m_pErrorLabel )
         {

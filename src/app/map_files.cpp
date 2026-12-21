@@ -550,7 +550,7 @@ namespace pble
                 iLast = std::max( iLast, Match.captured( 1 ).toULongLong() );
         }
 
-        QTemporaryFile Temp( Directory.filePath( ".pble-XXXXXX.tmp" ) );
+        QTemporaryFile Temp( Directory.filePath( ".claw-XXXXXX.tmp" ) );
         const auto &Data = std::get<std::string>( Result );
         const auto nSize = static_cast<qint64>( Data.size() );
 

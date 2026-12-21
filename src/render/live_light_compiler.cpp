@@ -544,7 +544,7 @@ namespace pble
             }
         }
 
-        QTemporaryDir Temporary( QDir::temp().filePath( "pble-light-XXXXXX" ) );
+        QTemporaryDir Temporary( QDir::temp().filePath( "claw-light-XXXXXX" ) );
 
         if ( !Temporary.isValid() )
             return fnFail( Temporary.errorString() );
