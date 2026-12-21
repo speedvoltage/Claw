@@ -3080,15 +3080,23 @@ namespace pble
 
         m_iNullTextureKey = iKey;
 
-        if ( Image.isNull() )
+        const auto Tile = Image.isNull() ? QImage( ":/toolbar/null-faces.png" ) : Image.scaled( 16, 16, Qt::IgnoreAspectRatio, Qt::FastTransformation );
+        m_pNullFaces->setIcon( QIcon( new CToolbarIconEngine( QPixmap::fromImage( Tile ) ) ) );
+
+        auto Faded = Tile.convertToFormat( QImage::Format_ARGB32 );
+        const int nSpan = Faded.width() - 1;
+
+        for ( int y = 0; y < Faded.height(); ++y )
         {
-            SetToolbarIcon( m_pNullFaces, "null-faces" );
+            for ( int x = nSpan - y + 1; x <= nSpan; ++x )
+            {
+                auto Color = Faded.pixelColor( x, y );
+                Color.setAlpha( qRound( Color.alpha() * double( 2 * nSpan - x - y ) / nSpan ) );
+                Faded.setPixelColor( x, y, Color );
+            }
         }
-        else
-        {
-            const auto Tile = Image.scaled( 16, 16, Qt::IgnoreAspectRatio, Qt::FastTransformation );
-            m_pNullFaces->setIcon( QIcon( new CToolbarIconEngine( QPixmap::fromImage( Tile ) ) ) );
-        }
+
+        m_pTransparentNullFaces->setIcon( QIcon( new CToolbarIconEngine( QPixmap::fromImage( Faded ) ) ) );
     }
 
     void CMainWindow::UpdatePanels()

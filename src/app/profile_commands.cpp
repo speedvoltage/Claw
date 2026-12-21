@@ -390,6 +390,8 @@ namespace pble
     void CMainWindow::ApplyProfiles()
     {
         SaveGameProfiles( m_Settings, m_GameProfiles );
+        m_NullToolDirectories.clear();
+        m_ToolNullImage = {};
         std::set<OpenMap_t *> Reloaded;
 
         for ( auto pWindow : Windows() )
@@ -410,6 +412,8 @@ namespace pble
                 RememberMapProfile( Map );
             }
         }
+
+        UpdatePanels();
     }
 
     void CMainWindow::UpdateObjectTypes( OpenMap_t *pMap )
