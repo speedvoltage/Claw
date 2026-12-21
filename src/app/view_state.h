@@ -219,7 +219,6 @@ namespace pble
         std::vector<GeometryHandle_t> Handles;
         std::map<ObjectID_t, CBrush> VertexPreviews;
         std::optional<Vec3> VertexScaleOrigin;
-        bool bModelPreview{};
         bool bClipping{};
         std::vector<ClipDimensions_t> ClipBounds;
     };

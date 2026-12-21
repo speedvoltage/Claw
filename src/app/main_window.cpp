@@ -1787,45 +1787,6 @@ namespace pble
         pView->addMenu( pViewOptions );
 
         auto pToolsMenu = menuBar()->addMenu( "&Tools" );
-        auto pModelMenu = pToolsMenu->addMenu( tr( "3D modeling" ) );
-        m_BuildingActions.append( pModelMenu->menuAction() );
-        const auto fnModel = [&]( const QString &strName, ModelMode Mode )
-        {
-            m_BuildingActions.append( MapAction( pModelMenu, strName, {}, [Mode]( CMapWindow &Window )
-                                                 {
-                                                     Window.Views()->OpenModeling( Mode );
-                                                 } ) );
-        };
-
-        fnModel( tr( "Move..." ), ModelMode::Move );
-        fnModel( tr( "Rotate..." ), ModelMode::Rotate );
-        fnModel( tr( "Scale..." ), ModelMode::Scale );
-        fnModel( tr( "Resize by handles..." ), ModelMode::Resize );
-        pModelMenu->addSeparator();
-        fnModel( tr( "Linear array..." ), ModelMode::Linear );
-        fnModel( tr( "Grid array..." ), ModelMode::Grid );
-        fnModel( tr( "Radial array..." ), ModelMode::Radial );
-        pModelMenu->addSeparator();
-        fnModel( tr( "Bevel edges or corners..." ), ModelMode::Chamfer );
-        fnModel( tr( "Fill edges..." ), ModelMode::Fill );
-        fnModel( tr( "Convex hull..." ), ModelMode::Hull );
-        m_BuildingActions.append( MapAction( pModelMenu, tr( "Clip with active workplane" ), {}, [this]( CMapWindow &Window )
-                                             {
-                                                 auto &Editing = Window.Map()->Editing;
-                                                 const auto Frame = Editing.Workplane().value_or( SurfaceWorkplane_t{} );
-                                                 SetMapTool( Window, ViewTool::Clip );
-                                                 Editing.SetClipPlane( Frame );
-                                             } ) );
-        fnModel( tr( "Face construction..." ), ModelMode::Face );
-        m_BuildingActions.append( MapAction( pModelMenu, tr( "Repeat face operation" ), {}, []( CMapWindow &Window )
-                                             {
-                                                 auto &Editing = Window.Map()->Editing;
-                                                 const auto &View = Window.Views()->ActiveState();
-
-                                                 if ( !Editing.RepeatFaces( {} ) && View.pFaceMask )
-                                                     Editing.RepeatFaces( *View.pFaceMask );
-                                             } ) );
-
         auto pMoreTools = new QMenu( tr( "More Tools" ), pToolsMenu );
         InitializeGeometryCommands( pToolsMenu, pMoreTools );
         m_BuildingActions.append( m_pThreePointClip );

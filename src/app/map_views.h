@@ -48,7 +48,6 @@ namespace pble
         void SetDisplayMode( DisplayMode Mode );
         void SetLightingBake( bool bEnabled );
         void OpenConstructionControls( bool bDimensions );
-        void OpenModeling( ModelMode Mode );
         void StartWorkplanePick( PlanePick Pick = PlanePick::Face );
         void SetTool( ViewTool Tool, bool bActivateCamera = true );
         void ToggleMaximized();

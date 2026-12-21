@@ -18,7 +18,6 @@
 #include <QCursor>
 #include <QDataStream>
 #include <QScopedValueRollback>
-#include <QDialog>
 #include <QEnterEvent>
 #include <QGridLayout>
 #include <QKeyEvent>
@@ -1437,7 +1436,7 @@ namespace pble
             ClearTerrain();
 
         const int iPreviousGesturePane = m_iGesturePane;
-        const auto Pivot = m_Tool == ViewTool::Selection && !m_Editing.Model() && !m_Editing.PickingWorkplane() ? m_Editing.Pivot() : std::nullopt;
+        const auto Pivot = m_Tool == ViewTool::Selection && !m_Editing.PickingWorkplane() ? m_Editing.Pivot() : std::nullopt;
         const auto GridBasis = m_Editing.Workplane() ? m_Editing.Workplane()->Basis : BrushTransform_t{};
 
         if ( !m_Editing.PointerDown() && !m_Editing.DrawingCameraBlock() )
@@ -1882,12 +1881,6 @@ namespace pble
 
             if ( !Preferences.bWorldBuilding && m_Tool == ViewTool::Extrude )
                 SetTool( ViewTool::Selection );
-        }
-
-        if ( !Preferences.bWorldBuilding )
-        {
-            if ( auto pSettings = findChild<QDialog *>( "ConstructionSettings" ) )
-                pSettings->close();
         }
 
         m_Editing.SetWorldBuilding( Preferences.bWorldBuilding );
@@ -2488,27 +2481,10 @@ namespace pble
         const bool bConfirmKey = bShift || fnKey( "viewport.confirm" );
         const bool bExactKey = fnKey( "viewport.dimensions" );
 
-        if ( ( m_bMouseLook || m_bSpace || m_iMovementPane == iIndex ) && ( m_Editing.Model() || m_Editing.DrawingCameraBlock() ) &&
+        if ( ( m_bMouseLook || m_bSpace || m_iMovementPane == iIndex ) && m_Editing.DrawingCameraBlock() &&
              ( bConfirmKey || bExactKey ) )
         {
             pEvent->accept();
-
-            return true;
-        }
-
-        if ( m_Editing.Model() && ( bCancelKey || bConfirmKey || bExactKey ) )
-        {
-            pEvent->accept();
-
-            if ( Type == QEvent::KeyPress && !pEvent->isAutoRepeat() )
-            {
-                if ( bCancelKey )
-                    m_Editing.CancelModel();
-                else if ( bExactKey )
-                    OpenModeling( m_Editing.Model()->Parameters.Mode );
-                else
-                    m_Editing.ConfirmModel();
-            }
 
             return true;
         }
@@ -3275,9 +3251,6 @@ namespace pble
         {
             UpdateCameraHover( iIndex, {} );
 
-            if ( iIndex == m_iActive && m_Editing.Model() && m_Editing.Model()->bDragging )
-                m_Editing.CancelModel();
-
             if ( Type == QEvent::Hide && m_iMovementPane == iIndex )
                 StopCameraMovement();
 
@@ -3528,14 +3501,6 @@ namespace pble
 
             if ( m_Editing.DrawingCameraBlock() && m_iMovementPane == iIndex )
                 return true;
-
-            if ( m_Editing.Model() )
-            {
-                if ( bCamera && pMouse->button() == Qt::LeftButton && m_iMovementPane != iIndex )
-                    m_Editing.ModelPress( Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() );
-
-                return true;
-            }
 
             if ( bCamera && m_Tool == ViewTool::Extrude && ( m_iMovementPane == iIndex || m_bEntityPicking ) )
                 return true;
@@ -3920,12 +3885,6 @@ namespace pble
                 return true;
             }
         }
-        else if ( Type == QEvent::MouseButtonRelease && m_Editing.Model() && static_cast<QMouseEvent *>( pEvent )->button() == Qt::LeftButton )
-        {
-            m_Editing.EndModelDrag();
-
-            return true;
-        }
         else if ( Type == QEvent::MouseButtonRelease && m_iGesturePane == iIndex )
         {
             const auto *pMouse = static_cast<QMouseEvent *>( pEvent );
@@ -4060,14 +4019,9 @@ namespace pble
                 emit annotationMoved( PointAt( Pane.State, *Pane.Cursor, Pane.pViewport->size(), false ),
                                       !GestureActive( "drag.snap", pMouse->modifiers() ) );
             }
-            else if ( ( m_Editing.Model() || m_Editing.DrawingCameraBlock() ) && ( m_bMouseLook || m_bSpace || m_iMovementPane == iIndex ) )
+            else if ( m_Editing.DrawingCameraBlock() && ( m_bMouseLook || m_bSpace || m_iMovementPane == iIndex ) )
             {
                 m_Editing.PauseCameraDraft();
-            }
-            else if ( m_Editing.Model() )
-            {
-                if ( bLeft && iIndex == m_iActive && Pane.State.ProjectionValue == Projection::Camera )
-                    m_Editing.ModelMove( Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() );
             }
             else if ( ( m_iGesturePane == iIndex && ( bLeft || bAdjustHeight ) ) || m_Editing.DrawingPolygon() )
             {

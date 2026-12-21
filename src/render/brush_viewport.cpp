@@ -1149,7 +1149,7 @@ namespace pble
             if ( !pOverlay )
                 return;
 
-            if ( !bCamera || dblVertexGripScale == 0 || pOverlay->VertexScaleOrigin || pOverlay->bModelPreview )
+            if ( !bCamera || dblVertexGripScale == 0 || pOverlay->VertexScaleOrigin )
             {
                 for ( const auto &Line : pOverlay->Lines )
                 {
@@ -4043,7 +4043,7 @@ namespace pble
                 fnDrawGrid( Res.pGridPipeline.get() );
 
             auto pSurfacePipeline = bFilled ? Res.pSurfaces.get() : Res.pWireframeContours.get();
-            const bool bScaleReference = bVertexCamera && m_State.pGeometryOverlay && ( m_State.pGeometryOverlay->VertexScaleOrigin || m_State.pGeometryOverlay->bModelPreview );
+            const bool bScaleReference = bVertexCamera && m_State.pGeometryOverlay && m_State.pGeometryOverlay->VertexScaleOrigin;
 
             if ( bVertexCamera )
             {

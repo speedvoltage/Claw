@@ -450,7 +450,6 @@ namespace pble
 
     void BrushEditing::ResetGeometryDraft( bool bKeepVertexScale )
     {
-        m_Model.reset();
         m_PolygonNodes.clear();
         m_PolygonCursor.reset();
         m_Overlay.BlockSnap.reset();
@@ -753,9 +752,6 @@ namespace pble
 
     QString BrushEditing::GeometryStatus() const
     {
-        if ( m_Model )
-            return m_Model->strIssue.isEmpty() ? tr( "3D modeling. Drag to preview, %1 to apply or %2 to cancel." ).arg( ShortcutLabel( "viewport.confirm" ), ShortcutLabel( "viewport.cancel" ) ) : m_Model->strIssue;
-
         if ( m_bWorldBuilding && ActiveGizmo() != GizmoHandle::Bounds && m_GizmoMode == GizmoMode::Pivot && m_bPivotEditing && !m_bPickingWorkplane )
         {
             if ( const auto Point = Pivot() )
@@ -1677,7 +1673,7 @@ namespace pble
 
         for ( const auto &[ID, Brush] : m_Document.Brushes() )
         {
-            if ( ( bBounds || ( m_Model && m_Model->bDragging ) || ( m_VertexDrag && ( bEdges || bCenters ) ) ) && m_Selection.contains( ID ) )
+            if ( ( bBounds || ( m_VertexDrag && ( bEdges || bCenters ) ) ) && m_Selection.contains( ID ) )
                 continue;
 
             if ( pSearch && !Overlap( *pSearch, Brush.Bounds() ) )
@@ -2848,24 +2844,10 @@ namespace pble
         const bool bEditingVertices = m_Tool == ViewTool::Vertex && !m_Selection.empty();
         const auto PivotPoint = m_Tool == ViewTool::Selection && m_bPivotEditing ? Pivot() : std::nullopt;
 
-        if ( !m_Model && !bPrimitive && !DrawingPolygon() && !bClipping && !bEditingVertices && !PivotPoint && !m_ExtrudeFace )
+        if ( !bPrimitive && !DrawingPolygon() && !bClipping && !bEditingVertices && !PivotPoint && !m_ExtrudeFace )
             return;
 
         auto pOverlay = std::make_shared<GeometryOverlay_t>();
-
-        if ( m_Model )
-        {
-            pOverlay->bModelPreview = true;
-            DrawModel( *pOverlay );
-
-            for ( const auto &Bounds : m_Model->Points )
-                if ( const auto Brush = CBrush::FromBox( Bounds.vecMins, Bounds.vecMaxs ) )
-                    AddOutline( *pOverlay, *Brush, OUTLINE );
-
-            for ( const auto &Replacement : m_Model->Parts )
-                for ( const auto &Part : Replacement.Parts )
-                    AddOutline( *pOverlay, Part.Brush, OUTLINE );
-        }
 
         if ( m_ExtrudeFace && m_Gesture && m_Gesture->Extrusion )
         {

@@ -4,7 +4,6 @@
 #include "workplane.h"
 #include "brush_geometry_edit.h"
 #include "brush_vertices.h"
-#include "face_construction.h"
 #include "primitives.h"
 #include "map_organization.h"
 #include "core/entity_links.h"
@@ -18,68 +17,6 @@
 
 namespace pble
 {
-    enum class ModelMode
-    {
-        Face,
-        Move,
-        Rotate,
-        Scale,
-        Resize,
-        Chamfer,
-        Fill,
-        Hull,
-        Linear,
-        Grid,
-        Radial
-    };
-
-    enum class TransformSpace
-    {
-        World,
-        Selection,
-        Workplane
-    };
-
-    struct ModelingParameters_t
-    {
-        ModelMode Mode = ModelMode::Face;
-        FaceConstruction_t Face;
-        TransformSpace Space = TransformSpace::World;
-        int iAxis{};
-        Vec3 vecAmount{ 64, 0, 0 };
-        std::array<int, 3> Counts{ 4, 2, 1 };
-        bool bRotateCopies = true;
-        bool bValid = true;
-    };
-
-    struct ModelDraft_t
-    {
-        DocumentVersion_t Version{};
-        ModelingParameters_t Parameters;
-        std::set<FaceID_t> Faces;
-        std::vector<BrushGeometryReplacement_t> Parts;
-        std::vector<Bounds_t> Points;
-        std::optional<BrushTransform_t> Transform;
-        SurfaceWorkplane_t Frame;
-        std::optional<Bounds_t> Bounds;
-        Vec3 vecStart;
-        Vec3 vecHandle;
-        Vec3 vecSides;
-        QPointF Press;
-        ModelingParameters_t Initial;
-        bool bDragging{};
-        bool bMoved{};
-        bool bHasDragged{};
-        bool bRebase{};
-        bool bPickPivot{};
-        QString strIssue;
-
-        bool HasPreview() const
-        {
-            return !Parts.empty() || !Points.empty();
-        }
-    };
-
     enum class BlockShape
     {
         Block,
@@ -421,19 +358,6 @@ namespace pble
             m_dblWorldLimit = dblLimit;
         }
 
-        const std::optional<ModelDraft_t> &Model() const
-        {
-            return m_Model;
-        }
-        void BeginModel( ModelMode Mode, std::set<FaceID_t> Faces = {} );
-        void PreviewModel( ModelingParameters_t Parameters );
-        void ModelPress( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
-        void ModelMove( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
-        void EndModelDrag();
-        void PickModelPivot();
-        bool ConfirmModel();
-        bool RepeatFaces( const std::set<FaceID_t> &Faces );
-        void CancelModel();
         bool SetClipPlane( const SurfaceWorkplane_t &Frame );
 
         void ConfigureConstruction( ConstructionSettings_t Settings );
@@ -698,11 +622,7 @@ namespace pble
         void GeometryRelease( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
         bool PrepareGeometryTextures( std::vector<BrushGeometryReplacement_t> &Replacements ) const;
         bool ApplyGeometry( std::vector<BrushGeometryReplacement_t> Replacements, bool bSelectAdded );
-        bool BuildModelParts( ModelDraft_t &Draft );
-        bool BuildSelectionParts( ModelDraft_t &Draft );
-        bool BuildEdgeParts( ModelDraft_t &Draft );
         bool BuildHullParts( std::vector<BrushGeometryReplacement_t> &Replacements ) const;
-        void DrawModel( GeometryOverlay_t &Overlay ) const;
         void RebuildGeometryOverlay( bool bGeometryOverlayChanged );
         std::optional<std::vector<CBrush>> PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges = nullptr, PolygonFit *pFit = nullptr ) const;
         std::optional<std::vector<BrushGeometryReplacement_t>> ClipReplacements() const;
@@ -797,10 +717,6 @@ namespace pble
         Projection m_PrimitiveProjection = Projection::Top;
         bool m_bReorientPrimitives = true;
         std::optional<SurfaceWorkplane_t> m_Workplane;
-        std::optional<ModelDraft_t> m_Model;
-        std::optional<ModelingParameters_t> m_LastFaceEdit;
-        std::set<FaceID_t> m_EndFaces;
-        DocumentVersion_t m_EndVersion{};
         PlanePick m_PlanePick = PlanePick::Face;
         ConstructionSettings_t m_ConstructionSettings;
         double m_dblWorldLimit = 4096;

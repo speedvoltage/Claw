@@ -783,7 +783,6 @@ namespace pble
         if ( m_HiddenBrushes == Hidden )
             return;
 
-        CancelModel();
         m_HiddenBrushes = Hidden;
         ClearHitCycle();
 
@@ -833,7 +832,6 @@ namespace pble
         if ( bEnabled )
             return;
 
-        CancelModel();
 
         if ( ( m_ClipDraft && m_ClipDraft->CameraVersion ) || DrawingCameraBox() || DrawingCameraBlock() || ActiveGizmo() != GizmoHandle::None || ( m_bCameraPolygon && !m_PolygonNodes.empty() ) )
             Cancel();
@@ -893,7 +891,6 @@ namespace pble
 
     void BrushEditing::Cancel()
     {
-        CancelModel();
         ClearHitCycle();
 
         if ( DrawingCameraBlock() )
@@ -1669,9 +1666,6 @@ namespace pble
     {
         if ( DrawingCameraBlock() )
             m_Gesture->bRebaseBlock = true;
-
-        if ( m_Model && m_Model->bDragging )
-            m_Model->bRebase = true;
     }
 
     void BrushEditing::ReanchorBlockHeight( const ViewState_t &View, QSize Size, QPointF Pixel )
