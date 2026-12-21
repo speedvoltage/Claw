@@ -3640,7 +3640,7 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, bool bDefer
                     UpdateCursor( iIndex );
                 }
 
-                auto &Cycle = m_HitCycle.emplace();
+                auto &Cycle = m_HitCycle.emplace( HitCycle_t{} );
                 Cycle.bBrushPick = bBrushPick;
                 Cycle.iPane = iIndex;
                 Cycle.Press.reset( pMouse->clone() );
