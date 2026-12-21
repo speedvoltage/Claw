@@ -4,6 +4,8 @@
 #include <atomic>
 #include <iterator>
 #include <limits>
+#include <map>
+#include <optional>
 #include <random>
 #include <set>
 #include <stdexcept>
@@ -12,6 +14,9 @@
 
 namespace claw
 {
+
+using std::map;
+using std::optional;
 
 namespace
 {
@@ -42,9 +47,9 @@ std::uint64_t AllocateDocumentID()
     }
 }
 
-std::map<std::size_t, std::size_t> MapSurvivingFaces( const std::vector<std::optional<std::size_t>> &Sources )
+map<std::size_t, std::size_t> MapSurvivingFaces( const std::vector<optional<std::size_t>> &Sources )
 {
-    std::map<std::size_t, std::size_t> ResultValue;
+    map<std::size_t, std::size_t> ResultValue;
     std::set<std::size_t> Ambiguous;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Sources.size(); ++iLoopIndex )
@@ -78,7 +83,7 @@ MapObjectHeader_t MapObjectHeader_t::ForNewGroup( std::uint64_t nNumber )
 }
 
 MapSolid_t RemapSolidFaces( const MapSolid_t &SourceValue, std::size_t nOldFaceCount, const CBrush &Brush,
-                            std::span<const std::optional<std::size_t>> SourceFaces, ObjectID_t ID )
+                            std::span<const optional<std::size_t>> SourceFaces, ObjectID_t ID )
 {
     MapSolid_t ResultValue{ ID, SourceValue.Header, {} };
     ResultValue.RedundantPlanes = SourceValue.RedundantPlanes;
@@ -123,12 +128,12 @@ CBrushEdit &CBrushEdit::operator=( const CBrushEdit &Other )
     return *this;
 }
 
-void CBrushEdit::Add( CBrush Brush, std::optional<std::size_t> BatchGroup )
+void CBrushEdit::Add( CBrush Brush, optional<std::size_t> BatchGroup )
 {
     m_Requests.push_back( { Action::Add, {}, std::move( Brush ), {}, BatchGroup } );
 }
 
-bool CBrushEdit::AddWorldSolid( MapSolid_t Solid, std::optional<std::size_t> BatchGroup )
+bool CBrushEdit::AddWorldSolid( MapSolid_t Solid, optional<std::size_t> BatchGroup )
 {
     auto pBrush = std::get_if<CBrush>( &Solid.Geometry );
 
@@ -145,7 +150,7 @@ bool CBrushEdit::AddWorldSolid( MapSolid_t Solid, std::optional<std::size_t> Bat
     return true;
 }
 
-ObjectID_t CBrushEdit::AddFragment( ObjectID_t SourceValue, CBrush Brush, std::vector<std::optional<std::size_t>> SourceFaces )
+ObjectID_t CBrushEdit::AddFragment( ObjectID_t SourceValue, CBrush Brush, std::vector<optional<std::size_t>> SourceFaces )
 {
     m_Requests.push_back( { Action::Add, SourceValue, std::move( Brush ), {}, {}, std::move( SourceFaces ) } );
 
@@ -162,7 +167,7 @@ void CBrushEdit::Remove( ObjectID_t ID )
     m_Requests.push_back( { Action::Remove, ID, {}, {} } );
 }
 
-void CBrushEdit::Replace( ObjectID_t ID, CBrush Brush, std::vector<std::optional<std::size_t>> SourceFaces,
+void CBrushEdit::Replace( ObjectID_t ID, CBrush Brush, std::vector<optional<std::size_t>> SourceFaces,
                           std::shared_ptr<const MapSolid_t> pSolid )
 {
     m_Requests.push_back( { Action::Replace, ID, std::move( Brush ), {}, {}, std::move( SourceFaces ), std::move( pSolid ) } );
@@ -249,7 +254,7 @@ MapColor CDocument::BrushOutlineColor( ObjectID_t Brush ) const
     return Solid == m_pGeometry->LooseSolids.end() ? MapObjectHeader_t::ForNewBrush( Brush.nNumber ).Color : Solid->second->Header.Color;
 }
 
-std::optional<ObjectID_t> CDocument::GroupOf( ObjectID_t Brush ) const
+optional<ObjectID_t> CDocument::GroupOf( ObjectID_t Brush ) const
 {
     const bool bAttached = m_pMetadata && m_pMetadata->Solids.contains( Brush );
 
@@ -261,17 +266,17 @@ std::optional<ObjectID_t> CDocument::GroupOf( ObjectID_t Brush ) const
     const auto &Groups = bAttached ? m_pMetadata->GroupsByBrush : m_pGeometry->Groups;
     const auto Member = Groups.find( Brush );
 
-    return Member == Groups.end() ? std::nullopt : std::optional{ Member->second };
+    return Member == Groups.end() ? std::nullopt : optional{ Member->second };
 }
 
-std::optional<ObjectID_t> CDocument::GroupOf( EntityId Entity ) const
+optional<ObjectID_t> CDocument::GroupOf( EntityId Entity ) const
 {
     if ( !m_pMetadata || !FindEntity( Entity ) )
         return {};
 
     const auto Member = m_pMetadata->GroupsByEntity.find( Entity );
 
-    return Member == m_pMetadata->GroupsByEntity.end() ? std::nullopt : std::optional{ Member->second };
+    return Member == m_pMetadata->GroupsByEntity.end() ? std::nullopt : optional{ Member->second };
 }
 
 const MapFile_t &CDocument::Metadata() const
@@ -281,9 +286,9 @@ const MapFile_t &CDocument::Metadata() const
     return m_pMetadata ? m_pMetadata->Map : Empty;
 }
 
-const std::map<EntityId, const MapEntity_t *> &CDocument::Entities() const
+const map<EntityId, const MapEntity_t *> &CDocument::Entities() const
 {
-    static const std::map<EntityId, const MapEntity_t *> Empty;
+    static const map<EntityId, const MapEntity_t *> Empty;
 
     return m_pMetadata ? m_pMetadata->Entities : Empty;
 }
@@ -310,7 +315,7 @@ const MapEntity_t *CDocument::FindEntity( EntityId ID ) const
     return pEntity;
 }
 
-std::optional<EntityId> CDocument::OwnerOf( ObjectID_t Brush ) const
+optional<EntityId> CDocument::OwnerOf( ObjectID_t Brush ) const
 {
     if ( !m_pMetadata || !m_pGeometry->Brushes.contains( Brush ) )
     {
@@ -319,7 +324,7 @@ std::optional<EntityId> CDocument::OwnerOf( ObjectID_t Brush ) const
 
     const auto Owner = m_pMetadata->Owners.find( Brush );
 
-    return Owner == m_pMetadata->Owners.end() ? std::nullopt : std::optional{ Owner->second };
+    return Owner == m_pMetadata->Owners.end() ? std::nullopt : optional{ Owner->second };
 }
 
 void CDocument::SetHistoryLimit( std::size_t nSteps )
@@ -354,13 +359,13 @@ bool CDocument::MarkSaved( DocumentVersion_t WrittenVersion )
     return true;
 }
 
-std::optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, std::optional<DocumentVersion_t> ContinueReplacements )
+optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, optional<DocumentVersion_t> ContinueReplacements )
 {
     return Commit( Edit, nullptr, ContinueReplacements );
 }
 
-std::optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, MapFile_t *pMetadataCopy,
-                                        std::optional<DocumentVersion_t> ContinueReplacements )
+optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, MapFile_t *pMetadataCopy,
+                                        optional<DocumentVersion_t> ContinueReplacements )
 {
     if ( Edit.m_Base != m_Version || ( Edit.m_Requests.empty() && !Edit.m_pMetadata ) )
     {
@@ -372,9 +377,9 @@ std::optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, MapFile_t *
     std::set<ObjectID_t> Targets;
     auto nLastNumber = m_nLastObjectNumber;
     using Action = CBrushEdit::Action;
-    std::map<std::size_t, ObjectID_t> BatchGroups;
-    std::map<ObjectID_t, ObjectID_t> DuplicatedGroups;
-    std::map<ObjectID_t, ObjectID_t> FragmentIDs;
+    map<std::size_t, ObjectID_t> BatchGroups;
+    map<ObjectID_t, ObjectID_t> DuplicatedGroups;
+    map<ObjectID_t, ObjectID_t> FragmentIDs;
     auto fnNewGroupFor = [&]( auto &Groups, auto Key )
     {
         auto [Position, Inserted] = Groups.try_emplace( Key );
@@ -415,7 +420,7 @@ std::optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, MapFile_t *
             return {};
         }
 
-        std::optional<CBrush> After;
+        optional<CBrush> After;
 
         switch ( Request.ActionValue )
         {
@@ -577,7 +582,7 @@ std::optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, MapFile_t *
     }
 
     HistoryStep_t *pPrevious = nullptr;
-    std::map<ObjectID_t, BrushChange_t *> PreviousChanges;
+    map<ObjectID_t, BrushChange_t *> PreviousChanges;
 
     if ( ContinueReplacements == m_Version && m_iCurrentStateID == m_Version.iRevision && IsModified() && CanUndo() )
     {
@@ -708,7 +713,7 @@ std::optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, MapFile_t *
 
 bool CDocument::PrepareMetadata( const MapFile_t &SourceValue, HistoryStep_t &Step, std::uint64_t &iLastObject,
                                  std::uint64_t &iLastEntity, std::vector<EntityId> &AddedEntities,
-                                 const std::map<ObjectID_t, ObjectID_t> &FragmentIDs ) const
+                                 const map<ObjectID_t, ObjectID_t> &FragmentIDs ) const
 {
     if ( SourceValue.WorldProperties.size() > MAX_MAP_PROPERTIES || SourceValue.RetainedBrushes.size() > MAX_MAP_OBJECTS )
     {
@@ -732,7 +737,7 @@ bool CDocument::PrepareMetadata( const MapFile_t &SourceValue, HistoryStep_t &St
                                     } );
     };
 
-    const auto fnAttachSolid = [&]( MapSolid_t &Solid, std::optional<ObjectID_t> Group, std::optional<EntityId> Owner )
+    const auto fnAttachSolid = [&]( MapSolid_t &Solid, optional<ObjectID_t> Group, optional<EntityId> Owner )
     {
         if ( ++nObjectCount > MAX_MAP_OBJECTS )
         {
@@ -791,7 +796,7 @@ bool CDocument::PrepareMetadata( const MapFile_t &SourceValue, HistoryStep_t &St
         return true;
     };
 
-    const auto fnAttachTree = [&]( const auto &fnSelf, std::vector<MapObject_t> &Objects, std::optional<ObjectID_t> Group,
+    const auto fnAttachTree = [&]( const auto &fnSelf, std::vector<MapObject_t> &Objects, optional<ObjectID_t> Group,
                                    std::size_t iDepth ) -> bool
     {
         for ( auto &Object : Objects )
@@ -904,7 +909,7 @@ EditResult CDocument::ExchangeStep( HistoryStep_t &Step, bool bForward )
 
             if ( Remap.From != ObjectID_t{} )
             {
-                std::map<std::size_t, std::size_t> Inverse;
+                map<std::size_t, std::size_t> Inverse;
 
                 for ( const auto &[iFrom, iTo] : Remap.IndicesValue )
                     Inverse.emplace( iTo, iFrom );
@@ -920,9 +925,9 @@ EditResult CDocument::ExchangeStep( HistoryStep_t &Step, bool bForward )
         if ( m_pGeometry.use_count() != 1 )
             m_pGeometry = std::make_shared<GeometryState_t>( *m_pGeometry );
 
-        std::map<ObjectID_t, CBrush> Displaced;
-        std::map<ObjectID_t, ObjectID_t> DisplacedGroups;
-        std::map<ObjectID_t, std::shared_ptr<const MapSolid_t>> DisplacedSolids;
+        map<ObjectID_t, CBrush> Displaced;
+        map<ObjectID_t, ObjectID_t> DisplacedGroups;
+        map<ObjectID_t, std::shared_ptr<const MapSolid_t>> DisplacedSolids;
 
         for ( const auto &Change : Step.Changes )
         {
@@ -965,7 +970,7 @@ EditResult CDocument::ExchangeStep( HistoryStep_t &Step, bool bForward )
     return ResultValue;
 }
 
-std::optional<EditResult> CDocument::Undo()
+optional<EditResult> CDocument::Undo()
 {
     if ( !CanUndo() )
     {
@@ -978,7 +983,7 @@ std::optional<EditResult> CDocument::Undo()
     return ResultValue;
 }
 
-std::optional<EditResult> CDocument::Redo()
+optional<EditResult> CDocument::Redo()
 {
     if ( !CanRedo() )
     {

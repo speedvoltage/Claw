@@ -13,9 +13,14 @@
 #include <limits>
 #include <map>
 #include <numbers>
+#include <optional>
+#include <vector>
 
 namespace claw
 {
+
+using std::optional;
+using std::vector;
 
 namespace
 {
@@ -73,10 +78,10 @@ struct TerrainGrip_t
     Vec3 vecNormal;
 };
 
-std::optional<TerrainGrip_t> GripAtHit( const TerrainBrushLayer_t &Terrain, Vec3 vecPoint, Vec3 vecHitNormal )
+optional<TerrainGrip_t> GripAtHit( const TerrainBrushLayer_t &Terrain, Vec3 vecPoint, Vec3 vecHitNormal )
 {
     const auto &Vertices = Terrain.Vertices;
-    std::optional<TerrainGrip_t> Nearest;
+    optional<TerrainGrip_t> Nearest;
     double dblBest = std::numeric_limits<double>::infinity();
 
     for ( auto Face : TERRAIN_FACES )
@@ -139,9 +144,9 @@ void SetTopVertex( TerrainPatch_t &Patch, std::size_t iID, Vec3 vecFrom, Vec3 ve
     Patch.Heights[iID] = vecTo.dblZ;
 }
 
-using HeightfieldDrafts = std::vector<std::optional<TerrainPatch_t>>;
+using HeightfieldDrafts = vector<optional<TerrainPatch_t>>;
 
-HeightfieldDrafts TopDrafts( const TerrainInteraction_t &Stroke, Vec3 vecAxis, std::vector<double> &Offsets )
+HeightfieldDrafts TopDrafts( const TerrainInteraction_t &Stroke, Vec3 vecAxis, vector<double> &Offsets )
 {
     HeightfieldDrafts DraftsValue( Stroke.Layers.size() );
 
@@ -203,9 +208,9 @@ HeightfieldDrafts TopDrafts( const TerrainInteraction_t &Stroke, Vec3 vecAxis, s
     return DraftsValue;
 }
 
-std::optional<TerrainPatch_t> LayerDraft( const TerrainBrushLayer_t &Layer, const std::vector<std::size_t> &Nodes,
-                                     const std::vector<double> &Offsets, Vec3 vecAxis,
-                                     const TerrainBrushDomain_t &Domain, const std::optional<TerrainPatch_t> &Heightfield )
+optional<TerrainPatch_t> LayerDraft( const TerrainBrushLayer_t &Layer, const vector<std::size_t> &Nodes,
+                                     const vector<double> &Offsets, Vec3 vecAxis,
+                                     const TerrainBrushDomain_t &Domain, const optional<TerrainPatch_t> &Heightfield )
 {
     if ( std::ranges::none_of( Nodes, [&]( auto Node )
                                {
@@ -243,11 +248,11 @@ std::optional<TerrainPatch_t> LayerDraft( const TerrainBrushLayer_t &Layer, cons
     return Patch;
 }
 
-std::vector<double> StrokeOffsets( const TerrainInteraction_t &Stroke, const TerrainBrushSettings_t &Brush,
+vector<double> StrokeOffsets( const TerrainInteraction_t &Stroke, const TerrainBrushSettings_t &Brush,
                               Vec3 vecAxis, double dblDistance, double dblSnap )
 {
     const auto &Domain = Stroke.Domain;
-    std::vector<double> Offsets( Domain.Points.size() );
+    vector<double> Offsets( Domain.Points.size() );
     const auto Mode = Stroke.bShiftFlatten ? TerrainBrushMode::Flatten : Brush.Mode;
     const bool bWholeFace = Stroke.bShiftFlatten && Brush.iRadius == 0;
     const auto &Layer = Stroke.Layers.front();
@@ -307,7 +312,7 @@ bool Visible( const TerrainTarget_t &Target, const ViewState_t &State, const CDo
     return VisibleTerrainMembers( Target.Members, State, Document );
 }
 
-void AddGridLines( std::vector<GeometryLine_t> &Lines, const TerrainPatch_t &Patch, std::optional<TerrainFace> Active )
+void AddGridLines( vector<GeometryLine_t> &Lines, const TerrainPatch_t &Patch, optional<TerrainFace> Active )
 {
     const auto Vertices = TerrainSurfaceVertices( Patch );
 
@@ -378,8 +383,8 @@ void AddFootprint( TerrainOverlay_t &Overlay, const TerrainInteraction_t &Stroke
             continue;
 
         const auto Display = TerrainSurfaceVertices( Layer.Draft );
-        std::vector<FootprintPoint_t> PolygonValue;
-        std::vector<FootprintPoint_t> Next;
+        vector<FootprintPoint_t> PolygonValue;
+        vector<FootprintPoint_t> Next;
 
         for ( const auto &Tri : TerrainSurfaceTriangles( Layer.Target.Patch, Stroke.Face ) )
         {
@@ -465,7 +470,7 @@ bool TerrainInteraction_t::Preview( const TerrainBrushSettings_t &Brush, Vec3 ve
 {
     auto Offsets = StrokeOffsets( *this, Brush, vecAxis, dblDelta, dblStep );
     const auto Heightfields = TopDrafts( *this, vecAxis, Offsets );
-    std::vector<std::optional<TerrainPatch_t>> DraftsValue;
+    vector<optional<TerrainPatch_t>> DraftsValue;
     bool bChanged = false;
 
     for ( std::size_t iLayer = 0; iLayer < Layers.size(); ++iLayer )
@@ -478,7 +483,7 @@ bool TerrainInteraction_t::Preview( const TerrainBrushSettings_t &Brush, Vec3 ve
     if ( !bChanged )
         return true;
 
-    std::vector<std::shared_ptr<const std::vector<CBrush>>> Previews( DraftsValue.size() );
+    vector<std::shared_ptr<const vector<CBrush>>> Previews( DraftsValue.size() );
 
     for ( std::size_t iLayer = 0; iLayer < DraftsValue.size(); ++iLayer )
     {
@@ -492,7 +497,7 @@ bool TerrainInteraction_t::Preview( const TerrainBrushSettings_t &Brush, Vec3 ve
         if ( !Brushes )
             return false;
 
-        Previews[iLayer] = std::make_shared<std::vector<CBrush>>( std::move( *Brushes ) );
+        Previews[iLayer] = std::make_shared<vector<CBrush>>( std::move( *Brushes ) );
     }
 
     // Peter: Publish all sewn layers together so a failed stroke leaves the previous preview intact.
@@ -603,7 +608,7 @@ void MapViews::ClearTerrain()
 void MapViews::UpdateTerrainGrid()
 {
     const auto &Boxes = m_Editing.GetSelection();
-    std::shared_ptr<std::vector<TerrainGridPatch_t>> pGrids;
+    std::shared_ptr<vector<TerrainGridPatch_t>> pGrids;
 
     if ( m_bTerrainPanelOpen && m_Tool == ViewTool::Terrain && m_TerrainBrush.bAlwaysGrid )
     {
@@ -616,7 +621,7 @@ void MapViews::UpdateTerrainGrid()
 
         if ( !Targets.empty() )
         {
-            pGrids = std::make_shared<std::vector<TerrainGridPatch_t>>();
+            pGrids = std::make_shared<vector<TerrainGridPatch_t>>();
             pGrids->reserve( Targets.size() );
 
             for ( auto &Target : Targets )
@@ -818,7 +823,7 @@ void MapViews::HoverTerrain( int iIndex, QPointF Pixel )
 
     if ( !bReuse || m_pTerrain->Face != Grip->Face )
     {
-        std::vector<TerrainSewPatch_t> Inputs;
+        vector<TerrainSewPatch_t> Inputs;
 
         for ( const auto &Layer : m_pTerrain->Layers )
         {
@@ -992,11 +997,11 @@ void MapViews::MoveTerrainStroke( int iIndex, QPointF Pixel, Qt::KeyboardModifie
 void MapViews::FinishTerrainStroke( int iIndex, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
 {
     MoveTerrainStroke( iIndex, Pixel, Modifiers );
-    std::optional<EditResult> ResultValue;
+    optional<EditResult> ResultValue;
 
     if ( m_pTerrain && m_iTerrainDragPane == iIndex )
     {
-        std::vector<TerrainStrokePart_t> Parts;
+        vector<TerrainStrokePart_t> Parts;
 
         for ( const auto &Layer : m_pTerrain->Layers )
             if ( Layer.pGenerated )

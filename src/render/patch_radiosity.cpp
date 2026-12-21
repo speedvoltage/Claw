@@ -7,16 +7,19 @@
 #include <map>
 #include <numbers>
 #include <thread>
+#include <vector>
 
 namespace claw
 {
 
+using std::vector;
+
 namespace
 {
 
-std::vector<Vec3> Clip( const std::vector<Vec3> &PolygonValue, Vec3 vecAxis, double dblEdge )
+vector<Vec3> Clip( const vector<Vec3> &PolygonValue, Vec3 vecAxis, double dblEdge )
 {
-    std::vector<Vec3> ResultValue;
+    vector<Vec3> ResultValue;
 
     if ( PolygonValue.empty() )
         return ResultValue;
@@ -51,17 +54,17 @@ Vec3 Product( Vec3 vecA, Vec3 vecB )
     return { vecA.dblX * vecB.dblX, vecA.dblY * vecB.dblY, vecA.dblZ * vecB.dblZ };
 }
 
-using Polygon = std::vector<Vec3>;
+using Polygon = vector<Vec3>;
 
-std::vector<Polygon> ExposedPolygons( Polygon PolygonValue, Vec3 vecNormal, std::span<const CBrush *const> Neighbors,
+vector<Polygon> ExposedPolygons( Polygon PolygonValue, Vec3 vecNormal, std::span<const CBrush *const> Neighbors,
                                  const std::atomic_bool &Canceled )
 {
-    std::vector<Polygon> Regions{ std::move( PolygonValue ) };
+    vector<Polygon> Regions{ std::move( PolygonValue ) };
 
     for ( const CBrush *pNeighbor : Neighbors )
     {
         const auto vecSize = pNeighbor->Bounds().vecMaxs - pNeighbor->Bounds().vecMins;
-        std::vector<Plane_t> Planes;
+        vector<Plane_t> Planes;
 
         for ( const auto &Cut : pNeighbor->Faces() )
             Planes.push_back( Cut.Plane );
@@ -74,7 +77,7 @@ std::vector<Polygon> ExposedPolygons( Polygon PolygonValue, Vec3 vecNormal, std:
         };
 
         std::ranges::stable_sort( Planes, std::greater{}, fnSpan );
-        std::vector<Polygon> Next;
+        vector<Polygon> Next;
 
         for ( auto &Region : Regions )
         {
@@ -132,9 +135,9 @@ std::vector<Polygon> ExposedPolygons( Polygon PolygonValue, Vec3 vecNormal, std:
     return Regions;
 }
 
-void SplitTextureSpan( std::vector<Polygon> &Regions, Vec3 vecAxis, const std::atomic_bool &Canceled )
+void SplitTextureSpan( vector<Polygon> &Regions, Vec3 vecAxis, const std::atomic_bool &Canceled )
 {
-    std::vector<Polygon> Divided;
+    vector<Polygon> Divided;
 
     for ( auto &Region : Regions )
     {
@@ -306,7 +309,7 @@ PatchFace_t SplitLightFace( const CBrush &Brush, const BrushFace_t &Face, double
     return ResultValue;
 }
 
-RadiatingPolygon_t::RadiatingPolygon_t( const std::vector<Vec3> &PolygonValue, Vec3 vecCentroid, Vec3 vecFaceNormal, double dblPatchArea, bool bNearField )
+RadiatingPolygon_t::RadiatingPolygon_t( const vector<Vec3> &PolygonValue, Vec3 vecCentroid, Vec3 vecFaceNormal, double dblPatchArea, bool bNearField )
     : Vertices( PolygonValue ), vecCenter( vecCentroid ), vecNormal( vecFaceNormal ), dblArea( dblPatchArea )
 {
     if ( bNearField )
@@ -346,7 +349,7 @@ double RadiatingPolygon_t::ProjectedArea( Vec3 vecReceiver, Vec3 vecReceiverNorm
     };
 
     std::span<const Vec3> Contour = Vertices;
-    std::vector<Vec3> Clipped;
+    vector<Vec3> Clipped;
 
     if ( std::ranges::any_of( Vertices, [&]( Vec3 vecP )
                               {
@@ -401,7 +404,7 @@ double LightPatchGrid_t::DistanceSquared( Vec3 vecPoint ) const
 
 void PatchFace_t::ConnectPatches( std::span<const LightPatch_t> Mesh )
 {
-    std::map<double, std::vector<std::pair<double, int>>> Nodes;
+    std::map<double, vector<std::pair<double, int>>> Nodes;
 
     for ( const auto &Region : Regions )
         for ( const auto iIndex : Region.Patches )
@@ -421,7 +424,7 @@ void PatchFace_t::ConnectPatches( std::span<const LightPatch_t> Mesh )
     }
 }
 
-Vec3 PatchFace_t::Indirect( Vec3 vecPoint, const std::vector<LightPatch_t> &Mesh ) const
+Vec3 PatchFace_t::Indirect( Vec3 vecPoint, const vector<LightPatch_t> &Mesh ) const
 {
     if ( Regions.empty() )
         return {};
@@ -486,7 +489,7 @@ Vec3 PatchFace_t::Indirect( Vec3 vecPoint, const std::vector<LightPatch_t> &Mesh
     return pSelected->Indirect( vecPoint, Mesh );
 }
 
-Vec3 LightPatchGrid_t::Indirect( Vec3 vecPoint, const std::vector<LightPatch_t> &Mesh ) const
+Vec3 LightPatchGrid_t::Indirect( Vec3 vecPoint, const vector<LightPatch_t> &Mesh ) const
 {
     if ( Patches.empty() )
         return {};
@@ -514,7 +517,7 @@ Vec3 LightPatchGrid_t::Indirect( Vec3 vecPoint, const std::vector<LightPatch_t> 
     return dblWeights > 1e-8 ? vecColor * ( 1 / dblWeights ) : Vec3{};
 }
 
-void BounceLight( std::vector<LightPatch_t> &Patches, int iBounces, const std::function<bool( Vec3, Vec3 )> &fnVisible,
+void BounceLight( vector<LightPatch_t> &Patches, int iBounces, const std::function<bool( Vec3, Vec3 )> &fnVisible,
                   const std::atomic_bool &Canceled, bool bStockTransfers )
 {
     struct Transfer_t
@@ -526,12 +529,12 @@ void BounceLight( std::vector<LightPatch_t> &Patches, int iBounces, const std::f
     struct Links_t
     {
         bool bReady{};
-        std::vector<Transfer_t> Recipients;
+        vector<Transfer_t> Recipients;
     };
 
-    std::vector<Links_t> Transfers( Patches.size() );
-    std::vector<Vec3> Outgoing;
-    std::vector<Vec3> Received( Patches.size() );
+    vector<Links_t> Transfers( Patches.size() );
+    vector<Vec3> Outgoing;
+    vector<Vec3> Received( Patches.size() );
     Outgoing.reserve( Patches.size() );
 
     for ( const auto &Patch : Patches )
@@ -583,7 +586,7 @@ void BounceLight( std::vector<LightPatch_t> &Patches, int iBounces, const std::f
     };
 
     const auto iMaxWorkers = std::clamp( std::thread::hardware_concurrency() / 2, 1u, 6u );
-    std::vector<size_t> Emitters;
+    vector<size_t> Emitters;
     Emitters.reserve( Patches.size() );
 
     for ( int iBounce = 0; iBounce < iBounces; ++iBounce )
@@ -602,7 +605,7 @@ void BounceLight( std::vector<LightPatch_t> &Patches, int iBounces, const std::f
         for ( size_t iFirst = 0; iFirst < Emitters.size(); iFirst += BATCH_SIZE )
         {
             const auto iLast = std::min( iFirst + BATCH_SIZE, Emitters.size() );
-            std::vector<size_t> Missing;
+            vector<size_t> Missing;
 
             for ( auto iThirdIndex = iFirst; iThirdIndex < iLast; ++iThirdIndex )
                 if ( !Transfers[Emitters[iThirdIndex]].bReady )
@@ -626,7 +629,7 @@ void BounceLight( std::vector<LightPatch_t> &Patches, int iBounces, const std::f
 
             if ( iWorkers )
             {
-                std::vector<std::jthread> Threads;
+                vector<std::jthread> Threads;
 
                 for ( unsigned iLoopIndex = 1; iLoopIndex < iWorkers; ++iLoopIndex )
                     Threads.emplace_back( fnRun );
@@ -654,7 +657,7 @@ void BounceLight( std::vector<LightPatch_t> &Patches, int iBounces, const std::f
                     }
                     else
                     {
-                        std::vector<Transfer_t>{}.swap( Links.Recipients );
+                        vector<Transfer_t>{}.swap( Links.Recipients );
                     }
                 }
             }

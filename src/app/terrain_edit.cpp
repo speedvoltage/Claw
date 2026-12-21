@@ -4,9 +4,16 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <set>
+#include <vector>
 
 namespace claw
 {
+
+using std::optional;
+using std::set;
+using std::vector;
 
 namespace
 {
@@ -31,7 +38,7 @@ std::conditional_t<std::is_const_v<Objects>, const MapGroup_t, MapGroup_t> *Find
     return nullptr;
 }
 
-MapObject_t *FindSolid( std::vector<MapObject_t> &ObjectsValue, ObjectID_t ID )
+MapObject_t *FindSolid( vector<MapObject_t> &ObjectsValue, ObjectID_t ID )
 {
     for ( auto &Obj : ObjectsValue )
     {
@@ -95,7 +102,7 @@ bool OnTriangleCap( const CBrush &Brush, const std::array<Vec3, 3> &Points )
     return bCap;
 }
 
-std::optional<double> HeightAt( const CBrush &Brush, double dblX, double dblY )
+optional<double> HeightAt( const CBrush &Brush, double dblX, double dblY )
 {
     double dblZ = std::numeric_limits<double>::infinity();
 
@@ -111,12 +118,12 @@ std::optional<double> HeightAt( const CBrush &Brush, double dblX, double dblY )
             dblZ = std::min( dblZ, dblResidual / vecN.dblZ );
     }
 
-    return std::isfinite( dblZ ) ? std::optional{ dblZ } : std::nullopt;
+    return std::isfinite( dblZ ) ? optional{ dblZ } : std::nullopt;
 }
 
-using SurfaceSides = std::vector<std::vector<std::optional<TerrainFace>>>;
+using SurfaceSides = vector<vector<optional<TerrainFace>>>;
 
-std::optional<SurfaceSides> MatchSurface( const TerrainPatch_t &Patch, const std::vector<const CBrush *> &PiecesValue )
+optional<SurfaceSides> MatchSurface( const TerrainPatch_t &Patch, const vector<const CBrush *> &PiecesValue )
 {
     if ( Patch.Surface.empty() || Patch.Surface.size() != TerrainSurfaceSize( Patch.iCells, Patch.Borders ) )
         return {};
@@ -154,7 +161,7 @@ std::optional<SurfaceSides> MatchSurface( const TerrainPatch_t &Patch, const std
             for ( std::size_t iLoopIndex = 0; iLoopIndex < PiecesValue.size() && !bMatched; ++iLoopIndex )
             {
                 const auto &Brush = *PiecesValue[iLoopIndex];
-                std::optional<std::size_t> Coplanar;
+                optional<std::size_t> Coplanar;
 
                 for ( std::size_t iF = 0; iF < Brush.Faces().size(); ++iF )
                 {
@@ -197,7 +204,7 @@ std::optional<SurfaceSides> MatchSurface( const TerrainPatch_t &Patch, const std
     return Sides;
 }
 
-std::optional<TerrainTarget_t> ReadPatch( const CDocument &Document, const MapGroup_t &Group, ObjectID_t HitValue )
+optional<TerrainTarget_t> ReadPatch( const CDocument &Document, const MapGroup_t &Group, ObjectID_t HitValue )
 {
     const bool bShell = !Group.TerrainSurface.empty();
 
@@ -207,8 +214,8 @@ std::optional<TerrainTarget_t> ReadPatch( const CDocument &Document, const MapGr
 
     const auto Header = Document.BrushRecord( HitValue ).Header;
     auto Bounds = Document.FindBrush( HitValue )->Bounds();
-    std::vector<ObjectID_t> IDs;
-    std::vector<const CBrush *> PiecesValue;
+    vector<ObjectID_t> IDs;
+    vector<const CBrush *> PiecesValue;
 
     for ( const auto &Obj : Group.Objects )
     {
@@ -246,7 +253,7 @@ std::optional<TerrainTarget_t> ReadPatch( const CDocument &Document, const MapGr
         return {};
 
     TerrainPatch_t Patch{ Bounds, Group.iTerrainCells };
-    std::optional<SurfaceSides> SurfaceSidesValue;
+    optional<SurfaceSides> SurfaceSidesValue;
 
     if ( bShell )
     {
@@ -276,13 +283,13 @@ std::optional<TerrainTarget_t> ReadPatch( const CDocument &Document, const MapGr
         Patch.Positions.push_back( { std::lerp( Bounds.vecMins.dblX, Bounds.vecMaxs.dblX, vecUV.dblX ),
                                      std::lerp( Bounds.vecMins.dblY, Bounds.vecMaxs.dblY, vecUV.dblY ) } );
 
-    auto Vertices = bShell ? std::vector<Vec3>{} : TerrainVertices( Patch );
+    auto Vertices = bShell ? vector<Vec3>{} : TerrainVertices( Patch );
 
     if ( !bShell && Vertices.size() != Patch.Heights.size() )
         return {};
 
-    std::vector<FaceTextureChange_t> Textures;
-    std::vector<MapFaceFields_t> Fields( SourceValue->Faces().size() );
+    vector<FaceTextureChange_t> Textures;
+    vector<MapFaceFields_t> Fields( SourceValue->Faces().size() );
 
     if ( bShell )
         Patch.SurfaceTextures.resize( 6 );
@@ -290,7 +297,7 @@ std::optional<TerrainTarget_t> ReadPatch( const CDocument &Document, const MapGr
     for ( std::size_t iSide = 0; iSide < SourceValue->Faces().size(); ++iSide )
     {
         const auto &Plane = SourceValue->Faces()[iSide].Plane;
-        std::vector<const BrushFace_t *> Samples;
+        vector<const BrushFace_t *> Samples;
         const auto vecNormal = bShell ? TerrainFaceNormal( static_cast<TerrainFace>( iSide ) ) : Plane.vecNormal;
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < PiecesValue.size(); ++iLoopIndex )
@@ -357,7 +364,7 @@ std::optional<TerrainTarget_t> ReadPatch( const CDocument &Document, const MapGr
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Vertices.size(); ++iLoopIndex )
     {
         auto &vecP = Vertices[iLoopIndex];
-        std::optional<double> Z;
+        optional<double> Z;
 
         for ( const auto *pBrush : PiecesValue )
         {
@@ -424,7 +431,7 @@ bool IsTerrainBrush( const CDocument &Document, ObjectID_t ID )
     return false;
 }
 
-std::optional<TerrainTarget_t> TerrainTarget( const CDocument &Document, FaceID_t HitValue )
+optional<TerrainTarget_t> TerrainTarget( const CDocument &Document, FaceID_t HitValue )
 {
     const auto *pBrush = Document.FindBrush( HitValue.Brush );
 
@@ -494,7 +501,7 @@ std::optional<TerrainTarget_t> TerrainTarget( const CDocument &Document, FaceID_
 namespace
 {
 
-bool SelectedTerrainGroup( const MapGroup_t &Group, const std::set<ObjectID_t> &SelectionValue )
+bool SelectedTerrainGroup( const MapGroup_t &Group, const set<ObjectID_t> &SelectionValue )
 {
     return !Group.Objects.empty() && std::ranges::all_of( Group.Objects, [&]( const MapObject_t &Child )
                                                           {
@@ -574,7 +581,7 @@ bool StoreEntityPatch( MapFile_t &Metadata, const CDocument &Document, const Ter
     const auto pPatch = std::make_shared<const TerrainGroupRange_t>( TerrainGroupRange_t{ Patch.Objects.size(), Patch.iTerrainCells,
                                                                                           std::move( Patch.TerrainLayout ), std::move( Patch.TerrainSurface ),
                                                                                           std::move( Patch.TerrainBorders ), true } );
-    std::vector<MapSolid_t> Parts;
+    vector<MapSolid_t> Parts;
     Parts.reserve( Patch.Objects.size() );
 
     for ( auto &Object : Patch.Objects )
@@ -625,11 +632,11 @@ bool StageStroke( const CDocument &Document, CBrushEdit &Edit, MapFile_t &Metada
 
     pGroup->TerrainLayout.clear();
     pGroup->TerrainSurface.clear();
-    std::optional<SurfaceSides> Sides;
+    optional<SurfaceSides> Sides;
 
     if ( !Patch.Surface.empty() )
     {
-        std::vector<const CBrush *> PiecesValue;
+        vector<const CBrush *> PiecesValue;
 
         for ( const auto &Brush : Generated )
             PiecesValue.push_back( &Brush );
@@ -666,8 +673,8 @@ bool StageStroke( const CDocument &Document, CBrushEdit &Edit, MapFile_t &Metada
     }
 
     const auto Header = Document.BrushRecord( First ).Header;
-    std::set<ObjectID_t> Available( Target.Members.begin(), Target.Members.end() );
-    std::vector<std::optional<ObjectID_t>> Reuse( Generated.size() );
+    set<ObjectID_t> Available( Target.Members.begin(), Target.Members.end() );
+    vector<optional<ObjectID_t>> Reuse( Generated.size() );
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Generated.size(); ++iLoopIndex )
     {
@@ -750,8 +757,8 @@ bool StageStroke( const CDocument &Document, CBrushEdit &Edit, MapFile_t &Metada
     return StoreEntityPatch( Metadata, Document, Target, EntityPatch );
 }
 
-void CollectTerrainPatches( const CDocument &Document, const std::vector<MapObject_t> &ObjectsValue,
-                            std::set<ObjectID_t> &Remaining, std::vector<TerrainTarget_t> &Targets )
+void CollectTerrainPatches( const CDocument &Document, const vector<MapObject_t> &ObjectsValue,
+                            set<ObjectID_t> &Remaining, vector<TerrainTarget_t> &Targets )
 {
     for ( const auto &Object : ObjectsValue )
     {
@@ -767,7 +774,7 @@ void CollectTerrainPatches( const CDocument &Document, const std::vector<MapObje
             continue;
         }
 
-        std::optional<ObjectID_t> First;
+        optional<ObjectID_t> First;
 
         for ( const auto &Member : pGroup->Objects )
         {
@@ -793,10 +800,10 @@ void CollectTerrainPatches( const CDocument &Document, const std::vector<MapObje
 
 }
 
-std::vector<TerrainTarget_t> TerrainSelectedTargets( const CDocument &Document, const std::set<ObjectID_t> &SelectionValue )
+vector<TerrainTarget_t> TerrainSelectedTargets( const CDocument &Document, const set<ObjectID_t> &SelectionValue )
 {
-    std::vector<TerrainTarget_t> ResultValue;
-    std::set<ObjectID_t> Visited;
+    vector<TerrainTarget_t> ResultValue;
+    set<ObjectID_t> Visited;
 
     for ( const auto Brush : SelectionValue )
     {
@@ -842,9 +849,9 @@ std::vector<TerrainTarget_t> TerrainSelectedTargets( const CDocument &Document, 
     return ResultValue;
 }
 
-std::vector<TerrainTarget_t> TerrainGridTargets( const CDocument &Document, const std::set<ObjectID_t> &SelectedBoxes )
+vector<TerrainTarget_t> TerrainGridTargets( const CDocument &Document, const set<ObjectID_t> &SelectedBoxes )
 {
-    std::vector<TerrainTarget_t> ResultValue;
+    vector<TerrainTarget_t> ResultValue;
     auto Remaining = SelectedBoxes;
 
     CollectTerrainPatches( Document, Document.Metadata().Objects, Remaining, ResultValue );
@@ -866,10 +873,10 @@ std::vector<TerrainTarget_t> TerrainGridTargets( const CDocument &Document, cons
     return ResultValue;
 }
 
-std::set<ObjectID_t> PartialTerrainGroups( const CDocument &Document, const std::set<ObjectID_t> &SelectionValue )
+set<ObjectID_t> PartialTerrainGroups( const CDocument &Document, const set<ObjectID_t> &SelectionValue )
 {
-    std::set<ObjectID_t> Partial;
-    std::set<ObjectID_t> Checked;
+    set<ObjectID_t> Partial;
+    set<ObjectID_t> Checked;
 
     for ( const auto Brush : SelectionValue )
     {
@@ -887,12 +894,12 @@ std::set<ObjectID_t> PartialTerrainGroups( const CDocument &Document, const std:
     return Partial;
 }
 
-std::set<ObjectID_t> TerrainSelectionAfterEdit( const CDocument &Document, const EditResult &Edit,
-                                           std::set<ObjectID_t> SelectionValue, const std::set<ObjectID_t> &Partial )
+set<ObjectID_t> TerrainSelectionAfterEdit( const CDocument &Document, const EditResult &Edit,
+                                           set<ObjectID_t> SelectionValue, const set<ObjectID_t> &Partial )
 {
-    std::set<ObjectID_t> Added;
-    std::set<ObjectID_t> Groups;
-    std::set<EntityId> Owners;
+    set<ObjectID_t> Added;
+    set<ObjectID_t> Groups;
+    set<EntityId> Owners;
 
     for ( const auto &Change : Edit.Changes )
     {
@@ -914,7 +921,7 @@ std::set<ObjectID_t> TerrainSelectionAfterEdit( const CDocument &Document, const
     for ( auto Owner : Owners )
     {
         const auto &Solids = Document.FindEntity( Owner )->Solids;
-        std::set<const TerrainGroupRange_t *> SelectedPatches;
+        set<const TerrainGroupRange_t *> SelectedPatches;
 
         for ( const auto &Solid : Solids )
             if ( Solid.pEntityTerrain && SelectionValue.contains( std::get<ObjectID_t>( Solid.Geometry ) ) )
@@ -933,7 +940,7 @@ std::set<ObjectID_t> TerrainSelectionAfterEdit( const CDocument &Document, const
             continue;
 
         bool bSelectedSource = false;
-        std::vector<ObjectID_t> Children;
+        vector<ObjectID_t> Children;
 
         for ( const auto &Obj : pGroup->Objects )
         {
@@ -954,7 +961,7 @@ std::set<ObjectID_t> TerrainSelectionAfterEdit( const CDocument &Document, const
     return SelectionValue;
 }
 
-std::optional<EditResult> CreateTerrainPatch( CDocument &Document, const TerrainTarget_t &Target )
+optional<EditResult> CreateTerrainPatch( CDocument &Document, const TerrainTarget_t &Target )
 {
     if ( Target.Enrolled() || Target.Version != Document.Version() || Target.Members.size() != 1 )
         return {};
@@ -974,7 +981,7 @@ std::optional<EditResult> CreateTerrainPatch( CDocument &Document, const Terrain
     return Document.Commit( Edit );
 }
 
-std::optional<EditResult> ApplyTerrainStrokes( CDocument &Document, std::span<const TerrainStrokePart_t> Parts )
+optional<EditResult> ApplyTerrainStrokes( CDocument &Document, std::span<const TerrainStrokePart_t> Parts )
 {
     if ( Parts.empty() )
         return {};

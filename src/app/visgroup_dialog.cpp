@@ -21,16 +21,19 @@
 #include <map>
 #include <set>
 #include <utility>
+#include <vector>
 
 namespace claw
 {
 
+using std::vector;
+
 namespace
 {
 
-const std::vector<MapVISGroup_t> &Groups( const CDocument &Document )
+const vector<MapVISGroup_t> &Groups( const CDocument &Document )
 {
-    static const std::vector<MapVISGroup_t> Empty;
+    static const vector<MapVISGroup_t> Empty;
     const auto &Map = Document.Metadata();
 
     return Map.RMF ? Map.RMF->VISGroupsValue : Empty;
@@ -188,9 +191,9 @@ private:
         return Item.data( Qt::UserRole ).toInt();
     }
 
-    std::vector<std::int32_t> GetSelection() const
+    vector<std::int32_t> GetSelection() const
     {
-        std::vector<std::int32_t> IDs;
+        vector<std::int32_t> IDs;
 
         for ( const auto *pItem : m_pList->selectedItems() )
             IDs.push_back( ItemID( *pItem ) );
@@ -205,7 +208,7 @@ private:
         return Selected.size() == 1 ? FindGroup( m_Document, ItemID( *Selected.front() ) ) : nullptr;
     }
 
-    void Rebuild( const std::vector<std::int32_t> &Selected, int iCurrentRow, std::int32_t iCurrentID = 0 )
+    void Rebuild( const vector<std::int32_t> &Selected, int iCurrentRow, std::int32_t iCurrentID = 0 )
     {
         const QSignalBlocker Quiet( m_pList );
         const auto Counts = GroupCounts( m_Document );
@@ -532,7 +535,7 @@ private:
         if ( !Current() || m_Visibility.empty() )
             return;
 
-        std::vector<VISGroupVisibility_t> Values;
+        vector<VISGroupVisibility_t> Values;
         Values.reserve( m_Visibility.size() );
 
         for ( const auto &[iID, bVisible] : m_Visibility )
@@ -763,7 +766,7 @@ void ManageVISGroups( QWidget &Parent, CDocument &Document, VISGroupEditHandler 
 class CObjectVISGroupDialog final : public CObjectPropertiesInspector
 {
 public:
-    CObjectVISGroupDialog( QWidget &Parent, CDocument &Document, std::vector<MapMemberID> Members,
+    CObjectVISGroupDialog( QWidget &Parent, CDocument &Document, vector<MapMemberID> Members,
                            std::function<bool()> fnAvailable, VISGroupEditHandler fnCommitted )
         : CObjectPropertiesInspector( Parent, Document, std::move( Members ) ), m_fnAvailable( std::move( fnAvailable ) ),
           m_fnCommitted( std::move( fnCommitted ) )
@@ -869,7 +872,7 @@ void AssignVISGroupDialog( QWidget &Parent, CDocument &Document, std::span<const
     if ( Members.empty() )
         return;
 
-    std::vector<MapMemberID> Targets( Members.begin(), Members.end() );
+    vector<MapMemberID> Targets( Members.begin(), Members.end() );
 
     if ( auto pInspector = FindObjectInspector( Parent, Document, Targets, "VisGroupAssignment" ) )
     {

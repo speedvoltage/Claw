@@ -8,13 +8,20 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace claw
 {
 
+using std::string;
+using std::string_view;
+using std::vector;
+
 struct WorldcraftLibrarySource_t
 {
-    std::string strBytes;
+    string strBytes;
     std::size_t iDirectoryOffset;
     std::size_t nCount;
 };
@@ -26,17 +33,17 @@ struct WorldcraftPrefabSource_t
     std::size_t iOffset;
     std::size_t nLength;
 
-    std::string_view Payload() const
+    string_view Payload() const
     {
-        return std::string_view( pLibrary->strBytes ).substr( iOffset, nLength );
+        return string_view( pLibrary->strBytes ).substr( iOffset, nLength );
     }
 };
 
 namespace
 {
 
-constexpr std::string_view SIGNATURE = "Project-W Prefabs\x1a\x01";
-constexpr std::string_view OL_SIGNATURE = "Worldcraft Prefab Library\r\n\x1a";
+constexpr string_view SIGNATURE = "Project-W Prefabs\x1a\x01";
+constexpr string_view OL_SIGNATURE = "Worldcraft Prefab Library\r\n\x1a";
 constexpr std::size_t OL_RECORD_SIZE = 544;
 constexpr std::size_t OL_NAME_SIZE = 31;
 constexpr std::size_t OL_DESCRIPTION_SIZE = 500;
@@ -44,7 +51,7 @@ constexpr std::size_t ENTRY_LIMIT = 1024;
 constexpr std::size_t NAME_LIMIT = 512;
 constexpr std::size_t DESCRIPTION_LIMIT = 16384;
 
-std::optional<std::uint32_t> ReadCount( std::string_view &strBytes )
+std::optional<std::uint32_t> ReadCount( string_view &strBytes )
 {
     if ( strBytes.size() < 4 )
         return {};
@@ -59,7 +66,7 @@ std::optional<std::uint32_t> ReadCount( std::string_view &strBytes )
     return iValue;
 }
 
-std::optional<std::string_view> ReadField( std::string_view &strBytes, std::size_t nLimit )
+std::optional<string_view> ReadField( string_view &strBytes, std::size_t nLimit )
 {
     const auto Size = ReadCount( strBytes );
 
@@ -72,39 +79,39 @@ std::optional<std::string_view> ReadField( std::string_view &strBytes, std::size
     return strField;
 }
 
-void AppendCount( std::string &strBytes, std::size_t iValue )
+void AppendCount( string &strBytes, std::size_t iValue )
 {
     for ( unsigned iLoopIndex = 0; iLoopIndex < 4; ++iLoopIndex )
         strBytes.push_back( char( ( iValue >> ( 8 * iLoopIndex ) ) & 255 ) );
 }
 
-void AppendField( std::string &strBytes, std::string_view strValue )
+void AppendField( string &strBytes, string_view strValue )
 {
     AppendCount( strBytes, strValue.size() );
     strBytes.append( strValue );
 }
 
-std::uint32_t WordAt( std::string_view strBytes, std::size_t iOffset )
+std::uint32_t WordAt( string_view strBytes, std::size_t iOffset )
 {
     auto strField = strBytes.substr( iOffset, 4 );
 
     return *ReadCount( strField );
 }
 
-void SetWord( std::string &strBytes, std::size_t iOffset, std::size_t iValue )
+void SetWord( string &strBytes, std::size_t iOffset, std::size_t iValue )
 {
     for ( unsigned iLoopIndex = 0; iLoopIndex < 4; ++iLoopIndex )
         strBytes[iOffset + iLoopIndex] = char( ( iValue >> ( 8 * iLoopIndex ) ) & 255 );
 }
 
-std::string_view FixedText( std::string_view strField )
+string_view FixedText( string_view strField )
 {
     return strField.substr( 0, strField.find( '\0' ) );
 }
 
-void SetFixedText( std::string &strBytes, std::size_t iOffset, std::size_t nWidth, std::string_view strValue )
+void SetFixedText( string &strBytes, std::size_t iOffset, std::size_t nWidth, string_view strValue )
 {
-    const auto strPrevious = std::string_view( strBytes ).substr( iOffset, nWidth );
+    const auto strPrevious = string_view( strBytes ).substr( iOffset, nWidth );
 
     if ( FixedText( strPrevious ) != strValue )
     {
@@ -113,14 +120,14 @@ void SetFixedText( std::string &strBytes, std::size_t iOffset, std::size_t nWidt
     }
 }
 
-bool ValidDetails( std::string_view strName, std::string_view strDescription )
+bool ValidDetails( string_view strName, string_view strDescription )
 {
     return !strName.empty() && strName.size() <= NAME_LIMIT && strDescription.size() <= DESCRIPTION_LIMIT &&
-           strName.find_first_of( "\r\n" ) == std::string_view::npos && strName.find( '\0' ) == std::string_view::npos &&
-           strDescription.find( '\0' ) == std::string_view::npos;
+           strName.find_first_of( "\r\n" ) == string_view::npos && strName.find( '\0' ) == string_view::npos &&
+           strDescription.find( '\0' ) == string_view::npos;
 }
 
-MapResult<PrefabLibrary_t> ReadWorldcraftLibrary( std::string_view strBytes )
+MapResult<PrefabLibrary_t> ReadWorldcraftLibrary( string_view strBytes )
 {
     if ( strBytes.size() < OL_RECORD_SIZE || WordAt( strBytes, 28 ) != std::bit_cast<std::uint32_t>( 0.1f ) )
         return MapFileError_t{ "Invalid or unsupported Worldcraft prefab library header." };
@@ -136,9 +143,9 @@ MapResult<PrefabLibrary_t> ReadWorldcraftLibrary( std::string_view strBytes )
     Library.Format = PrefabLibraryFormat::Worldcraft;
     Library.strDescription = FixedText( strBytes.substr( 40, OL_DESCRIPTION_SIZE ) );
     Library.pOriginalLibrary = std::make_shared<const WorldcraftLibrarySource_t>(
-        WorldcraftLibrarySource_t{ std::string( strBytes ), iTable, nCount } );
-    std::set<std::string_view> Names;
-    std::vector<std::pair<std::size_t, std::size_t>> Ranges;
+        WorldcraftLibrarySource_t{ string( strBytes ), iTable, nCount } );
+    std::set<string_view> Names;
+    vector<std::pair<std::size_t, std::size_t>> Ranges;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < nCount; ++iLoopIndex )
     {
@@ -158,7 +165,7 @@ MapResult<PrefabLibrary_t> ReadWorldcraftLibrary( std::string_view strBytes )
 
         const auto pSource = std::make_shared<const WorldcraftPrefabSource_t>(
             WorldcraftPrefabSource_t{ Library.pOriginalLibrary, iDirectoryOffset, iOffset, nLength } );
-        Library.Entries.push_back( { std::string( strName ), std::string( strDescription ), {}, pSource } );
+        Library.Entries.push_back( { string( strName ), string( strDescription ), {}, pSource } );
         Ranges.emplace_back( iOffset, iOffset + nLength );
     }
 
@@ -197,7 +204,7 @@ MapWriteResult WorldcraftPayload( const PrefabEntry_t &Entry )
         if ( !Entry.pSource )
             return *Entry.LoadError;
 
-        return std::string( Entry.pSource->Payload() );
+        return string( Entry.pSource->Payload() );
     }
 
     if ( Entry.pSource )
@@ -205,7 +212,7 @@ MapWriteResult WorldcraftPayload( const PrefabEntry_t &Entry )
         const auto Original = ReadRMF( Entry.pSource->Payload() );
 
         if ( const auto *pMap = std::get_if<MapFile_t>( &Original ); pMap && *pMap == Entry.Map )
-            return std::string( Entry.pSource->Payload() );
+            return string( Entry.pSource->Payload() );
     }
 
     return WriteRMF( Entry.Map );
@@ -213,13 +220,13 @@ MapWriteResult WorldcraftPayload( const PrefabEntry_t &Entry )
 
 MapWriteResult WriteWorldcraftLibrary( const PrefabLibrary_t &Library )
 {
-    if ( Library.strDescription.size() > OL_DESCRIPTION_SIZE || Library.strDescription.find( '\0' ) != std::string::npos )
+    if ( Library.strDescription.size() > OL_DESCRIPTION_SIZE || Library.strDescription.find( '\0' ) != string::npos )
         return MapFileError_t{ "Worldcraft library descriptions must fit in 500 bytes." };
 
     const auto nTableSize = Library.Entries.size() * OL_RECORD_SIZE;
-    std::string strDirectory;
+    string strDirectory;
     strDirectory.reserve( nTableSize );
-    std::string strBytes( OL_RECORD_SIZE, '\0' );
+    string strBytes( OL_RECORD_SIZE, '\0' );
     bool bSameLayout = Library.pOriginalLibrary && Library.pOriginalLibrary->nCount == Library.Entries.size();
 
     if ( Library.pOriginalLibrary )
@@ -229,7 +236,7 @@ MapWriteResult WriteWorldcraftLibrary( const PrefabLibrary_t &Library )
     SetWord( strBytes, 28, std::bit_cast<std::uint32_t>( 0.1f ) );
     SetWord( strBytes, 36, Library.Entries.size() );
     SetFixedText( strBytes, 40, OL_DESCRIPTION_SIZE, Library.strDescription );
-    std::set<std::string_view> Names;
+    std::set<string_view> Names;
 
     for ( const auto &Entry : Library.Entries )
     {
@@ -242,7 +249,7 @@ MapWriteResult WriteWorldcraftLibrary( const PrefabLibrary_t &Library )
         if ( const auto *pError = std::get_if<MapFileError_t>( &Encoded ) )
             return MapFileError_t{ Entry.strName + " · " + pError->strMessage };
 
-        const auto &strPayload = std::get<std::string>( Encoded );
+        const auto &strPayload = std::get<string>( Encoded );
 
         if ( strPayload.size() > MAX_MAP_FILE_BYTES - nTableSize - strBytes.size() )
             return MapFileError_t{ "The prefab library exceeds the file size limit." };
@@ -266,7 +273,7 @@ MapWriteResult WriteWorldcraftLibrary( const PrefabLibrary_t &Library )
 
     if ( bSameLayout )
     {
-        std::string strResult( Library.pOriginalLibrary->strBytes );
+        string strResult( Library.pOriginalLibrary->strBytes );
         strResult.replace( 0, OL_RECORD_SIZE, strBytes, 0, OL_RECORD_SIZE );
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < Library.Entries.size(); ++iLoopIndex )
@@ -288,7 +295,7 @@ MapWriteResult WriteWorldcraftLibrary( const PrefabLibrary_t &Library )
     return strBytes;
 }
 
-void ClearEditorFields( std::vector<MapObject_t> &Objects )
+void ClearEditorFields( vector<MapObject_t> &Objects )
 {
     for ( auto &Object : Objects )
     {
@@ -320,7 +327,7 @@ void ClearEditorFields( std::vector<MapObject_t> &Objects )
     }
 }
 
-void RemoveOtherPoints( std::vector<MapObject_t> &Objects, const std::set<EntityId> &Selected )
+void RemoveOtherPoints( vector<MapObject_t> &Objects, const std::set<EntityId> &Selected )
 {
     std::erase_if( Objects, [&]( const MapObject_t &Object )
                    {
@@ -426,7 +433,7 @@ bool UseClipboardTextureOrigin( MapFile_t &Map, Vec3 vecOrigin )
         if ( !pBrush )
             return false;
 
-        std::vector<FaceTextureChange_t> Changes;
+        vector<FaceTextureChange_t> Changes;
         Changes.reserve( pBrush->Faces().size() );
 
         for ( const auto &Face : pBrush->Faces() )
@@ -455,7 +462,7 @@ bool UseClipboardTextureOrigin( MapFile_t &Map, Vec3 vecOrigin )
 
 }
 
-std::variant<PrefabLibrary_t, MapFileError_t> ReadPrefabLibrary( std::string_view strBytes )
+std::variant<PrefabLibrary_t, MapFileError_t> ReadPrefabLibrary( string_view strBytes )
 {
     if ( strBytes.size() > MAX_MAP_FILE_BYTES )
         return MapFileError_t{ "The prefab library exceeds the file size limit." };
@@ -474,7 +481,7 @@ std::variant<PrefabLibrary_t, MapFileError_t> ReadPrefabLibrary( std::string_vie
 
     PrefabLibrary_t ResultValue;
     ResultValue.Entries.reserve( *Count );
-    std::set<std::string_view> Names;
+    std::set<string_view> Names;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < *Count; ++iLoopIndex )
     {
@@ -488,9 +495,9 @@ std::variant<PrefabLibrary_t, MapFileError_t> ReadPrefabLibrary( std::string_vie
         auto Map = ReadRMF( *Payload );
 
         if ( const auto *pError = std::get_if<MapFileError_t>( &Map ) )
-            return MapFileError_t{ std::string( *Name ) + " · " + pError->strMessage };
+            return MapFileError_t{ string( *Name ) + " · " + pError->strMessage };
 
-        ResultValue.Entries.push_back( { std::string( *Name ), std::string( *Description ), std::move( std::get<MapFile_t>( Map ) ) } );
+        ResultValue.Entries.push_back( { string( *Name ), string( *Description ), std::move( std::get<MapFile_t>( Map ) ) } );
     }
 
     if ( !strBytes.empty() )
@@ -512,9 +519,9 @@ MapWriteResult WritePrefabLibrary( const PrefabLibrary_t &Library, PrefabLibrary
     if ( Format == PrefabLibraryFormat::Worldcraft )
         return WriteWorldcraftLibrary( Library );
 
-    std::string strBytes( SIGNATURE );
+    string strBytes( SIGNATURE );
     AppendCount( strBytes, Library.Entries.size() );
-    std::set<std::string_view> Names;
+    std::set<string_view> Names;
 
     for ( const auto &Entry : Library.Entries )
     {
@@ -530,7 +537,7 @@ MapWriteResult WritePrefabLibrary( const PrefabLibrary_t &Library, PrefabLibrary
         if ( const auto *pError = std::get_if<MapFileError_t>( &Map ) )
             return MapFileError_t{ Entry.strName + " · " + pError->strMessage };
 
-        const auto &strPayload = std::get<std::string>( Map );
+        const auto &strPayload = std::get<string>( Map );
         const std::size_t nSize = 12 + Entry.strName.size() + Entry.strDescription.size() + strPayload.size();
 
         if ( nSize > MAX_MAP_FILE_BYTES - strBytes.size() )
@@ -588,7 +595,7 @@ MapFile_t CaptureSelection( const CDocument &Document, const std::set<ObjectID_t
     return SnapshotMap( Metadata, Document, &Excluded );
 }
 
-void FlattenGroups( std::vector<MapObject_t> &Destination, std::vector<MapObject_t> &Objects, std::int32_t iInheritedVISGroup )
+void FlattenGroups( vector<MapObject_t> &Destination, vector<MapObject_t> &Objects, std::int32_t iInheritedVISGroup )
 {
     for ( auto &Object : Objects )
     {
@@ -608,7 +615,7 @@ void FlattenGroups( std::vector<MapObject_t> &Destination, std::vector<MapObject
     }
 }
 
-void CollectEntities( std::vector<MapObject_t> &Objects, std::vector<MapEntity_t *> &Entities )
+void CollectEntities( vector<MapObject_t> &Objects, vector<MapEntity_t *> &Entities )
 {
     for ( auto &Object : Objects )
     {
@@ -619,10 +626,10 @@ void CollectEntities( std::vector<MapObject_t> &Objects, std::vector<MapEntity_t
     }
 }
 
-bool RemapEntityLinks( const std::vector<MapEntity_t *> &Copies, CEntityNameAllocator &Names, const EntityLinkSchema &fnSchema,
+bool RemapEntityLinks( const vector<MapEntity_t *> &Copies, CEntityNameAllocator &Names, const EntityLinkSchema &fnSchema,
                        const std::set<MapEntity_t *> *pNetwork, const ManagerKeyResolver &fnManagerKey = {} )
 {
-    std::map<std::string, std::string> Renamed;
+    std::map<string, string> Renamed;
 
     for ( auto pEntity : Copies )
     {
@@ -683,7 +690,7 @@ bool RemapEntityLinks( const std::vector<MapEntity_t *> &Copies, CEntityNameAllo
     return true;
 }
 
-std::optional<EditResult> InsertObjects( CDocument &Document, std::vector<MapObject_t> Objects, bool bGroupObjects,
+std::optional<EditResult> InsertObjects( CDocument &Document, vector<MapObject_t> Objects, bool bGroupObjects,
                                          const MapEntity_t *pChangedSource = nullptr )
 {
     if ( std::ranges::all_of( Objects, []( const MapObject_t &Object )
@@ -710,7 +717,7 @@ std::optional<EditResult> InsertObjects( CDocument &Document, std::vector<MapObj
 
     if ( pChangedSource )
     {
-        std::vector<MapEntity_t *> Entities;
+        vector<MapEntity_t *> Entities;
         CollectEntities( Metadata.Objects, Entities );
         const auto SourceValue = std::ranges::find( Entities, pChangedSource->ID, &MapEntity_t::ID );
 
@@ -759,12 +766,12 @@ std::optional<EditResult> DuplicateSelection( CDocument &Document, const std::se
 
     if ( !bKeepGroups )
     {
-        std::vector<MapObject_t> Detached;
+        vector<MapObject_t> Detached;
         FlattenGroups( Detached, SelectionValue.Objects, 0 );
         SelectionValue.Objects = std::move( Detached );
     }
 
-    std::vector<MapEntity_t *> Copies;
+    vector<MapEntity_t *> Copies;
     CollectEntities( SelectionValue.Objects, Copies );
 
     if ( Copies.empty() )
@@ -774,7 +781,7 @@ std::optional<EditResult> DuplicateSelection( CDocument &Document, const std::se
     {
         CEntityNameAllocator Names( ReservedEntityNames( Document, fnSchema ) );
         auto SourceValue = *Document.FindEntity( *Points.begin() );
-        std::string strSourceName( EntityProperty( SourceValue, "targetname" ) );
+        string strSourceName( EntityProperty( SourceValue, "targetname" ) );
 
         if ( strSourceName.empty() )
         {
@@ -789,7 +796,7 @@ std::optional<EditResult> DuplicateSelection( CDocument &Document, const std::se
         return InsertObjects( Document, std::move( SelectionValue.Objects ), false, &SourceValue );
     }
 
-    std::map<std::string, std::vector<MapEntity_t *>> Destinations;
+    std::map<string, vector<MapEntity_t *>> Destinations;
     std::set<MapEntity_t *> Network;
 
     for ( auto pEntity : Copies )
@@ -884,7 +891,7 @@ void IncludeObjects( std::optional<Bounds_t> &Bounds, std::span<const MapObject_
     }
 }
 
-bool CountPasteObjects( const std::vector<MapObject_t> &Objects, std::size_t &nObjects, std::size_t &nProperties, std::size_t iDepth )
+bool CountPasteObjects( const vector<MapObject_t> &Objects, std::size_t &nObjects, std::size_t &nProperties, std::size_t iDepth )
 {
     if ( iDepth > MAX_MAP_GROUP_DEPTH || Objects.size() > MAX_MAP_OBJECTS - nObjects )
         return false;
@@ -992,7 +999,7 @@ std::optional<EditResult> PastePrefabCopies( CDocument &Document, MapFile_t Sour
     }
 
     const Vec3 angAngles{ Settings.angRotation.dblX, -Settings.angRotation.dblY, Settings.angRotation.dblZ };
-    std::vector<MapObject_t> Placed;
+    vector<MapObject_t> Placed;
     Placed.reserve( ( bEach ? 1 : SourceValue.Objects.size() ) * nCopies );
 
     for ( std::size_t iCopy = 0; iCopy < nCopies; ++iCopy )
@@ -1014,7 +1021,7 @@ std::optional<EditResult> PastePrefabCopies( CDocument &Document, MapFile_t Sour
 
         if ( Names )
         {
-            std::vector<MapEntity_t *> Copies;
+            vector<MapEntity_t *> Copies;
             CollectEntities( Objects, Copies );
 
             if ( !RemapEntityLinks( Copies, *Names, Settings.fnSchema, nullptr, Settings.fnManagerKey ) )

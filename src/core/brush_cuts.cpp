@@ -8,16 +8,23 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace claw
 {
 
+using std::optional;
+using std::string_view;
+using std::vector;
+
 namespace
 {
 
-using FaceIndex = std::optional<std::size_t>;
+using FaceIndex = optional<std::size_t>;
 using FaceSources = std::span<const FaceIndex>;
 
 enum class Side
@@ -47,7 +54,7 @@ bool Axial( Vec3 vecNormal )
     return ( vecNormal.dblX != 0 ) + ( vecNormal.dblY != 0 ) + ( vecNormal.dblZ != 0 ) == 1;
 }
 
-std::optional<Plane_t> ScaledPlane( Plane_t Plane )
+optional<Plane_t> ScaledPlane( Plane_t Plane )
 {
     const auto vecNormal = Plane.vecNormal;
     const auto dblLargest = std::max( { std::abs( vecNormal.dblX ), std::abs( vecNormal.dblY ), std::abs( vecNormal.dblZ ) } );
@@ -69,7 +76,7 @@ std::optional<Plane_t> ScaledPlane( Plane_t Plane )
     }
 
     return std::isfinite( Scaled.dblDistance ) && ( Plane.dblDistance == 0 || Scaled.dblDistance != 0 )
-               ? std::optional{ Scaled }
+               ? optional{ Scaled }
                : std::nullopt;
 }
 
@@ -87,7 +94,7 @@ double ExtentRoundoff( const CBrush &Brush, Plane_t Plane )
     return PLANE_ROUNDOFF * std::abs( Plane.vecNormal.dblX * vecExtent.dblX ) + PLANE_ROUNDOFF * std::abs( Plane.vecNormal.dblY * vecExtent.dblY ) + PLANE_ROUNDOFF * std::abs( Plane.vecNormal.dblZ * vecExtent.dblZ );
 }
 
-std::optional<Side> Classify( Plane_t Plane, Vec3 vecPoint, double dblConstructionError = 0 )
+optional<Side> Classify( Plane_t Plane, Vec3 vecPoint, double dblConstructionError = 0 )
 {
     const auto vecN = Plane.vecNormal;
     const double dblResidual = SignedDistance( Plane, vecPoint );
@@ -106,10 +113,10 @@ std::optional<Side> Classify( Plane_t Plane, Vec3 vecPoint, double dblConstructi
     return Side::On;
 }
 
-std::optional<std::vector<Side>> ClassifyVertices( const CBrush &Brush, Plane_t Plane )
+optional<vector<Side>> ClassifyVertices( const CBrush &Brush, Plane_t Plane )
 {
     const double dblConstructionError = ExtentRoundoff( Brush, Plane );
-    std::vector<Side> Sides;
+    vector<Side> Sides;
     Sides.reserve( Brush.Vertices().size() );
 
     for ( const auto vecPoint : Brush.Vertices() )
@@ -147,7 +154,7 @@ Plane_t Reversed( Plane_t Plane )
     return { Plane.vecNormal * -1, -Plane.dblDistance };
 }
 
-std::string_view SelectedMaterial( const CBrush &Brush, std::string_view strMaterial )
+string_view SelectedMaterial( const CBrush &Brush, string_view strMaterial )
 {
     if ( !strMaterial.empty() )
         return strMaterial;
@@ -157,7 +164,7 @@ std::string_view SelectedMaterial( const CBrush &Brush, std::string_view strMate
                                                  return !Face.Texture.strName.empty();
                                              } );
 
-    return Found == Brush.Faces().end() ? std::string_view{} : std::string_view( Found->Texture.strName );
+    return Found == Brush.Faces().end() ? string_view{} : string_view( Found->Texture.strName );
 }
 
 BrushFragment_t Unchanged( const CBrush &Brush, FaceSources SourceFaces )
@@ -219,7 +226,7 @@ bool StrictlyBehind( const CBrush &Brush, Plane_t Plane )
                                 } );
 }
 
-TextureProjection_t CapProjection( Vec3 vecNormal, std::string_view strMaterial )
+TextureProjection_t CapProjection( Vec3 vecNormal, string_view strMaterial )
 {
     auto Texture = TextureProjection_t::ForNormal( vecNormal );
     Texture.strName = strMaterial;
@@ -227,8 +234,8 @@ TextureProjection_t CapProjection( Vec3 vecNormal, std::string_view strMaterial 
     return Texture;
 }
 
-std::optional<PlaneContact> SupportingContact( CBrush &Whole, std::span<const Side> VertexSides,
-                                          CutOperation OperationValue, std::string_view strMaterial )
+optional<PlaneContact> SupportingContact( CBrush &Whole, std::span<const Side> VertexSides,
+                                          CutOperation OperationValue, string_view strMaterial )
 {
     if ( std::ranges::find( VertexSides, Side::On ) == VertexSides.end() )
         return PlaneContact::Separate;
@@ -268,7 +275,7 @@ using Edge = std::pair<std::size_t, std::size_t>;
 
 struct CutSection_t
 {
-    std::vector<Vec3> Vertices;
+    vector<Vec3> Vertices;
     std::map<Edge, std::size_t> Crossings;
 };
 
@@ -319,13 +326,13 @@ CutSection_t CutSection( const CBrush &Brush, Plane_t Plane, std::span<const Sid
     return SectionValue;
 }
 
-std::optional<BrushFragment_t> Clipped( const CBrush &Brush, FaceSources SourceFaces, std::span<const Side> VertexSides,
-                                   const CutSection_t &SectionValue, Side Keep, Plane_t Cap, std::string_view strCutMaterial )
+optional<BrushFragment_t> Clipped( const CBrush &Brush, FaceSources SourceFaces, std::span<const Side> VertexSides,
+                                   const CutSection_t &SectionValue, Side Keep, Plane_t Cap, string_view strCutMaterial )
 {
     auto Vertices = SectionValue.Vertices;
-    std::vector<std::size_t> CapWinding( Vertices.size() );
+    vector<std::size_t> CapWinding( Vertices.size() );
     std::iota( CapWinding.begin(), CapWinding.end(), std::size_t{} );
-    std::vector<std::size_t> IndicesValue( VertexSides.size() );
+    vector<std::size_t> IndicesValue( VertexSides.size() );
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < VertexSides.size(); ++iLoopIndex )
     {
@@ -340,8 +347,8 @@ std::optional<BrushFragment_t> Clipped( const CBrush &Brush, FaceSources SourceF
         Vertices.push_back( Brush.Vertices()[iLoopIndex] );
     }
 
-    std::vector<BrushFace_t> Faces;
-    std::vector<FaceIndex> KeptFaces;
+    vector<BrushFace_t> Faces;
+    vector<FaceIndex> KeptFaces;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Brush.Faces().size(); ++iLoopIndex )
     {
@@ -381,10 +388,10 @@ std::optional<BrushFragment_t> Clipped( const CBrush &Brush, FaceSources SourceF
     return BrushFragment_t{ std::move( *ResultValue ), std::move( KeptFaces ) };
 }
 
-std::optional<BrushFragment_t> IntersectHalfSpaces( const CBrush &Brush, FaceSources SourceFaces, Plane_t Boundary,
-                                               std::string_view strCutMaterial )
+optional<BrushFragment_t> IntersectHalfSpaces( const CBrush &Brush, FaceSources SourceFaces, Plane_t Boundary,
+                                               string_view strCutMaterial )
 {
-    std::vector<FacePlane_t> Definitions;
+    vector<FacePlane_t> Definitions;
 
     for ( const auto &Face : Brush.Faces() )
         Definitions.push_back( { Face.Plane, Face.Texture } );
@@ -396,7 +403,7 @@ std::optional<BrushFragment_t> IntersectHalfSpaces( const CBrush &Brush, FaceSou
     if ( !Hull || std::ranges::binary_search( Intersection.Redundant, Brush.Faces().size() ) )
         return {};
 
-    std::vector<FaceIndex> Kept;
+    vector<FaceIndex> Kept;
     auto Faces = Hull->Faces();
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Definitions.size(); ++iLoopIndex )
@@ -421,7 +428,7 @@ std::optional<BrushFragment_t> IntersectHalfSpaces( const CBrush &Brush, FaceSou
     return BrushFragment_t{ std::move( *Restored ), std::move( Kept ) };
 }
 
-std::optional<BrushSplit_t> Split( const CBrush &Brush, FaceSources SourceFaces, Plane_t Plane, std::string_view strCutMaterial,
+optional<BrushSplit_t> Split( const CBrush &Brush, FaceSources SourceFaces, Plane_t Plane, string_view strCutMaterial,
                               CutOperation OperationValue = CutOperation::Split )
 {
     const auto Equation = ScaledPlane( Plane );
@@ -451,7 +458,7 @@ std::optional<BrushSplit_t> Split( const CBrush &Brush, FaceSources SourceFaces,
     if ( !bBehind )
         return {};
 
-    const auto Cap = OperationValue == CutOperation::Subtract ? std::optional{ Plane } : Plane.Unit();
+    const auto Cap = OperationValue == CutOperation::Subtract ? optional{ Plane } : Plane.Unit();
 
     if ( !Cap )
         return {};
@@ -508,9 +515,9 @@ bool SeparatedByFace( const CBrush &Brush, const CBrush &Other )
     return false;
 }
 
-std::vector<Vec3> EdgeDirections( const CBrush &Brush )
+vector<Vec3> EdgeDirections( const CBrush &Brush )
 {
-    std::vector<Vec3> Directions;
+    vector<Vec3> Directions;
     Directions.reserve( Brush.Vertices().size() + Brush.Faces().size() - 2 );
 
     for ( const auto &Face : Brush.Faces() )
@@ -533,7 +540,7 @@ std::vector<Vec3> EdgeDirections( const CBrush &Brush )
     return Directions;
 }
 
-std::optional<std::pair<double, double>> ProjectedBounds( const CBrush &Brush, Vec3 vecOrigin, Vec3 vecAxis )
+optional<std::pair<double, double>> ProjectedBounds( const CBrush &Brush, Vec3 vecOrigin, Vec3 vecAxis )
 {
     double dblLow = std::numeric_limits<double>::infinity();
     double dblHigh = -dblLow;
@@ -580,16 +587,16 @@ bool SeparatedByEdges( const CBrush &Brush, const CBrush &Other )
     return false;
 }
 
-std::optional<std::vector<BrushFragment_t>> Subtract( const BrushFragment_t &SourceValue, const CBrush &Cutter,
-                                            std::vector<Plane_t> RemainingPlanes, std::string_view strCutMaterial )
+optional<vector<BrushFragment_t>> Subtract( const BrushFragment_t &SourceValue, const CBrush &Cutter,
+                                            vector<Plane_t> RemainingPlanes, string_view strCutMaterial )
 {
     const auto &Brush = SourceValue.Brush;
 
     if ( BoundsDisjoint( Brush.Bounds(), Cutter.Bounds() ) || SeparatedByFace( Cutter, Brush ) || SeparatedByFace( Brush, Cutter ) )
-        return std::vector<BrushFragment_t>{ SourceValue };
+        return vector<BrushFragment_t>{ SourceValue };
 
     auto Remainder = SourceValue;
-    std::vector<BrushFragment_t> Fragments;
+    vector<BrushFragment_t> Fragments;
     Fragments.reserve( Cutter.Faces().size() );
 
     auto Next = RemainingPlanes.begin();
@@ -599,7 +606,7 @@ std::optional<std::vector<BrushFragment_t>> Subtract( const BrushFragment_t &Sou
         if ( Next == RemainingPlanes.end() )
         {
             if ( SeparatedByFace( Remainder.Brush, Cutter ) || SeparatedByEdges( Remainder.Brush, Cutter ) )
-                return std::vector<BrushFragment_t>{ SourceValue };
+                return vector<BrushFragment_t>{ SourceValue };
 
             return {};
         }
@@ -614,7 +621,7 @@ std::optional<std::vector<BrushFragment_t>> Subtract( const BrushFragment_t &Sou
         }
 
         if ( !PiecesValue->Behind )
-            return std::vector<BrushFragment_t>{ SourceValue };
+            return vector<BrushFragment_t>{ SourceValue };
 
         const bool bNarrowed = PiecesValue->Beyond.has_value();
 
@@ -639,9 +646,9 @@ std::optional<std::vector<BrushFragment_t>> Subtract( const BrushFragment_t &Sou
     return Fragments;
 }
 
-std::optional<CBrush> OffsetHull( const CBrush &Brush, double dblDelta )
+optional<CBrush> OffsetHull( const CBrush &Brush, double dblDelta )
 {
-    std::vector<FacePlane_t> Planes;
+    vector<FacePlane_t> Planes;
     Planes.reserve( Brush.Faces().size() );
 
     for ( const auto &Face : Brush.Faces() )
@@ -677,7 +684,7 @@ std::optional<CBrush> OffsetHull( const CBrush &Brush, double dblDelta )
 
 }
 
-std::optional<BrushSplit_t> partition::SplitFragment( const BrushFragment_t &SourceValue, Plane_t Plane, std::string_view strMaterial )
+optional<BrushSplit_t> partition::SplitFragment( const BrushFragment_t &SourceValue, Plane_t Plane, string_view strMaterial )
 {
     return Split( SourceValue.Brush, SourceValue.SourceFaces, Plane, strMaterial, CutOperation::Subtract );
 }
@@ -687,13 +694,13 @@ bool partition::Separated( const CBrush &First, const CBrush &Second )
     return BoundsDisjoint( First.Bounds(), Second.Bounds() ) || SeparatedByFace( First, Second ) || SeparatedByFace( Second, First ) || SeparatedByEdges( First, Second );
 }
 
-std::optional<std::vector<BrushFragment_t>> partition::SubtractConvex( const BrushFragment_t &SourceValue, const CBrush &Cutter,
-                                                             std::vector<Plane_t> Planes, std::string_view strMaterial )
+optional<vector<BrushFragment_t>> partition::SubtractConvex( const BrushFragment_t &SourceValue, const CBrush &Cutter,
+                                                             vector<Plane_t> Planes, string_view strMaterial )
 {
     return Subtract( SourceValue, Cutter, std::move( Planes ), strMaterial );
 }
 
-std::optional<BrushFragment_t> MergeExtrusion( const CBrush &Source, std::size_t iFace, const CBrush &Prism )
+optional<BrushFragment_t> MergeExtrusion( const CBrush &Source, std::size_t iFace, const CBrush &Prism )
 {
     if ( !Usable( Source ) || !Usable( Prism ) || iFace >= Source.Faces().size() )
         return {};
@@ -712,7 +719,7 @@ std::optional<BrushFragment_t> MergeExtrusion( const CBrush &Source, std::size_t
     return Merged;
 }
 
-std::optional<BrushSplit_t> SplitBrush( const CBrush &Brush, Plane_t Plane, std::string_view strCutMaterial )
+optional<BrushSplit_t> SplitBrush( const CBrush &Brush, Plane_t Plane, string_view strCutMaterial )
 {
     if ( !Usable( Brush ) )
         return {};
@@ -720,7 +727,7 @@ std::optional<BrushSplit_t> SplitBrush( const CBrush &Brush, Plane_t Plane, std:
     return Split( Brush, {}, Plane, SelectedMaterial( Brush, strCutMaterial ) );
 }
 
-std::optional<BrushSplit_t> ClipBrush( const CBrush &Brush, Plane_t Plane )
+optional<BrushSplit_t> ClipBrush( const CBrush &Brush, Plane_t Plane )
 {
     if ( !Usable( Brush ) )
         return {};
@@ -728,13 +735,13 @@ std::optional<BrushSplit_t> ClipBrush( const CBrush &Brush, Plane_t Plane )
     return Split( Brush, {}, Plane, Brush.Faces().front().Texture.strName, CutOperation::Clip );
 }
 
-std::optional<std::vector<BrushFragment_t>> SubtractBrush( const CBrush &Brush, const CBrush &Cutter,
-                                                 std::string_view strCutMaterial )
+optional<vector<BrushFragment_t>> SubtractBrush( const CBrush &Brush, const CBrush &Cutter,
+                                                 string_view strCutMaterial )
 {
     if ( !Usable( Brush ) || !Usable( Cutter ) )
         return {};
 
-    std::vector<Plane_t> Planes;
+    vector<Plane_t> Planes;
 
     for ( const auto &Face : Cutter.Faces() )
         Planes.push_back( Face.Plane );
@@ -742,8 +749,8 @@ std::optional<std::vector<BrushFragment_t>> SubtractBrush( const CBrush &Brush, 
     return Subtract( Unchanged( Brush, {} ), Cutter, std::move( Planes ), SelectedMaterial( Brush, strCutMaterial ) );
 }
 
-std::optional<std::vector<BrushFragment_t>> HollowBrush( const CBrush &Brush, double dblSignedThickness,
-                                               std::string_view strCutMaterial )
+optional<vector<BrushFragment_t>> HollowBrush( const CBrush &Brush, double dblSignedThickness,
+                                               string_view strCutMaterial )
 {
     if ( !Usable( Brush ) || !std::isfinite( dblSignedThickness ) || dblSignedThickness == 0 )
         return {};
@@ -765,7 +772,7 @@ std::optional<std::vector<BrushFragment_t>> HollowBrush( const CBrush &Brush, do
     }
 
     const auto strMaterial = SelectedMaterial( Brush, strCutMaterial );
-    std::vector<BrushFragment_t> Walls;
+    vector<BrushFragment_t> Walls;
     double dblVolume = 0;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Outer.Faces().size(); ++iLoopIndex )
@@ -773,7 +780,7 @@ std::optional<std::vector<BrushFragment_t>> HollowBrush( const CBrush &Brush, do
         const auto &Face = Outer.Faces()[iLoopIndex];
         const auto Unit = Face.Plane.Unit().value();
         const Plane_t Cavity{ Unit.vecNormal * -1, std::abs( dblSignedThickness ) - Unit.dblDistance };
-        std::vector<FacePlane_t> Boundaries{ { Face.Plane, Face.Texture }, { Cavity, CapProjection( Cavity.vecNormal, strMaterial ) } };
+        vector<FacePlane_t> Boundaries{ { Face.Plane, Face.Texture }, { Cavity, CapProjection( Cavity.vecNormal, strMaterial ) } };
 
         for ( std::size_t iInnerIndex = 0; iInnerIndex < Outer.Faces().size(); ++iInnerIndex )
         {
@@ -791,7 +798,7 @@ std::optional<std::vector<BrushFragment_t>> HollowBrush( const CBrush &Brush, do
         if ( !Wall || std::ranges::binary_search( Intersection.Redundant, std::size_t{ 0 } ) )
             return {};
 
-        std::vector<FaceIndex> Sources( Wall->Faces().size() );
+        vector<FaceIndex> Sources( Wall->Faces().size() );
         Sources.front() = iLoopIndex;
         dblVolume += Wall->Volume();
         Walls.push_back( { std::move( *Wall ), std::move( Sources ) } );

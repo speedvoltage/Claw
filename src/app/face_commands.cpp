@@ -19,10 +19,13 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <ranges>
 
 namespace claw
 {
+
+using std::optional;
 
 namespace
 {
@@ -44,7 +47,7 @@ bool SelectsFaces( FaceClickMode Mode )
     return Mode == FaceClickMode::Select || Mode == FaceClickMode::LiftAndSelect;
 }
 
-std::optional<TextureFace_t> LatestSelectedFace( const OpenMap_t &Map )
+optional<TextureFace_t> LatestSelectedFace( const OpenMap_t &Map )
 {
     const auto Face = Map.FaceSelection.Latest( [&]( FaceID_t ID )
                                                 {
@@ -65,7 +68,7 @@ FaceValues ProjectionValues( const TextureProjection_t &Texture )
 FaceSheet_t SheetFor( const OpenMap_t &Map )
 {
     FaceSheet_t Sheet;
-    const auto fnRetainCommon = []( std::optional<double> &Common, double dblNext )
+    const auto fnRetainCommon = []( optional<double> &Common, double dblNext )
     {
         if ( Common != dblNext )
             Common.reset();
@@ -114,12 +117,12 @@ FaceSheet_t SheetFor( const OpenMap_t &Map )
     return Sheet;
 }
 
-std::optional<TextureProjection_t> WithValues( const TextureProjection_t &Texture, Vec3 vecRotationAxis, const FaceValues &Values,
+optional<TextureProjection_t> WithValues( const TextureProjection_t &Texture, Vec3 vecRotationAxis, const FaceValues &Values,
                                           const TextureProjection_t *pRotationSource = nullptr )
 {
     auto ProjectionValue = Values.Rotation ? RotateFaceTexture( pRotationSource ? *pRotationSource : Texture,
                                                                 vecRotationAxis, *Values.Rotation )
-                                           : std::optional{ Texture };
+                                           : optional{ Texture };
 
     if ( !ProjectionValue )
         return {};
@@ -136,7 +139,7 @@ std::optional<TextureProjection_t> WithValues( const TextureProjection_t &Textur
     return ProjectionValue;
 }
 
-std::optional<TextureProjection_t> PaintValues( const TextureProjection_t &Texture, FaceValues Values )
+optional<TextureProjection_t> PaintValues( const TextureProjection_t &Texture, FaceValues Values )
 {
     // Peter: Rotate the existing projection frame, including skew, independently of the face winding.
     const auto Axis = Texture.ProjectionNormal();
@@ -177,7 +180,7 @@ QString OpenMap_t::FaceMaterial() const
         if ( const auto *pBrush = FaceBrush( *this, *LiftedFace ) )
             return QString::fromStdString( pBrush->Faces()[LiftedFace->iFace].Texture.strName );
 
-    std::optional<QString> Common;
+    optional<QString> Common;
 
     for ( const auto ID : FaceSelection.Faces() )
     {
@@ -299,7 +302,7 @@ void CMainWindow::InitializeFaceInspector()
                  }
              } );
     connect( m_pFaceInspector, &FaceInspector::projectionEdited, this,
-             [this, Previous = std::optional<DocumentVersion_t>{}, RotationSources = std::map<FaceID_t, TextureProjection_t>{}]( const FaceValues &Values, bool bContinuing ) mutable
+             [this, Previous = optional<DocumentVersion_t>{}, RotationSources = std::map<FaceID_t, TextureProjection_t>{}]( const FaceValues &Values, bool bContinuing ) mutable
              {
                  auto pActive = CurrentMapWindow();
 
@@ -500,7 +503,7 @@ void CMainWindow::HandleFaceClick( CMapWindow &Window, FaceHit HitValue, QVector
                 continue;
 
             const auto &Face = pBrush->Faces()[iLoopIndex];
-            std::optional<TextureProjection_t> ProjectionValue = Face.Texture;
+            optional<TextureProjection_t> ProjectionValue = Face.Texture;
 
             if ( bTransfer )
             {
@@ -590,8 +593,8 @@ void CMainWindow::HandleFaceClick( CMapWindow &Window, FaceHit HitValue, QVector
     UpdateFaceViews( Map );
 }
 
-std::optional<DocumentVersion_t> CMainWindow::CommitFaceTextures( OpenMap_t &Map,
-                                                             const std::vector<std::pair<FaceID_t, TextureProjection_t>> &Updates, std::optional<DocumentVersion_t> Previous )
+optional<DocumentVersion_t> CMainWindow::CommitFaceTextures( OpenMap_t &Map,
+                                                             const std::vector<std::pair<FaceID_t, TextureProjection_t>> &Updates, optional<DocumentVersion_t> Previous )
 {
     std::map<ObjectID_t, std::vector<FaceTextureChange_t>> Changes;
 
@@ -625,7 +628,7 @@ std::optional<DocumentVersion_t> CMainWindow::CommitFaceTextures( OpenMap_t &Map
     return {};
 }
 
-void CMainWindow::PreviewDecal( CMapWindow &Window, std::optional<FaceHit> HitValue )
+void CMainWindow::PreviewDecal( CMapWindow &Window, optional<FaceHit> HitValue )
 {
     const auto &Map = *Window.Map();
     std::shared_ptr<const DecalView_t> pPreview;
@@ -663,7 +666,7 @@ void CMainWindow::AdjustFaces( OpenMap_t &Map, FaceAdjustment Adjustment )
     for ( const auto ID : Map.FaceSelection.Faces() )
     {
         const auto &Face = Target->Brush.get().Faces()[Target->iIndex];
-        std::optional<TextureProjection_t> ProjectionValue;
+        optional<TextureProjection_t> ProjectionValue;
 
         if ( bFitOrJustify )
         {

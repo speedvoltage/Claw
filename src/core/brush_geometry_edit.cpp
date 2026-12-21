@@ -6,15 +6,18 @@
 #include <map>
 #include <set>
 #include <utility>
+#include <vector>
 
 namespace claw
 {
 
+using std::vector;
+
 namespace
 {
 
-using Pending = std::map<ObjectID_t, std::vector<BrushFragment_t> *>;
-using GroupMembers = std::map<ObjectID_t, std::vector<MapObject_t>>;
+using Pending = std::map<ObjectID_t, vector<BrushFragment_t> *>;
+using GroupMembers = std::map<ObjectID_t, vector<MapObject_t>>;
 
 bool ValidFragment( const BrushFragment_t &Part, std::size_t nSourceFaceCount )
 {
@@ -29,7 +32,7 @@ bool ValidFragment( const BrushFragment_t &Part, std::size_t nSourceFaceCount )
                                 } );
 }
 
-void AppendToKnownGroups( std::vector<MapObject_t> &Objects, GroupMembers &Members )
+void AppendToKnownGroups( vector<MapObject_t> &Objects, GroupMembers &Members )
 {
     for ( auto &Object : Objects )
     {
@@ -137,9 +140,9 @@ struct GeometryEdit_t
         return true;
     }
 
-    void ReplaceObjects( std::vector<MapObject_t> &Objects )
+    void ReplaceObjects( vector<MapObject_t> &Objects )
     {
-        std::vector<MapObject_t> ResultValue;
+        vector<MapObject_t> ResultValue;
         ResultValue.reserve( Objects.size() );
 
         for ( auto &Object : Objects )
@@ -156,7 +159,7 @@ struct GeometryEdit_t
 
             if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
             {
-                std::vector<MapSolid_t> Solids;
+                vector<MapSolid_t> Solids;
                 Solids.reserve( pEntity->Solids.size() );
                 bool bEdited = false;
 
@@ -187,7 +190,7 @@ struct GeometryEdit_t
         Objects = std::move( ResultValue );
     }
 
-    void ReplaceLegacyGroups( std::vector<MapObject_t> &Objects )
+    void ReplaceLegacyGroups( vector<MapObject_t> &Objects )
     {
         GroupMembers Groups;
 
@@ -248,7 +251,7 @@ struct GeometryEdit_t
 
 }
 
-std::optional<EditResult> ReplaceBrushGeometry( CDocument &Document, std::vector<BrushGeometryReplacement_t> Replacements,
+std::optional<EditResult> ReplaceBrushGeometry( CDocument &Document, vector<BrushGeometryReplacement_t> Replacements,
                                                 GeometryEditBaseline_t *pBaseline )
 {
     if ( Replacements.empty() || Replacements.size() > MAX_MAP_OBJECTS || ( pBaseline && pBaseline->Version != Document.Version() ) )
@@ -256,7 +259,7 @@ std::optional<EditResult> ReplaceBrushGeometry( CDocument &Document, std::vector
 
     auto Edit = Document.BeginEdit();
     GeometryEdit_t Staged{ Document, Edit, {}, {}, pBaseline };
-    std::map<ObjectID_t, std::vector<std::optional<std::size_t>>> NextFaces;
+    std::map<ObjectID_t, vector<std::optional<std::size_t>>> NextFaces;
     std::size_t nOutputCount{};
     std::size_t iAdded{};
     std::size_t iRemoved{};

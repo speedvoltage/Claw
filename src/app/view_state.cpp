@@ -9,9 +9,12 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <optional>
 
 namespace claw
 {
+
+using std::optional;
 
 namespace
 {
@@ -52,7 +55,7 @@ struct PickRay_t
     double dblFarClip;
 };
 
-std::optional<BrushTransform_t> PickPose( const ViewState_t &View, ObjectID_t ID, double dblSeconds )
+optional<BrushTransform_t> PickPose( const ViewState_t &View, ObjectID_t ID, double dblSeconds )
 {
     if ( View.ProjectionValue != Projection::Camera || !View.pPointEntities || ( View.pTrainPreview && View.pTrainPreview->Contains( ID ) ) ||
          ( View.Tool == ViewTool::Vertex && View.SelectionValue.contains( ID ) ) )
@@ -61,7 +64,7 @@ std::optional<BrushTransform_t> PickPose( const ViewState_t &View, ObjectID_t ID
     return View.pPointEntities->BrushPose( ID, dblSeconds );
 }
 
-PickRay_t BrushLocalRay( PickRay_t Ray, const std::optional<BrushTransform_t> &Pose )
+PickRay_t BrushLocalRay( PickRay_t Ray, const optional<BrushTransform_t> &Pose )
 {
     if ( Pose )
     {
@@ -112,7 +115,7 @@ PickRay_t PickRay( const ViewState_t &View, QPointF Pixel, QSize Size )
              CAMERA_NEAR_CLIP, View.Preferences.dblFarClip };
 }
 
-std::optional<BrushIntersection_t> ClipBrush( const CBrush &Brush, const PickRay_t &Ray )
+optional<BrushIntersection_t> ClipBrush( const CBrush &Brush, const PickRay_t &Ray )
 {
     BrushIntersection_t Intersection;
 
@@ -145,7 +148,7 @@ std::optional<BrushIntersection_t> ClipBrush( const CBrush &Brush, const PickRay
     return Intersection;
 }
 
-std::optional<RaySurface_t> FirstBrushSurface( const CBrush &Brush, const PickRay_t &Ray, bool bExteriorOnly )
+optional<RaySurface_t> FirstBrushSurface( const CBrush &Brush, const PickRay_t &Ray, bool bExteriorOnly )
 {
     const auto Intersection = ClipBrush( Brush, Ray );
 
@@ -190,7 +193,7 @@ std::optional<RaySurface_t> FirstBrushSurface( const CBrush &Brush, const PickRa
     return Surface;
 }
 
-std::optional<double> BoundsDepth( const Bounds_t &Bounds, const PickRay_t &Ray, bool bExteriorOnly = false )
+optional<double> BoundsDepth( const Bounds_t &Bounds, const PickRay_t &Ray, bool bExteriorOnly = false )
 {
     double dblEnter = -std::numeric_limits<double>::infinity();
     double dblLeave = std::numeric_limits<double>::infinity();
@@ -220,7 +223,7 @@ std::optional<double> BoundsDepth( const Bounds_t &Bounds, const PickRay_t &Ray,
 
     const double dblDepth = bExteriorOnly || dblEnter >= Ray.dblNearClip ? dblEnter : dblLeave;
 
-    return dblDepth >= Ray.dblNearClip && dblDepth <= Ray.dblFarClip ? std::optional{ dblDepth } : std::nullopt;
+    return dblDepth >= Ray.dblNearClip && dblDepth <= Ray.dblFarClip ? optional{ dblDepth } : std::nullopt;
 }
 
 std::pair<Vec3, Vec3> SpriteAxes( const ViewState_t &View, Vec3 vecOrigin, SpriteOrientation Orientation, Vec3 angAngles )
@@ -331,7 +334,7 @@ double ImageAlpha( const QImage &Image, double dblU, double dblV, bool bFilter, 
                       std::lerp( fnAlpha( iLeft, iTop + 1 ), fnAlpha( iLeft + 1, iTop + 1 ), dblX - iLeft ), dblY - iTop );
 }
 
-std::optional<double> StudioDepth( const PointEntityView_t &Point, const PickRay_t &Ray, bool bTextured, bool bFilter, double dblSeconds, bool bExteriorOnly )
+optional<double> StudioDepth( const PointEntityView_t &Point, const PickRay_t &Ray, bool bTextured, bool bFilter, double dblSeconds, bool bExteriorOnly )
 {
     const auto &Studio = *Point.Studio;
     const auto Pose = Studio.Pose( dblSeconds );
@@ -339,7 +342,7 @@ std::optional<double> StudioDepth( const PointEntityView_t &Point, const PickRay
     if ( !BoundsDepth( Studio.PosedBounds( Pose, Point.vecOrigin ), Ray ) )
         return {};
 
-    std::optional<double> Nearest;
+    optional<double> Nearest;
     Studio.VisitMeshes( [&]( const StudioMesh_t &Mesh, const StudioTexture_t *pTexture )
                         {
                             for ( std::size_t iLoopIndex = 0; iLoopIndex < Mesh.Triangles.size(); iLoopIndex += 3 )
@@ -385,7 +388,7 @@ std::optional<double> StudioDepth( const PointEntityView_t &Point, const PickRay
     return Nearest;
 }
 
-std::optional<double> SpriteDepth( const SpriteViewportFrame_t &Frame, const PointSpriteView_t &Sprite,
+optional<double> SpriteDepth( const SpriteViewportFrame_t &Frame, const PointSpriteView_t &Sprite,
                               const PickRay_t &Ray, bool bFilter )
 {
     const auto vecRight = Frame.Corners[1] - Frame.Corners[0];
@@ -413,10 +416,10 @@ std::optional<double> SpriteDepth( const SpriteViewportFrame_t &Frame, const Poi
 
     const auto pTint = Sprite.DrawBlend() == SpriteBlend::Additive ? &Sprite.vecColor : nullptr;
 
-    return ImageAlpha( *Frame.pImage, dblU, dblV, bFilter, pTint ) > 0 ? std::optional{ dblDepth } : std::nullopt;
+    return ImageAlpha( *Frame.pImage, dblU, dblV, bFilter, pTint ) > 0 ? optional{ dblDepth } : std::nullopt;
 }
 
-std::optional<double> DecalDepth( const DecalView_t &Decal, const PickRay_t &Ray, bool bFilter )
+optional<double> DecalDepth( const DecalView_t &Decal, const PickRay_t &Ray, bool bFilter )
 {
     const auto dblSlope = Dot( Decal.vecNormal, Ray.vecDirection );
 
@@ -444,11 +447,11 @@ std::optional<double> DecalDepth( const DecalView_t &Decal, const PickRay_t &Ray
     const double dblV = 0.5 + Dot( vecRelative, Decal.vecDown ) / Decal.Image.height();
 
     return ImageAlpha( Decal.Image, std::clamp( dblU, 0.0, 1.0 ), std::clamp( dblV, 0.0, 1.0 ), bFilter ) > 0
-               ? std::optional{ dblDepth }
+               ? optional{ dblDepth }
                : std::nullopt;
 }
 
-std::optional<RaySurface_t> VisibleBrushSurface( const ViewState_t &View, const CBrush &Brush, const PickRay_t &Ray )
+optional<RaySurface_t> VisibleBrushSurface( const ViewState_t &View, const CBrush &Brush, const PickRay_t &Ray )
 {
     const auto Surface = FirstBrushSurface( Brush, Ray, View.FilledCamera() );
 
@@ -458,9 +461,9 @@ std::optional<RaySurface_t> VisibleBrushSurface( const ViewState_t &View, const 
     return {};
 }
 
-std::optional<double> EdgeDepth( const CBrush &Brush, const ViewState_t &View, QPointF Pixel, QSize Size, const PickRay_t &Ray )
+optional<double> EdgeDepth( const CBrush &Brush, const ViewState_t &View, QPointF Pixel, QSize Size, const PickRay_t &Ray )
 {
-    std::optional<double> Nearest;
+    optional<double> Nearest;
 
     for ( const auto &Face : Brush.Faces() )
     {
@@ -664,7 +667,7 @@ Vec3 ViewState_t::PointOnHandlePlane( QPointF Pixel, QSize Size, Vec3 vecAnchor 
     return Ray.vecOrigin + Ray.vecDirection * dblDepth;
 }
 
-std::optional<Vec3> ViewState_t::IntersectPlane( QPointF Pixel, QSize Size, Plane_t Plane ) const
+optional<Vec3> ViewState_t::IntersectPlane( QPointF Pixel, QSize Size, Plane_t Plane ) const
 {
     if ( Size.isEmpty() )
         return {};
@@ -683,7 +686,7 @@ std::optional<Vec3> ViewState_t::IntersectPlane( QPointF Pixel, QSize Size, Plan
     return Ray.vecOrigin + Ray.vecDirection * dblDistance;
 }
 
-std::optional<Vec3> ViewState_t::BlockPlaneHit( QPointF Pixel, QSize Size, const BrushTransform_t &Frame ) const
+optional<Vec3> ViewState_t::BlockPlaneHit( QPointF Pixel, QSize Size, const BrushTransform_t &Frame ) const
 {
     const auto &vecNormal = Frame.vecZAxis;
     const auto Hit = IntersectPlane( Pixel, Size, { vecNormal, Dot( vecNormal, Frame.vecOffset ) } );
@@ -702,7 +705,7 @@ std::optional<Vec3> ViewState_t::BlockPlaneHit( QPointF Pixel, QSize Size, const
     return Hit;
 }
 
-std::optional<Vec3> ViewState_t::NearestEdgePoint( Vec3 vecStart, Vec3 vecEnd, QPointF Pixel, QSize Size ) const
+optional<Vec3> ViewState_t::NearestEdgePoint( Vec3 vecStart, Vec3 vecEnd, QPointF Pixel, QSize Size ) const
 {
     if ( Size.isEmpty() || ProjectionValue != Projection::Camera )
         return {};
@@ -785,7 +788,7 @@ QPointF ViewState_t::BlockHeightPerPixel( QPointF Pixel, QSize Size, Vec3 vecBas
     return { 0, -dblUnitsPerPixel };
 }
 
-std::optional<QPointF> ViewState_t::HandleScreenPosition( Vec3 vecPosition, QSize Size ) const
+optional<QPointF> ViewState_t::HandleScreenPosition( Vec3 vecPosition, QSize Size ) const
 {
     if ( ProjectionValue != Projection::Camera )
         return ScreenAt( ToVector( vecPosition ), Size );
@@ -970,7 +973,7 @@ std::vector<GizmoHandle_t> ViewState_t::GizmoHandles( const CDocument &, QSize S
     return Handles;
 }
 
-std::optional<Vec3> ViewState_t::GizmoHit( QPointF Pixel, QSize Size, Plane_t Plane ) const
+optional<Vec3> ViewState_t::GizmoHit( QPointF Pixel, QSize Size, Plane_t Plane ) const
 {
     if ( Size.isEmpty() || !std::isfinite( Pixel.x() ) || !std::isfinite( Pixel.y() ) )
         return {};
@@ -1226,8 +1229,8 @@ void ViewState_t::OutlineMembers( const CDocument &Document, const std::vector<M
     for ( auto Member : Members )
     {
         const CBrush *pBrush = nullptr;
-        std::optional<CBrush> Box;
-        std::optional<BrushTransform_t> Pose;
+        optional<CBrush> Box;
+        optional<BrushTransform_t> Pose;
 
         if ( auto pID = std::get_if<ObjectID_t>( &Member ) )
         {
@@ -1253,7 +1256,7 @@ void ViewState_t::OutlineMembers( const CDocument &Document, const std::vector<M
 
         for ( const auto &Face : pBrush->Faces() )
         {
-            std::optional<QPointF> Last;
+            optional<QPointF> Last;
 
             for ( std::size_t i = 0; i <= Face.Winding.size(); ++i )
             {
@@ -1357,13 +1360,13 @@ std::vector<ObjectID_t> ViewState_t::Hits( const CDocument &Document, QPointF Pi
     return ResultValue;
 }
 
-std::optional<ObjectID_t> ViewState_t::Pick( const CDocument &Document, QPointF Pixel, QSize Size ) const
+optional<ObjectID_t> ViewState_t::Pick( const CDocument &Document, QPointF Pixel, QSize Size ) const
 {
     if ( Size.isEmpty() )
         return {};
 
     const auto Ray = PickRay( *this, Pixel, Size );
-    std::optional<ObjectID_t> Nearest;
+    optional<ObjectID_t> Nearest;
     double dblBest = std::numeric_limits<double>::infinity();
     const double dblMotionTime = RenderedMotionSeconds.value_or( EntityMotionSeconds() );
 
@@ -1379,13 +1382,13 @@ std::optional<ObjectID_t> ViewState_t::Pick( const CDocument &Document, QPointF 
     return Nearest;
 }
 
-std::optional<FaceHit> ViewState_t::PickFace( const CDocument &Document, QPointF Pixel, QSize Size, bool bSkipSelected ) const
+optional<FaceHit> ViewState_t::PickFace( const CDocument &Document, QPointF Pixel, QSize Size, bool bSkipSelected ) const
 {
     if ( Size.isEmpty() || !QRectF( QPointF{}, QSizeF( Size ) ).contains( Pixel ) )
         return {};
 
     const auto Ray = PickRay( *this, Pixel, Size );
-    std::optional<FaceHit> Nearest;
+    optional<FaceHit> Nearest;
     double dblBest = std::numeric_limits<double>::infinity();
     const double dblMotionTime = RenderedMotionSeconds.value_or( EntityMotionSeconds() );
 
@@ -1408,7 +1411,7 @@ std::optional<FaceHit> ViewState_t::PickFace( const CDocument &Document, QPointF
     return Nearest;
 }
 
-std::optional<SpriteViewportFrame_t> SpriteViewportFrame( const PointEntityView_t &Point, const ViewState_t &View, double dblSeconds )
+optional<SpriteViewportFrame_t> SpriteViewportFrame( const PointEntityView_t &Point, const ViewState_t &View, double dblSeconds )
 {
     const auto *pSprite = Point.Sprite ? &*Point.Sprite : nullptr;
 
@@ -1441,7 +1444,7 @@ bool ViewState_t::ModelInRange( Vec3 vecOrigin ) const
     return Dot( vecDelta, vecDelta ) <= dblRange * dblRange;
 }
 
-std::optional<EntityId> ViewState_t::PickPointEntity( const CDocument &Document, QPointF Pixel, QSize Size,
+optional<EntityId> ViewState_t::PickPointEntity( const CDocument &Document, QPointF Pixel, QSize Size,
                                                  double dblSpriteSeconds, bool bPreferSelected, double *pHitDepth, ObjectDepths *pDepths ) const
 {
     if ( !pPointEntities || Size.isEmpty() || !QRectF( QPointF{}, QSizeF( Size ) ).contains( Pixel ) )
@@ -1449,8 +1452,8 @@ std::optional<EntityId> ViewState_t::PickPointEntity( const CDocument &Document,
 
     const bool bCamera = ProjectionValue == Projection::Camera;
     const auto Ray = PickRay( *this, Pixel, Size );
-    std::optional<EntityId> Nearest;
-    std::optional<FaceID_t> DecalHost;
+    optional<EntityId> Nearest;
+    optional<FaceID_t> DecalHost;
     bool bSelectedHit = false;
     double dblDepth = std::numeric_limits<double>::infinity();
 
@@ -1459,7 +1462,7 @@ std::optional<EntityId> ViewState_t::PickPointEntity( const CDocument &Document,
         if ( Point.ID.iDocumentID != Document.Version().iDocumentID )
             continue;
 
-        std::optional<double> Candidate;
+        optional<double> Candidate;
 
         if ( bCamera )
         {
@@ -1509,7 +1512,7 @@ std::optional<EntityId> ViewState_t::PickPointEntity( const CDocument &Document,
         {
             bSelectedHit = bPreferred;
             Nearest = Point.ID;
-            DecalHost = Point.pDecal ? std::optional<FaceID_t>{ { Point.pDecal->Brush, Point.pDecal->iFace } } : std::nullopt;
+            DecalHost = Point.pDecal ? optional<FaceID_t>{ { Point.pDecal->Brush, Point.pDecal->iFace } } : std::nullopt;
             dblDepth = *Candidate;
         }
     }

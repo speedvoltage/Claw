@@ -7,16 +7,23 @@
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <optional>
+#include <span>
 #include <tuple>
+#include <vector>
 
 namespace claw
 {
 
+using std::optional;
+using std::span;
+using std::vector;
+
 namespace
 {
 
-using Pieces = std::vector<BrushFragment_t>;
-using Cutters = std::span<const CBrush *const>;
+using Pieces = vector<BrushFragment_t>;
+using Cutters = span<const CBrush *const>;
 constexpr std::array COMPONENTS{ &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ };
 constexpr std::array<Vec3, 3> AXES{ { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } } };
 
@@ -53,9 +60,9 @@ bool PlaneLess( Plane_t A, Plane_t B )
     return std::tie( A.vecNormal.dblX, A.vecNormal.dblY, A.vecNormal.dblZ, A.dblDistance ) < std::tie( B.vecNormal.dblX, B.vecNormal.dblY, B.vecNormal.dblZ, B.dblDistance );
 }
 
-std::vector<Plane_t> BoxPlanes( Bounds_t Bounds )
+vector<Plane_t> BoxPlanes( Bounds_t Bounds )
 {
-    std::vector<Plane_t> Planes;
+    vector<Plane_t> Planes;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < AXES.size(); ++iLoopIndex )
     {
@@ -66,10 +73,10 @@ std::vector<Plane_t> BoxPlanes( Bounds_t Bounds )
     return Planes;
 }
 
-bool Trim( std::optional<BrushFragment_t> &Piece, std::span<const Plane_t> Planes, Pieces *pOutside,
+bool Trim( optional<BrushFragment_t> &Piece, span<const Plane_t> Planes, Pieces *pOutside,
            std::string_view strMaterial )
 {
-    std::vector<Plane_t> Retry;
+    vector<Plane_t> Retry;
 
     for ( const auto Plane : Planes )
     {
@@ -100,10 +107,10 @@ bool Trim( std::optional<BrushFragment_t> &Piece, std::span<const Plane_t> Plane
 struct PrismSweep_t
 {
     std::size_t iAxis;
-    std::vector<double> Levels;
+    vector<double> Levels;
 };
 
-std::optional<PrismSweep_t> PrismSweep( const CBrush &Cutter )
+optional<PrismSweep_t> PrismSweep( const CBrush &Cutter )
 {
     for ( std::size_t iDepth = 0; iDepth < AXES.size(); ++iDepth )
     {
@@ -122,14 +129,14 @@ std::optional<PrismSweep_t> PrismSweep( const CBrush &Cutter )
 
         const std::size_t iSweep = iDepth == 2 ? 1 : 2;
         const auto pCoord = COMPONENTS[iSweep];
-        std::vector<double> Levels;
+        vector<double> Levels;
 
         for ( const auto vecPoint : Cutter.Vertices() )
             Levels.push_back( vecPoint.*pCoord );
 
         std::ranges::sort( Levels );
         const double dblRoundoff = 64 * std::numeric_limits<double>::epsilon() * ( std::abs( Levels.front() ) + std::abs( Levels.back() ) + Levels.back() - Levels.front() );
-        std::vector<double> Distinct;
+        vector<double> Distinct;
 
         for ( const double dblLevel : Levels )
             if ( Distinct.empty() || dblLevel - Distinct.back() > dblRoundoff )
@@ -142,10 +149,10 @@ std::optional<PrismSweep_t> PrismSweep( const CBrush &Cutter )
     return {};
 }
 
-std::vector<Plane_t> FacePlanes( const CBrush &Cutter, const PrismSweep_t *pSweep = nullptr, double dblSample = 0 )
+vector<Plane_t> FacePlanes( const CBrush &Cutter, const PrismSweep_t *pSweep = nullptr, double dblSample = 0 )
 {
-    std::vector<Plane_t> First;
-    std::vector<Plane_t> Rest;
+    vector<Plane_t> First;
+    vector<Plane_t> Rest;
 
     for ( const auto &Face : Cutter.Faces() )
     {
@@ -171,13 +178,13 @@ std::vector<Plane_t> FacePlanes( const CBrush &Cutter, const PrismSweep_t *pSwee
     return First;
 }
 
-std::optional<Pieces> LocalizedCut( const BrushFragment_t &SourceValue, const CBrush &Cutter, std::string_view strMaterial )
+optional<Pieces> LocalizedCut( const BrushFragment_t &SourceValue, const CBrush &Cutter, std::string_view strMaterial )
 {
     if ( !Overlaps( SourceValue.Brush.Bounds(), Cutter.Bounds() ) )
         return Pieces{ SourceValue };
 
     Pieces Outside;
-    std::optional<BrushFragment_t> Core{ SourceValue };
+    optional<BrushFragment_t> Core{ SourceValue };
 
     if ( !Trim( Core, BoxPlanes( Cutter.Bounds() ), &Outside, strMaterial ) )
         return {};
@@ -231,12 +238,12 @@ struct Joint_t
 struct Sector_t
 {
     const CBrush *pCutter;
-    std::vector<Joint_t> Joints;
+    vector<Joint_t> Joints;
 };
 
 struct Ring_t
 {
-    std::vector<Sector_t> Sectors;
+    vector<Sector_t> Sectors;
     Vec3 vecAxis;
     Vec3 vecOrigin;
 };
@@ -270,7 +277,7 @@ bool FindRingJoints( Ring_t &Ring, Cutters CuttersValue, double &dblTolerance )
         std::size_t iFace;
     };
 
-    std::vector<EndFace_t> Faces;
+    vector<EndFace_t> Faces;
     double dblMagnitude = 1;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < CuttersValue.size(); ++iLoopIndex )
@@ -325,7 +332,7 @@ bool FindRingJoints( Ring_t &Ring, Cutters CuttersValue, double &dblTolerance )
                                 } );
 }
 
-std::optional<Ring_t> ClosedRing( Cutters CuttersValue )
+optional<Ring_t> ClosedRing( Cutters CuttersValue )
 {
     Ring_t Ring;
     double dblTolerance = 0;
@@ -426,7 +433,7 @@ std::optional<Ring_t> ClosedRing( Cutters CuttersValue )
     return Ring;
 }
 
-std::optional<Plane_t> MatchingRimPlane( const CBrush &SourceValue, const Ring_t &Ring, const Joint_t &Joint, Vec3 vecRay,
+optional<Plane_t> MatchingRimPlane( const CBrush &SourceValue, const Ring_t &Ring, const Joint_t &Joint, Vec3 vecRay,
                                     double dblTolerance )
 {
     const auto fnOnSeam = [&]( Vec3 vecPoint )
@@ -502,9 +509,9 @@ void AlignRimJoints( const CBrush &SourceValue, Ring_t &Ring )
     }
 }
 
-std::vector<Plane_t> RingEnvelope( const CBrush &SourceValue, const Ring_t &Ring )
+vector<Plane_t> RingEnvelope( const CBrush &SourceValue, const Ring_t &Ring )
 {
-    std::vector<Plane_t> Planes;
+    vector<Plane_t> Planes;
 
     for ( const auto &Face : Ring.Sectors.front().pCutter->Faces() )
     {
@@ -522,7 +529,7 @@ std::vector<Plane_t> RingEnvelope( const CBrush &SourceValue, const Ring_t &Ring
     }
 
     const double dblTolerance = 8 * std::numeric_limits<float>::epsilon() * std::max( { 1.0, Length( SourceValue.Bounds().vecMins ), Length( SourceValue.Bounds().vecMaxs ) } );
-    std::optional<Vec3> RadialEnd;
+    optional<Vec3> RadialEnd;
     bool bFollowsRing = false;
 
     for ( const auto &Face : SourceValue.Faces() )
@@ -603,11 +610,11 @@ struct AxialContact_t
     bool bTangent;
 };
 
-std::vector<AxialContact_t> AxialContacts( const CBrush &SourceValue, const Ring_t &Ring )
+vector<AxialContact_t> AxialContacts( const CBrush &SourceValue, const Ring_t &Ring )
 {
     const double dblTolerance = 4 * std::numeric_limits<float>::epsilon() * std::max( { 1.0, Length( SourceValue.Bounds().vecMins ), Length( SourceValue.Bounds().vecMaxs ) } );
     const double dblRoundoff = dblTolerance * std::numeric_limits<float>::epsilon() * 64;
-    std::vector<AxialContact_t> Contacts;
+    vector<AxialContact_t> Contacts;
 
     for ( const auto &Face : SourceValue.Faces() )
     {
@@ -661,7 +668,7 @@ std::vector<AxialContact_t> AxialContacts( const CBrush &SourceValue, const Ring
 }
 
 Vec3 ContactVertex( const Sector_t &Sector, std::size_t iVertex, const AxialContact_t &Contact,
-                    std::span<const Plane_t> Envelope )
+                    span<const Plane_t> Envelope )
 {
     const auto vecOriginal = Sector.pCutter->Vertices()[iVertex];
     const auto [vecNormal, dblDistance] = Contact.Plane;
@@ -698,8 +705,8 @@ Vec3 ContactVertex( const Sector_t &Sector, std::size_t iVertex, const AxialCont
     return vecPoint;
 }
 
-std::optional<Plane_t> ProfilePlane( const Sector_t &Sector, const BrushFace_t &Face,
-                                std::span<const AxialContact_t> Contacts, std::span<const Plane_t> Envelope )
+optional<Plane_t> ProfilePlane( const Sector_t &Sector, const BrushFace_t &Face,
+                                span<const AxialContact_t> Contacts, span<const Plane_t> Envelope )
 {
     const auto &Cutter = *Sector.pCutter;
     Plane_t ResultValue = Face.Plane;
@@ -708,7 +715,7 @@ std::optional<Plane_t> ProfilePlane( const Sector_t &Sector, const BrushFace_t &
     for ( const auto &Contact : Contacts )
     {
         const auto Plane = Contact.Plane;
-        std::vector<Vec3> EdgeValue;
+        vector<Vec3> EdgeValue;
         Vec3 vecRest;
         std::size_t nCount = 0;
         bool bEnters = false;
@@ -758,12 +765,12 @@ std::optional<Plane_t> ProfilePlane( const Sector_t &Sector, const BrushFace_t &
 
 struct RadialProfile_t
 {
-    std::vector<Plane_t> Planes;
-    std::vector<std::size_t> InnerFaces;
+    vector<Plane_t> Planes;
+    vector<std::size_t> InnerFaces;
 };
 
 RadialProfile_t RadialProfile( const Sector_t &Sector, const Ring_t &Ring, Vec3 vecAnchor,
-                               std::span<const AxialContact_t> Contacts, std::span<const Plane_t> Envelope )
+                               span<const AxialContact_t> Contacts, span<const Plane_t> Envelope )
 {
     const auto &Cutter = *Sector.pCutter;
     const auto vecRadial = Plane_t{ ( Sector.Joints[0].Plane.vecNormal + Sector.Joints[1].Plane.vecNormal ) * -1, 0 }.Unit()->vecNormal;
@@ -776,7 +783,7 @@ RadialProfile_t RadialProfile( const Sector_t &Sector, const Ring_t &Ring, Vec3 
         std::size_t iFace;
     };
 
-    std::vector<Support_t> Supports;
+    vector<Support_t> Supports;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Cutter.Faces().size(); ++iLoopIndex )
     {
@@ -840,7 +847,7 @@ struct WallSlope_t
 struct InnerWall_t
 {
     Vec3 vecOutward;
-    std::vector<WallSlope_t> Slopes;
+    vector<WallSlope_t> Slopes;
 
     double Radius( double dblHeight ) const
     {
@@ -850,7 +857,7 @@ struct InnerWall_t
     }
 };
 
-std::optional<InnerWall_t> InnerWall( const Sector_t &Sector, Vec3 vecOrigin, Vec3 vecAxis, const RadialProfile_t &Profile,
+optional<InnerWall_t> InnerWall( const Sector_t &Sector, Vec3 vecOrigin, Vec3 vecAxis, const RadialProfile_t &Profile,
                                  double dblBottom, double dblTop, double dblTolerance )
 {
     const auto vecNormal = Profile.Planes.front().vecNormal * -1;
@@ -860,7 +867,7 @@ std::optional<InnerWall_t> InnerWall( const Sector_t &Sector, Vec3 vecOrigin, Ve
         return {};
 
     const auto vecOutward = Horizontal->vecNormal;
-    std::vector<WallSlope_t> Lines;
+    vector<WallSlope_t> Lines;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Profile.InnerFaces.size(); ++iLoopIndex )
     {
@@ -921,7 +928,7 @@ std::optional<InnerWall_t> InnerWall( const Sector_t &Sector, Vec3 vecOrigin, Ve
     return Wall;
 }
 
-bool InsideWall( const CBrush &Brush, std::span<const Plane_t> Inward )
+bool InsideWall( const CBrush &Brush, span<const Plane_t> Inward )
 {
     const auto &Points = Brush.Vertices();
 
@@ -936,7 +943,7 @@ bool InsideWall( const CBrush &Brush, std::span<const Plane_t> Inward )
                                 } );
 }
 
-std::optional<double> CrestHeight( const Ring_t &Ring, const std::vector<InnerWall_t> &Walls, std::size_t iTier,
+optional<double> CrestHeight( const Ring_t &Ring, const vector<InnerWall_t> &Walls, std::size_t iTier,
                               Vec3 vecAxis, double dblTolerance )
 {
     double dblLow = std::numeric_limits<double>::infinity();
@@ -971,13 +978,13 @@ std::optional<double> CrestHeight( const Ring_t &Ring, const std::vector<InnerWa
         }
     }
 
-    return dblHigh - dblLow <= dblTolerance ? std::optional{ std::midpoint( dblLow, dblHigh ) } : std::nullopt;
+    return dblHigh - dblLow <= dblTolerance ? optional{ std::midpoint( dblLow, dblHigh ) } : std::nullopt;
 }
 
-bool ConvexRim( const Ring_t &Ring, Vec3 vecAxis, const std::vector<InnerWall_t> &Walls, double dblHeight, double dblTolerance )
+bool ConvexRim( const Ring_t &Ring, Vec3 vecAxis, const vector<InnerWall_t> &Walls, double dblHeight, double dblTolerance )
 {
     const auto vecOrigin = Ring.vecOrigin + vecAxis * dblHeight;
-    std::vector<double> Radii;
+    vector<double> Radii;
 
     for ( const auto &Wall : Walls )
         Radii.push_back( Wall.Radius( dblHeight ) );
@@ -1006,8 +1013,8 @@ bool ConvexRim( const Ring_t &Ring, Vec3 vecAxis, const std::vector<InnerWall_t>
     return true;
 }
 
-std::optional<Pieces> WholeTiers( const BrushFragment_t &Core, const Ring_t &Ring,
-                             const std::vector<RadialProfile_t> &Profiles, const Pieces &Island,
+optional<Pieces> WholeTiers( const BrushFragment_t &Core, const Ring_t &Ring,
+                             const vector<RadialProfile_t> &Profiles, const Pieces &Island,
                              std::string_view strMaterial )
 {
     if ( Island.size() < 2 )
@@ -1050,7 +1057,7 @@ std::optional<Pieces> WholeTiers( const BrushFragment_t &Core, const Ring_t &Rin
     }
 
     const auto [dblLow, dblHigh] = AxialRange( Core.Brush, Ring.vecOrigin, vecAxis );
-    std::vector<InnerWall_t> Walls;
+    vector<InnerWall_t> Walls;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Ring.Sectors.size(); ++iLoopIndex )
     {
@@ -1063,7 +1070,7 @@ std::optional<Pieces> WholeTiers( const BrushFragment_t &Core, const Ring_t &Rin
         Walls.push_back( std::move( *Wall ) );
     }
 
-    std::vector<double> Levels{ dblLow };
+    vector<double> Levels{ dblLow };
 
     for ( std::size_t iLoopIndex = 1; iLoopIndex < Walls.front().Slopes.size(); ++iLoopIndex )
     {
@@ -1083,7 +1090,7 @@ std::optional<Pieces> WholeTiers( const BrushFragment_t &Core, const Ring_t &Rin
                                } ) )
         return {};
 
-    auto Remainder = std::optional{ Core };
+    auto Remainder = optional{ Core };
     Pieces Tiers;
     double dblArea = 0;
 
@@ -1107,7 +1114,7 @@ std::optional<Pieces> WholeTiers( const BrushFragment_t &Core, const Ring_t &Rin
         if ( !Tier )
             continue;
 
-        std::vector<Plane_t> Sides;
+        vector<Plane_t> Sides;
 
         for ( const auto &Wall : Walls )
         {
@@ -1123,7 +1130,7 @@ std::optional<Pieces> WholeTiers( const BrushFragment_t &Core, const Ring_t &Rin
             Sides.push_back( { vecN, Dot( vecN, Ring.vecOrigin ) + dblA - dblSlope * Levels[iLoopIndex] } );
         }
 
-        std::vector<FacePlane_t> Boundaries;
+        vector<FacePlane_t> Boundaries;
 
         for ( const auto &Face : Tier->Brush.Faces() )
             Boundaries.push_back( { Face.Plane, Face.Texture } );
@@ -1148,7 +1155,7 @@ std::optional<Pieces> WholeTiers( const BrushFragment_t &Core, const Ring_t &Rin
 
         if ( Solid )
         {
-            std::vector<std::optional<std::size_t>> Lineage;
+            vector<optional<std::size_t>> Lineage;
 
             for ( std::size_t iThirdIndex = 0; iThirdIndex < Boundaries.size(); ++iThirdIndex )
                 if ( !std::ranges::binary_search( Intersection.Redundant, iThirdIndex ) )
@@ -1185,10 +1192,10 @@ std::optional<Pieces> WholeTiers( const BrushFragment_t &Core, const Ring_t &Rin
     return Tiers;
 }
 
-std::optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_t &Ring, std::string_view strMaterial,
+optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_t &Ring, std::string_view strMaterial,
                             std::size_t nLimit )
 {
-    std::optional<BrushFragment_t> Core{ SourceValue };
+    optional<BrushFragment_t> Core{ SourceValue };
     Pieces PiecesValue;
     Pieces Island;
     const auto Envelope = RingEnvelope( SourceValue.Brush, Ring );
@@ -1201,7 +1208,7 @@ std::optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_
 
     double dblSectorVolume = 0;
     bool bChanged = false;
-    std::vector<RadialProfile_t> Profiles;
+    vector<RadialProfile_t> Profiles;
     const auto Contacts = AxialContacts( SourceValue.Brush, Ring );
     const auto vecAnchor = ProfileAnchor( Core->Brush, Ring );
     const bool bCanJoin = Ring.Sectors.size() + Core->Brush.Faces().size() + 2 <= CBrush::MAX_HALF_SPACES;
@@ -1233,7 +1240,7 @@ std::optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_
         if ( !Wedge )
             continue;
 
-        std::vector<Plane_t> Planes( std::next( Profile.Planes.begin() ), Profile.Planes.end() );
+        vector<Plane_t> Planes( std::next( Profile.Planes.begin() ), Profile.Planes.end() );
         auto Outside = partition::SubtractConvex( *Wedge, Cutter, std::move( Planes ), strMaterial );
 
         if ( !Outside )
@@ -1243,7 +1250,7 @@ std::optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_
 
         for ( auto &Piece : *Outside )
         {
-            if ( Profile.InnerFaces.size() > 1 && InsideWall( Piece.Brush, std::span( Profile.Planes ).first( Profile.InnerFaces.size() ) ) )
+            if ( Profile.InnerFaces.size() > 1 && InsideWall( Piece.Brush, span( Profile.Planes ).first( Profile.InnerFaces.size() ) ) )
             {
                 Island.push_back( std::move( Piece ) );
             }
@@ -1280,7 +1287,7 @@ std::optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_
 
 }
 
-std::optional<std::vector<BrushFragment_t>> CarveBrush( const CBrush &SourceValue, Cutters CuttersValue,
+optional<vector<BrushFragment_t>> CarveBrush( const CBrush &SourceValue, Cutters CuttersValue,
                                               std::string_view strMaterial, std::size_t nFragmentLimit )
 {
     if ( strMaterial.empty() )
@@ -1299,7 +1306,7 @@ std::optional<std::vector<BrushFragment_t>> CarveBrush( const CBrush &SourceValu
     for ( std::size_t iLoopIndex = 0; iLoopIndex < SourceValue.Faces().size(); ++iLoopIndex )
         Original.SourceFaces.push_back( iLoopIndex );
 
-    std::vector<const CBrush *> Nearby;
+    vector<const CBrush *> Nearby;
 
     for ( const auto *pCutter : CuttersValue )
         if ( Overlaps( SourceValue.Bounds(), pCutter->Bounds() ) )

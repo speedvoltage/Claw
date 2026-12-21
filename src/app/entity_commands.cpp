@@ -30,9 +30,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <set>
+#include <string_view>
 
 namespace claw
 {
+
+using std::optional;
+using std::set;
+using std::string_view;
 
 class CEntityPicker final : public QObject
 {
@@ -101,7 +108,7 @@ protected:
             return false;
 
         const auto &Mouse = *static_cast<QMouseEvent *>( pEvent );
-        std::optional<EntityId> Target;
+        optional<EntityId> Target;
         const bool bHandled = pReceiver == parent() || std::any_of( m_Views.begin(), m_Views.end(), [&]( const auto &pViews )
                                                                     {
                                                                         return pViews && pViews->TryPickEntity( pReceiver, Mouse, Target );
@@ -164,7 +171,7 @@ std::string PropertyValue( const MapEntity_t &Entity, const char *pszKey )
     return Property == Entity.Properties.rend() ? std::string{} : Property->second;
 }
 
-const FGDClass_t *EntityClass( const OpenMap_t &Map, std::string_view strName )
+const FGDClass_t *EntityClass( const OpenMap_t &Map, string_view strName )
 {
     return Map.EntityClasses.Definition( Map.pClassCatalog, strName );
 }
@@ -239,7 +246,7 @@ PointEntityView_t PointView( const MapEntity_t &Entity, const FGDClass_t *pDefin
     return View;
 }
 
-std::optional<PointSpriteView_t> PointSprite( OpenMap_t &Map, const MapEntity_t &Entity,
+optional<PointSpriteView_t> PointSprite( OpenMap_t &Map, const MapEntity_t &Entity,
                                          const GameProfile_t &Profile, const PointEntityAsset_t &Asset )
 {
     auto strKey = ( Asset.strPath + QChar( 0 ) + Asset.strHelperSource + QChar( 0 ) + Asset.strStockIcon ).toCaseFolded();
@@ -287,7 +294,7 @@ std::optional<PointSpriteView_t> PointSprite( OpenMap_t &Map, const MapEntity_t 
     return MakePointSpriteView( Cached.value(), Entity, Asset );
 }
 
-std::optional<PointStudioView_t> PointStudio( OpenMap_t &Map, const MapEntity_t &Entity,
+optional<PointStudioView_t> PointStudio( OpenMap_t &Map, const MapEntity_t &Entity,
                                          const GameProfile_t &Profile, const PointEntityAsset_t &Asset )
 {
     const auto strKey = ( Asset.strPath + QChar( 0 ) + Asset.strHelperSource ).toCaseFolded();
@@ -327,18 +334,18 @@ std::optional<PointStudioView_t> PointStudio( OpenMap_t &Map, const MapEntity_t 
                             bHasTriangles |= !Mesh.Triangles.empty();
                         } );
 
-    return bHasTriangles ? std::optional( std::move( Studio ) ) : std::nullopt;
+    return bHasTriangles ? optional( std::move( Studio ) ) : std::nullopt;
 }
 
-std::set<EntityId> PropertiesSelection( const OpenMap_t &Map )
+set<EntityId> PropertiesSelection( const OpenMap_t &Map )
 {
     if ( !Map.PointSelection.empty() )
-        return Map.Editing.GetSelection().empty() ? Map.PointSelection : std::set<EntityId>{};
+        return Map.Editing.GetSelection().empty() ? Map.PointSelection : set<EntityId>{};
 
     if ( Map.Editing.GetSelectionLevel() == SelectionLevel::Solids )
         return {};
 
-    std::set<EntityId> Owners;
+    set<EntityId> Owners;
 
     for ( auto Brush : Map.Editing.GetSelection() )
     {
@@ -428,11 +435,11 @@ void CMainWindow::ConnectEntities( CMapWindow &Window )
 
     const auto Revision = Document.Version();
     const auto pCatalog = Map.pClassCatalog;
-    const auto fnSchema = [&Map]( const MapEntity_t &Entity, std::string_view strKey )
+    const auto fnSchema = [&Map]( const MapEntity_t &Entity, string_view strKey )
     {
         return Map.FGDLinkRole( Entity, strKey );
     };
-    const auto Reserved = ReservedLinkNames( Document, fnSchema, [pDefinition = EntityClass( Map, "multi_manager" )]( const MapEntity_t &Entity, std::string_view strKey )
+    const auto Reserved = ReservedLinkNames( Document, fnSchema, [pDefinition = EntityClass( Map, "multi_manager" )]( const MapEntity_t &Entity, string_view strKey )
                                              {
                                                  return ManagerTargetName( Entity, strKey, pDefinition );
                                              } );
@@ -497,7 +504,7 @@ void CMainWindow::ConnectEntities( CMapWindow &Window )
         }
         else
         {
-            static const std::set<std::string> Sources{ "func_button", "func_rot_button", "func_door", "func_door_rotating", "trigger_once",
+            static const set<std::string> Sources{ "func_button", "func_rot_button", "func_door", "func_door_rotating", "trigger_once",
                                                    "trigger_multiple", "trigger_relay", "trigger_auto" };
 
             if ( Sources.contains( strClass ) )
@@ -646,12 +653,12 @@ Bounds_t OpenMap_t::PointEntityBounds( const MapEntity_t &Entity ) const
     return { vecOrigin + Local.vecMins, vecOrigin + Local.vecMaxs };
 }
 
-EntityLinkRole OpenMap_t::FGDLinkRole( const MapEntity_t &Entity, std::string_view strKey ) const
+EntityLinkRole OpenMap_t::FGDLinkRole( const MapEntity_t &Entity, string_view strKey ) const
 {
     return EntityClasses.Role( pClassCatalog, Entity.strClassName, strKey );
 }
 
-std::optional<std::string_view> OpenMap_t::ManagerTarget( const MapEntity_t &Entity, std::string_view strKey ) const
+optional<string_view> OpenMap_t::ManagerTarget( const MapEntity_t &Entity, string_view strKey ) const
 {
     return ManagerTargetName( Entity, strKey, pClassCatalog ? pClassCatalog->Find( "multi_manager" ) : nullptr );
 }
@@ -660,7 +667,7 @@ const EntityTargets_t &OpenMap_t::CurrentEntityTargets()
 {
     if ( !pEntityTargets || pEntityTargets->Version != Document.Version() || pEntityTargets->pCatalog != pClassCatalog )
     {
-        pEntityTargets = std::make_unique<EntityTargets_t>( Document, [this]( const MapEntity_t &Entity, std::string_view strKey )
+        pEntityTargets = std::make_unique<EntityTargets_t>( Document, [this]( const MapEntity_t &Entity, string_view strKey )
                                                             {
                                                                 return FGDLinkRole( Entity, strKey );
                                                             },
@@ -796,7 +803,7 @@ void CMainWindow::UpdatePointEntities( OpenMap_t &Map )
 
     std::map<const MapEntity_t *, Vec3> Positions;
     const auto &SelectedBrushes = Map.Editing.GetSelection();
-    auto OriginOwner = SelectedBrushes.empty() ? std::optional<EntityId>{} : Map.Document.OwnerOf( *SelectedBrushes.begin() );
+    auto OriginOwner = SelectedBrushes.empty() ? optional<EntityId>{} : Map.Document.OwnerOf( *SelectedBrushes.begin() );
 
     if ( !Map.PointSelection.empty() || ( OriginOwner && !std::ranges::all_of( SelectedBrushes, [&]( ObjectID_t Brush )
                                                                                {
@@ -812,7 +819,7 @@ void CMainWindow::UpdatePointEntities( OpenMap_t &Map )
         if ( !strTarget.isEmpty() )
             strName += QStringLiteral( " (" ) + strTarget + QLatin1Char( ')' );
 
-        pDisplay->Labels.push_back( { Bounds, strName, bSelected, Entity.IsPoint() ? std::nullopt : std::optional( Entity.ID ) } );
+        pDisplay->Labels.push_back( { Bounds, strName, bSelected, Entity.IsPoint() ? std::nullopt : optional( Entity.ID ) } );
     };
 
     const MapEntity_t *pExtendedPath = nullptr;
@@ -869,7 +876,7 @@ void CMainWindow::UpdatePointEntities( OpenMap_t &Map )
         const auto vecOrigin = bMoving ? vecBase + ( DragValue->vecCurrent - DragValue->vecStart ) : vecBase;
         const bool bExtending = bMoving && DragValue->bClone && !DragValue->bGroupMove && vecBase != vecOrigin && !PathLinkKey( *pEntity ).empty();
         const bool bSelected = Map.PointSelection.contains( ID );
-        std::optional<MapEntity_t> Preview;
+        optional<MapEntity_t> Preview;
         auto vecDisplayOrigin = vecOrigin;
 
         if ( bSelected && PointTransform )
@@ -1121,7 +1128,7 @@ void CMainWindow::ConfirmEntityDraft( OpenMap_t &Map )
 
     if ( !PathLinkKey( Entity ).empty() && EntityProperty( Entity, "targetname" ).empty() )
     {
-        CEntityNameAllocator Names( ReservedEntityNames( Map.Document, [&Map]( const MapEntity_t &Value, std::string_view strKey )
+        CEntityNameAllocator Names( ReservedEntityNames( Map.Document, [&Map]( const MapEntity_t &Value, string_view strKey )
                                                          {
                                                              return Map.FGDLinkRole( Value, strKey );
                                                          } ) );
@@ -1272,9 +1279,9 @@ void CMainWindow::EditMapProperties( CMapWindow &Window )
     ShowEntityProperties( Window.Map(), {} );
 }
 
-void CMainWindow::ShowEntityProperties( std::shared_ptr<OpenMap_t> pMap, const std::set<EntityId> &Entities,
+void CMainWindow::ShowEntityProperties( std::shared_ptr<OpenMap_t> pMap, const set<EntityId> &Entities,
                                         const BrushEntityOptions_t *pBrush,
-                                        std::optional<std::size_t> PropertyRow, bool bActivate )
+                                        optional<std::size_t> PropertyRow, bool bActivate )
 {
     const EntityPropertyTarget_t Target{ pMap->Document, Entities, [this, pMap]
                                          {
@@ -1284,7 +1291,7 @@ void CMainWindow::ShowEntityProperties( std::shared_ptr<OpenMap_t> pMap, const s
                                          {
                                              RefreshDocument( pMap->Document, ResultValue );
                                          },
-                                         PropertyRow, pMap->strFilePath, [this, pMap]( const std::set<EntityId> &IDs, bool bCenter )
+                                         PropertyRow, pMap->strFilePath, [this, pMap]( const set<EntityId> &IDs, bool bCenter )
                                          {
                                              const auto Open = Windows( pMap.get() );
 
@@ -1294,8 +1301,8 @@ void CMainWindow::ShowEntityProperties( std::shared_ptr<OpenMap_t> pMap, const s
                                              auto pCurrent = CurrentMapWindow();
                                              auto pWindow = pCurrent && pCurrent->Map() == pMap ? pCurrent : Open.front();
                                              m_pArea->setActiveSubWindow( pWindow );
-                                             std::set<ObjectID_t> Solids;
-                                             std::set<EntityId> Points;
+                                             set<ObjectID_t> Solids;
+                                             set<EntityId> Points;
 
                                              for ( auto ID : IDs )
                                              {
@@ -1390,7 +1397,7 @@ void CMainWindow::TieSelectedBrushes( CMapWindow &Window )
                                   return pMap->Document.OwnerOf( ID ).has_value();
                               } ) )
     {
-        std::optional<EntityId> Owner;
+        optional<EntityId> Owner;
 
         if ( !Options.PickOwner( *this, true, Owner ) || pMap->Document.Version() != Revision ||
              Windows( pMap.get() ).isEmpty() || pMap->Editing.GetSelection() != SelectionValue )

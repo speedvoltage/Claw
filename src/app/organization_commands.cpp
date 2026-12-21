@@ -24,9 +24,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 namespace claw
 {
+
+using std::set;
 
 namespace
 {
@@ -44,10 +47,10 @@ std::vector<MapMemberID> MapSelection( const OpenMap_t &Map )
     return SelectionValue;
 }
 
-std::set<EntityId> GroupedPoints( const CDocument &Document, const std::set<ObjectID_t> &Brushes )
+set<EntityId> GroupedPoints( const CDocument &Document, const set<ObjectID_t> &Brushes )
 {
-    std::set<ObjectID_t> Visited;
-    std::set<EntityId> Points;
+    set<ObjectID_t> Visited;
+    set<EntityId> Points;
 
     for ( const auto ID : Brushes )
     {
@@ -62,7 +65,7 @@ std::set<EntityId> GroupedPoints( const CDocument &Document, const std::set<Obje
     return Points;
 }
 
-void ToggleMember( std::set<ObjectID_t> &Brushes, std::set<EntityId> &Points, MapMemberID Member, bool bRemove )
+void ToggleMember( set<ObjectID_t> &Brushes, set<EntityId> &Points, MapMemberID Member, bool bRemove )
 {
     if ( const auto *pBrush = std::get_if<ObjectID_t>( &Member ) )
     {
@@ -487,7 +490,7 @@ void CMainWindow::UpdateOrganizationActions( const OpenMap_t &Map )
                                                               } ) );
 }
 
-std::set<EntityId> OpenMap_t::ConnectionPair( const std::set<ObjectID_t> &Brushes, const std::set<EntityId> &Points ) const
+set<EntityId> OpenMap_t::ConnectionPair( const set<ObjectID_t> &Brushes, const set<EntityId> &Points ) const
 {
     if ( Points.size() > 2 )
         return {};
@@ -510,7 +513,7 @@ std::set<EntityId> OpenMap_t::ConnectionPair( const std::set<ObjectID_t> &Brushe
     return Owners;
 }
 
-void CMainWindow::SetMapSelection( OpenMap_t &Map, std::set<ObjectID_t> Brushes, std::set<EntityId> Points, bool bIncludeHidden )
+void CMainWindow::SetMapSelection( OpenMap_t &Map, set<ObjectID_t> Brushes, set<EntityId> Points, bool bIncludeHidden )
 {
     std::erase_if( Brushes, [&]( ObjectID_t ID )
                    {
@@ -585,13 +588,13 @@ void CMainWindow::SyncOrdinarySelection( OpenMap_t &Map, bool bForce )
         return;
 
     const bool bAdditive = !bForce && Map.Editing.SelectionWasAdditive();
-    auto Points = bAdditive ? Map.PointSelection : std::set<EntityId>{};
+    auto Points = bAdditive ? Map.PointSelection : set<EntityId>{};
 
     if ( !Map.bIgnoreGroups )
     {
         if ( bAdditive )
         {
-            std::set<ObjectID_t> Removed;
+            set<ObjectID_t> Removed;
             std::ranges::set_difference( Map.LastBrushSelection, Brushes, std::inserter( Removed, Removed.end() ) );
 
             for ( const auto Point : GroupedPoints( Map.Document, Removed ) )
@@ -607,8 +610,8 @@ void CMainWindow::SyncOrdinarySelection( OpenMap_t &Map, bool bForce )
 
 void CMainWindow::SelectPointInMap( OpenMap_t &Map, EntityId ID, bool bAdditive )
 {
-    auto Brushes = bAdditive ? Map.Editing.GetSelection() : std::set<ObjectID_t>{};
-    auto Points = bAdditive ? Map.PointSelection : std::set<EntityId>{};
+    auto Brushes = bAdditive ? Map.Editing.GetSelection() : set<ObjectID_t>{};
+    auto Points = bAdditive ? Map.PointSelection : set<EntityId>{};
     const bool bRemove = bAdditive && Points.contains( ID );
 
     if ( !Map.bIgnoreGroups && Map.Document.GroupOf( ID ) )
@@ -691,8 +694,8 @@ void CMainWindow::HideMapMembers( CMapWindow &Window, bool bUnselected )
 void CMainWindow::MarkVisibilityGroup( CMapWindow &Window )
 {
     auto &M = *Window.Map();
-    std::set<ObjectID_t> Brushes;
-    std::set<EntityId> Points;
+    set<ObjectID_t> Brushes;
+    set<EntityId> Points;
 
     for ( const auto &Member : VISGroupMembers( M.Document, M.iSelectedVISGroup ) )
         ToggleMember( Brushes, Points, Member, false );

@@ -2,10 +2,13 @@
 
 #include <algorithm>
 #include <limits>
+#include <string_view>
 #include <utility>
 
 namespace claw
 {
+
+using std::string_view;
 
 namespace
 {
@@ -18,26 +21,26 @@ constexpr std::size_t PALETTE_BYTES = PALETTE_COLORS * 3;
 constexpr std::size_t RGBA_BYTES_PER_PIXEL = 4;
 constexpr std::uint8_t MIP_TEXTURE_TYPE = 0x43;
 
-bool Contains( std::string_view strBytes, std::size_t iOffset, std::size_t nLength )
+bool Contains( string_view strBytes, std::size_t iOffset, std::size_t nLength )
 {
     return iOffset <= strBytes.size() && nLength <= strBytes.size() - iOffset;
 }
 
-std::uint8_t ByteAt( std::string_view strBytes, std::size_t iOffset )
+std::uint8_t ByteAt( string_view strBytes, std::size_t iOffset )
 {
     return static_cast<std::uint8_t>( strBytes[iOffset] );
 }
 
-std::uint32_t Uint32At( std::string_view strBytes, std::size_t iOffset )
+std::uint32_t Uint32At( string_view strBytes, std::size_t iOffset )
 {
     return std::uint32_t{ ByteAt( strBytes, iOffset ) } | ( std::uint32_t{ ByteAt( strBytes, iOffset + 1 ) } << 8 ) | ( std::uint32_t{ ByteAt( strBytes, iOffset + 2 ) } << 16 ) | ( std::uint32_t{ ByteAt( strBytes, iOffset + 3 ) } << 24 );
 }
 
-std::string_view TextureName( std::string_view strField )
+string_view TextureName( string_view strField )
 {
     const auto iEnd = strField.find( '\0' );
 
-    if ( iEnd == 0 || iEnd == std::string_view::npos )
+    if ( iEnd == 0 || iEnd == string_view::npos )
         return {};
 
     const auto strName = strField.substr( 0, iEnd );
@@ -51,21 +54,21 @@ std::string_view TextureName( std::string_view strField )
     return strName;
 }
 
-WADError_t EntryError( std::size_t iIndex, std::string_view strMessage )
+WADError_t EntryError( std::size_t iIndex, string_view strMessage )
 {
     return { "WAD3 entry " + std::to_string( iIndex + 1 ) + " " + std::string( strMessage ) + "." };
 }
 
 struct IndexedTexture_t
 {
-    std::string_view strName;
+    string_view strName;
     std::uint32_t nWidth;
     std::uint32_t nHeight;
-    std::string_view strPixels;
-    std::string_view strPalette;
+    string_view strPixels;
+    string_view strPalette;
 };
 
-std::variant<IndexedTexture_t, std::string_view> ReadMipTexture( std::string_view strLump, std::string_view strName )
+std::variant<IndexedTexture_t, string_view> ReadMipTexture( string_view strLump, string_view strName )
 {
     if ( strLump.size() < MIP_HEADER_BYTES )
         return "has a truncated mip texture header";
@@ -153,7 +156,7 @@ WADTexture_t Expand( const IndexedTexture_t &Indexed )
 
 }
 
-WADReadResult ReadWAD3( std::string_view strBytes )
+WADReadResult ReadWAD3( string_view strBytes )
 {
     if ( strBytes.size() > MAX_WAD_BYTES )
         return WADError_t{ "WAD3 archive exceeds the file size limit." };
@@ -209,7 +212,7 @@ WADReadResult ReadWAD3( std::string_view strBytes )
 
         const auto Mip = ReadMipTexture( strBytes.substr( iOffset, nDiskSize ), strName );
 
-        if ( const auto *pError = std::get_if<std::string_view>( &Mip ) )
+        if ( const auto *pError = std::get_if<string_view>( &Mip ) )
             return EntryError( iLoopIndex, *pError );
 
         const auto &Texture = std::get<IndexedTexture_t>( Mip );

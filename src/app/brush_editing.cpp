@@ -15,9 +15,14 @@
 #include <cmath>
 #include <map>
 #include <numbers>
+#include <optional>
+#include <set>
 
 namespace claw
 {
+
+using std::optional;
+using std::set;
 
 namespace
 {
@@ -51,7 +56,7 @@ Vec3 PointAt( const ViewState_t &View, QSize Size, QPointF Pixel )
     return { vecWorld.x(), vecWorld.y(), vecWorld.z() };
 }
 
-void Include( std::optional<Bounds_t> &Bounds, Vec3 vecPoint )
+void Include( optional<Bounds_t> &Bounds, Vec3 vecPoint )
 {
     if ( !Bounds )
         Bounds = Bounds_t{ vecPoint, vecPoint };
@@ -223,9 +228,9 @@ BrushEditing::BrushEditing( CDocument &Document, std::function<Bounds_t( const M
     connect( this, &BrushEditing::changed, this, &BrushEditing::RebuildGeometryOverlay );
 }
 
-std::optional<Bounds_t> BrushEditing::SelectedBrushBounds( bool bVisibleOnly, const BrushTransform_t *pTransform ) const
+optional<Bounds_t> BrushEditing::SelectedBrushBounds( bool bVisibleOnly, const BrushTransform_t *pTransform ) const
 {
-    std::optional<Bounds_t> ResultValue;
+    optional<Bounds_t> ResultValue;
 
     for ( auto ID : m_Selection )
     {
@@ -250,7 +255,7 @@ std::optional<Bounds_t> BrushEditing::SelectedBrushBounds( bool bVisibleOnly, co
     return ResultValue;
 }
 
-std::optional<BrushTransform_t> BrushEditing::PointRotationPreview() const
+optional<BrushTransform_t> BrushEditing::PointRotationPreview() const
 {
     if ( m_PointSelection.empty() || !m_Gesture || m_Gesture->ActionValue != Action::Rotate ||
          m_Gesture->Target != OverlayKind::Selection || !m_Overlay.bDragging )
@@ -259,7 +264,7 @@ std::optional<BrushTransform_t> BrushEditing::PointRotationPreview() const
     return m_Overlay.Transform;
 }
 
-std::optional<BrushTransform_t> BrushEditing::PointScalePreview() const
+optional<BrushTransform_t> BrushEditing::PointScalePreview() const
 {
     if ( m_PointSelection.empty() || ActiveGizmo() == GizmoHandle::None || m_Gesture->ActionValue != Action::Resize )
         return {};
@@ -267,12 +272,12 @@ std::optional<BrushTransform_t> BrushEditing::PointScalePreview() const
     return m_Overlay.Transform;
 }
 
-std::optional<Bounds_t> BrushEditing::SelectionBounds() const
+optional<Bounds_t> BrushEditing::SelectionBounds() const
 {
     return ObjectBounds( false );
 }
 
-std::optional<Bounds_t> BrushEditing::SelectionGridBounds( const ViewState_t &View ) const
+optional<Bounds_t> BrushEditing::SelectionGridBounds( const ViewState_t &View ) const
 {
     const auto ToGrid = View.WorldToGrid();
     const auto Transform = m_Overlay.Transform && m_Overlay.bDragging ? m_Overlay.Transform->Then( ToGrid ) : ToGrid;
@@ -301,7 +306,7 @@ Bounds_t BrushEditing::PointBounds( const MapEntity_t &Entity ) const
     return { vecOrigin + DEFAULT_POINT_ENTITY_BOUNDS.vecMins, vecOrigin + DEFAULT_POINT_ENTITY_BOUNDS.vecMaxs };
 }
 
-std::optional<Bounds_t> BrushEditing::ObjectBounds( bool bVisibleOnly, const BrushTransform_t *pTransform ) const
+optional<Bounds_t> BrushEditing::ObjectBounds( bool bVisibleOnly, const BrushTransform_t *pTransform ) const
 {
     auto ResultValue = SelectedBrushBounds( bVisibleOnly, pTransform );
 
@@ -336,7 +341,7 @@ void BrushEditing::RememberBlockReference( MapMemberID Member )
     RefreshBlockReference();
 }
 
-std::optional<Bounds_t> BrushEditing::BlockReferenceGridBounds( const ViewState_t &View ) const
+optional<Bounds_t> BrushEditing::BlockReferenceGridBounds( const ViewState_t &View ) const
 {
     if ( !View.OrthoWorkplane || !m_BlockReference.Bounds )
         return m_BlockReference.Bounds;
@@ -346,7 +351,7 @@ std::optional<Bounds_t> BrushEditing::BlockReferenceGridBounds( const ViewState_
         if ( const auto *pID = std::get_if<ObjectID_t>( &*m_BlockReference.Member ) )
             if ( const auto *pBrush = m_Document.FindBrush( *pID ); pBrush && pBrush->Bounds() == *m_BlockReference.Bounds )
             {
-                std::optional<Bounds_t> Bounds;
+                optional<Bounds_t> Bounds;
 
                 for ( const auto vecVertex : pBrush->Vertices() )
                     Include( Bounds, View.GridCoordinates( vecVertex ) );
@@ -404,7 +409,7 @@ void BrushEditing::RefreshBlockReference()
         m_BlockReference.Bounds = Bounds;
 }
 
-void BrushEditing::SetSelection( std::set<ObjectID_t> SelectionValue, bool bAdditive, std::optional<std::set<EntityId>> Points )
+void BrushEditing::SetSelection( set<ObjectID_t> SelectionValue, bool bAdditive, optional<set<EntityId>> Points )
 {
     std::erase_if( SelectionValue, [this]( ObjectID_t ID )
                    {
@@ -439,7 +444,7 @@ void BrushEditing::SetSelection( std::set<ObjectID_t> SelectionValue, bool bAddi
     emit changed();
 }
 
-std::optional<Vec3> BrushEditing::Pivot() const
+optional<Vec3> BrushEditing::Pivot() const
 {
     if ( ActiveGizmo() != GizmoHandle::None )
     {
@@ -476,7 +481,7 @@ std::optional<Vec3> BrushEditing::Pivot() const
             }
         }
 
-    return Bounds ? std::optional{ ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5 } : std::nullopt;
+    return Bounds ? optional{ ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5 } : std::nullopt;
 }
 
 void BrushEditing::SetPivotEditing( bool bEnabled )
@@ -492,7 +497,7 @@ void BrushEditing::SetPivotEditing( bool bEnabled )
     emit changed();
 }
 
-void BrushEditing::SetPivot( std::optional<Vec3> Point )
+void BrushEditing::SetPivot( optional<Vec3> Point )
 {
     if ( Point && ( !IsFinite( *Point ) || !HasObjectSelection() ) )
         return;
@@ -567,7 +572,7 @@ void BrushEditing::SetSelectionLevel( SelectionLevel Level )
     }
 }
 
-void BrushEditing::SetObjectSelection( std::set<ObjectID_t> Brushes, const std::set<EntityId> &Points )
+void BrushEditing::SetObjectSelection( set<ObjectID_t> Brushes, const set<EntityId> &Points )
 {
     if ( Brushes != m_Selection || Points != m_PointSelection )
     {
@@ -609,7 +614,7 @@ void BrushEditing::SetObjectSelection( std::set<ObjectID_t> Brushes, const std::
     emit changed();
 }
 
-void BrushEditing::PreviewGroupTranslation( std::optional<Vec3> Delta )
+void BrushEditing::PreviewGroupTranslation( optional<Vec3> Delta )
 {
     RestoreSelectionOverlay( m_Overlay.Handles );
 
@@ -663,8 +668,8 @@ void BrushEditing::PublishGeometryCommit( const EditResult &ResultValue )
     emit changed();
 }
 
-std::optional<EditResult> BrushEditing::TransformSelection( const BrushTransform_t &Transform, bool bCopy, bool bKeepGroup,
-                                                       std::optional<HandleMode> PointHandle )
+optional<EditResult> BrushEditing::TransformSelection( const BrushTransform_t &Transform, bool bCopy, bool bKeepGroup,
+                                                       optional<HandleMode> PointHandle )
 {
     if ( !bCopy && Transform == BrushTransform_t{} )
         return {};
@@ -711,7 +716,7 @@ std::optional<EditResult> BrushEditing::TransformSelection( const BrushTransform
 }
 
 bool BrushEditing::StageSelectionTransform( CBrushEdit &Edit, const BrushTransform_t &Transform, bool bLockProjection,
-                                            bool bAdjustTextureScale, std::optional<HandleMode> PointHandle ) const
+                                            bool bAdjustTextureScale, optional<HandleMode> PointHandle ) const
 {
     std::map<ObjectID_t, BrushTransform_t> BrushTransforms;
 
@@ -781,7 +786,7 @@ void BrushEditing::ReconcileDocumentVersion()
     emit changed();
 }
 
-void BrushEditing::ReconcileVisibility( const std::set<ObjectID_t> &Hidden )
+void BrushEditing::ReconcileVisibility( const set<ObjectID_t> &Hidden )
 {
     if ( m_HiddenBrushes == Hidden )
         return;
@@ -960,9 +965,9 @@ void BrushEditing::ForgetView( const ViewState_t &View )
         m_pLastHoveredOrtho = nullptr;
 }
 
-std::set<ObjectID_t> BrushEditing::VisibleGroup( ObjectID_t ID, const std::set<ObjectID_t> &Hidden ) const
+set<ObjectID_t> BrushEditing::VisibleGroup( ObjectID_t ID, const set<ObjectID_t> &Hidden ) const
 {
-    std::set<ObjectID_t> Group{ ID };
+    set<ObjectID_t> Group{ ID };
 
     if ( m_SelectionLevel != SelectionLevel::Groups )
         return Group;
@@ -1041,7 +1046,7 @@ bool BrushEditing::ContextPick( const ViewState_t &View, QSize Size, QPointF Pix
 
 bool BrushEditing::PickBrushForProperties( const ViewState_t &View, QSize Size, QPointF Pixel )
 {
-    std::optional<ObjectID_t> HitValue;
+    optional<ObjectID_t> HitValue;
 
     if ( View.ProjectionValue == Projection::Camera )
     {
@@ -1073,7 +1078,7 @@ void BrushEditing::PaintSelectionStroke( const ViewState_t &View, QSize Size, QP
     if ( View.ProjectionValue == Projection::Camera && ( !InsideViewport( Start, Size ) || !InsideViewport( End, Size ) ) )
         return;
 
-    std::set<MapMemberID> Hits;
+    set<MapMemberID> Hits;
     const auto Travel = End - Start;
     const int nSteps = std::max( 1, int( std::ceil( std::hypot( Travel.x(), Travel.y() ) / 3 ) ) );
 
@@ -1133,7 +1138,7 @@ void BrushEditing::SelectCameraBox( const ViewState_t &View, QSize Size, QRectF 
                 Key = *Group;
         }
 
-        std::vector<std::optional<QPointF>> Pixels;
+        std::vector<optional<QPointF>> Pixels;
         bool bInside = true;
         QRectF Extent;
         bool bAny = false;
@@ -1237,8 +1242,8 @@ void BrushEditing::SelectCameraBox( const ViewState_t &View, QSize Size, QRectF 
         }
     }
 
-    auto Brushes = bToggle ? m_Selection : std::set<ObjectID_t>{};
-    auto Points = bToggle ? m_PointSelection : std::set<EntityId>{};
+    auto Brushes = bToggle ? m_Selection : set<ObjectID_t>{};
+    auto Points = bToggle ? m_PointSelection : set<EntityId>{};
 
     for ( const auto &[Key, Unit] : Units )
     {
@@ -1265,10 +1270,10 @@ void BrushEditing::SelectCameraBox( const ViewState_t &View, QSize Size, QRectF 
     SetSelection( std::move( Brushes ), bToggle, std::move( Points ) );
 }
 
-void BrushEditing::SelectMembers( const ViewState_t &View, const std::set<MapMemberID> &Hits, bool bAdditive )
+void BrushEditing::SelectMembers( const ViewState_t &View, const set<MapMemberID> &Hits, bool bAdditive )
 {
-    auto Selected = bAdditive ? m_Selection : std::set<ObjectID_t>{};
-    auto Entities = bAdditive ? m_PointSelection : std::set<EntityId>{};
+    auto Selected = bAdditive ? m_Selection : set<ObjectID_t>{};
+    auto Entities = bAdditive ? m_PointSelection : set<EntityId>{};
 
     for ( const auto &HitValue : Hits )
     {
@@ -1328,7 +1333,7 @@ bool BrushEditing::PickVertexBrush( const ViewState_t &View, QSize Size, QPointF
 
     const auto ID = Hits.front();
     const auto Group = VisibleGroup( ID, View.HiddenBrushes );
-    auto Brushes = bAdditive ? m_Selection : std::set<ObjectID_t>{};
+    auto Brushes = bAdditive ? m_Selection : set<ObjectID_t>{};
 
     if ( bAdditive && m_Selection.contains( ID ) )
     {
@@ -1348,7 +1353,7 @@ bool BrushEditing::PickVertexBrush( const ViewState_t &View, QSize Size, QPointF
     return true;
 }
 
-std::optional<QCursor> BrushEditing::EditCursor( const ViewState_t &View, QSize Size, std::optional<QPointF> Pixel,
+optional<QCursor> BrushEditing::EditCursor( const ViewState_t &View, QSize Size, optional<QPointF> Pixel,
                                             Qt::KeyboardModifiers Modifiers, qreal dblDevicePixelRatio ) const
 {
     if ( m_Gesture )
@@ -1458,12 +1463,12 @@ bool BrushEditing::DrawingCameraBlock() const
     return m_Gesture && ( m_Gesture->ActionValue == Action::BlockFootprint || m_Gesture->ActionValue == Action::BlockHeight );
 }
 
-std::optional<BlockSnap_t> BrushEditing::CameraPlaneSnap( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, Plane_t Plane, bool bFirst ) const
+optional<BlockSnap_t> BrushEditing::CameraPlaneSnap( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, Plane_t Plane, bool bFirst ) const
 {
     if ( ( !View.Preferences.bSnapToVertex && !View.Preferences.bSnapToEdge && !m_ConstructionSettings.bMidpoints && !m_ConstructionSettings.bFaces ) || GestureActive( "drag.snap", Modifiers ) )
         return {};
 
-    std::optional<Bounds_t> Search;
+    optional<Bounds_t> Search;
 
     // Peter: Bound the cursor square on the workplane. Fall back to the full search if it straddles a clipping plane.
     const QRectF Area( Pixel - QPointF( SNAP_RADIUS, SNAP_RADIUS ), Pixel + QPointF( SNAP_RADIUS, SNAP_RADIUS ) );
@@ -1520,7 +1525,7 @@ std::optional<BlockSnap_t> BrushEditing::CameraPlaneSnap( const ViewState_t &Vie
     return {};
 }
 
-BrushTransform_t BrushEditing::BlockFrame( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, std::optional<FaceID_t> &Face ) const
+BrushTransform_t BrushEditing::BlockFrame( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, optional<FaceID_t> &Face ) const
 {
     const auto vecAllowed = View.Preferences.AllowedAxes();
     const bool bConstrained = vecAllowed != Vec3{ 1, 1, 1 };
@@ -1579,14 +1584,14 @@ BrushTransform_t BrushEditing::BlockFrame( const ViewState_t &View, QSize Size, 
     return {};
 }
 
-void BrushEditing::HoverCameraBlock( const ViewState_t &View, QSize Size, std::optional<QPointF> Pixel, Qt::KeyboardModifiers Modifiers )
+void BrushEditing::HoverCameraBlock( const ViewState_t &View, QSize Size, optional<QPointF> Pixel, Qt::KeyboardModifiers Modifiers )
 {
     if ( m_Tool != ViewTool::Block || !UsesCameraFootprint() || m_Gesture || View.ProjectionValue != Projection::Camera )
         return;
 
-    std::optional<BlockSnap_t> Snap;
-    std::optional<FaceID_t> Face;
-    std::optional<BrushTransform_t> Guide;
+    optional<BlockSnap_t> Snap;
+    optional<FaceID_t> Face;
+    optional<BrushTransform_t> Guide;
 
     if ( m_bWorldBuilding && View.Preferences.bWorldBuilding && Pixel && !m_bPickingWorkplane )
     {
@@ -1608,7 +1613,7 @@ void BrushEditing::HoverCameraBlock( const ViewState_t &View, QSize Size, std::o
     SetBlockHover( Snap, Face, Guide );
 }
 
-void BrushEditing::SetBlockHover( std::optional<BlockSnap_t> Snap, std::optional<FaceID_t> Face, std::optional<BrushTransform_t> Guide )
+void BrushEditing::SetBlockHover( optional<BlockSnap_t> Snap, optional<FaceID_t> Face, optional<BrushTransform_t> Guide )
 {
     if ( Snap == m_Overlay.BlockSnap && Face == m_BlockFace && Guide == m_Overlay.BlockGuide )
         return;
@@ -1849,7 +1854,7 @@ void BrushEditing::UpdateCameraBlock( const ViewState_t &View, QSize Size, QPoin
 
     if ( bFirst )
     {
-        std::optional<FaceID_t> Face;
+        optional<FaceID_t> Face;
         m_Overlay.DraftFrame = BlockFrame( View, Size, Pixel, Modifiers, Face );
         m_ConstructionFace = Face;
 
@@ -1975,8 +1980,8 @@ void BrushEditing::UpdateCameraBlock( const ViewState_t &View, QSize Size, QPoin
         }
     }
 
-    m_Overlay.GridBounds = bValid ? std::optional( Local ) : std::nullopt;
-    m_Overlay.Bounds = bValid ? std::optional( TransformBounds( Local, Basis ) ) : std::nullopt;
+    m_Overlay.GridBounds = bValid ? optional( Local ) : std::nullopt;
+    m_Overlay.Bounds = bValid ? optional( TransformBounds( Local, Basis ) ) : std::nullopt;
     m_Overlay.bDragging = Gesture.ActionValue == Action::BlockFootprint;
 
     emit changed( m_BlockShape != BlockShape::Block );
@@ -2054,7 +2059,7 @@ void BrushEditing::PlacePolygonNode( const ViewState_t &View, QSize Size, QPoint
         return;
     }
 
-    std::optional<Vec3> Target;
+    optional<Vec3> Target;
 
     if ( bCamera )
     {
@@ -2142,7 +2147,7 @@ bool BrushEditing::ClosePolygon( const ViewState_t &View, QSize Size, QPointF Pi
         return false;
     }
 
-    std::optional<Bounds_t> Bounds;
+    optional<Bounds_t> Bounds;
 
     for ( auto vecPoint : m_PolygonNodes )
         Include( Bounds, vecPoint );
@@ -2232,7 +2237,7 @@ GizmoHandle BrushEditing::ActiveGizmo() const
     return m_Gesture ? m_Gesture->Gizmo : GizmoHandle::None;
 }
 
-std::optional<Bounds_t> BrushEditing::LocalSelectionBounds( const BrushTransform_t &Basis ) const
+optional<Bounds_t> BrushEditing::LocalSelectionBounds( const BrushTransform_t &Basis ) const
 {
     const auto Inverse = InverseOrthonormalFrame( Basis );
     auto Local = SelectedBrushBounds( true, &Inverse );
@@ -2495,11 +2500,11 @@ void BrushEditing::UpdateGizmoScale( const ViewState_t &View, QPointF Pixel, Vec
     const auto vecFactors = Vec3{ 1, 1, 1 } + Gesture.vecAllowed * ( dblFactor - 1 );
     const auto Scale = dblFactor == 1 ? BrushTransform_t{} : InverseOrthonormalFrame( Gesture.Basis ).Then( BrushTransform_t::Scaling( vecFactors ) ).Then( Gesture.Basis ).Around( Gesture.vecDragPivot );
 
-    const auto PointHandle = Gesture.Gizmo == GizmoHandle::Uniform ? std::optional{ HandleMode::Resize } : std::nullopt;
+    const auto PointHandle = Gesture.Gizmo == GizmoHandle::Uniform ? optional{ HandleMode::Resize } : std::nullopt;
     PreviewGizmoTransform( Scale, true, PointHandle );
 }
 
-void BrushEditing::PreviewGizmoTransform( const BrushTransform_t &Transform, bool bScaling, std::optional<HandleMode> PointHandle )
+void BrushEditing::PreviewGizmoTransform( const BrushTransform_t &Transform, bool bScaling, optional<HandleMode> PointHandle )
 {
     auto &Gesture = *m_Gesture;
 
@@ -2961,7 +2966,7 @@ void BrushEditing::Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt:
         return;
     }
 
-    std::optional<Vec3> GizmoHit;
+    optional<Vec3> GizmoHit;
 
     if ( Gesture.Gizmo != GizmoHandle::None )
     {
@@ -3128,7 +3133,7 @@ void BrushEditing::Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt:
         {
             // Peter: Keep the original optional pivot intact until release, including a return to the press point.
             const bool bAtStart = ( Pixel - Gesture.PressPixel ).manhattanLength() < 3 || vecDelta == Vec3{} || vecPivot == Gesture.vecDragPivot;
-            Gesture.PreviewPivot = bAtStart ? m_CustomPivot : std::optional{ vecPivot };
+            Gesture.PreviewPivot = bAtStart ? m_CustomPivot : optional{ vecPivot };
 
             emit changed();
 
@@ -3142,7 +3147,7 @@ void BrushEditing::Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt:
 
     const auto Frame = Axes( bEditSide ? m_Overlay.DragFace->View : View.ProjectionValue );
     auto vecStart = View.GridCoordinates( Gesture.vecPressWorld );
-    std::optional<Vec3> Target;
+    optional<Vec3> Target;
     Vec3 vecEnd;
 
     if ( bEditSide )
@@ -3192,7 +3197,7 @@ void BrushEditing::Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt:
     {
         m_Overlay.Bounds = View.WorldBounds( Local );
         m_Overlay.DraftFrame = View.OrthoWorkplane;
-        m_Overlay.GridBounds = View.OrthoWorkplane ? std::optional( Local ) : std::nullopt;
+        m_Overlay.GridBounds = View.OrthoWorkplane ? optional( Local ) : std::nullopt;
     };
 
     m_Overlay.KindValue = Gesture.Target;
@@ -3469,7 +3474,7 @@ void BrushEditing::Release( const ViewState_t &View, QSize Size, QPointF Pixel, 
         else if ( m_Tool == ViewTool::Vertex )
             PickVertexBrush( View, Size, Pixel, bToggle );
         else if ( !bToggle )
-            SetSelection( {}, false, std::set<EntityId>{} );
+            SetSelection( {}, false, set<EntityId>{} );
 
         emit changed();
 
@@ -3534,7 +3539,7 @@ void BrushEditing::Release( const ViewState_t &View, QSize Size, QPointF Pixel, 
     {
         const auto Transform = *m_Overlay.Transform;
         const bool bCopy = Gesture.ActionValue == Action::Move && GestureActive( "drag.copy", Gesture.Modifiers );
-        std::optional<HandleMode> Mode;
+        optional<HandleMode> Mode;
 
         if ( Gesture.ActionValue == Action::Rotate )
             Mode = HandleMode::Rotate;
@@ -3633,7 +3638,7 @@ bool BrushEditing::AcceptDraft( const ViewState_t &View, bool bContained )
         }
 
         auto Edit = m_Document.BeginEdit();
-        const auto Batch = Brushes->size() > 1 ? std::optional<std::size_t>{ 0 } : std::nullopt;
+        const auto Batch = Brushes->size() > 1 ? optional<std::size_t>{ 0 } : std::nullopt;
 
         for ( auto &Brush : *Brushes )
             Edit.Add( std::move( Brush ), Batch );
@@ -3674,8 +3679,8 @@ bool BrushEditing::AcceptDraft( const ViewState_t &View, bool bContained )
     }
     else
     {
-        std::set<ObjectID_t> Selected = m_bMarqueeAdd ? m_Selection : std::set<ObjectID_t>{};
-        std::set<EntityId> Points = m_bMarqueeAdd ? m_PointSelection : std::set<EntityId>{};
+        set<ObjectID_t> Selected = m_bMarqueeAdd ? m_Selection : set<ObjectID_t>{};
+        set<EntityId> Points = m_bMarqueeAdd ? m_PointSelection : set<EntityId>{};
         std::map<ObjectID_t, MapMemberID> Groups;
         const auto Frame = Axes( m_MarqueeProjection );
         const bool bSelectGroups = m_SelectionLevel == SelectionLevel::Groups;
@@ -3709,7 +3714,7 @@ bool BrushEditing::AcceptDraft( const ViewState_t &View, bool bContained )
                     Groups.try_emplace( *Group, ID );
         }
 
-        std::set<EntityId> VisiblePoints;
+        set<EntityId> VisiblePoints;
 
         if ( View.pPointEntities )
         {

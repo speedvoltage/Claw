@@ -7,12 +7,19 @@
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <random>
+#include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace claw
 {
+
+using std::optional;
+using std::string_view;
+using std::vector;
 
 namespace
 {
@@ -48,7 +55,7 @@ struct AxisFrame_t
     }
 };
 
-std::optional<AxisFrame_t> CreationFrame( BuildAxis AxisValue )
+optional<AxisFrame_t> CreationFrame( BuildAxis AxisValue )
 {
     switch ( AxisValue )
     {
@@ -131,12 +138,12 @@ Vec3 ScaledDirection( Vec3 vecDirection )
     return { vecDirection.dblX / dblFactor, vecDirection.dblY / dblFactor, vecDirection.dblZ / dblFactor };
 }
 
-std::optional<CBrush> Build( std::span<const Plane_t> Planes, std::string_view strMaterial )
+optional<CBrush> Build( std::span<const Plane_t> Planes, string_view strMaterial )
 {
     if ( strMaterial.empty() )
         return CBrush::FromPlanes( Planes );
 
-    std::vector<FacePlane_t> Faces;
+    vector<FacePlane_t> Faces;
     Faces.reserve( Planes.size() );
 
     for ( const auto &Plane : Planes )
@@ -149,7 +156,7 @@ std::optional<CBrush> Build( std::span<const Plane_t> Planes, std::string_view s
     return CBrush::FromPlanes( Faces );
 }
 
-std::optional<CBrush> Wedge( const AxisFrame_t &Frame, Bounds_t Local, std::string_view strMaterial )
+optional<CBrush> Wedge( const AxisFrame_t &Frame, Bounds_t Local, string_view strMaterial )
 {
     const auto vecSize = Local.vecMaxs - Local.vecMins;
     const Vec3 vecSlope = ScaledDirection( { -vecSize.dblZ, 0, vecSize.dblX } );
@@ -158,13 +165,13 @@ std::optional<CBrush> Wedge( const AxisFrame_t &Frame, Bounds_t Local, std::stri
     return Build( Planes, strMaterial );
 }
 
-std::optional<CBrush> Prism( const AxisFrame_t &Frame, std::span<const Vec2_t> Points, double dblLower, double dblUpper,
-                        std::string_view strMaterial )
+optional<CBrush> Prism( const AxisFrame_t &Frame, std::span<const Vec2_t> Points, double dblLower, double dblUpper,
+                        string_view strMaterial )
 {
     if ( !std::isfinite( dblLower ) || !std::isfinite( dblUpper ) || !( dblUpper > dblLower ) )
         return {};
 
-    std::vector<Plane_t> Planes;
+    vector<Plane_t> Planes;
     Planes.reserve( Points.size() + 2 );
     Planes.push_back( { Frame.World( { 0, 0, -1 } ), -dblLower } );
     Planes.push_back( { Frame.World( { 0, 0, 1 } ), dblUpper } );
@@ -181,11 +188,11 @@ std::optional<CBrush> Prism( const AxisFrame_t &Frame, std::span<const Vec2_t> P
     return Build( Planes, strMaterial );
 }
 
-std::optional<CBrush> Spike( const AxisFrame_t &Frame, std::span<const Vec2_t> Points, Bounds_t Local,
-                        std::string_view strMaterial )
+optional<CBrush> Spike( const AxisFrame_t &Frame, std::span<const Vec2_t> Points, Bounds_t Local,
+                        string_view strMaterial )
 {
     const Vec3 vecApex{ std::midpoint( Local.vecMins.dblX, Local.vecMaxs.dblX ), std::midpoint( Local.vecMins.dblY, Local.vecMaxs.dblY ), Local.vecMaxs.dblZ };
-    std::vector<Plane_t> Planes;
+    vector<Plane_t> Planes;
     Planes.reserve( Points.size() + 1 );
     Planes.push_back( { Frame.World( { 0, 0, -1 } ), -Local.vecMins.dblZ } );
 
@@ -201,7 +208,7 @@ std::optional<CBrush> Spike( const AxisFrame_t &Frame, std::span<const Vec2_t> P
     return Build( Planes, strMaterial );
 }
 
-std::optional<CBrush> Sphere( Bounds_t Bounds, std::size_t nSubdivisions, std::string_view strMaterial )
+optional<CBrush> Sphere( Bounds_t Bounds, std::size_t nSubdivisions, string_view strMaterial )
 {
     if ( nSubdivisions < 1 || nSubdivisions > 4 )
         return {};
@@ -209,7 +216,7 @@ std::optional<CBrush> Sphere( Bounds_t Bounds, std::size_t nSubdivisions, std::s
     const int nSteps = static_cast<int>( nSubdivisions );
     const auto vecRadius = ( Bounds.vecMaxs - Bounds.vecMins ) * 0.5;
     const auto vecCenter = Bounds.vecMins + vecRadius;
-    std::vector<Vec3> Points;
+    vector<Vec3> Points;
 
     for ( int iX = -nSteps; iX <= nSteps; ++iX )
     {
@@ -234,9 +241,9 @@ std::optional<CBrush> Sphere( Bounds_t Bounds, std::size_t nSubdivisions, std::s
     return ConvexBrushFromPoints( Points, strMaterial );
 }
 
-std::vector<Vec2_t> FittedCircle( std::size_t nCount, double dblStart = 0 )
+vector<Vec2_t> FittedCircle( std::size_t nCount, double dblStart = 0 )
 {
-    std::vector<Vec2_t> Points;
+    vector<Vec2_t> Points;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < nCount; ++iLoopIndex )
         Points.push_back( Direction( dblStart + 360.0 * iLoopIndex / nCount ) );
@@ -251,8 +258,8 @@ std::vector<Vec2_t> FittedCircle( std::size_t nCount, double dblStart = 0 )
 
 }
 
-std::optional<CBrush> MakePrimitive( Bounds_t Bounds, PrimitiveKind KindValue, std::size_t nSides, BuildAxis AxisValue,
-                                std::string_view strMaterial )
+optional<CBrush> MakePrimitive( Bounds_t Bounds, PrimitiveKind KindValue, std::size_t nSides, BuildAxis AxisValue,
+                                string_view strMaterial )
 {
     const auto Frame = CreationFrame( AxisValue );
 
@@ -282,7 +289,7 @@ std::optional<CBrush> MakePrimitive( Bounds_t Bounds, PrimitiveKind KindValue, s
     if ( ( !bCylinder && KindValue != PrimitiveKind::Spike ) || nSides < 3 || nSides > CBrush::MAX_FACES - ( bCylinder ? 2 : 1 ) )
         return {};
 
-    std::vector<Vec2_t> Points;
+    vector<Vec2_t> Points;
     Points.reserve( nSides );
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < nSides; ++iLoopIndex )
@@ -300,7 +307,7 @@ std::optional<CBrush> MakePrimitive( Bounds_t Bounds, PrimitiveKind KindValue, s
     return Spike( *Frame, Points, Local, strMaterial );
 }
 
-std::optional<CBrush> MakeSphereWithSides( Bounds_t Bounds, std::size_t nSides, std::string_view strMaterial )
+optional<CBrush> MakeSphereWithSides( Bounds_t Bounds, std::size_t nSides, string_view strMaterial )
 {
     Bounds = { SnapPrimitivePoint( Bounds.vecMins ), SnapPrimitivePoint( Bounds.vecMaxs ) };
 
@@ -323,7 +330,7 @@ std::optional<CBrush> MakeSphereWithSides( Bounds_t Bounds, std::size_t nSides, 
         return std::round( dblValue / dblStep ) * dblStep;
     };
 
-    std::vector<Vec2_t> Rim;
+    vector<Vec2_t> Rim;
 
     for ( std::size_t iLongitude = 0; iLongitude < nSides; ++iLongitude )
     {
@@ -331,7 +338,7 @@ std::optional<CBrush> MakeSphereWithSides( Bounds_t Bounds, std::size_t nSides, 
         Rim.push_back( { fnRounded( vecAxis.dblY * vecRadius.dblX, dblSpokeStep ), fnRounded( vecAxis.dblX * vecRadius.dblY, dblSpokeStep ) } );
     }
 
-    std::vector<Vec3> Vertices{ { vecCenter.dblX, vecCenter.dblY, Bounds.vecMins.dblZ } };
+    vector<Vec3> Vertices{ { vecCenter.dblX, vecCenter.dblY, Bounds.vecMins.dblZ } };
 
     for ( std::size_t iLatitude = 1; iLatitude < nSides; ++iLatitude )
     {
@@ -350,14 +357,14 @@ std::optional<CBrush> MakeSphereWithSides( Bounds_t Bounds, std::size_t nSides, 
         return 1 + ( iRing - 1 ) * nSides + iLongitude % nSides;
     };
 
-    std::vector<BrushFace_t> Faces;
+    vector<BrushFace_t> Faces;
     Faces.reserve( nSides * nSides );
 
     for ( std::size_t iBand = 0; iBand < nSides; ++iBand )
     {
         for ( std::size_t iInnerIndex = 0; iInnerIndex < nSides; ++iInnerIndex )
         {
-            std::vector<std::size_t> Winding;
+            vector<std::size_t> Winding;
 
             if ( iBand == 0 )
                 Winding = { 0, fnCorner( 1, iInnerIndex + 1 ), fnCorner( 1, iInnerIndex ) };
@@ -387,14 +394,14 @@ std::optional<CBrush> MakeSphereWithSides( Bounds_t Bounds, std::size_t nSides, 
 namespace
 {
 
-std::optional<CBrush> FacetedHull( Bounds_t Bounds, std::size_t nFaceCount, std::string_view strMaterial, std::optional<std::uint32_t> Seed )
+optional<CBrush> FacetedHull( Bounds_t Bounds, std::size_t nFaceCount, string_view strMaterial, optional<std::uint32_t> Seed )
 {
     const auto vecLo = Bounds.vecMins;
     const auto vecHi = Bounds.vecMaxs;
     const bool bSquareCap = nFaceCount % 2 != 0;
     const auto nVertexCount = ( nFaceCount + 4 + std::size_t( bSquareCap ) ) / 2;
     const double dblGoldenAngle = std::numbers::pi * ( 3 - std::sqrt( 5.0 ) );
-    std::vector<Vec3> Points( nVertexCount );
+    vector<Vec3> Points( nVertexCount );
     std::minstd_rand Random( Seed.value_or( 1 ) );
     const auto fnJitter = [&Random]
     {
@@ -453,7 +460,7 @@ std::optional<CBrush> FacetedHull( Bounds_t Bounds, std::size_t nFaceCount, std:
 
 }
 
-std::optional<CBrush> MakeRock( Bounds_t Bounds, std::size_t nFaces, std::uint32_t nSeed, std::string_view strMaterial )
+optional<CBrush> MakeRock( Bounds_t Bounds, std::size_t nFaces, std::uint32_t nSeed, string_view strMaterial )
 {
     Bounds = { SnapPrimitivePoint( Bounds.vecMins ), SnapPrimitivePoint( Bounds.vecMaxs ) };
 
@@ -463,7 +470,7 @@ std::optional<CBrush> MakeRock( Bounds_t Bounds, std::size_t nFaces, std::uint32
     return FacetedHull( Bounds, nFaces, strMaterial, nSeed );
 }
 
-std::optional<CBrush> MakeSphereWithFaceCount( Bounds_t Bounds, std::size_t nFaceCount, std::string_view strMaterial )
+optional<CBrush> MakeSphereWithFaceCount( Bounds_t Bounds, std::size_t nFaceCount, string_view strMaterial )
 {
     Bounds = { SnapPrimitivePoint( Bounds.vecMins ), SnapPrimitivePoint( Bounds.vecMaxs ) };
 
@@ -495,8 +502,8 @@ std::optional<CBrush> MakeSphereWithFaceCount( Bounds_t Bounds, std::size_t nFac
     return FacetedHull( Bounds, nFaceCount, strMaterial, std::nullopt );
 }
 
-std::optional<std::vector<CBrush>> MakeArch( Bounds_t Bounds, BuildAxis AxisValue, const ArchParameters_t &Parameters,
-                                   std::string_view strMaterial )
+optional<vector<CBrush>> MakeArch( Bounds_t Bounds, BuildAxis AxisValue, const ArchParameters_t &Parameters,
+                                   string_view strMaterial )
 {
     const auto Frame = CreationFrame( AxisValue );
 
@@ -515,8 +522,8 @@ std::optional<std::vector<CBrush>> MakeArch( Bounds_t Bounds, BuildAxis AxisValu
     const Bounds_t Local{ Frame->Local( Bounds.vecMins ), Frame->Local( Bounds.vecMaxs ) };
     const auto vecSize = Local.vecMaxs - Local.vecMins;
     const double dblStart = std::remainder( Parameters.dblStartDegrees, 360.0 );
-    std::vector<Vec2_t> Inner;
-    std::vector<Vec2_t> Outer;
+    vector<Vec2_t> Inner;
+    vector<Vec2_t> Outer;
     Inner.reserve( Parameters.nSegments + 1 );
     Outer.reserve( Parameters.nSegments + 1 );
 
@@ -576,7 +583,7 @@ std::optional<std::vector<CBrush>> MakeArch( Bounds_t Bounds, BuildAxis AxisValu
             vecPoint = { vecPoint.dblX + vecCenter.dblX, vecPoint.dblY + vecCenter.dblY };
     }
 
-    std::vector<CBrush> Brushes;
+    vector<CBrush> Brushes;
     Brushes.reserve( Parameters.nSegments );
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Parameters.nSegments; ++iLoopIndex )
@@ -601,7 +608,7 @@ std::optional<std::vector<CBrush>> MakeArch( Bounds_t Bounds, BuildAxis AxisValu
 namespace
 {
 
-using Sections = std::vector<std::vector<Vec3>>;
+using Sections = vector<vector<Vec3>>;
 
 double Turn( Vec2_t vecA, Vec2_t vecB, Vec2_t vecC )
 {
@@ -622,9 +629,9 @@ struct TubeSweep_t
     AxisFrame_t Frame;
     Vec3 vecCenter;
     Vec3 vecRadius;
-    std::vector<Vec2_t> Rim;
-    std::vector<Vec2_t> Profile;
-    std::optional<double> WallThickness;
+    vector<Vec2_t> Rim;
+    vector<Vec2_t> Profile;
+    optional<double> WallThickness;
     bool bClockwise;
 };
 
@@ -645,10 +652,10 @@ bool ShellSection( std::span<const Vec2_t> Outside, std::span<const Vec2_t> Insi
     return true;
 }
 
-std::optional<std::vector<Vec2_t>> BoreSection( std::span<const Vec2_t> Outside, double dblRadiusUnit, double dblHeightUnit,
+optional<vector<Vec2_t>> BoreSection( std::span<const Vec2_t> Outside, double dblRadiusUnit, double dblHeightUnit,
                                       double dblThickness )
 {
-    std::vector<Vec2_t> Normals;
+    vector<Vec2_t> Normals;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Outside.size(); ++iLoopIndex )
     {
@@ -660,7 +667,7 @@ std::optional<std::vector<Vec2_t>> BoreSection( std::span<const Vec2_t> Outside,
         Normals.push_back( { -dblDy / dblLength, dblDx / dblLength } );
     }
 
-    std::vector<Vec2_t> Inset;
+    vector<Vec2_t> Inset;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Outside.size(); ++iLoopIndex )
     {
@@ -676,7 +683,7 @@ std::optional<std::vector<Vec2_t>> BoreSection( std::span<const Vec2_t> Outside,
 
     for ( double dblPrecision = 1; dblPrecision <= 65536; dblPrecision *= 2 )
     {
-        std::vector<Vec2_t> Bore;
+        vector<Vec2_t> Bore;
 
         for ( const auto vecP : Inset )
             Bore.push_back( { std::round( vecP.dblX * dblPrecision ) / dblPrecision,
@@ -689,7 +696,7 @@ std::optional<std::vector<Vec2_t>> BoreSection( std::span<const Vec2_t> Outside,
     return {};
 }
 
-std::optional<Sections> SampleSweep( const TubeSweep_t &Sweep, double dblUnit, double dblDivisions, bool bFixedGrid,
+optional<Sections> SampleSweep( const TubeSweep_t &Sweep, double dblUnit, double dblDivisions, bool bFixedGrid,
                                 double &dblMaxError )
 {
     const double dblStride = dblUnit * dblDivisions;
@@ -706,7 +713,7 @@ std::optional<Sections> SampleSweep( const TubeSweep_t &Sweep, double dblUnit, d
 
     const Vec2_t vecCenter{ std::round( Sweep.vecCenter.dblX / dblUnit ) * dblUnit, std::round( Sweep.vecCenter.dblY / dblUnit ) * dblUnit };
 
-    std::vector<Vec2_t> Profile;
+    vector<Vec2_t> Profile;
 
     for ( const auto vecPoint : Sweep.Profile )
         Profile.push_back( { std::round( vecPoint.dblX * dblDivisions ), std::round( vecPoint.dblY / dblUnit ) * dblUnit } );
@@ -767,7 +774,7 @@ std::optional<Sections> SampleSweep( const TubeSweep_t &Sweep, double dblUnit, d
     return SectionsValue;
 }
 
-std::optional<Sections> TorusSections( Bounds_t Bounds, BuildAxis AxisValue, const TorusParameters_t &P )
+optional<Sections> TorusSections( Bounds_t Bounds, BuildAxis AxisValue, const TorusParameters_t &P )
 {
     const auto Frame = CreationFrame( AxisValue );
 
@@ -817,7 +824,7 @@ std::optional<Sections> TorusSections( Bounds_t Bounds, BuildAxis AxisValue, con
         const double dblTolerance =
             dblGrid == 1 ? std::clamp( dblMinorRadius * 0.095, 1.0, 10.0 ) : std::clamp( dblMinorRadius * 0.045, 0.5, 3.0 );
         double dblBestError = dblTolerance * dblTolerance;
-        std::optional<Sections> Best;
+        optional<Sections> Best;
 
         for ( int iDivisions = 3; iDivisions <= 128; ++iDivisions )
             if ( auto Better = SampleSweep( Sweep, dblGrid, iDivisions, true, dblBestError ) )
@@ -849,10 +856,10 @@ std::optional<Sections> TorusSections( Bounds_t Bounds, BuildAxis AxisValue, con
     return {};
 }
 
-std::optional<CBrush> SweptBrush( std::span<const Vec3> From, std::span<const Vec3> To, bool bTriangulate,
-                             std::string_view strMaterial )
+optional<CBrush> SweptBrush( std::span<const Vec3> From, std::span<const Vec3> To, bool bTriangulate,
+                             string_view strMaterial )
 {
-    std::vector<Vec3> Points( From.begin(), From.end() );
+    vector<Vec3> Points( From.begin(), From.end() );
     Points.insert( Points.end(), To.begin(), To.end() );
     Vec3 vecCenter{};
 
@@ -860,8 +867,8 @@ std::optional<CBrush> SweptBrush( std::span<const Vec3> From, std::span<const Ve
         vecCenter = vecCenter + vecP;
 
     vecCenter = vecCenter * ( 1.0 / Points.size() );
-    std::vector<BrushFace_t> Faces;
-    const auto fnAddFace = [&]( std::vector<std::size_t> Winding )
+    vector<BrushFace_t> Faces;
+    const auto fnAddFace = [&]( vector<std::size_t> Winding )
     {
         const auto vecOrigin = Points[Winding.front()];
         Vec3 vecNormal{};
@@ -901,7 +908,7 @@ std::optional<CBrush> SweptBrush( std::span<const Vec3> From, std::span<const Ve
     };
 
     const auto nCount = From.size();
-    std::vector<std::size_t> Cap( nCount );
+    vector<std::size_t> Cap( nCount );
     std::iota( Cap.begin(), Cap.end(), 0 );
     fnAddFace( Cap );
     std::iota( Cap.begin(), Cap.end(), nCount );
@@ -984,7 +991,7 @@ PrimitiveEdges TorusWireframe( Bounds_t Bounds, BuildAxis AxisValue, const Torus
     return SectionsValue ? SurfaceEdges( *SectionsValue, Parameters ) : PrimitiveEdges{};
 }
 
-static void RemoveStraightCorners( std::vector<Vec2_t> &Points )
+static void RemoveStraightCorners( vector<Vec2_t> &Points )
 {
     if ( Points.front() == Points.back() )
         Points.pop_back();
@@ -1019,10 +1026,10 @@ static bool SegmentsMeet( Vec2_t A, Vec2_t B, Vec2_t C, Vec2_t D )
 }
 
 // Peter: Prefer a short internal diagonal that removes two inward corners, then one.
-static std::optional<std::pair<std::size_t, std::size_t>> ConvexSplit( std::span<const Vec2_t> Points )
+static optional<std::pair<std::size_t, std::size_t>> ConvexSplit( std::span<const Vec2_t> Points )
 {
     const auto nCount = Points.size();
-    std::optional<std::pair<std::size_t, std::size_t>> Best;
+    optional<std::pair<std::size_t, std::size_t>> Best;
     double dblBestDistance = std::numeric_limits<double>::infinity();
     bool bDouble = false;
 
@@ -1076,7 +1083,7 @@ static std::optional<std::pair<std::size_t, std::size_t>> ConvexSplit( std::span
     return Best;
 }
 
-static std::optional<std::vector<CBrush>> PolygonPrisms( const AxisFrame_t &Frame, Bounds_t Local, std::vector<Vec2_t> Points, std::string_view strMaterial )
+static optional<vector<CBrush>> PolygonPrisms( const AxisFrame_t &Frame, Bounds_t Local, vector<Vec2_t> Points, string_view strMaterial )
 {
     const auto nCount = Points.size();
     double dblArea = 0;
@@ -1110,7 +1117,7 @@ static std::optional<std::vector<CBrush>> PolygonPrisms( const AxisFrame_t &Fram
     if ( dblArea < 0 )
         std::reverse( Points.begin(), Points.end() );
 
-    std::vector<CBrush> Brushes;
+    vector<CBrush> Brushes;
     const auto fnAdd = [&]( std::span<const Vec2_t> Corners )
     {
         auto Brush = Prism( Frame, Corners, Local.vecMins.dblZ, Local.vecMaxs.dblZ, strMaterial );
@@ -1123,7 +1130,7 @@ static std::optional<std::vector<CBrush>> PolygonPrisms( const AxisFrame_t &Fram
         return true;
     };
 
-    std::vector<std::vector<Vec2_t>> Pending;
+    vector<vector<Vec2_t>> Pending;
 
     for ( ;; )
     {
@@ -1190,7 +1197,7 @@ static std::optional<std::vector<CBrush>> PolygonPrisms( const AxisFrame_t &Fram
     }
 }
 
-std::optional<std::vector<CBrush>> MakePolygon( Bounds_t Bounds, BuildAxis AxisValue, std::span<const Vec3> Nodes, std::string_view strMaterial, PolygonFit *pFit )
+optional<vector<CBrush>> MakePolygon( Bounds_t Bounds, BuildAxis AxisValue, std::span<const Vec3> Nodes, string_view strMaterial, PolygonFit *pFit )
 {
     const auto Frame = CreationFrame( AxisValue );
 
@@ -1198,7 +1205,7 @@ std::optional<std::vector<CBrush>> MakePolygon( Bounds_t Bounds, BuildAxis AxisV
         return {};
 
     const Bounds_t Local{ Frame->Local( Bounds.vecMins ), Frame->Local( Bounds.vecMaxs ) };
-    std::vector<Vec2_t> Points;
+    vector<Vec2_t> Points;
     Points.reserve( Nodes.size() );
 
     for ( auto vecNode : Nodes )
@@ -1213,7 +1220,7 @@ std::optional<std::vector<CBrush>> MakePolygon( Bounds_t Bounds, BuildAxis AxisV
     RemoveStraightCorners( Points );
 
     const auto Source = EnclosedRectangle( Points );
-    std::optional<CBrush> Solid;
+    optional<CBrush> Solid;
 
     if ( Points.size() >= 3 && Source.vecMins.dblX < Source.vecMaxs.dblX && Source.vecMins.dblY < Source.vecMaxs.dblY )
     {
@@ -1231,7 +1238,7 @@ std::optional<std::vector<CBrush>> MakePolygon( Bounds_t Bounds, BuildAxis AxisV
         }
 
         // Peter: Crossed edges have no unique interior. Keep the outside corners of both caps.
-        std::vector<Vec3> Vertices;
+        vector<Vec3> Vertices;
         Vertices.reserve( Points.size() * 2 );
 
         for ( auto vecPoint : Points )
@@ -1250,21 +1257,21 @@ std::optional<std::vector<CBrush>> MakePolygon( Bounds_t Bounds, BuildAxis AxisV
     if ( !Solid )
         return {};
 
-    std::vector<CBrush> Brushes;
+    vector<CBrush> Brushes;
     Brushes.push_back( std::move( *Solid ) );
 
     return Brushes;
 }
 
-std::optional<std::vector<CBrush>> MakeTorus( Bounds_t Bounds, BuildAxis AxisValue, const TorusParameters_t &P,
-                                    std::string_view strMaterial, PrimitiveEdges *pEdges )
+optional<vector<CBrush>> MakeTorus( Bounds_t Bounds, BuildAxis AxisValue, const TorusParameters_t &P,
+                                    string_view strMaterial, PrimitiveEdges *pEdges )
 {
     const auto SectionsValue = TorusSections( Bounds, AxisValue, P );
 
     if ( !SectionsValue )
         return {};
 
-    std::vector<CBrush> Brushes;
+    vector<CBrush> Brushes;
     Brushes.reserve( P.nSegments * ( P.bHollow ? P.nSides : 1 ) );
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < P.nSegments; ++iLoopIndex )
@@ -1287,7 +1294,7 @@ std::optional<std::vector<CBrush>> MakeTorus( Bounds_t Bounds, BuildAxis AxisVal
         for ( std::size_t iInnerIndex = 0; iInnerIndex < P.nSides; ++iInnerIndex )
         {
             const auto iNext = ( iInnerIndex + 1 ) % P.nSides;
-            const auto fnWall = [&]( const std::vector<Vec3> &Ring )
+            const auto fnWall = [&]( const vector<Vec3> &Ring )
             {
                 return std::array{ Ring[iInnerIndex], Ring[iNext], Ring[iNext + P.nSides], Ring[iInnerIndex + P.nSides] };
             };

@@ -62,14 +62,20 @@
 #include <limits>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <set>
+#include <string>
 #include <string_view>
 #include <utility>
 
 namespace claw
 {
 
-bool BrushEntityOptions_t::PickOwner( QWidget &Parent, bool bAllowNew, std::optional<EntityId> &Owner ) const
+using std::optional;
+using std::string;
+using std::string_view;
+
+bool BrushEntityOptions_t::PickOwner( QWidget &Parent, bool bAllowNew, optional<EntityId> &Owner ) const
 {
     QStringList Names;
 
@@ -104,14 +110,14 @@ bool BrushEntityOptions_t::PickOwner( QWidget &Parent, bool bAllowNew, std::opti
 namespace
 {
 
-QString Text( std::string_view strBytes )
+QString Text( string_view strBytes )
 {
     return QString::fromUtf8( strBytes.data(), static_cast<qsizetype>( strBytes.size() ) );
 }
 
-std::vector<std::string_view> KeyValues( const MapProperties &Properties, std::string_view strKey )
+std::vector<string_view> KeyValues( const MapProperties &Properties, string_view strKey )
 {
-    std::vector<std::string_view> Values;
+    std::vector<string_view> Values;
 
     for ( const auto &[strName, strValue] : Properties )
         if ( strKey == strName )
@@ -121,7 +127,7 @@ std::vector<std::string_view> KeyValues( const MapProperties &Properties, std::s
 }
 
 template <typename Parse>
-auto ParseMatching( std::string_view strKey, const std::vector<std::string_view> &Values, Parse fnParse )
+auto ParseMatching( string_view strKey, const std::vector<string_view> &Values, Parse fnParse )
 {
     using Result = decltype( fnParse( std::declval<const MapEntity_t &>() ) );
     Result ResultValue;
@@ -142,12 +148,12 @@ auto ParseMatching( std::string_view strKey, const std::vector<std::string_view>
     return ResultValue;
 }
 
-using SharedValues = std::map<std::string, std::optional<std::string>, std::less<>>;
+using SharedValues = std::map<string, optional<string>, std::less<>>;
 
 struct SharedProperties_t
 {
     SharedValues Values;
-    std::optional<std::uint32_t> FlagsInAll = std::numeric_limits<std::uint32_t>::max();
+    optional<std::uint32_t> FlagsInAll = std::numeric_limits<std::uint32_t>::max();
     std::uint32_t iFlagsInAny{};
 };
 
@@ -155,16 +161,16 @@ SharedProperties_t GatherSharedProperties( std::span<const MapEntity_t *const> E
 {
     struct CountedValue_t
     {
-        std::optional<std::string> Value;
+        optional<string> Value;
         std::size_t nCount{};
     };
 
-    std::map<std::string, CountedValue_t, std::less<>> Counted;
+    std::map<string, CountedValue_t, std::less<>> Counted;
     SharedProperties_t Shared;
 
     for ( const auto *pEntity : Entities )
     {
-        std::set<std::string_view, std::less<>> Seen;
+        std::set<string_view, std::less<>> Seen;
 
         for ( auto Property = pEntity->Properties.rbegin(); Property != pEntity->Properties.rend(); ++Property )
         {
@@ -215,11 +221,11 @@ MapEntity_t WorldEntity( const CDocument &Document )
 
 struct EntityFields_t
 {
-    std::string strClassName;
+    string strClassName;
     MapProperties Properties;
-    std::optional<Vec3> Origin;
-    std::optional<std::int32_t> Flags;
-    std::string strComments;
+    optional<Vec3> Origin;
+    optional<std::int32_t> Flags;
+    string strComments;
 
     bool operator==( const EntityFields_t & ) const = default;
 };
@@ -257,15 +263,15 @@ bool MergePropertyKeys( const MapProperties &Base, const MapProperties &Draft, M
 
     struct Values_t
     {
-        std::vector<std::string_view> Before;
-        std::vector<std::string_view> Edited;
-        std::vector<std::string_view> Live;
+        std::vector<string_view> Before;
+        std::vector<string_view> Edited;
+        std::vector<string_view> Live;
         std::size_t iWritten{};
         std::size_t iOccurrence{};
         bool bChanged{};
     };
 
-    std::map<std::string_view, Values_t> Keys;
+    std::map<string_view, Values_t> Keys;
     const auto fnIndex = [&]( const MapProperties &Properties, auto Column )
     {
         for ( const auto &[strName, strValue] : Properties )
@@ -320,7 +326,7 @@ public:
     {
     }
 
-    std::function<bool( const std::string &, const std::string &, int )> m_fnAmbiguousReference;
+    std::function<bool( const string &, const string &, int )> m_fnAmbiguousReference;
 
     int rowCount( const QModelIndex &Parent = {} ) const override
     {
@@ -405,7 +411,7 @@ public:
         return true;
     }
 
-    bool Append( std::string strKey = {}, std::string strValue = {} )
+    bool Append( string strKey = {}, string strValue = {} )
     {
         if ( m_Properties.size() >= MAX_MAP_PROPERTIES )
             return false;
@@ -428,7 +434,7 @@ public:
         endRemoveRows();
     }
 
-    std::optional<std::string_view> Value( std::string_view strKey ) const
+    optional<string_view> Value( string_view strKey ) const
     {
         if ( IsMixed( strKey ) )
             return {};
@@ -440,7 +446,7 @@ public:
         return {};
     }
 
-    bool Write( std::string_view strKey, const std::string &strValue, bool bAll = false )
+    bool Write( string_view strKey, const string &strValue, bool bAll = false )
     {
         if ( m_pShared && !SharedEntityKeyEditable( strKey ) )
             return false;
@@ -471,20 +477,20 @@ public:
             const auto Original = m_pShared->find( strKey );
 
             if ( Original != m_pShared->end() && Original->second == strValue )
-                m_Changes.erase( std::string( strKey ) );
+                m_Changes.erase( string( strKey ) );
             else
-                m_Changes.insert_or_assign( std::string( strKey ), strValue );
+                m_Changes.insert_or_assign( string( strKey ), strValue );
         }
 
         if ( iLast == -1 )
-            return Append( std::string( strKey ), strValue );
+            return Append( string( strKey ), strValue );
 
         emit dataChanged( index( iFirst, 1 ), index( iLast, 1 ), { Qt::DisplayRole, Qt::EditRole, MIXED_VALUE_ROLE } );
 
         return true;
     }
 
-    bool IsMixed( std::string_view strKey ) const
+    bool IsMixed( string_view strKey ) const
     {
         if ( !m_pShared || m_Changes.contains( strKey ) )
             return false;
@@ -499,7 +505,7 @@ public:
         return MapProperties( m_Changes.begin(), m_Changes.end() );
     }
 
-    void AcceptSharedValue( const std::string &strKey, const std::optional<std::string> &Value )
+    void AcceptSharedValue( const string &strKey, const optional<string> &Value )
     {
         if ( m_pShared )
         {
@@ -508,11 +514,11 @@ public:
         }
     }
 
-    void AdoptColor( const std::string &strKey, const std::optional<std::string> &Value )
+    void AdoptColor( const string &strKey, const optional<string> &Value )
     {
         beginResetModel();
         AcceptSharedValue( strKey, Value );
-        ReplaceVisualField( m_Properties, strKey, Value ? Value : std::optional<std::string>{ "" } );
+        ReplaceVisualField( m_Properties, strKey, Value ? Value : optional<string>{ "" } );
         endResetModel();
     }
 
@@ -537,7 +543,7 @@ public:
 private:
     MapProperties m_Properties;
     SharedValues *m_pShared{};
-    std::map<std::string, std::string, std::less<>> m_Changes;
+    std::map<string, string, std::less<>> m_Changes;
 };
 
 class CPropertyGridDelegate final : public QStyledItemDelegate
@@ -637,7 +643,7 @@ public:
         setFocusPolicy( Qt::StrongFocus );
     }
 
-    void Display( std::optional<double> Yaw )
+    void Display( optional<double> Yaw )
     {
         m_bHasYaw = Yaw.has_value();
 
@@ -707,12 +713,12 @@ class CEntityPropertiesDialog final : public CObjectPropertiesInspector
 public:
     CEntityPropertiesDialog( QWidget &Parent, MapEntity_t Entity, const EntityPropertyTarget_t &Target,
                              std::shared_ptr<const FGDCatalog_t> pCatalog, const GameProfile_t *pProfile,
-                             const BrushEntityOptions_t *pBrush, std::optional<SharedProperties_t> Shared )
+                             const BrushEntityOptions_t *pBrush, optional<SharedProperties_t> Shared )
         : CObjectPropertiesInspector( Parent, Target.Document, { Target.Entities.begin(), Target.Entities.end() } ),
           m_Original( std::move( Entity ) ), m_Target( Target ), m_Version( Target.Document.Version() ),
           m_pCatalog( std::move( pCatalog ) ), m_pDefinition( m_pCatalog ? m_pCatalog->Find( m_Original.strClassName ) : nullptr ),
-          m_Profile( pProfile ? std::optional{ *pProfile } : std::nullopt ), m_bWorld( Target.Entities.empty() ), m_bModern( Target.bModern && !m_bWorld ),
-          m_Shared( std::move( Shared ) ), m_Brush( pBrush ? std::optional{ *pBrush } : std::nullopt ), m_Audition( this )
+          m_Profile( pProfile ? optional{ *pProfile } : std::nullopt ), m_bWorld( Target.Entities.empty() ), m_bModern( Target.bModern && !m_bWorld ),
+          m_Shared( std::move( Shared ) ), m_Brush( pBrush ? optional{ *pBrush } : std::nullopt ), m_Audition( this )
     {
         setObjectName( "EntityProperties" );
         setWindowTitle( m_bWorld ? tr( "Map Properties" ) : tr( "Entity Properties" ) );
@@ -725,7 +731,7 @@ public:
         m_pTabs = new QTabWidget;
         m_pTabs->setObjectName( "EntityPropertyTabs" );
         m_pModel = new CPropertyModel( m_Original.Properties, m_Shared ? &m_Shared->Values : nullptr, this );
-        m_pModel->m_fnAmbiguousReference = [this]( const std::string &strKey, const std::string &strValue, int iColumn )
+        m_pModel->m_fnAmbiguousReference = [this]( const string &strKey, const string &strValue, int iColumn )
         {
             if ( iColumn == 1 )
                 return LinkRole( m_Original, strKey ) != EntityLinkRole::None && AmbiguousName( strValue );
@@ -776,7 +782,7 @@ public:
             connect( pAttach, &QPushButton::clicked, this, [this, pAttach]
                      {
                          const auto Revision = m_Target.Document.Version();
-                         std::optional<EntityId> Owner;
+                         optional<EntityId> Owner;
 
                          if ( !m_Brush->PickOwner( *this, false, Owner ) || !Owner || !m_Target.fnAvailable() ||
                               m_Target.Document.Version() != Revision || !TargetsExist() )
@@ -885,7 +891,7 @@ public:
         m_Audition.m_fnStatusChanged = {};
     }
 
-    void InspectRow( std::optional<std::size_t> Row )
+    void InspectRow( optional<std::size_t> Row )
     {
         if ( Row && *Row < m_pModel->Properties().size() )
         {
@@ -949,9 +955,9 @@ private:
 
         const QScopedValueRollback Committing( m_bCommittingLive, true );
         std::map<EntityId, MapProperties> Updates;
-        std::map<std::string, std::optional<std::string>> Accepted;
+        std::map<string, optional<string>> Accepted;
 
-        for ( const std::string strKey : { "rendermode", "renderfx", "renderamt", "rendercolor", "_light", "_cone", "_cone2", "pitch", "WaveHeight" } )
+        for ( const string strKey : { "rendermode", "renderfx", "renderamt", "rendercolor", "_light", "_cone", "_cone2", "pitch", "WaveHeight" } )
         {
             if ( m_pModel->IsMixed( strKey ) )
                 continue;
@@ -990,7 +996,7 @@ private:
                     continue;
             }
 
-            auto Next = Value ? std::optional{ std::string( *Value ) } : std::nullopt;
+            auto Next = Value ? optional{ string( *Value ) } : std::nullopt;
 
             for ( const auto ID : m_Target.Entities )
             {
@@ -1049,7 +1055,7 @@ private:
         if ( !Edit )
             return;
 
-        std::optional<std::string> Common;
+        optional<string> Common;
         bool bMixed = false;
 
         for ( const auto &[ID, Entry] : Targets )
@@ -1060,7 +1066,7 @@ private:
             if ( Vals.empty() )
                 continue;
 
-            std::string strValue( Vals.back() );
+            string strValue( Vals.back() );
             ReplaceVisualField( m_Baseline.at( ID ).Properties, Field.strKey, strValue );
 
             if ( Common && *Common != strValue )
@@ -1072,7 +1078,7 @@ private:
         if ( bMixed )
             Common.reset();
 
-        ReplaceVisualField( m_Original.Properties, Field.strKey, Common ? Common : std::optional<std::string>{ "" } );
+        ReplaceVisualField( m_Original.Properties, Field.strKey, Common ? Common : optional<string>{ "" } );
         m_pModel->AdoptColor( Field.strKey, Common );
         m_Version = Edit->Version;
         m_Target.fnCommitted( *Edit );
@@ -1134,7 +1140,7 @@ private:
             m_Original.Properties.clear();
 
             for ( const auto &[strKey, Value] : m_Shared->Values )
-                m_Original.Properties.emplace_back( strKey, Value.value_or( std::string{} ) );
+                m_Original.Properties.emplace_back( strKey, Value.value_or( string{} ) );
 
             m_pModel->ResetProperties( m_Original.Properties );
             RefreshValues();
@@ -1194,7 +1200,7 @@ private:
 
         m_pError->hide();
         const auto Names = ReferencedPendingNames();
-        std::optional<EditResult> ResultValue;
+        optional<EditResult> ResultValue;
 
         if ( m_Shared )
         {
@@ -1202,7 +1208,7 @@ private:
                 return false;
 
             const auto Changes = m_pModel->SharedChanges();
-            std::map<EntityId, std::pair<std::string, std::string>> Angles;
+            std::map<EntityId, std::pair<string, string>> Angles;
 
             if ( m_SharedAngles != std::array<QString, 3>{} && !PrepareSharedAngles( Angles ) )
                 return false;
@@ -1337,7 +1343,7 @@ private:
         return true;
     }
 
-    std::optional<MapEntity_t> PendingEntity()
+    optional<MapEntity_t> PendingEntity()
     {
         if ( m_Brush )
         {
@@ -1427,7 +1433,7 @@ private:
 
         if ( Flags != OldFlags )
         {
-            const auto Mask = Flags.empty() ? std::optional<std::uint32_t>{ 0 }
+            const auto Mask = Flags.empty() ? optional<std::uint32_t>{ 0 }
                                             : ParseMatching( "spawnflags", Flags, EntitySpawnFlags );
 
             if ( !Mask )
@@ -2439,10 +2445,10 @@ private:
         return Field == m_Defined.end() ? nullptr : *Field;
     }
 
-    std::string OrientationKey() const
+    string OrientationKey() const
     {
-        std::optional<std::string> Scalar;
-        std::optional<std::string> Vector;
+        optional<string> Scalar;
+        optional<string> Vector;
         const auto &Properties = m_pModel->Properties();
 
         for ( auto It = Properties.rbegin(); It != Properties.rend(); ++It )
@@ -2471,7 +2477,7 @@ private:
         return "angle";
     }
 
-    QString OrientationValue( const std::string &strKey, const QString &strFallback ) const
+    QString OrientationValue( const string &strKey, const QString &strFallback ) const
     {
         if ( const auto Value = m_pModel->Value( strKey ) )
             return Text( *Value );
@@ -2479,14 +2485,14 @@ private:
         return AngleDefault( strKey, strFallback );
     }
 
-    QString AngleDefault( const std::string &strKey, const QString &strFallback ) const
+    QString AngleDefault( const string &strKey, const QString &strFallback ) const
     {
         const auto pField = AngleField( Text( strKey ) );
 
         return pField && pField->DefaultValue ? Text( *pField->DefaultValue ) : strFallback;
     }
 
-    QStringList AngleVector( const std::string &strKey ) const
+    QStringList AngleVector( const string &strKey ) const
     {
         const QString strRaw = OrientationValue( strKey, "0 0 0" );
         const auto Parts = strRaw.simplified().split( ' ' );
@@ -2538,7 +2544,7 @@ private:
         }
 
         const bool bPitchKey = !iComponent && SeparatePitch();
-        const auto strKey = bPitchKey ? std::string( "pitch" ) : OrientationKey();
+        const auto strKey = bPitchKey ? string( "pitch" ) : OrientationKey();
         QString strValue = strInput;
 
         if ( !bPitchKey )
@@ -2574,7 +2580,7 @@ private:
         return true;
     }
 
-    static const std::string &StoredAngleKey( const MapProperties &Properties, const std::string &strKey )
+    static const string &StoredAngleKey( const MapProperties &Properties, const string &strKey )
     {
         const auto strFolded = FoldedEntityName( strKey );
 
@@ -2585,7 +2591,7 @@ private:
         return strKey;
     }
 
-    bool PrepareSharedAngles( std::map<EntityId, std::pair<std::string, std::string>> &Angles )
+    bool PrepareSharedAngles( std::map<EntityId, std::pair<string, string>> &Angles )
     {
         const auto strKey = OrientationKey();
         const bool bVector = FoldedEntityName( strKey ) == "angles";
@@ -2637,7 +2643,7 @@ private:
         const double dblYaw = strInput.toDouble( &bOk );
         const auto strKey = OrientationKey();
         const bool bVector = Text( strKey ).compare( "angles", Qt::CaseInsensitive ) == 0;
-        std::string strStored;
+        string strStored;
 
         if ( !bVector && ( strInput == tr( "Up" ) || strInput == "-1" ) )
         {
@@ -2771,7 +2777,7 @@ private:
             const auto dblAngle = strAngle.toDouble( &bValid );
             pField->setText( strAngle );
             pField->setPlaceholderText( m_Shared ? tr( "Mixed" ) : QString{} );
-            m_AngleDials[i]->Display( bValid && std::isfinite( dblAngle ) ? std::optional{ dblAngle } : std::nullopt );
+            m_AngleDials[i]->Display( bValid && std::isfinite( dblAngle ) ? optional{ dblAngle } : std::nullopt );
         }
 
         if ( m_pAngle->lineEdit()->isModified() && m_pAngle->lineEdit()->hasFocus() )
@@ -2795,7 +2801,7 @@ private:
             m_pAngle->setEditText( strValue );
 
         m_pAngle->lineEdit()->setModified( false );
-        m_pDial->Display( bNumeric && std::isfinite( dblYaw ) && !bUp && !bDown ? std::optional{ dblYaw } : std::nullopt );
+        m_pDial->Display( bNumeric && std::isfinite( dblYaw ) && !bUp && !bDown ? optional{ dblYaw } : std::nullopt );
     }
 
     void UpdateClass()
@@ -2869,7 +2875,7 @@ private:
         RefreshValues();
     }
 
-    std::optional<FGDProperty_t> RawColorField() const
+    optional<FGDProperty_t> RawColorField() const
     {
         const auto Rows = m_pKeys->selectionModel()->selectedRows();
 
@@ -2899,15 +2905,15 @@ private:
         return iRow >= 0 && iRow < int( m_Defined.size() ) ? m_Defined[iRow] : nullptr;
     }
 
-    EntityLinkRole LinkRole( const MapEntity_t &Entity, std::string_view strKey )
+    EntityLinkRole LinkRole( const MapEntity_t &Entity, string_view strKey )
     {
-        return GetEntityLinkRole( Entity, strKey, [this]( const MapEntity_t &Owner, std::string_view strProperty )
+        return GetEntityLinkRole( Entity, strKey, [this]( const MapEntity_t &Owner, string_view strProperty )
                                   {
                                       return m_LinkDefinitions.Role( m_pCatalog, Owner.strClassName, strProperty );
                                   } );
     }
 
-    std::string_view ReferenceKey( std::string_view strKey )
+    string_view ReferenceKey( string_view strKey )
     {
         if ( LinkRole( m_Original, strKey ) != EntityLinkRole::None )
         {
@@ -2921,9 +2927,9 @@ private:
         return strKey;
     }
 
-    std::set<std::string> EntityNames( const MapEntity_t &Entity, const MapProperties &Properties )
+    std::set<string> EntityNames( const MapEntity_t &Entity, const MapProperties &Properties )
     {
-        std::set<std::string> Names;
+        std::set<string> Names;
 
         for ( const auto &[strKey, strValue] : Properties )
             if ( !strValue.empty() && LinkRole( Entity, strKey ) == EntityLinkRole::Name )
@@ -2990,7 +2996,7 @@ private:
         m_pScheduleTable->viewport()->update();
     }
 
-    bool AmbiguousName( std::string_view strLabel ) const
+    bool AmbiguousName( string_view strLabel ) const
     {
         if ( strLabel.empty() )
             return false;
@@ -3004,12 +3010,12 @@ private:
         return iSaved + ( Delta == m_DraftNameDelta.end() ? 0 : Delta->second ) > 1;
     }
 
-    std::map<EntityId, std::string> ReferencedPendingNames()
+    std::map<EntityId, string> ReferencedPendingNames()
     {
         if ( m_PendingTargetNames.empty() )
             return {};
 
-        std::set<std::string> Used;
+        std::set<string> Used;
 
         for ( const auto &[strKey, strValue] : m_pModel->Properties() )
         {
@@ -3123,7 +3129,7 @@ private:
     void BeginTargetPick()
     {
         const auto *pField = SelectedField();
-        const auto strKey = pField ? pField->strKey : std::string{};
+        const auto strKey = pField ? pField->strKey : string{};
         const QPersistentModelIndex Row = m_pScheduleTable->currentIndex().siblingAtColumn( 0 );
 
         if ( !pField && !m_pSchedule )
@@ -3136,7 +3142,7 @@ private:
                                    if ( !pEntity || !TargetsExist() )
                                        return;
 
-                                   auto strName = LinkRole( *pEntity, strKey ) == EntityLinkRole::Name ? std::string( EntityProperty( *pEntity, strKey ) ) : std::string{};
+                                   auto strName = LinkRole( *pEntity, strKey ) == EntityLinkRole::Name ? string( EntityProperty( *pEntity, strKey ) ) : string{};
 
                                    if ( strName.empty() )
                                        strName = EntityProperty( *pEntity, "targetname" );
@@ -3313,8 +3319,8 @@ private:
             m_pValuePages->setCurrentWidget( m_pChoices );
             m_pChoices->setEnabled( bEditable );
             m_pChoices->clear();
-            const auto strEffective = Stored.value_or( pField->DefaultValue ? std::string_view( *pField->DefaultValue )
-                                                                            : std::string_view{} );
+            const auto strEffective = Stored.value_or( pField->DefaultValue ? string_view( *pField->DefaultValue )
+                                                                            : string_view{} );
             int iCurrent = -1;
 
             for ( const auto &Choice : pField->Choices )
@@ -3344,12 +3350,12 @@ private:
         }
     }
 
-    std::optional<std::uint32_t> DisplayedFlags() const
+    optional<std::uint32_t> DisplayedFlags() const
     {
         const auto Values = KeyValues( m_pModel->Properties(), "spawnflags" );
 
         if ( Values != KeyValues( m_Original.Properties, "spawnflags" ) )
-            return Values.empty() ? std::optional<std::uint32_t>{ 0 }
+            return Values.empty() ? optional<std::uint32_t>{ 0 }
                                   : ParseMatching( "spawnflags", Values, EntitySpawnFlags );
 
         if ( m_Original.RMFSpawnFlags || Values.empty() )
@@ -3358,7 +3364,7 @@ private:
         return ParseMatching( "spawnflags", Values, EntitySpawnFlags );
     }
 
-    void ShowAttenuation( std::optional<std::uint32_t> Flags )
+    void ShowAttenuation( optional<std::uint32_t> Flags )
     {
         const bool bAmbient = m_pClass->text().compare( "ambient_generic", Qt::CaseInsensitive ) == 0;
         m_pAttenuation->setVisible( bAmbient );
@@ -3470,9 +3476,9 @@ private:
         RefreshAnimationPreview();
     }
 
-    QString DisplayedFieldValue( const FGDProperty_t &Field, std::string_view strKey = {} ) const
+    QString DisplayedFieldValue( const FGDProperty_t &Field, string_view strKey = {} ) const
     {
-        if ( const auto Value = m_pModel->Value( strKey.empty() ? std::string_view( Field.strKey ) : strKey ) )
+        if ( const auto Value = m_pModel->Value( strKey.empty() ? string_view( Field.strKey ) : strKey ) )
             return Text( *Value );
 
         return Field.DefaultValue ? Text( *Field.DefaultValue ) : QString{};
@@ -3596,9 +3602,9 @@ private:
             pOwner->Write( strKey, Chosen->toStdString() );
     }
 
-    bool Write( std::string_view strKey, const std::string &strValue, bool bAll = false )
+    bool Write( string_view strKey, const string &strValue, bool bAll = false )
     {
-        const auto strStoredKey = std::string( ReferenceKey( strKey ) );
+        const auto strStoredKey = string( ReferenceKey( strKey ) );
 
         if ( !m_pModel->Write( strStoredKey, strValue, bAll ) )
         {
@@ -3629,11 +3635,11 @@ private:
     DocumentVersion_t m_Version;
     std::shared_ptr<const FGDCatalog_t> m_pCatalog;
     const FGDClass_t *m_pDefinition;
-    std::optional<GameProfile_t> m_Profile;
+    optional<GameProfile_t> m_Profile;
     bool m_bWorld;
     bool m_bModern;
-    std::optional<SharedProperties_t> m_Shared;
-    std::optional<BrushEntityOptions_t> m_Brush;
+    optional<SharedProperties_t> m_Shared;
+    optional<BrushEntityOptions_t> m_Brush;
     CSoundAudition m_Audition;
     std::map<EntityId, EntityFields_t> m_Baseline;
     QPushButton *m_pReload{};
@@ -3672,10 +3678,10 @@ private:
     QPushButton *m_pRemoveTarget{};
     CManagerSchedule *m_pSchedule{};
     CFGDEntityIndex m_LinkDefinitions;
-    std::optional<DocumentVersion_t> m_IndexedNames;
-    std::map<std::string, int> m_MapNameCounts;
-    std::map<std::string, int> m_DraftNameDelta;
-    std::map<EntityId, std::string> m_PendingTargetNames;
+    optional<DocumentVersion_t> m_IndexedNames;
+    std::map<string, int> m_MapNameCounts;
+    std::map<string, int> m_DraftNameDelta;
+    std::map<EntityId, string> m_PendingTargetNames;
     QComboBox *m_pSkyChoices{};
     const FGDProperty_t m_SkyField{ "skyname", "string", "Environment map (cl_skyname)", "desert" };
     bool m_bSkyMenuLoaded{};
@@ -3720,7 +3726,7 @@ void EditMapEntityProperties( QWidget &Parent, const EntityPropertyTarget_t &Tar
     }
 
     MapEntity_t SourceValue;
-    std::optional<SharedProperties_t> Shared;
+    optional<SharedProperties_t> Shared;
 
     if ( Target.Entities.empty() )
     {
@@ -3750,7 +3756,7 @@ void EditMapEntityProperties( QWidget &Parent, const EntityPropertyTarget_t &Tar
             SourceValue.strClassName = Entities.front()->strClassName;
 
             for ( const auto &[strKey, Value] : Shared->Values )
-                SourceValue.Properties.emplace_back( strKey, Value.value_or( std::string{} ) );
+                SourceValue.Properties.emplace_back( strKey, Value.value_or( string{} ) );
         }
     }
 

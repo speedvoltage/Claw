@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <charconv>
 #include <map>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -28,6 +29,8 @@
 
 namespace claw
 {
+
+using std::optional;
 
 namespace
 {
@@ -65,7 +68,7 @@ QString DefaultDirectory()
     return strBase.isEmpty() ? QString{} : QDir( strBase ).filePath( "recovery" );
 }
 
-QString RecordPath( const QString &strDirectory, QUuid ID, std::optional<std::uint64_t> Revision = {} )
+QString RecordPath( const QString &strDirectory, QUuid ID, optional<std::uint64_t> Revision = {} )
 {
     auto strName = ID.toString( QUuid::WithoutBraces );
 
@@ -78,7 +81,7 @@ QString RecordPath( const QString &strDirectory, QUuid ID, std::optional<std::ui
 struct RecordName_t
 {
     QUuid ID;
-    std::optional<std::uint64_t> Revision;
+    optional<std::uint64_t> Revision;
 };
 
 RecordName_t ParseRecordName( const QString &strFileName )
@@ -302,7 +305,7 @@ private:
 #endif
 
 std::variant<RecoveryEnvelope_t, EnvelopeError_t> LoadEnvelope( const QString &strPath, QUuid ID,
-                                                                std::optional<std::uint64_t> ArchivedRevision = {},
+                                                                optional<std::uint64_t> ArchivedRevision = {},
                                                                 bool bMetadataOnly = false )
 {
 #if defined( Q_OS_WIN )
@@ -647,7 +650,7 @@ QString CRecoveryStore::Save( RecoveryMetadata_t Metadata, const MapFile_t &Snap
     if ( !Lock.tryLock( LOCK_WAIT_MILLISECONDS ) )
         return LockProblem( Lock );
 
-    std::optional<std::uint64_t> PreviousRevision;
+    optional<std::uint64_t> PreviousRevision;
     const QFileInfo Existing( strPath );
 
     if ( Existing.exists() || Existing.isSymLink() )
@@ -778,7 +781,7 @@ RecoveryListing_t CRecoveryStore::List() const
     return ResultValue;
 }
 
-RecoveryReadResult CRecoveryStore::Read( QUuid ID, std::optional<std::uint64_t> ArchivedRevision ) const
+RecoveryReadResult CRecoveryStore::Read( QUuid ID, optional<std::uint64_t> ArchivedRevision ) const
 {
     if ( m_strDirectory.isEmpty() )
         return QString( "The per-user recovery storage directory is unavailable." );
@@ -801,14 +804,14 @@ RecoveryReadResult CRecoveryStore::Read( QUuid ID, std::optional<std::uint64_t> 
     return RecoveryDraft_t{ std::move( Envelope.Info ), std::get<MapFile_t>( std::move( Map ) ) };
 }
 
-QString CRecoveryStore::Discard( QUuid ID, std::optional<std::uint64_t> ExpectedRevision,
-                                 std::optional<std::uint64_t> ArchivedRevision, QByteArray Damage ) const
+QString CRecoveryStore::Discard( QUuid ID, optional<std::uint64_t> ExpectedRevision,
+                                 optional<std::uint64_t> ArchivedRevision, QByteArray Damage ) const
 {
     return Release( ID, ExpectedRevision, ArchivedRevision, false, Damage );
 }
 
-QByteArray CRecoveryStore::DamagedFingerprint( QUuid ID, std::optional<std::uint64_t> ExpectedRevision,
-                                               std::optional<std::uint64_t> ArchivedRevision ) const
+QByteArray CRecoveryStore::DamagedFingerprint( QUuid ID, optional<std::uint64_t> ExpectedRevision,
+                                               optional<std::uint64_t> ArchivedRevision ) const
 {
     const auto strPath = RecordPath( m_strDirectory, ID, ArchivedRevision );
     const auto Snapshot = LoadEnvelope( strPath, ID, ArchivedRevision );
@@ -837,8 +840,8 @@ QString CRecoveryStore::Finish( QUuid ID, std::uint64_t iExpectedRevision ) cons
     return Release( ID, iExpectedRevision, {}, true );
 }
 
-QString CRecoveryStore::Release( QUuid ID, std::optional<std::uint64_t> ExpectedRevision,
-                                 std::optional<std::uint64_t> ArchivedRevision, bool bRetain, const QByteArray &Damage ) const
+QString CRecoveryStore::Release( QUuid ID, optional<std::uint64_t> ExpectedRevision,
+                                 optional<std::uint64_t> ArchivedRevision, bool bRetain, const QByteArray &Damage ) const
 {
     if ( m_strDirectory.isEmpty() )
         return "The per-user recovery storage directory is unavailable.";

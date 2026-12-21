@@ -6,10 +6,17 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <optional>
+#include <span>
 #include <tuple>
+#include <vector>
 
 namespace claw
 {
+
+using std::optional;
+using std::span;
+using std::vector;
 
 namespace
 {
@@ -21,7 +28,7 @@ struct HullPoint_t
 {
     Vec3 vecPosition;
     Vec3 vecLocal;
-    std::vector<std::size_t> Sources;
+    vector<std::size_t> Sources;
 };
 
 struct Triangle_t
@@ -34,7 +41,7 @@ struct Triangle_t
 struct FaceRecipe_t
 {
     BrushFace_t Definition;
-    std::optional<std::size_t> SourceValue;
+    optional<std::size_t> SourceValue;
     bool bOriginalPlane{};
 };
 
@@ -64,7 +71,7 @@ auto Coordinates( Vec3 vecPosition )
     return std::tuple{ vecPosition.dblX, vecPosition.dblY, vecPosition.dblZ };
 }
 
-std::optional<Triangle_t> GetTriangle( const std::vector<HullPoint_t> &Points, std::size_t iA, std::size_t iB, std::size_t iC,
+optional<Triangle_t> GetTriangle( const vector<HullPoint_t> &Points, std::size_t iA, std::size_t iB, std::size_t iC,
                                   Vec3 vecInterior )
 {
     const auto vecOrigin = Points[iA].vecLocal;
@@ -94,12 +101,12 @@ std::optional<Triangle_t> GetTriangle( const std::vector<HullPoint_t> &Points, s
     return Triangle_t{ { iA, iB, iC }, vecDirection, dblArea };
 }
 
-double SignedDistance( const Triangle_t &Face, const std::vector<HullPoint_t> &Points, Vec3 vecPoint )
+double SignedDistance( const Triangle_t &Face, const vector<HullPoint_t> &Points, Vec3 vecPoint )
 {
     return Dot( Face.vecNormal, vecPoint - Points[Face.Corners[0]].vecLocal );
 }
 
-std::optional<std::array<std::size_t, 4>> SeedTetrahedron( const std::vector<HullPoint_t> &Points, double dblTolerance )
+optional<std::array<std::size_t, 4>> SeedTetrahedron( const vector<HullPoint_t> &Points, double dblTolerance )
 {
     const auto fnFarthest = [&]( const auto &fnMeasure )
     {
@@ -160,12 +167,12 @@ std::optional<std::array<std::size_t, 4>> SeedTetrahedron( const std::vector<Hul
     return std::array<std::size_t, 4>{ 0, iB, iC, iD };
 }
 
-bool AddPoint( std::vector<Triangle_t> &Hull, const std::vector<HullPoint_t> &Points,
+bool AddPoint( vector<Triangle_t> &Hull, const vector<HullPoint_t> &Points,
                std::size_t iIndex, Vec3 vecInterior, double dblTolerance )
 {
     using Edge = std::pair<std::size_t, std::size_t>;
     std::map<Edge, Edge> Horizon;
-    std::vector<Triangle_t> Retained;
+    vector<Triangle_t> Retained;
     Retained.reserve( Hull.size() );
     bool bVisible = false;
 
@@ -226,9 +233,9 @@ bool AddPoint( std::vector<Triangle_t> &Hull, const std::vector<HullPoint_t> &Po
     return true;
 }
 
-using Facets = std::map<std::vector<std::size_t>, Triangle_t>;
+using Facets = std::map<vector<std::size_t>, Triangle_t>;
 
-std::optional<Facets> BuildFacets( const std::vector<HullPoint_t> &Points, double dblTolerance )
+optional<Facets> BuildFacets( const vector<HullPoint_t> &Points, double dblTolerance )
 {
     const auto Seed = SeedTetrahedron( Points, dblTolerance );
 
@@ -239,7 +246,7 @@ std::optional<Facets> BuildFacets( const std::vector<HullPoint_t> &Points, doubl
 
     const auto [iA, iB, iC, iD] = *Seed;
     const auto vecInterior = ( Points[iA].vecLocal + Points[iB].vecLocal + Points[iC].vecLocal + Points[iD].vecLocal ) * 0.25;
-    std::vector<Triangle_t> Hull;
+    vector<Triangle_t> Hull;
 
     for ( const auto &Initial : { GetTriangle( Points, iA, iB, iC, vecInterior ), GetTriangle( Points, iA, iB, iD, vecInterior ),
                                   GetTriangle( Points, iA, iC, iD, vecInterior ), GetTriangle( Points, iB, iC, iD, vecInterior ) } )
@@ -264,7 +271,7 @@ std::optional<Facets> BuildFacets( const std::vector<HullPoint_t> &Points, doubl
 
     for ( const auto &Face : Hull )
     {
-        std::vector<std::size_t> Incident;
+        vector<std::size_t> Incident;
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < Points.size(); ++iLoopIndex )
         {
@@ -310,8 +317,8 @@ TextureProjection_t DefaultProjection( Vec3 vecNormal, const TextureProjection_t
     return Texture;
 }
 
-std::vector<std::size_t> OuterCorners( Vec3 vecNormal, const std::vector<HullPoint_t> &Points,
-                                  const std::vector<std::size_t> &Incident, double dblTolerance )
+vector<std::size_t> OuterCorners( Vec3 vecNormal, const vector<HullPoint_t> &Points,
+                                  const vector<std::size_t> &Incident, double dblTolerance )
 {
     struct FlatPoint_t
     {
@@ -329,7 +336,7 @@ std::vector<std::size_t> OuterCorners( Vec3 vecNormal, const std::vector<HullPoi
     const auto iAxis = static_cast<std::size_t>( Major - Components.begin() );
     const auto iFirst = ( iAxis + 1 ) % 3;
     const auto iSecond = ( iAxis + 2 ) % 3;
-    std::vector<FlatPoint_t> Flat;
+    vector<FlatPoint_t> Flat;
 
     for ( const auto iLoopIndex : Incident )
     {
@@ -361,9 +368,9 @@ std::vector<std::size_t> OuterCorners( Vec3 vecNormal, const std::vector<HullPoi
         return dblArea > dblAllowance;
     };
 
-    const auto fnWriteHalf = [&]( auto Begin, auto End, std::vector<std::size_t> &Winding )
+    const auto fnWriteHalf = [&]( auto Begin, auto End, vector<std::size_t> &Winding )
     {
-        std::vector<FlatPoint_t> Half;
+        vector<FlatPoint_t> Half;
 
         for ( auto Current = Begin; Current != End; ++Current )
         {
@@ -383,16 +390,16 @@ std::vector<std::size_t> OuterCorners( Vec3 vecNormal, const std::vector<HullPoi
         }
     };
 
-    std::vector<std::size_t> Winding;
+    vector<std::size_t> Winding;
     fnWriteHalf( Flat.begin(), Flat.end(), Winding );
     fnWriteHalf( Flat.rbegin(), Flat.rend(), Winding );
 
     return Winding;
 }
 
-std::optional<FaceRecipe_t> DescribeFace( std::span<const BrushFace_t> OriginalFaces, const std::vector<HullPoint_t> &Points,
-                                     const Triangle_t &Face, const std::vector<std::size_t> &Incident,
-                                     const std::vector<std::bitset<CBrush::MAX_FACES>> &Sources,
+optional<FaceRecipe_t> DescribeFace( span<const BrushFace_t> OriginalFaces, const vector<HullPoint_t> &Points,
+                                     const Triangle_t &Face, const vector<std::size_t> &Incident,
+                                     const vector<std::bitset<CBrush::MAX_FACES>> &Sources,
                                      double dblTolerance, double dblWorldTolerance, std::string_view strMaterial )
 {
     auto Winding = OuterCorners( Face.vecNormal, Points, Incident, dblTolerance );
@@ -479,14 +486,14 @@ std::optional<FaceRecipe_t> DescribeFace( std::span<const BrushFace_t> OriginalF
 
     const auto &OldTexture = OriginalFaces[iDonor].Texture;
     auto Texture = OldTexture.ValidForNormal( vecN ) ? OldTexture : DefaultProjection( vecN, OldTexture );
-    const auto SourceValue = Overlap[iDonor] >= 3 ? std::optional{ iDonor } : std::nullopt;
+    const auto SourceValue = Overlap[iDonor] >= 3 ? optional{ iDonor } : std::nullopt;
 
     return FaceRecipe_t{ { { vecN, dblDistance }, std::move( Texture ), std::move( Winding ) }, SourceValue, false };
 }
 
-std::optional<CBrush> RebuildBrush( const std::vector<FaceRecipe_t> &Recipes, const std::vector<HullPoint_t> &Points )
+optional<CBrush> RebuildBrush( const vector<FaceRecipe_t> &Recipes, const vector<HullPoint_t> &Points )
 {
-    std::vector<bool> Used( Points.size() );
+    vector<bool> Used( Points.size() );
 
     for ( const auto &Recipe : Recipes )
     {
@@ -496,8 +503,8 @@ std::optional<CBrush> RebuildBrush( const std::vector<FaceRecipe_t> &Recipes, co
         }
     }
 
-    std::vector<Vec3> Positions;
-    std::vector<std::size_t> Remap( Points.size() );
+    vector<Vec3> Positions;
+    vector<std::size_t> Remap( Points.size() );
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Points.size(); ++iLoopIndex )
     {
@@ -508,7 +515,7 @@ std::optional<CBrush> RebuildBrush( const std::vector<FaceRecipe_t> &Recipes, co
         }
     }
 
-    std::vector<BrushFace_t> Definitions;
+    vector<BrushFace_t> Definitions;
     Definitions.reserve( Recipes.size() );
 
     for ( const auto &Recipe : Recipes )
@@ -555,7 +562,7 @@ std::optional<CBrush> RebuildBrush( const std::vector<FaceRecipe_t> &Recipes, co
     return Brush;
 }
 
-bool MatchesHull( const CBrush &Brush, const std::vector<HullPoint_t> &Points, double dblAllowance )
+bool MatchesHull( const CBrush &Brush, const vector<HullPoint_t> &Points, double dblAllowance )
 {
     for ( const auto &Face : Brush.Faces() )
     {
@@ -571,15 +578,15 @@ bool MatchesHull( const CBrush &Brush, const std::vector<HullPoint_t> &Points, d
     return true;
 }
 
-std::optional<BrushFragment_t> ConvexHull( const CBrush *pSource, std::span<const MappedVertex_t> Vertices, std::string_view strMaterial = {} )
+optional<BrushFragment_t> ConvexHull( const CBrush *pSource, span<const MappedVertex_t> Vertices, std::string_view strMaterial = {} )
 {
     if ( Vertices.size() < 4 )
     {
         return {};
     }
 
-    const auto OriginalFaces = pSource ? std::span<const BrushFace_t>( pSource->Faces() ) : std::span<const BrushFace_t>{};
-    std::vector<bool> Supplied( pSource ? pSource->Vertices().size() : 0 );
+    const auto OriginalFaces = pSource ? span<const BrushFace_t>( pSource->Faces() ) : span<const BrushFace_t>{};
+    vector<bool> Supplied( pSource ? pSource->Vertices().size() : 0 );
     std::size_t iUnchanged = 0;
 
     for ( const auto &Vertex : Vertices )
@@ -625,13 +632,13 @@ std::optional<BrushFragment_t> ConvexHull( const CBrush *pSource, std::span<cons
         return ResultValue;
     }
 
-    auto Sorted = std::vector<MappedVertex_t>( Vertices.begin(), Vertices.end() );
+    auto Sorted = vector<MappedVertex_t>( Vertices.begin(), Vertices.end() );
     std::ranges::sort( Sorted, []( const MappedVertex_t &A, const MappedVertex_t &B )
                        {
                            return Coordinates( A.vecPosition ) < Coordinates( B.vecPosition );
                        } );
 
-    std::vector<HullPoint_t> Points;
+    vector<HullPoint_t> Points;
     const auto vecOrigin = Sorted.front().vecPosition;
     double dblSpan = 0;
     double dblMagnitude = 0;
@@ -677,7 +684,7 @@ std::optional<BrushFragment_t> ConvexHull( const CBrush *pSource, std::span<cons
         return {};
     }
 
-    std::vector<std::bitset<CBrush::MAX_FACES>> Incident( Supplied.size() );
+    vector<std::bitset<CBrush::MAX_FACES>> Incident( Supplied.size() );
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < OriginalFaces.size(); ++iLoopIndex )
     {
@@ -688,7 +695,7 @@ std::optional<BrushFragment_t> ConvexHull( const CBrush *pSource, std::span<cons
     }
 
     const double dblWorldTolerance = HULL_TOLERANCE * std::max( dblSpan, dblMagnitude );
-    std::vector<FaceRecipe_t> Recipes;
+    vector<FaceRecipe_t> Recipes;
     Recipes.reserve( FacetsValue->size() );
 
     for ( const auto &[Support, TriangleValue] : *FacetsValue )
@@ -727,15 +734,15 @@ std::optional<BrushFragment_t> ConvexHull( const CBrush *pSource, std::span<cons
 
 }
 
-static std::optional<BrushFragment_t> ReshapeHull( const CBrush &Brush, std::span<const MappedVertex_t> Vertices )
+static optional<BrushFragment_t> ReshapeHull( const CBrush &Brush, span<const MappedVertex_t> Vertices )
 {
     if ( Vertices.size() > MAX_STAGED_VERTICES )
         return {};
 
     if ( Brush.HasSubdividedFaces() && Vertices.size() == Brush.Vertices().size() )
     {
-        std::vector<Vec3> Moved( Vertices.size() );
-        std::vector<bool> Assigned( Vertices.size() );
+        vector<Vec3> Moved( Vertices.size() );
+        vector<bool> Assigned( Vertices.size() );
 
         for ( const auto &Vertex : Vertices )
         {
@@ -777,15 +784,15 @@ static std::optional<BrushFragment_t> ReshapeHull( const CBrush &Brush, std::spa
     return ConvexHull( &Brush, Vertices );
 }
 
-std::optional<BrushFragment_t> ReshapeBrush( const CBrush &Brush, std::span<const MappedVertex_t> Vertices, bool bLockUV )
+optional<BrushFragment_t> ReshapeBrush( const CBrush &Brush, span<const MappedVertex_t> Vertices, bool bLockUV )
 {
     auto Result = ReshapeHull( Brush, Vertices );
 
     if ( !Result || !bLockUV )
         return Result;
 
-    std::vector<FaceTextureChange_t> Changes;
-    std::vector<std::optional<Vec3>> Moved( Brush.Vertices().size() );
+    vector<FaceTextureChange_t> Changes;
+    vector<optional<Vec3>> Moved( Brush.Vertices().size() );
 
     for ( const auto &Vertex : Vertices )
         if ( Vertex.SourceValue && *Vertex.SourceValue < Moved.size() )
@@ -799,7 +806,7 @@ std::optional<BrushFragment_t> ReshapeBrush( const CBrush &Brush, std::span<cons
         const auto &Source = Brush.Faces()[*Result->SourceFaces[iFace]];
         const auto &Face = Result->Brush.Faces()[iFace];
         const auto vecNormal = Face.Plane.vecNormal;
-        std::vector<std::size_t> Shared;
+        vector<std::size_t> Shared;
         Vec3 vecOldCenter{}, vecNewCenter{};
         bool bChanged = false;
 
@@ -884,12 +891,12 @@ std::optional<BrushFragment_t> ReshapeBrush( const CBrush &Brush, std::span<cons
     return Result;
 }
 
-std::optional<CBrush> ConvexBrushFromPoints( std::span<const Vec3> Vertices, std::string_view strMaterial )
+optional<CBrush> ConvexBrushFromPoints( span<const Vec3> Vertices, std::string_view strMaterial )
 {
     if ( Vertices.size() > MAX_STAGED_VERTICES )
         return {};
 
-    std::vector<MappedVertex_t> Points;
+    vector<MappedVertex_t> Points;
     Points.reserve( Vertices.size() );
 
     for ( const auto vecP : Vertices )
@@ -897,7 +904,7 @@ std::optional<CBrush> ConvexBrushFromPoints( std::span<const Vec3> Vertices, std
 
     auto Hull = ConvexHull( nullptr, Points, strMaterial );
 
-    return Hull ? std::optional( std::move( Hull->Brush ) ) : std::nullopt;
+    return Hull ? optional( std::move( Hull->Brush ) ) : std::nullopt;
 }
 
 Vec3 SnapPrimitivePoint( Vec3 vecPoint )
@@ -915,9 +922,9 @@ Vec3 SnapPrimitivePoint( Vec3 vecPoint )
     return { fnUnit( vecPoint.dblX ), fnUnit( vecPoint.dblY ), fnUnit( vecPoint.dblZ ) };
 }
 
-std::optional<CBrush> SnapPrimitiveVertices( const CBrush &Brush )
+optional<CBrush> SnapPrimitiveVertices( const CBrush &Brush )
 {
-    std::vector<MappedVertex_t> Points;
+    vector<MappedVertex_t> Points;
 
     for ( const auto vecP : Brush.Vertices() )
         Points.push_back( { SnapPrimitivePoint( vecP ), Points.size() } );
@@ -930,12 +937,12 @@ std::optional<CBrush> SnapPrimitiveVertices( const CBrush &Brush )
     return std::move( Hull->Brush );
 }
 
-std::optional<BrushFragment_t> MergeBrushes( std::span<const CBrush *const> Brushes )
+optional<BrushFragment_t> MergeBrushes( span<const CBrush *const> Brushes )
 {
     if ( Brushes.size() < 2 )
         return {};
 
-    std::vector<MappedVertex_t> Points;
+    vector<MappedVertex_t> Points;
 
     for ( const auto *pBrush : Brushes )
     {
@@ -943,7 +950,7 @@ std::optional<BrushFragment_t> MergeBrushes( std::span<const CBrush *const> Brus
             return {};
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < pBrush->Vertices().size(); ++iLoopIndex )
-            Points.push_back( { pBrush->Vertices()[iLoopIndex], pBrush == Brushes.front() ? std::optional{ iLoopIndex } : std::nullopt } );
+            Points.push_back( { pBrush->Vertices()[iLoopIndex], pBrush == Brushes.front() ? optional{ iLoopIndex } : std::nullopt } );
     }
 
     auto Hull = ConvexHull( Brushes.front(), Points );
@@ -980,7 +987,7 @@ std::optional<BrushFragment_t> MergeBrushes( std::span<const CBrush *const> Brus
             return {};
     }
 
-    std::vector<FaceTextureChange_t> Textures;
+    vector<FaceTextureChange_t> Textures;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Hull->Brush.Faces().size(); ++iLoopIndex )
     {
@@ -998,7 +1005,7 @@ std::optional<BrushFragment_t> MergeBrushes( std::span<const CBrush *const> Brus
                     continue;
 
                 Textures.push_back( { iLoopIndex, Face.Texture } );
-                Hull->SourceFaces[iLoopIndex] = pBrush == Brushes.front() ? std::optional{ iInnerIndex } : std::nullopt;
+                Hull->SourceFaces[iLoopIndex] = pBrush == Brushes.front() ? optional{ iInnerIndex } : std::nullopt;
                 bMatched = true;
 
                 break;

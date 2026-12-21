@@ -10,10 +10,17 @@
 #include <charconv>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
+#include <string_view>
+#include <vector>
 
 namespace claw
 {
+
+using std::optional;
+using std::string_view;
+using std::vector;
 
 namespace
 {
@@ -24,13 +31,13 @@ enum class MapDialect
     Valve220
 };
 
-constexpr std::string_view WORLD_CLASS_NAME = "worldspawn";
-constexpr std::string_view ENTITY_COMMENT = "// PBLE note ";
-constexpr std::string_view PALETTE_COMMENT = "// Project-W color palette ";
-constexpr std::string_view FACET_COMMENT = "// Project-W facet ";
-constexpr std::string_view TERRAIN_COMMENT = "// Project-W terrain v1 ";
-constexpr std::string_view SCULPTED_GRID_COMMENT = "// Project-W terrain v2 ";
-constexpr std::string_view TERRAIN_SURFACE_COMMENT = "// Project-W terrain v3 ";
+constexpr string_view WORLD_CLASS_NAME = "worldspawn";
+constexpr string_view ENTITY_COMMENT = "// PBLE note ";
+constexpr string_view PALETTE_COMMENT = "// Project-W color palette ";
+constexpr string_view FACET_COMMENT = "// Project-W facet ";
+constexpr string_view TERRAIN_COMMENT = "// Project-W terrain v1 ";
+constexpr string_view SCULPTED_GRID_COMMENT = "// Project-W terrain v2 ";
+constexpr string_view TERRAIN_SURFACE_COMMENT = "// Project-W terrain v3 ";
 
 std::array<Vec3, 3> ExportPlanePoints( const MapSolid_t &Solid, const CBrush &Brush, std::size_t iIndex )
 {
@@ -93,10 +100,10 @@ bool Control( unsigned char iCh )
 
 bool Punctuation( char iCh )
 {
-    return std::string_view{ "{}()[]\"" }.find( iCh ) != std::string_view::npos;
+    return string_view{ "{}()[]\"" }.find( iCh ) != string_view::npos;
 }
 
-std::string_view Trim( std::string_view strValue )
+string_view Trim( string_view strValue )
 {
     while ( !strValue.empty() && Space( strValue.front() ) )
         strValue.remove_prefix( 1 );
@@ -107,7 +114,7 @@ std::string_view Trim( std::string_view strValue )
     return strValue;
 }
 
-std::optional<MapDialect> MapVersion( std::string_view strValue )
+optional<MapDialect> MapVersion( string_view strValue )
 {
     const auto Version = ParseFiniteNumber<int>( Trim( strValue ) );
 
@@ -120,7 +127,7 @@ std::optional<MapDialect> MapVersion( std::string_view strValue )
     return {};
 }
 
-const char *WorldVersionError( std::optional<MapDialect> Version, std::optional<MapDialect> Previous )
+const char *WorldVersionError( optional<MapDialect> Version, optional<MapDialect> Previous )
 {
     if ( !Version )
         return "The world entity has an unsupported mapversion.";
@@ -134,7 +141,7 @@ const char *WorldVersionError( std::optional<MapDialect> Version, std::optional<
 class CMapReader
 {
 public:
-    explicit CMapReader( std::string_view strInput )
+    explicit CMapReader( string_view strInput )
         : m_strInput( strInput )
     {
     }
@@ -177,7 +184,7 @@ public:
     }
 
 private:
-    [[noreturn]] void Fail( std::string_view strReason ) const
+    [[noreturn]] void Fail( string_view strReason ) const
     {
         throw CMapTextError( "MAP line " + std::to_string( m_iLine ) + ", column " + std::to_string( m_iColumn ) +
                              ". " + std::string( strReason ) );
@@ -265,7 +272,7 @@ private:
             Fail( std::string( "Expected '" ) + iCh + "'." );
     }
 
-    std::string_view Quoted()
+    string_view Quoted()
     {
         if ( !Take( '"' ) )
             Fail( "Expected a quoted entity property or material name." );
@@ -289,7 +296,7 @@ private:
         return strValue;
     }
 
-    std::string_view Word()
+    string_view Word()
     {
         const auto strStart = m_strInput;
 
@@ -417,15 +424,15 @@ private:
             Fail( "The map exceeds the object limit." );
     }
 
-    std::optional<MapSolid_t> Solid( std::vector<MapRetainedBrush_t> &Retained )
+    optional<MapSolid_t> Solid( vector<MapRetainedBrush_t> &Retained )
     {
         const auto iStart = m_iLine;
         Expect( '{' );
         m_FacetRecords.clear();
         m_bInsideSolid = true;
         CountObject();
-        std::vector<FacePlane_t> Planes;
-        std::vector<std::array<Vec3, 3>> Points;
+        vector<FacePlane_t> Planes;
+        vector<std::array<Vec3, 3>> Points;
 
         while ( !Take( '}' ) )
         {
@@ -493,8 +500,8 @@ private:
     void RestoreFacets( MapSolid_t &Solid )
     {
         const auto &Hull = std::get<CBrush>( Solid.Geometry );
-        std::vector<BrushFace_t> FacetsValue;
-        std::vector<std::array<Vec3, 3>> Anchors;
+        vector<BrushFace_t> FacetsValue;
+        vector<std::array<Vec3, 3>> Anchors;
 
         for ( const auto strText : m_FacetRecords )
         {
@@ -507,7 +514,7 @@ private:
                 return;
 
             const auto &Support = Hull.Faces()[*Group];
-            std::vector<std::size_t> Winding;
+            vector<std::size_t> Winding;
 
             for ( std::size_t iLoopIndex = 0; iLoopIndex < *Count; ++iLoopIndex )
             {
@@ -558,7 +565,7 @@ private:
         CountObject();
         m_strNotes.clear();
         MapEntity_t ResultValue;
-        std::optional<MapDialect> DeclaredVersion;
+        optional<MapDialect> DeclaredVersion;
 
         while ( !Take( '}' ) )
         {
@@ -635,12 +642,12 @@ private:
         return ResultValue;
     }
 
-    std::string_view m_strInput;
+    string_view m_strInput;
     std::string m_strNotes;
     TerrainGroupRanges m_TerrainRanges;
     bool m_bInsideSolid{};
-    std::vector<std::string_view> m_FacetRecords;
-    std::optional<MapDialect> m_Dialect;
+    vector<string_view> m_FacetRecords;
+    optional<MapDialect> m_Dialect;
     std::size_t m_iLine = 1;
     std::size_t m_iColumn = 1;
     std::size_t m_iObjects{};
@@ -648,7 +655,7 @@ private:
     std::size_t m_iPlaneWork{};
 };
 
-std::optional<std::uint32_t> ParseFlags( std::string_view strValue )
+optional<std::uint32_t> ParseFlags( string_view strValue )
 {
     const auto Number = ParseFiniteNumber<std::int64_t>( Trim( strValue ) );
 
@@ -659,12 +666,12 @@ std::optional<std::uint32_t> ParseFlags( std::string_view strValue )
     return static_cast<std::uint32_t>( *Number );
 }
 
-bool CanUseBareMaterial( std::string_view strName )
+bool CanUseBareMaterial( string_view strName )
 {
     if ( strName.starts_with( '{' ) )
         strName.remove_prefix( 1 );
 
-    return !strName.empty() && strName.find( "//" ) == std::string_view::npos &&
+    return !strName.empty() && strName.find( "//" ) == string_view::npos &&
            std::none_of( strName.begin(), strName.end(), []( char iCh )
                          {
                              return Punctuation( iCh ) || Space( iCh );
@@ -716,7 +723,7 @@ public:
             }
         }
 
-        std::vector<MapEntity_t> PathEntities;
+        vector<MapEntity_t> PathEntities;
 
         if ( Map.RMF && !Map.RMF->Paths.empty() )
         {
@@ -725,12 +732,12 @@ public:
             if ( const auto *pError = std::get_if<MapPathExportError_t>( &Expansion ) )
                 throw CMapTextError( pError->strMessage );
 
-            PathEntities = std::get<std::vector<MapEntity_t>>( std::move( Expansion ) );
+            PathEntities = std::get<vector<MapEntity_t>>( std::move( Expansion ) );
         }
 
         Append( "{\n" );
         const auto iWorldFlags = Map.RMF ? Map.RMF->iWorldSpawnFlags : 0;
-        Properties( Map.WorldProperties, WORLD_CLASS_NAME, {}, iWorldFlags == 0 ? std::nullopt : std::optional{ iWorldFlags } );
+        Properties( Map.WorldProperties, WORLD_CLASS_NAME, {}, iWorldFlags == 0 ? std::nullopt : optional{ iWorldFlags } );
 
         for ( const auto *pSolid : m_WorldSolids )
             Brush( *pSolid );
@@ -750,7 +757,7 @@ public:
         return std::move( m_strBytes );
     }
 
-    std::optional<ObjectID_t> BrushSourceAt( const MapFile_t &Map, std::size_t nEntityNumber, std::size_t nBrushNumber )
+    optional<ObjectID_t> BrushSourceAt( const MapFile_t &Map, std::size_t nEntityNumber, std::size_t nBrushNumber )
     {
         Collect( Map.Objects, 0 );
 
@@ -784,7 +791,7 @@ private:
 
         if ( m_Purpose == MapTextPurpose::Editable && !Entity.strEditorComments.empty() )
         {
-            std::string_view strNotes = Entity.strEditorComments;
+            string_view strNotes = Entity.strEditorComments;
 
             for ( ;; )
             {
@@ -798,7 +805,7 @@ private:
                 Append( strLine );
                 Append( "\n" );
 
-                if ( iEnd == std::string_view::npos )
+                if ( iEnd == string_view::npos )
                     break;
 
                 strNotes.remove_prefix( iEnd + 1 );
@@ -825,7 +832,7 @@ private:
         Append( "}\n" );
     }
 
-    void Append( std::string_view strText )
+    void Append( string_view strText )
     {
         if ( strText.size() > MAX_MAP_FILE_BYTES - m_strBytes.size() )
             throw CMapTextError( "The MAP export exceeds the file size limit." );
@@ -839,7 +846,7 @@ private:
             throw CMapTextError( "The MAP export exceeds the object limit." );
     }
 
-    void Collect( const std::vector<MapObject_t> &Objects, std::size_t iDepth )
+    void Collect( const vector<MapObject_t> &Objects, std::size_t iDepth )
     {
         for ( const auto &Object : Objects )
         {
@@ -863,9 +870,9 @@ private:
         }
     }
 
-    void Quote( std::string_view strText )
+    void Quote( string_view strText )
     {
-        if ( strText.find( '"' ) != std::string_view::npos || std::any_of( strText.begin(), strText.end(), Control ) )
+        if ( strText.find( '"' ) != string_view::npos || std::any_of( strText.begin(), strText.end(), Control ) )
             throw CMapTextError( "A string contains a quote or control character unsupported by MAP." );
 
         Append( "\"" );
@@ -873,7 +880,7 @@ private:
         Append( "\"" );
     }
 
-    void Property( std::string_view strKey, std::string_view strValue )
+    void Property( string_view strKey, string_view strValue )
     {
         if ( ++m_iProperties > MAX_MAP_PROPERTIES )
             throw CMapTextError( "The MAP export exceeds the entity property limit." );
@@ -884,12 +891,12 @@ private:
         Append( "\n" );
     }
 
-    void Properties( const MapProperties &Keys, std::string_view strClassName, std::optional<Vec3> Origin,
-                     std::optional<std::int32_t> Flags )
+    void Properties( const MapProperties &Keys, string_view strClassName, optional<Vec3> Origin,
+                     optional<std::int32_t> Flags )
     {
         Property( "classname", strClassName );
         const bool bWorld = strClassName == WORLD_CLASS_NAME;
-        std::optional<MapDialect> DeclaredVersion;
+        optional<MapDialect> DeclaredVersion;
         bool bHasOrigin = false;
         bool bHasFlags = false;
 
@@ -1014,7 +1021,7 @@ private:
         m_iPlaneWork += iWork;
     }
 
-    void Retained( const std::vector<MapRetainedBrush_t> &Records )
+    void Retained( const vector<MapRetainedBrush_t> &Records )
     {
         for ( const auto &Record : Records )
         {
@@ -1047,7 +1054,7 @@ private:
         CountPlanes( iFaces + Solid.RedundantPlanes.size(), CBrush::MAX_HALF_SPACES );
 
         Append( "{\n" );
-        std::vector<Plane_t> Supports;
+        vector<Plane_t> Supports;
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < iFaces; ++iLoopIndex )
         {
@@ -1090,14 +1097,14 @@ private:
     std::size_t m_iObjects = 1;
     std::size_t m_iProperties{};
     std::size_t m_iPlaneWork{};
-    std::vector<const MapSolid_t *> m_WorldSolids;
-    std::vector<const MapEntity_t *> m_Entities;
+    vector<const MapSolid_t *> m_WorldSolids;
+    vector<const MapEntity_t *> m_Entities;
     std::string m_strBytes;
 };
 
 }
 
-MapReadResult ReadMap( std::string_view strBytes )
+MapReadResult ReadMap( string_view strBytes )
 {
     try
     {
@@ -1121,7 +1128,7 @@ MapWriteResult WriteMap( const MapFile_t &Map, MapTextPurpose Purpose )
     }
 }
 
-MapResult<std::optional<ObjectID_t>> MapBrushSourceAt( const MapFile_t &Map, std::size_t nEntityNumber,
+MapResult<optional<ObjectID_t>> MapBrushSourceAt( const MapFile_t &Map, std::size_t nEntityNumber,
                                                   std::size_t nBrushNumber )
 {
     try

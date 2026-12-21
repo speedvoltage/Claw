@@ -33,9 +33,12 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <optional>
 
 namespace claw
 {
+
+using std::optional;
 
 namespace
 {
@@ -80,11 +83,11 @@ struct PathNodeHit_t
     const MapPathNode_t *pNode;
 };
 
-std::optional<PathNodeHit_t> NearestPathNode( const MapRMFData_t &RMF, Projection ProjectionValue, Vec3 vecPoint, double dblRadius,
-                                         const std::optional<Bounds_t> &Region )
+optional<PathNodeHit_t> NearestPathNode( const MapRMFData_t &RMF, Projection ProjectionValue, Vec3 vecPoint, double dblRadius,
+                                         const optional<Bounds_t> &Region )
 {
     double dblBest = dblRadius * dblRadius;
-    std::optional<PathNodeHit_t> HitValue;
+    optional<PathNodeHit_t> HitValue;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < RMF.Paths.size(); ++iLoopIndex )
         for ( const auto &Node : RMF.Paths[iLoopIndex].Nodes )
@@ -158,14 +161,14 @@ Bounds_t CordonBounds( const MapAnnotations_t &Annotations, const Drag &DragValu
     return Bounds;
 }
 
-std::optional<Vec3> CordonHandleAt( Bounds_t Box, Projection ProjectionValue, Vec3 vecPoint, double dblRadius )
+optional<Vec3> CordonHandleAt( Bounds_t Box, Projection ProjectionValue, Vec3 vecPoint, double dblRadius )
 {
     const Component pHorizontal = ProjectionValue == Projection::Front ? &Vec3::dblY : &Vec3::dblX;
     const Component pVertical = ProjectionValue == Projection::Top ? &Vec3::dblY : &Vec3::dblZ;
     const auto vecMiddle = ( Box.vecMins + Box.vecMaxs ) * 0.5;
     const auto vecHalf = ( Box.vecMaxs - Box.vecMins ) * 0.5;
     double dblBest = dblRadius * dblRadius;
-    std::optional<Vec3> HitValue;
+    optional<Vec3> HitValue;
 
     for ( int iH = -1; iH <= 1; ++iH )
     {
@@ -194,7 +197,7 @@ std::optional<Vec3> CordonHandleAt( Bounds_t Box, Projection ProjectionValue, Ve
     return HitValue;
 }
 
-std::optional<MapPathSettings_t> PathSettings( QWidget &Parent, MapPathSettings_t Initial )
+optional<MapPathSettings_t> PathSettings( QWidget &Parent, MapPathSettings_t Initial )
 {
     QDialog Dialog( &Parent );
     Dialog.setWindowTitle( "Path Settings" );
@@ -221,7 +224,7 @@ std::optional<MapPathSettings_t> PathSettings( QWidget &Parent, MapPathSettings_
                               static_cast<MapPathTopology>( pDirection->currentIndex() ) };
 }
 
-std::optional<MapPathNodeSettings_t> PathNodeSettings( QWidget &Parent, MapPathNodeSettings_t Initial )
+optional<MapPathNodeSettings_t> PathNodeSettings( QWidget &Parent, MapPathNodeSettings_t Initial )
 {
     QDialog Dialog( &Parent );
     Dialog.setWindowTitle( "Edit Path Node" );
@@ -779,7 +782,7 @@ void CMainWindow::EndAnnotationDrag( CMapWindow &Window, Vec3 vecPoint, bool bMo
     DragValue.vecCurrent = vecPoint;
     auto &Doc = pM->Document;
     const auto &RMF = Doc.Metadata().RMF;
-    std::optional<EditResult> ResultValue;
+    optional<EditResult> ResultValue;
     bool bUseCamera = false;
 
     switch ( DragValue.KindValue )
@@ -1011,7 +1014,7 @@ void CMainWindow::ShowPathContext( CMapWindow &Window, Projection ProjectionValu
 void CMainWindow::ShowActiveMapCamera( OpenMap_t &Map, bool bForce )
 {
     const auto &RMF = Map.Document.Metadata().RMF;
-    std::optional<MapCamera_t> Camera;
+    optional<MapCamera_t> Camera;
 
     if ( RMF && RMF->Cameras && RMF->Cameras->iActive >= 0 &&
          static_cast<std::size_t>( RMF->Cameras->iActive ) < RMF->Cameras->Cameras.size() )
@@ -1051,7 +1054,7 @@ void CMainWindow::AnnotationKey( CMapWindow &Window, int iKey )
     if ( !RMF )
         return;
 
-    std::optional<EditResult> ResultValue;
+    optional<EditResult> ResultValue;
 
     if ( M.Tool == ViewTool::Camera && RMF->Cameras && !RMF->Cameras->Cameras.empty() )
     {
@@ -1118,8 +1121,8 @@ void CMainWindow::UpdateAnnotationViews( OpenMap_t &Map )
         for ( std::size_t iLoopIndex = 0; iLoopIndex < RMF->Paths.size(); ++iLoopIndex )
         {
             const auto &Path = RMF->Paths[iLoopIndex];
-            std::optional<Vec3> First;
-            std::optional<Vec3> Last;
+            optional<Vec3> First;
+            optional<Vec3> Last;
 
             for ( const auto &Node : Path.Nodes )
             {

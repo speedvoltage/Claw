@@ -6,15 +6,18 @@
 #include <map>
 #include <numeric>
 #include <set>
+#include <vector>
 
 namespace claw
 {
+
+using std::vector;
 
 namespace
 {
 
 using Index = std::size_t;
-using Indices = std::vector<Index>;
+using Indices = vector<Index>;
 constexpr double SEAM_TOLERANCE = 0.002;
 constexpr std::array FACES{ TerrainFace::Top, TerrainFace::Bottom, TerrainFace::West, TerrainFace::East,
                             TerrainFace::South, TerrainFace::North };
@@ -22,12 +25,12 @@ constexpr std::array FACES{ TerrainFace::Top, TerrainFace::Bottom, TerrainFace::
 struct Grid_t
 {
     Indices Vertices;
-    std::vector<Indices> Borders;
+    vector<Indices> Borders;
 };
 
 struct Lattice_t
 {
-    std::vector<Vec3> Points;
+    vector<Vec3> Points;
     std::array<Grid_t, 6> Grids;
     Bounds_t Bounds;
     Index iOffset{};
@@ -99,10 +102,10 @@ double CommonDepth( Bounds_t A, Bounds_t B )
                        std::min( A.vecMaxs.dblZ, B.vecMaxs.dblZ ) - std::max( A.vecMins.dblZ, B.vecMins.dblZ ) } );
 }
 
-std::vector<Vec3> Edges( const CBrush &Brush )
+vector<Vec3> Edges( const CBrush &Brush )
 {
     std::set<std::pair<Index, Index>> Seen;
-    std::vector<Vec3> Directions;
+    vector<Vec3> Directions;
 
     for ( const auto &Face : Brush.Faces() )
     {
@@ -233,7 +236,7 @@ void Weld( const Lattice_t &A, const Lattice_t &B, TerrainFace Face, CTerrainCom
     }
 }
 
-void WeldNeighbors( std::span<const TerrainSewPatch_t> Patches, const std::vector<Lattice_t> &Grids,
+void WeldNeighbors( std::span<const TerrainSewPatch_t> Patches, const vector<Lattice_t> &Grids,
                     TerrainFace Face, CTerrainComponents &Seams )
 {
     Indices Order( Grids.size() );
@@ -243,8 +246,8 @@ void WeldNeighbors( std::span<const TerrainSewPatch_t> Patches, const std::vecto
                            return Grids[iLoopIndex].Bounds.vecMins.dblX;
                        } );
 
-    std::vector<bool> Isolated( Grids.size() );
-    std::vector<std::pair<Index, Index>> Adjacent;
+    vector<bool> Isolated( Grids.size() );
+    vector<std::pair<Index, Index>> Adjacent;
 
     for ( Index iLoopIndex = 0; iLoopIndex < Order.size(); ++iLoopIndex )
     {
@@ -289,7 +292,7 @@ TerrainBrushDomain_t BuildTerrainBrushDomain( std::span<const TerrainSewPatch_t>
     if ( Patches.empty() )
         return Domain;
 
-    std::vector<Lattice_t> Grids;
+    vector<Lattice_t> Grids;
     Index nCount = 0;
 
     for ( const auto &Entry : Patches )
@@ -396,18 +399,18 @@ TerrainBrushDomain_t BuildTerrainBrushDomain( std::span<const TerrainSewPatch_t>
     return Domain;
 }
 
-std::vector<std::pair<Index, double>> TerrainBrushFootprint( const TerrainBrushDomain_t &Domain, Index iCenter, double dblRadius )
+vector<std::pair<Index, double>> TerrainBrushFootprint( const TerrainBrushDomain_t &Domain, Index iCenter, double dblRadius )
 {
     if ( iCenter >= Domain.Points.size() || Domain.Neighbors[iCenter].empty() || !std::isfinite( dblRadius ) || dblRadius < 0 )
         return {};
 
-    std::vector<std::pair<Index, double>> Affected{ { iCenter, 1.0 } };
+    vector<std::pair<Index, double>> Affected{ { iCenter, 1.0 } };
 
     if ( dblRadius == 0 )
         return Affected;
 
     const auto vecNormal = Domain.vecNormal;
-    std::vector<bool> Visited( Domain.Points.size() );
+    vector<bool> Visited( Domain.Points.size() );
     Visited[iCenter] = true;
 
     for ( Index iLoopIndex = 0; iLoopIndex < Affected.size(); ++iLoopIndex )

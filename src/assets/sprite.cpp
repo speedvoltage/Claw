@@ -4,10 +4,13 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <string_view>
 #include <utility>
 
 namespace claw
 {
+
+using std::string_view;
 
 namespace
 {
@@ -19,12 +22,12 @@ constexpr std::size_t PIXEL_CHANNELS = 4;
 constexpr std::size_t FULL_PALETTE_SIZE = 256;
 constexpr std::uint8_t LAST_PALETTE_INDEX = 255;
 
-std::uint8_t ByteAt( std::string_view strBytes, std::size_t iOffset )
+std::uint8_t ByteAt( string_view strBytes, std::size_t iOffset )
 {
     return static_cast<std::uint8_t>( strBytes[iOffset] );
 }
 
-std::uint32_t Uint32At( std::string_view strBytes, std::size_t iOffset )
+std::uint32_t Uint32At( string_view strBytes, std::size_t iOffset )
 {
     return std::uint32_t{ ByteAt( strBytes, iOffset ) } | ( std::uint32_t{ ByteAt( strBytes, iOffset + 1 ) } << 8 ) | ( std::uint32_t{ ByteAt( strBytes, iOffset + 2 ) } << 16 ) | ( std::uint32_t{ ByteAt( strBytes, iOffset + 3 ) } << 24 );
 }
@@ -32,7 +35,7 @@ std::uint32_t Uint32At( std::string_view strBytes, std::size_t iOffset )
 class CSpriteReader
 {
 public:
-    explicit CSpriteReader( std::string_view strBytes )
+    explicit CSpriteReader( string_view strBytes )
         : m_strBytes( strBytes )
     {
     }
@@ -71,7 +74,7 @@ public:
     }
 
 private:
-    bool Fail( std::string_view strMessage, std::size_t iOffset )
+    bool Fail( string_view strMessage, std::size_t iOffset )
     {
         m_Error.strMessage = "GoldSrc sprite " + std::string( strMessage ) + " at byte " + std::to_string( iOffset ) + ".";
 
@@ -304,7 +307,7 @@ private:
         return true;
     }
 
-    void Expand( SpriteFrame_t &Frame, std::string_view strIndices ) const
+    void Expand( SpriteFrame_t &Frame, string_view strIndices ) const
     {
         Frame.RGBAValue.resize( strIndices.size() * PIXEL_CHANNELS );
         const bool bIndexAlpha = m_Sprite.Format == SpriteTextureFormat::IndexAlpha;
@@ -322,19 +325,19 @@ private:
         }
     }
 
-    std::string_view m_strBytes;
+    string_view m_strBytes;
     std::size_t m_iPosition{};
     std::size_t m_nEntryCount{};
     std::size_t m_nDecodedBytes{};
-    std::string_view m_strPalette;
-    std::vector<std::string_view> m_FramePixels;
+    string_view m_strPalette;
+    std::vector<string_view> m_FramePixels;
     GoldSrcSprite_t m_Sprite;
     SpriteError_t m_Error;
 };
 
 }
 
-SpriteReadResult ReadGoldSrcSprite( std::string_view strBytes )
+SpriteReadResult ReadGoldSrcSprite( string_view strBytes )
 {
     return CSpriteReader( strBytes ).Read();
 }

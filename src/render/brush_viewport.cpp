@@ -27,6 +27,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <memory>
 #include <numbers>
 #include <stdexcept>
 #include <vector>
@@ -44,6 +45,10 @@ static void RegisterViewportShaders()
 
 namespace claw
 {
+
+using std::array;
+using std::unique_ptr;
+using std::vector;
 
 namespace
 {
@@ -102,20 +107,20 @@ struct SpriteVertex_t
 
 struct CameraUniform_t
 {
-    std::array<float, 16> ProjectionValue;
-    std::array<float, 4> PixelScale;
-    std::array<float, 4> Grid;
-    std::array<float, 4> Style;
-    std::array<float, 4> GridTransform;
-    std::array<float, 4> EyeTime;
-    std::array<float, 4> LightTransfer;
-    std::array<float, 4> MaterialFilter;
-    std::array<float, 4> OrthoRay;
+    array<float, 16> ProjectionValue;
+    array<float, 4> PixelScale;
+    array<float, 4> Grid;
+    array<float, 4> Style;
+    array<float, 4> GridTransform;
+    array<float, 4> EyeTime;
+    array<float, 4> LightTransfer;
+    array<float, 4> MaterialFilter;
+    array<float, 4> OrthoRay;
 };
 
 struct Stream_t
 {
-    std::unique_ptr<QRhiBuffer> pBuffer;
+    unique_ptr<QRhiBuffer> pBuffer;
     quint32 nCount{};
 };
 
@@ -144,7 +149,7 @@ struct BrushMesh_t
 {
     Stream_t Triangles;
     Stream_t Edges;
-    std::vector<FaceDraw_t> Faces;
+    vector<FaceDraw_t> Faces;
     Vec3 vecLineColor;
     std::optional<Vec3> VertexColor;
     bool bCenterMark{};
@@ -166,8 +171,8 @@ struct BrushMesh_t
 
 struct Material_t
 {
-    std::unique_ptr<QRhiTexture> pTexture;
-    std::array<std::unique_ptr<QRhiShaderResourceBindings>, 2> Bindings;
+    unique_ptr<QRhiTexture> pTexture;
+    array<unique_ptr<QRhiShaderResourceBindings>, 2> Bindings;
 };
 
 enum class Pipeline
@@ -218,7 +223,7 @@ QShader Shader( const QString &strName )
     return ResultValue;
 }
 
-void ConnectionVertices( const EntityGuideLine_t &Guide, const ViewState_t &View, std::vector<Vertex_t> &Vertices )
+void ConnectionVertices( const EntityGuideLine_t &Guide, const ViewState_t &View, vector<Vertex_t> &Vertices )
 {
     const auto vecDelta = Guide.vecEnd - Guide.vecStart;
     const double dblDistance = std::sqrt( Dot( vecDelta, vecDelta ) );
@@ -276,7 +281,7 @@ void ConnectionVertices( const EntityGuideLine_t &Guide, const ViewState_t &View
 }
 
 template <typename T>
-void Upload( QRhi &Device, QRhiResourceUpdateBatch &Updates, Stream_t &Stream, const std::vector<T> &Vertices )
+void Upload( QRhi &Device, QRhiResourceUpdateBatch &Updates, Stream_t &Stream, const vector<T> &Vertices )
 {
     Require( Vertices.size() <= std::numeric_limits<quint32>::max() / sizeof( T ),
              "Brush vertices exceeded the Vulkan buffer limit." );
@@ -306,7 +311,7 @@ void PolygonTriangles( const Winding &WindingValue, const Position &fnPosition, 
     {
         const auto P = fnPosition( Corner );
 
-        return std::array{ float( P.dblX ), float( P.dblY ), float( P.dblZ ) };
+        return array{ float( P.dblX ), float( P.dblY ), float( P.dblZ ) };
     };
 
     const auto iFirst = std::size_t( std::ranges::min_element( WindingValue, {}, fnRenderPosition ) - WindingValue.begin() );
@@ -339,14 +344,14 @@ void FaceTriangles( const CBrush &Brush, const BrushFace_t &Face, const Emit &fn
 template <typename Emit>
 void WaterTriangles( const CBrush &Brush, const BrushFace_t &Face, const Emit &fnEmitTriangle )
 {
-    std::vector<Vec3> WindingValue;
+    vector<Vec3> WindingValue;
 
     for ( const auto iLoopIndex : Face.Winding )
         WindingValue.push_back( Brush.Vertices()[iLoopIndex] );
 
     const auto vecSize = Brush.Bounds().vecMaxs - Brush.Bounds().vecMins;
     const double dblStep = 32 * std::max( 1.0, std::ceil( std::max( { vecSize.dblX, vecSize.dblY, vecSize.dblZ } ) / 2048 ) );
-    const auto fnSplit = [&]( auto &fnSelf, const std::vector<Vec3> &PolygonValue ) -> void
+    const auto fnSplit = [&]( auto &fnSelf, const vector<Vec3> &PolygonValue ) -> void
     {
         for ( auto pChannel : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
         {
@@ -364,8 +369,8 @@ void WaterTriangles( const CBrush &Brush, const BrushFace_t &Face, const Emit &f
             if ( dblCut - dblLow < 1 || dblHigh - dblCut < 1 )
                 continue;
 
-            std::vector<Vec3> Below;
-            std::vector<Vec3> Above;
+            vector<Vec3> Below;
+            vector<Vec3> Above;
 
             for ( std::size_t iLoopIndex = 0; iLoopIndex < PolygonValue.size(); ++iLoopIndex )
             {
@@ -434,8 +439,8 @@ void PrepareTriangles( QRhi &Device, QRhiResourceUpdateBatch &Updates, BrushMesh
     Mesh.bSky = bSky;
     Mesh.Highlight = Highlight;
     Mesh.Faces.clear();
-    std::vector<SurfaceVertex_t> Triangles;
-    const std::vector<LightChart_t> *pCharts = nullptr;
+    vector<SurfaceVertex_t> Triangles;
+    const vector<LightChart_t> *pCharts = nullptr;
 
     if ( pLighting )
     {
@@ -571,7 +576,7 @@ void PrepareEdges( QRhi &Device, QRhiResourceUpdateBatch &Updates, BrushMesh_t &
          Mesh.bCenterMark == bCenterMark && Mesh.bShowNullEdges == Prefs.bShowNullFaces && Mesh.bShowSolidHintEdges == Prefs.bShowHintSkip )
         return;
 
-    std::vector<Vertex_t> Edges;
+    vector<Vertex_t> Edges;
     std::set<std::pair<std::size_t, std::size_t>> VisibleEdges;
     const bool bAllFaces = Prefs.bShowNullFaces && Prefs.bShowHintSkip;
 
@@ -632,14 +637,14 @@ QImage MissingMaterial()
     return Pattern;
 }
 
-void OutlinedGrip( Vec3 vecPosition, Vec3 vecFill, qreal dblRatio, std::vector<Vertex_t> &Handles, bool bDiamond = false )
+void OutlinedGrip( Vec3 vecPosition, Vec3 vecFill, qreal dblRatio, vector<Vertex_t> &Handles, bool bDiamond = false )
 {
     const auto fnGrip = [&]( double dblRadius, Vec3 vecColor )
     {
         const double dblPoint = dblRadius * 1.5;
-        const std::array<Vec2_t, 4> Corners = bDiamond
-                                             ? std::array<Vec2_t, 4>{ { { 0, -dblPoint }, { dblPoint, 0 }, { 0, dblPoint }, { -dblPoint, 0 } } }
-                                             : std::array<Vec2_t, 4>{ { { -dblRadius, -dblRadius }, { dblRadius, -dblRadius }, { dblRadius, dblRadius }, { -dblRadius, dblRadius } } };
+        const array<Vec2_t, 4> Corners = bDiamond
+                                             ? array<Vec2_t, 4>{ { { 0, -dblPoint }, { dblPoint, 0 }, { 0, dblPoint }, { -dblPoint, 0 } } }
+                                             : array<Vec2_t, 4>{ { { -dblRadius, -dblRadius }, { dblRadius, -dblRadius }, { dblRadius, dblRadius }, { -dblRadius, dblRadius } } };
 
         for ( const int iCorner : { 0, 1, 2, 0, 2, 3 } )
         {
@@ -656,7 +661,7 @@ void OutlinedGrip( Vec3 vecPosition, Vec3 vecFill, qreal dblRatio, std::vector<V
     fnGrip( 3.5, vecFill );
 }
 
-void SelectionGizmo( const CDocument &Document, const ViewState_t &State, QSize Size, bool bYUp, std::vector<Vertex_t> &Vertices )
+void SelectionGizmo( const CDocument &Document, const ViewState_t &State, QSize Size, bool bYUp, vector<Vertex_t> &Vertices )
 {
     const auto Camera = State.vecCameraPosition + State.CameraForward() * 32;
     const auto vecPivot = ( State.Overlay.CameraBox || !State.CandidateOutline.empty() ) ? Vec3{ Camera.x(), Camera.y(), Camera.z() } : *State.Overlay.GizmoPivot;
@@ -746,7 +751,7 @@ void SelectionGizmo( const CDocument &Document, const ViewState_t &State, QSize 
         {
             // Peter: Join the projected segments across a coloured core, dark outline and soft outer edge.
             const int nPoints = int( Points.size() );
-            std::array<Vertex_t, 6> Previous{};
+            array<Vertex_t, 6> Previous{};
             Vertices.reserve( Vertices.size() + 30 * nPoints );
 
             for ( int i = 0; i <= nPoints; ++i )
@@ -754,7 +759,7 @@ void SelectionGizmo( const CDocument &Document, const ViewState_t &State, QSize 
                 const auto Center = Points[i % nPoints];
                 const auto Tangent = Points[( i + 1 ) % nPoints] - Points[( i + nPoints - 1 ) % nPoints];
                 const auto Across = QPointF( -Tangent.y(), Tangent.x() ) / std::max( 1e-8, std::hypot( Tangent.x(), Tangent.y() ) );
-                const std::array Section{
+                const array Section{
                     fnVertex( Center - Across * 3.4, Border, 0 ),
                     fnVertex( Center - Across * 2.4, Border ),
                     fnVertex( Center - Across * 1.4, vecColor ),
@@ -848,7 +853,7 @@ bool MovingSelection( const EditOverlay_t &Edit )
 
 // Peter: Expand real edges in logical pixels without relying on wide-line support.
 void CameraEdge( const ViewState_t &State, QSize Size, bool bYUp, Vec3 vecA, Vec3 vecB, Vec3 vecColor,
-                 double dblHalfWidth, std::vector<Vertex_t> &Vertices )
+                 double dblHalfWidth, vector<Vertex_t> &Vertices )
 {
     const auto A = State.HandleScreenPosition( vecA, Size );
     const auto B = State.HandleScreenPosition( vecB, Size );
@@ -871,7 +876,7 @@ void CameraEdge( const ViewState_t &State, QSize Size, bool bYUp, Vec3 vecA, Vec
     Vertices.insert( Vertices.end(), { A1, A2, B1, B1, A2, B2 } );
 }
 
-void TrainGeometry( const CDocument &Document, const ViewState_t &State, std::vector<Vertex_t> &Draft, std::vector<Vertex_t> &Lines )
+void TrainGeometry( const CDocument &Document, const ViewState_t &State, vector<Vertex_t> &Draft, vector<Vertex_t> &Lines )
 {
     const auto &Preview = *State.pTrainPreview;
     const auto fnLine = [&]( Vec3 A, Vec3 B, Vec3 Color )
@@ -919,8 +924,8 @@ void TrainGeometry( const CDocument &Document, const ViewState_t &State, std::ve
             fnBody( *pBrush );
 }
 
-void EditingGeometry( const CDocument &Document, const ViewState_t &State, QSize Size, qreal dblRatio, bool bYUp, std::vector<Vertex_t> &Draft,
-                      std::vector<Vertex_t> &Lines, std::vector<Vertex_t> &Handles )
+void EditingGeometry( const CDocument &Document, const ViewState_t &State, QSize Size, qreal dblRatio, bool bYUp, vector<Vertex_t> &Draft,
+                      vector<Vertex_t> &Lines, vector<Vertex_t> &Handles )
 {
     const auto &Edit = State.Overlay;
 
@@ -1134,7 +1139,7 @@ void EditingGeometry( const CDocument &Document, const ViewState_t &State, QSize
     }
 }
 
-void ClipNumber( Vec3 vecPoint, int nPoint, double dblScale, bool bYUp, std::vector<Vertex_t> &Handles )
+void ClipNumber( Vec3 vecPoint, int nPoint, double dblScale, bool bYUp, vector<Vertex_t> &Handles )
 {
     const auto fnRect = [&]( int x, int y, int w, int h, Vec3 vecColor )
     {
@@ -1157,8 +1162,8 @@ void ClipNumber( Vec3 vecPoint, int nPoint, double dblScale, bool bYUp, std::vec
     }
 }
 
-void GeometryToolOverlay( const GeometryOverlay_t *pOverlay, bool bCamera, std::vector<Vertex_t> &Lines,
-                          std::vector<Vertex_t> &Handles, qreal dblVertexGripScale = 0 )
+void GeometryToolOverlay( const GeometryOverlay_t *pOverlay, bool bCamera, vector<Vertex_t> &Lines,
+                          vector<Vertex_t> &Handles, qreal dblVertexGripScale = 0 )
 {
     if ( !pOverlay )
         return;
@@ -1184,15 +1189,15 @@ void GeometryToolOverlay( const GeometryOverlay_t *pOverlay, bool bCamera, std::
             continue;
         }
 
-        const std::array<Vec2_t, 4> Corners = Handle.bEdge ? std::array<Vec2_t, 4>{ { { 0, -4 }, { 4, 0 }, { 0, 4 }, { -4, 0 } } }
-                                                      : std::array<Vec2_t, 4>{ { { -3, -3 }, { 3, -3 }, { 3, 3 }, { -3, 3 } } };
+        const array<Vec2_t, 4> Corners = Handle.bEdge ? array<Vec2_t, 4>{ { { 0, -4 }, { 4, 0 }, { 0, 4 }, { -4, 0 } } }
+                                                      : array<Vec2_t, 4>{ { { -3, -3 }, { 3, -3 }, { 3, 3 }, { -3, 3 } } };
 
         for ( auto iCorner : { 0, 1, 2, 0, 2, 3 } )
             Handles.push_back( Vertex( Handle.vecPosition, Corners[iCorner], Handle.vecColor ) );
     }
 }
 
-void FaceTextureArrows( const CDocument &Document, const ViewState_t &State, std::vector<Vertex_t> &Lines )
+void FaceTextureArrows( const CDocument &Document, const ViewState_t &State, vector<Vertex_t> &Lines )
 {
     for ( const auto &ID : *State.pFaceMask )
     {
@@ -1243,7 +1248,7 @@ void FaceTextureArrows( const CDocument &Document, const ViewState_t &State, std
 }
 
 void FaceMaskEdges( const CDocument &Document, const ViewState_t &State, const std::set<FaceID_t> &Mask,
-                    std::vector<Vertex_t> &Lines )
+                    vector<Vertex_t> &Lines )
 {
     const Vec3 vecColor{ 1.0, 0.43, 0.12 };
 
@@ -1264,7 +1269,7 @@ void FaceMaskEdges( const CDocument &Document, const ViewState_t &State, const s
     }
 }
 
-void PointBounds( const PointEntityView_t &Point, Vec3 vecSelectionColor, std::vector<Vertex_t> &Lines, const ViewState_t *pExteriorView, double dblModelTime )
+void PointBounds( const PointEntityView_t &Point, Vec3 vecSelectionColor, vector<Vertex_t> &Lines, const ViewState_t *pExteriorView, double dblModelTime )
 {
     auto [vecLow, vecHigh] = Point.Bounds;
 
@@ -1316,7 +1321,7 @@ void PointBounds( const PointEntityView_t &Point, Vec3 vecSelectionColor, std::v
     }
 }
 
-void DrawEntityDirection( const PointEntityView_t &Point, std::vector<Vertex_t> &Lines )
+void DrawEntityDirection( const PointEntityView_t &Point, vector<Vertex_t> &Lines )
 {
     if ( !Point.Direction )
         return;
@@ -1342,7 +1347,7 @@ void DrawEntityDirection( const PointEntityView_t &Point, std::vector<Vertex_t> 
         fnLine( vecTip, vecTip - vecDirection * 9 + vecWing * 4 );
 }
 
-void DrawPlacementMarker( const ViewState_t &State, Vec3 vecOrigin, QSize Size, std::vector<Vertex_t> &Lines )
+void DrawPlacementMarker( const ViewState_t &State, Vec3 vecOrigin, QSize Size, vector<Vertex_t> &Lines )
 {
     const auto Center = State.ScreenAt( { float( vecOrigin.dblX ), float( vecOrigin.dblY ), float( vecOrigin.dblZ ) }, Size );
     const auto fnLine = [&]( QPointF From, QPointF To )
@@ -1397,7 +1402,7 @@ Vec3 BeamNoise( EntityId SourceValue, int iKnot, qint64 iTick )
 }
 
 void AppendBeam( const EntityBeam_t &Beam, const ViewState_t &View, double dblMotionSeconds, double dblSeconds, const QImage &White,
-                 std::vector<SpriteVertex_t> &Vertices, std::vector<SpriteBatchEntry_t> &Draws )
+                 vector<SpriteVertex_t> &Vertices, vector<SpriteBatchEntry_t> &Draws )
 {
     auto [vecStart, vecEnd] = View.pPointEntities->BeamEndpoints( Beam, dblMotionSeconds );
 
@@ -1504,8 +1509,8 @@ void AppendBeam( const EntityBeam_t &Beam, const ViewState_t &View, double dblMo
     Draws.push_back( { pImage, iFirst, quint32( Vertices.size() ) - iFirst, SpriteBlend::Additive, 0, dblDelay, {}, false, vecMiddle } );
 }
 
-void AppendSpotLightVolume( const PointEntityView_t &Point, const QImage &White, std::vector<SpriteVertex_t> &Vertices,
-                            std::vector<SpriteBatchEntry_t> &Draws )
+void AppendSpotLightVolume( const PointEntityView_t &Point, const QImage &White, vector<SpriteVertex_t> &Vertices,
+                            vector<SpriteBatchEntry_t> &Draws )
 {
     const auto &Light = *Point.SpotLight;
 
@@ -1578,7 +1583,7 @@ void AppendSpotLightVolume( const PointEntityView_t &Point, const QImage &White,
     }
 }
 
-void AppendStudioWireframe( const PointEntityView_t &Point, Vec3 vecColor, double dblSeconds, std::vector<Vertex_t> &Lines )
+void AppendStudioWireframe( const PointEntityView_t &Point, Vec3 vecColor, double dblSeconds, vector<Vertex_t> &Lines )
 {
     const auto &Studio = *Point.Studio;
     const auto Pose = Studio.Pose( dblSeconds );
@@ -1591,7 +1596,7 @@ void AppendStudioWireframe( const PointEntityView_t &Point, Vec3 vecColor, doubl
                                 if ( !iMask )
                                     continue;
 
-                                std::array<Vertex_t, 3> Corners;
+                                array<Vertex_t, 3> Corners;
 
                                 for ( int iInnerIndex = 0; iInnerIndex < 3; ++iInnerIndex )
                                 {
@@ -1612,7 +1617,7 @@ void AppendStudioWireframe( const PointEntityView_t &Point, Vec3 vecColor, doubl
 
 void AppendPointSurfaces( const PointEntityView_t &Point, bool bTextured, bool bSelected, double dblSeconds,
                           const EntityAppearance_t &Appearance, double dblDepth, const QImage &White, Vec3 vecIrradiance,
-                          std::vector<SpriteVertex_t> &Vertices, std::vector<SpriteBatchEntry_t> &Draws )
+                          vector<SpriteVertex_t> &Vertices, vector<SpriteBatchEntry_t> &Draws )
 {
     const Vec3 vecUntexturedColor = bSelected ? Vec3{ 1, 1, 1 } : Point.vecColor;
     const auto fnFinish = [&]( std::size_t iFirst, const QImage &Image, bool bAdditive = false )
@@ -1756,10 +1761,10 @@ struct DimensionLabel_t
 };
 
 void ScreenSprite( const ViewState_t &State, QSize Size, const QImage &Image, QRectF Target, Vec3 vecTint,
-                   std::vector<SpriteBatchEntry_t> &Sprites, std::vector<SpriteVertex_t> &Vertices )
+                   vector<SpriteBatchEntry_t> &Sprites, vector<SpriteVertex_t> &Vertices )
 {
-    const std::array Corners{ Target.topLeft(), Target.topRight(), Target.bottomRight(), Target.bottomLeft() };
-    constexpr std::array<Vec2_t, 4> UV{ { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } } };
+    const array Corners{ Target.topLeft(), Target.topRight(), Target.bottomRight(), Target.bottomLeft() };
+    constexpr array<Vec2_t, 4> UV{ { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } } };
     const auto iFirst = quint32( Vertices.size() );
 
     for ( const int iCorner : { 0, 1, 2, 0, 2, 3 } )
@@ -1776,8 +1781,8 @@ struct OrthoEntityLabels_t
     std::map<QString, QImage> ImagesValue;
     qreal dblScale{};
 
-    void Draw( const CDocument &Document, const ViewState_t &State, QSize Size, qreal dblRatio, std::vector<Vertex_t> &Lines,
-               std::vector<SpriteBatchEntry_t> &Sprites, std::vector<SpriteVertex_t> &Vertices )
+    void Draw( const CDocument &Document, const ViewState_t &State, QSize Size, qreal dblRatio, vector<Vertex_t> &Lines,
+               vector<SpriteBatchEntry_t> &Sprites, vector<SpriteVertex_t> &Vertices )
     {
         if ( dblRatio != dblScale )
         {
@@ -1967,8 +1972,8 @@ struct OrthoEntityLabels_t
 };
 
 void SelectionFrame( const ViewState_t &State, QSize Size, qreal dblRatio, const Bounds_t &LocalBounds,
-                     std::array<DimensionLabel_t, 2> &Labels, std::vector<Vertex_t> &Lines,
-                     std::vector<SpriteBatchEntry_t> &Sprites, std::vector<SpriteVertex_t> &Vertices, bool bSelection, Vec3 vecClipSide = {} )
+                     array<DimensionLabel_t, 2> &Labels, vector<Vertex_t> &Lines,
+                     vector<SpriteBatchEntry_t> &Sprites, vector<SpriteVertex_t> &Vertices, bool bSelection, Vec3 vecClipSide = {} )
 {
     const auto Rect = State.GridRect( LocalBounds, Size );
     const auto vecSpan = LocalBounds.vecMaxs - LocalBounds.vecMins;
@@ -2026,7 +2031,7 @@ void SelectionFrame( const ViewState_t &State, QSize Size, qreal dblRatio, const
 }
 
 template <std::size_t nN>
-bool intersectsFrustum( const std::array<QVector4D, nN> &Corners )
+bool intersectsFrustum( const array<QVector4D, nN> &Corners )
 {
     for ( int iAxis = 0; iAxis < 3; ++iAxis )
         for ( const float flSide : { -1.0f, 1.0f } )
@@ -2041,7 +2046,7 @@ bool intersectsFrustum( const std::array<QVector4D, nN> &Corners )
 
 bool IntersectsFrustum( const Bounds_t &Bounds, const QMatrix4x4 &ProjectionValue )
 {
-    std::array<QVector4D, 8> Corners;
+    array<QVector4D, 8> Corners;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Corners.size(); ++iLoopIndex )
         Corners[iLoopIndex] = ProjectionValue * QVector4D( float( iLoopIndex & 1 ? Bounds.vecMaxs.dblX : Bounds.vecMins.dblX ),
@@ -2051,7 +2056,7 @@ bool IntersectsFrustum( const Bounds_t &Bounds, const QMatrix4x4 &ProjectionValu
 }
 
 std::optional<SpriteBatchEntry_t> AppendSprite( const PointEntityView_t &Point, const EntityAppearance_t &EntityAppearance, const ViewState_t &View,
-                                                const QMatrix4x4 &ProjectionValue, double dblNow, std::vector<SpriteVertex_t> &Vertices )
+                                                const QMatrix4x4 &ProjectionValue, double dblNow, vector<SpriteVertex_t> &Vertices )
 {
     const auto Frame = SpriteViewportFrame( Point, View, dblNow );
 
@@ -2061,7 +2066,7 @@ std::optional<SpriteBatchEntry_t> AppendSprite( const PointEntityView_t &Point, 
     const auto &Sprite = *Point.Sprite;
     const auto Appearance = Sprite.bLightIcon ? EntityAppearance_t{} : EntityAppearance;
     const auto &Corners = Frame->Corners;
-    std::array<QVector4D, 4> Clip;
+    array<QVector4D, 4> Clip;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Corners.size(); ++iLoopIndex )
     {
@@ -2087,7 +2092,7 @@ std::optional<SpriteBatchEntry_t> AppendSprite( const PointEntityView_t &Point, 
     if ( Blend == SpriteBlend::Additive )
         flCutout = bKeyed ? 4.0f : 3.0f;
 
-    constexpr std::array<Vec2_t, 4> UV{ { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } } };
+    constexpr array<Vec2_t, 4> UV{ { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } } };
     const auto iFirst = quint32( Vertices.size() );
 
     for ( const auto iLoopIndex : { 0, 1, 2, 0, 2, 3 } )
@@ -2133,7 +2138,7 @@ QRhiScissor DecalScissor( const DecalView_t &Decal, const QMatrix4x4 &Projection
 }
 
 std::optional<SpriteBatchEntry_t> AppendDecal( const DecalView_t &Decal, bool bSelected, const CDocument &Document, const ViewState_t &View,
-                                               const QMatrix4x4 &ProjectionValue, QSize Pixels, std::vector<SpriteVertex_t> &Vertices,
+                                               const QMatrix4x4 &ProjectionValue, QSize Pixels, vector<SpriteVertex_t> &Vertices,
                                                const BakedLighting_t *pLighting,
                                                const EntityAppearance_t &Appearance = {} )
 {
@@ -2160,7 +2165,7 @@ std::optional<SpriteBatchEntry_t> AppendDecal( const DecalView_t &Decal, bool bS
         }
     };
 
-    const std::vector<TiledMaterialSurface_t> *pTiles = nullptr;
+    const vector<TiledMaterialSurface_t> *pTiles = nullptr;
 
     if ( pLighting && pLighting->Version == Document.Version() &&
          !( View.pGeometryOverlay && View.pGeometryOverlay->VertexPreviews.contains( Decal.Brush ) ) )
@@ -2189,7 +2194,7 @@ std::optional<SpriteBatchEntry_t> AppendDecal( const DecalView_t &Decal, bool bS
                                std::numeric_limits<double>::infinity(), Blend == SpriteBlend::Alpha ? std::optional{ DecalScissor( Decal, ProjectionValue, Pixels ) } : std::nullopt, bSelected };
 }
 
-std::vector<Vertex_t> GridVertices( const ViewState_t &State, const QMatrix4x4 &ViewProjection )
+vector<Vertex_t> GridVertices( const ViewState_t &State, const QMatrix4x4 &ViewProjection )
 {
     float flHalfExtent = float( State.Preferences.nGridExtent );
     const bool bCamera = State.ProjectionValue == Projection::Camera;
@@ -2244,54 +2249,54 @@ struct CBrushViewport::Resources_t
     QRhi *pDevice{};
     quint64 iRenderPassID{};
     bool bNeedsInitialFrame{ true };
-    std::unique_ptr<QRhiBuffer> pCamera;
+    unique_ptr<QRhiBuffer> pCamera;
     CLightingPreview Lighting;
     std::shared_ptr<const BakedLighting_t> pUploadedLighting;
     QImage DisplayedLightAtlas;
     qint64 iNextLightStyle{};
-    std::unique_ptr<QRhiTexture> pLightAtlas;
-    std::array<std::unique_ptr<QRhiSampler>, 2> Samplers;
-    std::array<std::unique_ptr<QRhiSampler>, 2> SpriteSamplers;
+    unique_ptr<QRhiTexture> pLightAtlas;
+    array<unique_ptr<QRhiSampler>, 2> Samplers;
+    array<unique_ptr<QRhiSampler>, 2> SpriteSamplers;
     Material_t Flat;
     Material_t Missing;
     std::weak_ptr<const MaterialImages> pMaterialImages;
     std::map<QString, Material_t> Materials;
     std::weak_ptr<CLightingMaterials> pFilterProfile;
     std::map<QString, Material_t> LitMaterials;
-    std::array<std::unique_ptr<QRhiSampler>, 2> MipSamplers;
+    array<unique_ptr<QRhiSampler>, 2> MipSamplers;
     std::map<EntityId, EntityAppearance_t> Appearances;
     std::map<EntityId, std::pair<EntityAppearance_t, double>> EffectStart;
     QElapsedTimer MaterialTime;
     std::weak_ptr<const SkyboxPreview_t> pCurrentSky;
     Material_t Sky;
     std::map<qint64, Material_t> SpriteMaterials;
-    std::unique_ptr<QRhiShaderResourceBindings> pOverlayBindings;
-    std::unique_ptr<QRhiShaderResourceBindings> pGridBindings;
-    std::unique_ptr<QRhiGraphicsPipeline> pSurfaces;
-    std::array<std::unique_ptr<QRhiGraphicsPipeline>, 2> TranslucentSurfaces;
-    std::unique_ptr<CSelectionOutline> pOutline;
-    std::unique_ptr<QRhiGraphicsPipeline> pBrushMask;
-    std::unique_ptr<QRhiGraphicsPipeline> pPointMask;
-    std::unique_ptr<QRhiGraphicsPipeline> pSolidPointMask;
-    std::unique_ptr<QRhiGraphicsPipeline> pVertexSurfaces;
-    std::unique_ptr<QRhiGraphicsPipeline> pWireframeContours;
-    std::unique_ptr<QRhiGraphicsPipeline> pEdges;
-    std::unique_ptr<QRhiGraphicsPipeline> pOrthoEdges;
-    std::unique_ptr<QRhiGraphicsPipeline> pHandles;
-    std::unique_ptr<QRhiGraphicsPipeline> pBlockPreview;
-    std::unique_ptr<QRhiGraphicsPipeline> pDepthHandles;
-    std::unique_ptr<QRhiGraphicsPipeline> pGridPipeline;
-    std::unique_ptr<QRhiGraphicsPipeline> pWorkplaneGridPipeline;
-    std::array<std::unique_ptr<QRhiGraphicsPipeline>, 3> SpritePipelines;
-    std::array<std::unique_ptr<QRhiGraphicsPipeline>, 3> SolidPointPipelines;
+    unique_ptr<QRhiShaderResourceBindings> pOverlayBindings;
+    unique_ptr<QRhiShaderResourceBindings> pGridBindings;
+    unique_ptr<QRhiGraphicsPipeline> pSurfaces;
+    array<unique_ptr<QRhiGraphicsPipeline>, 2> TranslucentSurfaces;
+    unique_ptr<CSelectionOutline> pOutline;
+    unique_ptr<QRhiGraphicsPipeline> pBrushMask;
+    unique_ptr<QRhiGraphicsPipeline> pPointMask;
+    unique_ptr<QRhiGraphicsPipeline> pSolidPointMask;
+    unique_ptr<QRhiGraphicsPipeline> pVertexSurfaces;
+    unique_ptr<QRhiGraphicsPipeline> pWireframeContours;
+    unique_ptr<QRhiGraphicsPipeline> pEdges;
+    unique_ptr<QRhiGraphicsPipeline> pOrthoEdges;
+    unique_ptr<QRhiGraphicsPipeline> pHandles;
+    unique_ptr<QRhiGraphicsPipeline> pBlockPreview;
+    unique_ptr<QRhiGraphicsPipeline> pDepthHandles;
+    unique_ptr<QRhiGraphicsPipeline> pGridPipeline;
+    unique_ptr<QRhiGraphicsPipeline> pWorkplaneGridPipeline;
+    array<unique_ptr<QRhiGraphicsPipeline>, 3> SpritePipelines;
+    array<unique_ptr<QRhiGraphicsPipeline>, 3> SolidPointPipelines;
     Stream_t GridMesh;
     Stream_t OriginAxes;
-    std::vector<Vertex_t> LastGrid;
+    vector<Vertex_t> LastGrid;
     Stream_t EditLines;
     Stream_t Connections;
     Stream_t EditHandles;
     Stream_t BlockPreview;
-    std::vector<Vertex_t> LastPreview;
+    vector<Vertex_t> LastPreview;
     Stream_t PointLines;
     Stream_t PointTriangles;
     std::shared_ptr<const PointEntityDisplay_t> pPointDisplay;
@@ -2305,29 +2310,29 @@ struct CBrushViewport::Resources_t
     double dblPointSeconds{};
     double dblModelDistance{};
     QMatrix4x4 PointProjection;
-    std::vector<std::size_t> VisibleModels;
-    std::vector<std::size_t> DistantModels;
-    std::vector<std::size_t> VisibleVolumes;
+    vector<std::size_t> VisibleModels;
+    vector<std::size_t> DistantModels;
+    vector<std::size_t> VisibleVolumes;
     bool bHighlightPointSurfaces{};
     bool bPointEffects{};
     QImage White{ 1, 1, QImage::Format_RGBA8888 };
-    std::vector<SpriteBatchEntry_t> PointDraws;
+    vector<SpriteBatchEntry_t> PointDraws;
     Stream_t SpriteTriangles;
-    std::array<DimensionLabel_t, 2> DimensionLabels;
-    std::vector<std::array<DimensionLabel_t, 2>> ClipLabels;
+    array<DimensionLabel_t, 2> DimensionLabels;
+    vector<array<DimensionLabel_t, 2>> ClipLabels;
     OrthoEntityLabels_t EntityLabels;
-    std::vector<Vertex_t> LastEditLines;
+    vector<Vertex_t> LastEditLines;
     std::shared_ptr<const PointEntityDisplay_t> pConnectionDisplay;
     QMatrix4x4 ConnectionProjection;
-    std::vector<Vertex_t> LastHandles;
-    std::vector<Vertex_t> LastPointLines;
-    std::vector<SpriteVertex_t> LastSpriteTriangles;
+    vector<Vertex_t> LastHandles;
+    vector<Vertex_t> LastPointLines;
+    vector<SpriteVertex_t> LastSpriteTriangles;
     std::map<ObjectID_t, BrushMesh_t> Brushes;
     std::map<ObjectID_t, BrushMesh_t> CopyMeshes;
-    std::vector<BrushMesh_t> TerrainMeshes;
-    std::shared_ptr<const std::vector<CBrush>> pTerrainGeometry;
+    vector<BrushMesh_t> TerrainMeshes;
+    std::shared_ptr<const vector<CBrush>> pTerrainGeometry;
     std::shared_ptr<const TerrainOverlay_t> pTerrainOverlay;
-    std::shared_ptr<const std::vector<TerrainGridPatch_t>> pTerrainGrid;
+    std::shared_ptr<const vector<TerrainGridPatch_t>> pTerrainGrid;
     Stream_t TerrainGridLines;
     qreal dblTerrainGripScale{};
     Stream_t TerrainLines;
@@ -2413,7 +2418,7 @@ struct CBrushViewport::Resources_t
         Release.dismiss();
     }
 
-    std::unique_ptr<QRhiGraphicsPipeline> CreatePipeline( Pipeline KindValue, QRhiRenderPassDescriptor *pPass,
+    unique_ptr<QRhiGraphicsPipeline> CreatePipeline( Pipeline KindValue, QRhiRenderPassDescriptor *pPass,
                                                      QRhiGraphicsPipeline::CullMode Cull = QRhiGraphicsPipeline::None )
     {
         const bool bLine = KindValue == Pipeline::Edges || KindValue == Pipeline::OrthoEdges;
@@ -2477,7 +2482,7 @@ struct CBrushViewport::Resources_t
             Layout.setAttributes( { PositionValue, UV, Color, { 0, 3, Attribute::Float4, offsetof( Vertex_t, flDash ) } } );
         }
 
-        auto pPipeline = std::unique_ptr<QRhiGraphicsPipeline>( pDevice->newGraphicsPipeline() );
+        auto pPipeline = unique_ptr<QRhiGraphicsPipeline>( pDevice->newGraphicsPipeline() );
         pPipeline->setVertexInputLayout( Layout );
         const auto strFragment = KindValue == Pipeline::MaskSurface ? QStringLiteral( "brushmask" ) : KindValue == Pipeline::MaskPoint ? QStringLiteral( "pointmask" )
                                                                                                                                        : strSource;
@@ -3113,12 +3118,12 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
             std::optional<QRhiScissor> Scissor{};
         };
 
-        std::vector<Draw_t> Faces;
-        std::vector<Draw_t> VertexFaces;
-        std::vector<Draw_t> Edges;
-        std::vector<Draw_t> Blended;
-        std::vector<Draw_t> SelectedSurfaces;
-        std::vector<Draw_t> SelectedEdges;
+        vector<Draw_t> Faces;
+        vector<Draw_t> VertexFaces;
+        vector<Draw_t> Edges;
+        vector<Draw_t> Blended;
+        vector<Draw_t> SelectedSurfaces;
+        vector<Draw_t> SelectedEdges;
         const auto iFilter = Prefs.bFilterTextures ? 1 : 0;
         const Vec3 vecSelectionEdges = bObjectSelection ? ( bCamera ? SELECTED_CAMERA_EDGES : SELECTED_ORTHO_EDGES )
                                                         : Vec3{ 1.0, 0.24, 0.12 };
@@ -3288,7 +3293,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                                     if ( pPrepared )
                                     {
                                         Filtered = Res.LitMaterials.emplace( strName, Res.CreateMaterial( pPrepared->front(), false, true ) ).first;
-                                        std::vector<QRhiTextureUploadEntry> Entries;
+                                        vector<QRhiTextureUploadEntry> Entries;
 
                                         for ( size_t iLevel = 0; iLevel < pPrepared->size(); ++iLevel )
                                             Entries.emplace_back( 0, int( iLevel ), QRhiTextureSubresourceUploadDescription( ( *pPrepared )[iLevel] ) );
@@ -3413,7 +3418,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         if ( pGenerated )
         {
             std::size_t iIndex = 0;
-            const auto fnDrawPatch = [&]( const std::vector<CBrush> &Solids )
+            const auto fnDrawPatch = [&]( const vector<CBrush> &Solids )
             {
                 for ( const auto &Brush : Solids )
                 {
@@ -3432,7 +3437,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         {
             if ( !Res.OriginAxes.nCount )
             {
-                std::vector<Vertex_t> Axes;
+                vector<Vertex_t> Axes;
 
                 for ( Vec3 vecAxis : { Vec3{ 1, 0, 0 }, Vec3{ 0, 1, 0 }, Vec3{ 0, 0, 1 } } )
                 {
@@ -3450,9 +3455,9 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         if ( !bVertexCamera )
             Edges.insert( Edges.end(), SelectedEdges.begin(), SelectedEdges.end() );
 
-        std::vector<Vertex_t> EditLines;
-        std::vector<Vertex_t> HandleVertices;
-        std::vector<Vertex_t> Draft;
+        vector<Vertex_t> EditLines;
+        vector<Vertex_t> HandleVertices;
+        vector<Vertex_t> Draft;
         EditingGeometry( m_Document, m_State, size(), devicePixelRatioF(), Res.pDevice->isYUpInNDC(), Draft, EditLines, HandleVertices );
 
         if ( m_State.pTrainPreview )
@@ -3505,7 +3510,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
 
         if ( Res.pTerrainGrid != m_State.pTerrainGrid )
         {
-            std::vector<Vertex_t> Vertices;
+            vector<Vertex_t> Vertices;
 
             if ( m_State.pTerrainGrid )
             {
@@ -3523,8 +3528,8 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
 
         if ( Res.pTerrainOverlay != pTerrain || ( pTerrain && Res.dblTerrainGripScale != devicePixelRatioF() ) )
         {
-            std::vector<Vertex_t> Lines;
-            std::vector<Vertex_t> Handle;
+            vector<Vertex_t> Lines;
+            vector<Vertex_t> Handle;
 
             if ( pTerrain )
             {
@@ -3606,7 +3611,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
             }
 
         const bool bUpdateConnections = Res.pConnectionDisplay != m_State.pPointEntities || Res.ConnectionProjection != ViewProjection;
-        std::vector<Vertex_t> Connections;
+        vector<Vertex_t> Connections;
 
         if ( m_State.pPointEntities )
             for ( const auto &Guide : m_State.pPointEntities->Guides )
@@ -3637,7 +3642,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
             Res.pConnectionDisplay = m_State.pPointEntities;
         }
 
-        std::vector<Vertex_t> PointLines;
+        vector<Vertex_t> PointLines;
 
         if ( bCamera && m_State.Tool == ViewTool::Face && Prefs.bShowUV && m_State.pFaceMask )
             FaceTextureArrows( m_Document, m_State, PointLines );
@@ -3661,8 +3666,8 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
             Res.LastHandles = std::move( HandleVertices );
         }
 
-        std::vector<SpriteBatchEntry_t> Sprites;
-        std::vector<SpriteVertex_t> SpriteVertices;
+        vector<SpriteBatchEntry_t> Sprites;
+        vector<SpriteVertex_t> SpriteVertices;
         const auto pDisplay = bFilled || !bCamera ? m_State.pPointEntities : nullptr;
         const bool bOrthoModels = !bCamera && Prefs.bShowModels2D;
         const auto Transform = m_State.Overlay.bDragging ? m_State.Overlay.Transform : std::nullopt;
@@ -3676,9 +3681,9 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         if ( bSceneChanged || ViewProjection != Res.PointProjection )
         {
             Res.PointProjection = ViewProjection;
-            std::vector<std::size_t> Visible;
-            std::vector<std::size_t> Distant;
-            std::vector<std::size_t> Volumes;
+            vector<std::size_t> Visible;
+            vector<std::size_t> Distant;
+            vector<std::size_t> Volumes;
 
             if ( pDisplay )
             {
@@ -3736,8 +3741,8 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         const bool bPointMeshChanged = bSceneChanged || bModelsChanged || bPoseChanged || Res.bPointEffects || bTextured != Res.bPointsTextured ||
                                        Res.bPointsLit != bLit || bLightingChanged || bStyleChanged ||
                                        bFillSelection != Res.bHighlightPointSurfaces || Res.bSpritesShown != Prefs.bShowEntitySprites;
-        std::vector<SpriteVertex_t> PointVertices;
-        std::vector<Vertex_t> StudioEdges;
+        vector<SpriteVertex_t> PointVertices;
+        vector<Vertex_t> StudioEdges;
 
         if ( bPointMeshChanged )
         {
@@ -3951,7 +3956,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
 
             if ( !pPipeline )
             {
-                constexpr std::array KINDS{ Pipeline::SpriteOpaque, Pipeline::SpriteAlpha, Pipeline::SpriteAdditive };
+                constexpr array KINDS{ Pipeline::SpriteOpaque, Pipeline::SpriteAlpha, Pipeline::SpriteAdditive };
                 pPipeline = Res.CreatePipeline( KINDS[iIndex], renderTarget()->renderPassDescriptor(),
                                                 bCamera && Sprite.bCullBackFaces ? QRhiGraphicsPipeline::Back : QRhiGraphicsPipeline::None );
             }
@@ -3970,9 +3975,9 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                            return !VisibleSpriteImages.contains( Item.first );
                        } );
 
-        std::vector<Draw_t> OpaquePoints;
-        std::vector<Draw_t> SelectedPoints;
-        std::vector<Draw_t> SelectedSolidPoints;
+        vector<Draw_t> OpaquePoints;
+        vector<Draw_t> SelectedPoints;
+        vector<Draw_t> SelectedSolidPoints;
         const auto fnQueuePoint = [&]( const SpriteBatchEntry_t &Item, const Stream_t &Stream )
         {
             const auto &Material = Res.SpriteMaterials.at( Item.pImage->cacheKey() );
@@ -4002,7 +4007,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                           } );
 
         const QRhiViewport Viewport( 0, 0, float( Pixels.width() ), float( Pixels.height() ) );
-        const auto fnDrawList = [&]( QRhiGraphicsPipeline *pPipeline, const std::vector<Draw_t> &Draws )
+        const auto fnDrawList = [&]( QRhiGraphicsPipeline *pPipeline, const vector<Draw_t> &Draws )
         {
             if ( Draws.empty() )
                 return;
@@ -4080,7 +4085,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
 
         if ( Res.TerrainGridLines.nCount )
         {
-            std::vector<Draw_t> Grids;
+            vector<Draw_t> Grids;
             quint32 iFirst = 0;
 
             for ( const auto &Patch : *m_State.pTerrainGrid )
@@ -4115,7 +4120,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                         { { &Res.TerrainHandle, Res.pOverlayBindings.get(), 0, Res.TerrainHandle.nCount } } );
         }
 
-        const auto fnDrawScene = [&]( const std::vector<Draw_t> &Draws )
+        const auto fnDrawScene = [&]( const vector<Draw_t> &Draws )
         {
             QRhiGraphicsPipeline *pLastPipeline = nullptr;
             const Stream_t *pLastStream = nullptr;

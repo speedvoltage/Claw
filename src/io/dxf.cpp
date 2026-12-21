@@ -4,9 +4,12 @@
 #include <array>
 #include <charconv>
 #include <limits>
+#include <string_view>
 
 namespace claw
 {
+
+using std::string_view;
 
 namespace
 {
@@ -14,22 +17,22 @@ namespace
 // Peter: https://help.autodesk.com/cloudhelp/2020/ENU/AutoCAD-DXF/files/GUID-D939EA11-0CEC-4636-91A8-756640A031D3.htm
 // AC1008 is what PBLE has been writing. Autodesk lists AC1009 for R11 and R12.
 // https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DXF/files/GUID-A85E8E67-27CD-4C59-BE61-4DC9FADBE74A.htm
-constexpr std::string_view HEADER =
+constexpr string_view HEADER =
     "0\nSECTION\n"
     "2\nHEADER\n"
     "9\n$ACADVER\n"
     "1\nAC1008\n";
 
-constexpr std::string_view ENTITIES_SECTION =
+constexpr string_view ENTITIES_SECTION =
     "0\nENDSEC\n"
     "0\nSECTION\n"
     "2\nENTITIES\n";
 
-constexpr std::string_view FOOTER =
+constexpr string_view FOOTER =
     "0\nENDSEC\n"
     "0\nEOF\n";
 
-constexpr std::string_view ZERO_POINT =
+constexpr string_view ZERO_POINT =
     "10\n0\n"
     "20\n0\n"
     "30\n0\n";
@@ -50,7 +53,7 @@ public:
     }
 
 private:
-    bool Fail( std::string_view strMessage )
+    bool Fail( string_view strMessage )
     {
         m_strError = strMessage;
 
@@ -199,7 +202,7 @@ private:
         return CheckFileSize();
     }
 
-    void AppendRecord( std::string_view strType, std::string_view strLayer )
+    void AppendRecord( string_view strType, string_view strLayer )
     {
         m_strOutput.append( "0\n" );
         m_strOutput.append( strType );
@@ -208,7 +211,7 @@ private:
         m_strOutput.push_back( '\n' );
     }
 
-    void AppendInteger( std::string_view strCode, int iValue )
+    void AppendInteger( string_view strCode, int iValue )
     {
         m_strOutput.append( strCode );
         m_strOutput.append( std::to_string( iValue ) );
@@ -217,7 +220,7 @@ private:
 
     bool AppendPoint( Vec3 vecPoint )
     {
-        constexpr std::array<std::string_view, 3> CODES{ "10\n", "20\n", "30\n" };
+        constexpr std::array<string_view, 3> CODES{ "10\n", "20\n", "30\n" };
         const std::array Coordinates{ vecPoint.dblX, vecPoint.dblY, vecPoint.dblZ };
 
         for ( std::size_t iAxis = 0; iAxis < Coordinates.size(); ++iAxis )
@@ -237,7 +240,7 @@ private:
         return true;
     }
 
-    bool AppendVertex( Vec3 vecVertex, std::string_view strLayer )
+    bool AppendVertex( Vec3 vecVertex, string_view strLayer )
     {
         if ( !IsFinite( vecVertex ) )
             return Fail( "DXF export found a non-finite vertex." );
@@ -253,7 +256,7 @@ private:
         return CheckFileSize();
     }
 
-    bool AppendTriangle( std::string_view strLayer, int iFirst, int iSecond, int iThird )
+    bool AppendTriangle( string_view strLayer, int iFirst, int iSecond, int iThird )
     {
         AppendRecord( "VERTEX", strLayer );
         m_strOutput.append( ZERO_POINT );
@@ -277,7 +280,7 @@ private:
     }
 
     std::string m_strOutput{ HEADER };
-    std::string_view m_strError;
+    string_view m_strError;
     std::size_t m_nObjectCount{};
     std::size_t m_nSolidCount{};
 };

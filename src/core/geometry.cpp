@@ -7,11 +7,18 @@
 #include <limits>
 #include <map>
 #include <numbers>
+#include <optional>
+#include <span>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace claw
 {
+
+using std::optional;
+using std::span;
+using std::vector;
 
 Vec3 operator+( Vec3 vecLeft, Vec3 vecRight )
 {
@@ -104,7 +111,7 @@ Plane_t ScaledForConstruction( Plane_t Plane, Plane_t Metric )
     return { vecNormal, dblDistance };
 }
 
-std::optional<Plane_t> Normalized( Plane_t Plane )
+optional<Plane_t> Normalized( Plane_t Plane )
 {
     const double dblScale = MaxComponent( Plane.vecNormal );
 
@@ -139,7 +146,7 @@ struct TransformedBasis_t
     double dblVolume;
 };
 
-std::optional<TransformedBasis_t> TransformBasis( const BrushTransform_t &Transform, double dblVolume )
+optional<TransformedBasis_t> TransformBasis( const BrushTransform_t &Transform, double dblVolume )
 {
     const Vec3 vecScales{ MaxComponent( Transform.vecXAxis ), MaxComponent( Transform.vecYAxis ), MaxComponent( Transform.vecZAxis ) };
 
@@ -245,7 +252,7 @@ Vec3 Intersection( const Plane_t &A, const Plane_t &B, const Plane_t &C )
     return Divided( vecBc * A.dblDistance + vecCa * B.dblDistance + vecAb * C.dblDistance, Dot( vecAb, C.vecNormal ) );
 }
 
-std::optional<Vec3> ReferencePoint( const std::vector<Plane_t> &Planes )
+optional<Vec3> ReferencePoint( const vector<Plane_t> &Planes )
 {
     const Plane_t &A = *std::min_element( Planes.begin(), Planes.end(), []( const Plane_t &Left, const Plane_t &Right )
                                           {
@@ -278,7 +285,7 @@ std::optional<Vec3> ReferencePoint( const std::vector<Plane_t> &Planes )
 
     const Vec3 vecPoint = Intersection( A, *pB, C );
 
-    return IsFinite( vecPoint ) ? std::optional<Vec3>{ vecPoint } : std::nullopt;
+    return IsFinite( vecPoint ) ? optional<Vec3>{ vecPoint } : std::nullopt;
 }
 
 struct LocalPlane_t
@@ -287,7 +294,7 @@ struct LocalPlane_t
     double dblUncertainty;
 };
 
-bool BoundedDirections( const std::vector<LocalPlane_t> &Planes )
+bool BoundedDirections( const vector<LocalPlane_t> &Planes )
 {
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Planes.size(); ++iLoopIndex )
     {
@@ -318,10 +325,10 @@ bool BoundedDirections( const std::vector<LocalPlane_t> &Planes )
     return true;
 }
 
-using Incidence = std::vector<std::size_t>;
+using Incidence = vector<std::size_t>;
 using CornerMap = std::map<Incidence, Vec3>;
 
-bool AddCorner( CornerMap &Corners, const std::vector<LocalPlane_t> &Planes,
+bool AddCorner( CornerMap &Corners, const vector<LocalPlane_t> &Planes,
                 std::size_t iFirst, std::size_t iSecond, std::size_t iThird )
 {
     const LocalPlane_t &A = Planes[iFirst];
@@ -370,7 +377,7 @@ bool AddCorner( CornerMap &Corners, const std::vector<LocalPlane_t> &Planes,
     return true;
 }
 
-bool ClipPlanePair( CornerMap &Corners, const std::vector<LocalPlane_t> &Planes,
+bool ClipPlanePair( CornerMap &Corners, const vector<LocalPlane_t> &Planes,
                     std::size_t iFirst, std::size_t iSecond )
 {
     const Plane_t &A = Planes[iFirst].Plane;
@@ -450,7 +457,7 @@ bool ClipPlanePair( CornerMap &Corners, const std::vector<LocalPlane_t> &Planes,
     return AddCorner( Corners, Planes, iFirst, iSecond, iLowerPlane ) && AddCorner( Corners, Planes, iFirst, iSecond, iUpperPlane );
 }
 
-Vec3 AverageOffset( std::span<const Vec3> Vertices, std::span<const std::size_t> Winding )
+Vec3 AverageOffset( span<const Vec3> Vertices, span<const std::size_t> Winding )
 {
     const Vec3 vecOrigin = Vertices[Winding.front()];
     Vec3 vecOffset{};
@@ -463,11 +470,11 @@ Vec3 AverageOffset( std::span<const Vec3> Vertices, std::span<const std::size_t>
     return vecOffset;
 }
 
-bool RepresentableProjection( const TextureProjection_t &Texture, Vec3 vecNormal, std::span<const std::size_t> Winding,
-                              std::span<const Vec3> Vertices )
+bool RepresentableProjection( const TextureProjection_t &Texture, Vec3 vecNormal, span<const std::size_t> Winding,
+                              span<const Vec3> Vertices )
 {
     const Vec2_t vecOrigin = Texture.Texels( Vertices[Winding.front()] );
-    std::vector<Vec2_t> Displacements;
+    vector<Vec2_t> Displacements;
     Vec2_t vecExtent{};
 
     for ( const auto iIndex : Winding )
@@ -510,7 +517,7 @@ bool RepresentableProjection( const TextureProjection_t &Texture, Vec3 vecNormal
                         } );
 }
 
-bool OrderWinding( BrushFace_t &Face, std::span<const Vec3> Vertices )
+bool OrderWinding( BrushFace_t &Face, span<const Vec3> Vertices )
 {
     if ( Face.Winding.size() < 3 )
     {
@@ -522,7 +529,7 @@ bool OrderWinding( BrushFace_t &Face, std::span<const Vec3> Vertices )
     const Vec3 vecNormal = Face.Plane.vecNormal;
     const Vec3 vecU = Cross( vecNormal, std::abs( vecNormal.dblX ) < 0.8 ? Vec3{ 1, 0, 0 } : Vec3{ 0, 1, 0 } );
     const Vec3 vecV = Cross( vecNormal, vecU );
-    std::vector<std::pair<double, std::size_t>> Angles;
+    vector<std::pair<double, std::size_t>> Angles;
 
     for ( const auto iIndex : Face.Winding )
     {
@@ -563,7 +570,7 @@ bool OrderWinding( BrushFace_t &Face, std::span<const Vec3> Vertices )
     return RepresentableProjection( Face.Texture, Face.Plane.vecNormal, Face.Winding, Vertices );
 }
 
-bool ClosedSurface( const std::vector<BrushFace_t> &Faces, std::size_t nVertexCount )
+bool ClosedSurface( const vector<BrushFace_t> &Faces, std::size_t nVertexCount )
 {
     using Edge = std::pair<std::size_t, std::size_t>;
     std::map<Edge, std::array<unsigned, 2>> Counts;
@@ -589,7 +596,7 @@ bool ClosedSurface( const std::vector<BrushFace_t> &Faces, std::size_t nVertexCo
                                                                             } );
 }
 
-Bounds_t MeasureBounds( const std::vector<Vec3> &Vertices )
+Bounds_t MeasureBounds( const vector<Vec3> &Vertices )
 {
     Bounds_t Bounds{ Vertices.front(), Vertices.front() };
 
@@ -599,7 +606,7 @@ Bounds_t MeasureBounds( const std::vector<Vec3> &Vertices )
     return Bounds;
 }
 
-double MeasureVolume( const std::vector<BrushFace_t> &Faces, const std::vector<Vec3> &Vertices )
+double MeasureVolume( const vector<BrushFace_t> &Faces, const vector<Vec3> &Vertices )
 {
     const Vec3 vecOrigin = Vertices.front();
     double dblSixVolumes = 0;
@@ -756,7 +763,7 @@ Vec2_t TextureProjection_t::Texels( Vec3 vecPosition ) const
     return { Dot( vecUAxis, vecPosition ) / vecScale.dblX + vecOffset.dblX, Dot( vecVAxis, vecPosition ) / vecScale.dblY + vecOffset.dblY };
 }
 
-std::optional<Vec3> TextureProjection_t::ProjectionNormal() const
+optional<Vec3> TextureProjection_t::ProjectionNormal() const
 {
     const auto U = Normalized( { vecUAxis, 0 } );
     const auto V = Normalized( { vecVAxis, 0 } );
@@ -790,12 +797,12 @@ bool TextureProjection_t::ValidForNormal( Vec3 vecNormal ) const
     return std::abs( Dot( vecNormal, *AreaNormal ) ) > ROUNDOFF * DotMagnitude( vecNormal, *AreaNormal );
 }
 
-std::optional<Plane_t> Plane_t::Unit() const
+optional<Plane_t> Plane_t::Unit() const
 {
     return Normalized( *this );
 }
 
-std::optional<CBrush> CBrush::FromBox( Vec3 vecMins, Vec3 vecMaxs )
+optional<CBrush> CBrush::FromBox( Vec3 vecMins, Vec3 vecMaxs )
 {
     if ( !IsFinite( vecMins ) || !IsFinite( vecMaxs ) || vecMins.dblX >= vecMaxs.dblX || vecMins.dblY >= vecMaxs.dblY || vecMins.dblZ >= vecMaxs.dblZ )
     {
@@ -807,14 +814,14 @@ std::optional<CBrush> CBrush::FromBox( Vec3 vecMins, Vec3 vecMaxs )
     return FromPlanes( Planes );
 }
 
-std::optional<CBrush> CBrush::FromPlanes( std::span<const Plane_t> Planes )
+optional<CBrush> CBrush::FromPlanes( span<const Plane_t> Planes )
 {
     if ( Planes.size() < 4 || Planes.size() > MAX_FACES )
     {
         return std::nullopt;
     }
 
-    std::vector<FacePlane_t> Definitions;
+    vector<FacePlane_t> Definitions;
     Definitions.reserve( Planes.size() );
 
     for ( const auto &Plane : Planes )
@@ -825,19 +832,19 @@ std::optional<CBrush> CBrush::FromPlanes( std::span<const Plane_t> Planes )
     return FromPlanes( Definitions );
 }
 
-std::optional<CBrush> CBrush::FromPlanes( std::span<const FacePlane_t> Planes )
+optional<CBrush> CBrush::FromPlanes( span<const FacePlane_t> Planes )
 {
     return BuildFromPlanes( Planes, nullptr );
 }
 
-std::optional<CBrush> CBrush::FromHalfSpaces( std::span<const FacePlane_t> Planes, HalfSpaceIntersection_t &ResultValue )
+optional<CBrush> CBrush::FromHalfSpaces( span<const FacePlane_t> Planes, HalfSpaceIntersection_t &ResultValue )
 {
     ResultValue = {};
 
     return BuildFromPlanes( Planes, &ResultValue );
 }
 
-std::optional<CBrush> CBrush::BuildFromPlanes( std::span<const FacePlane_t> Planes, HalfSpaceIntersection_t *pResult )
+optional<CBrush> CBrush::BuildFromPlanes( span<const FacePlane_t> Planes, HalfSpaceIntersection_t *pResult )
 {
     if ( Planes.size() < 4 || Planes.size() > ( pResult ? MAX_HALF_SPACES : MAX_FACES ) )
     {
@@ -845,8 +852,8 @@ std::optional<CBrush> CBrush::BuildFromPlanes( std::span<const FacePlane_t> Plan
     }
 
     CBrush Brush;
-    std::vector<std::size_t> FaceOrder;
-    std::vector<std::size_t> SourceIndices;
+    vector<std::size_t> FaceOrder;
+    vector<std::size_t> SourceIndices;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Planes.size(); ++iLoopIndex )
     {
@@ -883,7 +890,7 @@ std::optional<CBrush> CBrush::BuildFromPlanes( std::span<const FacePlane_t> Plan
                    return std::pair{ Coordinates( A.vecNormal ), A.dblDistance } < std::pair{ Coordinates( B.vecNormal ), B.dblDistance };
                } );
 
-    std::vector<Plane_t> Ordered;
+    vector<Plane_t> Ordered;
 
     for ( const auto iIndex : FaceOrder )
     {
@@ -897,7 +904,7 @@ std::optional<CBrush> CBrush::BuildFromPlanes( std::span<const FacePlane_t> Plan
         return std::nullopt;
     }
 
-    std::vector<LocalPlane_t> Local;
+    vector<LocalPlane_t> Local;
 
     for ( auto Plane : Ordered )
     {
@@ -935,7 +942,7 @@ std::optional<CBrush> CBrush::BuildFromPlanes( std::span<const FacePlane_t> Plan
         return std::nullopt;
     }
 
-    std::vector<std::pair<Vec3, const Incidence *>> Positions;
+    vector<std::pair<Vec3, const Incidence *>> Positions;
 
     for ( const auto &[IncidenceValue, vecLocalPoint] : Corners )
     {
@@ -1033,22 +1040,22 @@ std::optional<CBrush> CBrush::BuildFromPlanes( std::span<const FacePlane_t> Plan
     return Brush;
 }
 
-std::optional<CBrush> CBrush::Translated( Vec3 vecDelta ) const
+optional<CBrush> CBrush::Translated( Vec3 vecDelta ) const
 {
     return Transformed( BrushTransform_t::Translation( vecDelta ) );
 }
 
-std::optional<CBrush> CBrush::FromHull( std::span<const Vec3> Vertices, std::span<const BrushFace_t> Faces )
+optional<CBrush> CBrush::FromHull( span<const Vec3> Vertices, span<const BrushFace_t> Faces )
 {
     return BuildHull( Vertices, Faces, false );
 }
 
-std::optional<CBrush> CBrush::FromStoredHull( std::span<const Vec3> Vertices, std::span<const BrushFace_t> Faces )
+optional<CBrush> CBrush::FromStoredHull( span<const Vec3> Vertices, span<const BrushFace_t> Faces )
 {
     return BuildHull( Vertices, Faces, true );
 }
 
-std::optional<CBrush> CBrush::BuildHull( std::span<const Vec3> Vertices, std::span<const BrushFace_t> Faces,
+optional<CBrush> CBrush::BuildHull( span<const Vec3> Vertices, span<const BrushFace_t> Faces,
                                     bool bStoredPlanes )
 {
     if ( Faces.size() < 4 || Faces.size() > MAX_FACES || Vertices.size() < 4 || Vertices.size() > 2 * Faces.size() - 4 || !std::ranges::all_of( Vertices, IsFinite ) )
@@ -1056,7 +1063,7 @@ std::optional<CBrush> CBrush::BuildHull( std::span<const Vec3> Vertices, std::sp
         return {};
     }
 
-    std::vector<std::pair<Vec3, std::size_t>> Ordered;
+    vector<std::pair<Vec3, std::size_t>> Ordered;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Vertices.size(); ++iLoopIndex )
     {
@@ -1068,8 +1075,8 @@ std::optional<CBrush> CBrush::BuildHull( std::span<const Vec3> Vertices, std::sp
                            return Coordinates( Entry.first );
                        } );
 
-    std::vector<std::size_t> Remap( Vertices.size() );
-    std::vector<bool> Used( Vertices.size() );
+    vector<std::size_t> Remap( Vertices.size() );
+    vector<bool> Used( Vertices.size() );
     CBrush Brush;
 
     for ( const auto &[vecVertex, iSource] : Ordered )
@@ -1095,7 +1102,7 @@ std::optional<CBrush> CBrush::BuildHull( std::span<const Vec3> Vertices, std::sp
 
     for ( const auto &Face : Faces )
     {
-        std::optional<Plane_t> Plane;
+        optional<Plane_t> Plane;
 
         if ( bStoredPlanes )
         {
@@ -1180,7 +1187,7 @@ std::optional<CBrush> CBrush::BuildHull( std::span<const Vec3> Vertices, std::sp
     return Brush;
 }
 
-std::optional<CBrush> CBrush::WithTextureName( const std::string &strName ) const
+optional<CBrush> CBrush::WithTextureName( const std::string &strName ) const
 {
     if ( m_Faces.empty() || !ValidTextureName( strName ) )
     {
@@ -1197,7 +1204,7 @@ std::optional<CBrush> CBrush::WithTextureName( const std::string &strName ) cons
     return Brush;
 }
 
-std::optional<CBrush> CBrush::WithFaceTextures( std::span<const FaceTextureChange_t> Changes ) const
+optional<CBrush> CBrush::WithFaceTextures( span<const FaceTextureChange_t> Changes ) const
 {
     if ( Changes.empty() || Changes.size() > m_Faces.size() )
     {
@@ -1233,7 +1240,7 @@ std::optional<CBrush> CBrush::WithFaceTextures( std::span<const FaceTextureChang
     return Brush;
 }
 
-std::optional<CBrush> CBrush::Transformed( const BrushTransform_t &Transform, bool bTextureLock, bool bAdjustTextureScale ) const
+optional<CBrush> CBrush::Transformed( const BrushTransform_t &Transform, bool bTextureLock, bool bAdjustTextureScale ) const
 {
     if ( m_Faces.empty() || !IsFinite( Transform.vecOffset ) || !IsFinite( Transform.vecXAxis ) || !IsFinite( Transform.vecYAxis ) || !IsFinite( Transform.vecZAxis ) )
     {
@@ -1270,7 +1277,7 @@ std::optional<CBrush> CBrush::Transformed( const BrushTransform_t &Transform, bo
         return std::nullopt;
     }
 
-    std::vector<std::pair<Vec3, std::size_t>> Positions;
+    vector<std::pair<Vec3, std::size_t>> Positions;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < m_Vertices.size(); ++iLoopIndex )
     {
@@ -1290,7 +1297,7 @@ std::optional<CBrush> CBrush::Transformed( const BrushTransform_t &Transform, bo
                } );
 
     CBrush Moved;
-    std::vector<std::size_t> NewIndex( m_Vertices.size() );
+    vector<std::size_t> NewIndex( m_Vertices.size() );
 
     for ( const auto &[vecPosition, iOldIndex] : Positions )
     {

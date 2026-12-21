@@ -11,10 +11,17 @@
 #include <cmath>
 #include <locale>
 #include <numbers>
+#include <optional>
 #include <sstream>
+#include <string_view>
+#include <vector>
 
 namespace claw
 {
+
+using std::optional;
+using std::string_view;
+using std::vector;
 
 namespace
 {
@@ -28,13 +35,13 @@ Vec3 Unit( Vec3 vecVector, Vec3 vecFallback )
     return dblLength > 1e-8 && std::isfinite( dblLength ) ? vecVector * ( 1 / dblLength ) : vecFallback;
 }
 
-std::optional<Vec3> VectorValue( std::string_view strText )
+optional<Vec3> VectorValue( string_view strText )
 {
     std::istringstream Input{ std::string( strText ) };
     Input.imbue( std::locale::classic() );
     Vec3 vecPoint;
 
-    return Input >> vecPoint.dblX >> vecPoint.dblY >> vecPoint.dblZ && IsFinite( vecPoint ) ? std::optional{ vecPoint } : std::nullopt;
+    return Input >> vecPoint.dblX >> vecPoint.dblY >> vecPoint.dblZ && IsFinite( vecPoint ) ? optional{ vecPoint } : std::nullopt;
 }
 
 Vec3 Forward( double dblYaw, double dblElevation )
@@ -90,7 +97,7 @@ void CFGDEntityIndex::Synchronize( const std::shared_ptr<const FGDCatalog_t> &pC
     }
 }
 
-const FGDClass_t *CFGDEntityIndex::Definition( const std::shared_ptr<const FGDCatalog_t> &pCatalog, std::string_view strName )
+const FGDClass_t *CFGDEntityIndex::Definition( const std::shared_ptr<const FGDCatalog_t> &pCatalog, string_view strName )
 {
     Synchronize( pCatalog );
     const auto Found = m_Classes.find( FoldedEntityName( strName ) );
@@ -98,7 +105,7 @@ const FGDClass_t *CFGDEntityIndex::Definition( const std::shared_ptr<const FGDCa
     return Found == m_Classes.end() ? nullptr : Found->second.pType;
 }
 
-EntityLinkRole CFGDEntityIndex::Role( const std::shared_ptr<const FGDCatalog_t> &pCatalog, std::string_view strName, std::string_view strKey )
+EntityLinkRole CFGDEntityIndex::Role( const std::shared_ptr<const FGDCatalog_t> &pCatalog, string_view strName, string_view strKey )
 {
     Synchronize( pCatalog );
     const auto Found = m_Classes.find( FoldedEntityName( strName ) );
@@ -110,7 +117,7 @@ EntityLinkRole CFGDEntityIndex::Role( const std::shared_ptr<const FGDCatalog_t> 
     return EntityLinkRole::None;
 }
 
-std::optional<std::string_view> ManagerTargetName( const MapEntity_t &Entity, std::string_view strKey, const FGDClass_t *pDefinition )
+optional<string_view> ManagerTargetName( const MapEntity_t &Entity, string_view strKey, const FGDClass_t *pDefinition )
 {
     const auto Target = ManagerTargetName( Entity, strKey );
 
@@ -130,7 +137,7 @@ EntityTargets_t::EntityTargets_t( const CDocument &Document, const EntityLinkSch
     : Version( Document.Version() ), pCatalog( std::move( pDefinitions ) )
 {
     const auto *pManagerDefinition = pCatalog ? pCatalog->Find( "multi_manager" ) : nullptr;
-    std::vector<std::string_view> LightTargets;
+    vector<string_view> LightTargets;
     const auto fnIndex = [&]( const MapEntity_t &Entity )
     {
         const auto strChain = FoldedEntityName( PathLinkKey( Entity ) );
@@ -235,14 +242,14 @@ EntityTargets_t::EntityTargets_t( const CDocument &Document, const EntityLinkSch
 
     if ( Map.RMF && !Map.RMF->Paths.empty() )
     {
-        std::vector<const MapEntity_t *> Ordinary;
+        vector<const MapEntity_t *> Ordinary;
 
         for ( const auto &[ID, pEntity] : Document.Entities() )
             Ordinary.push_back( pEntity );
 
         auto Expanded = ExpandMapPaths( Map.RMF->Paths, Ordinary, Map.WorldProperties );
 
-        if ( auto pNodes = std::get_if<std::vector<MapEntity_t>>( &Expanded ) )
+        if ( auto pNodes = std::get_if<vector<MapEntity_t>>( &Expanded ) )
         {
             LegacyNodes = std::move( *pNodes );
 
@@ -261,7 +268,7 @@ EntityTargets_t::EntityTargets_t( const CDocument &Document, const EntityLinkSch
                            } );
 }
 
-const MapEntity_t *EntityTargets_t::First( std::string_view strName, std::string_view strClassName ) const
+const MapEntity_t *EntityTargets_t::First( string_view strName, string_view strClassName ) const
 {
     if ( strName.empty() )
         return nullptr;
@@ -280,19 +287,19 @@ const MapEntity_t *EntityTargets_t::First( std::string_view strName, std::string
     return Found == Named.end() ? nullptr : Found->second.front();
 }
 
-const MapEntity_t *EntityTargets_t::PreviousTrack( std::string_view strName ) const
+const MapEntity_t *EntityTargets_t::PreviousTrack( string_view strName ) const
 {
     const auto Found = TrackPredecessors.find( FoldedEntityName( strName ) );
 
     return Found == TrackPredecessors.end() ? nullptr : Found->second;
 }
 
-double EntityNumber( const MapEntity_t &Entity, std::string_view strKey, double dblFallback )
+double EntityNumber( const MapEntity_t &Entity, string_view strKey, double dblFallback )
 {
     auto strText = EntityProperty( Entity, strKey );
     const auto iFirst = strText.find_first_not_of( " \t\r\n" );
 
-    if ( iFirst == std::string_view::npos )
+    if ( iFirst == string_view::npos )
         return dblFallback;
 
     strText = strText.substr( iFirst, strText.find_last_not_of( " \t\r\n" ) - iFirst + 1 );
@@ -307,11 +314,11 @@ double EntityNumber( const MapEntity_t &Entity, std::string_view strKey, double 
     return ResultValue.ec == std::errc{} && ResultValue.ptr == pszEnd && std::isfinite( dblValue ) ? dblValue : dblFallback;
 }
 
-std::vector<EntityBeam_t> EntityBeams( const EntityTargets_t &Targets, const std::map<const MapEntity_t *, Vec3> &Positions,
+vector<EntityBeam_t> EntityBeams( const EntityTargets_t &Targets, const std::map<const MapEntity_t *, Vec3> &Positions,
                                   const CEntityMotionSet *pMotion )
 {
-    std::vector<EntityBeam_t> Beams;
-    const auto fnEndpoint = [&]( const MapEntity_t &SourceValue, std::string_view strKey, std::string_view strAlias = {} ) -> const MapEntity_t *
+    vector<EntityBeam_t> Beams;
+    const auto fnEndpoint = [&]( const MapEntity_t &SourceValue, string_view strKey, string_view strAlias = {} ) -> const MapEntity_t *
     {
         auto strValue = EntityProperty( SourceValue, strKey );
 
@@ -335,14 +342,14 @@ std::vector<EntityBeam_t> EntityBeams( const EntityTargets_t &Targets, const std
         return {};
     };
 
-    std::map<const MapEntity_t *, std::optional<ObjectID_t>> Movers;
-    const auto fnMoverFor = [&]( const MapEntity_t *pEntity ) -> std::optional<ObjectID_t>
+    std::map<const MapEntity_t *, optional<ObjectID_t>> Movers;
+    const auto fnMoverFor = [&]( const MapEntity_t *pEntity ) -> optional<ObjectID_t>
     {
         if ( !pMotion )
             return {};
 
         std::set<const MapEntity_t *> Chain;
-        std::optional<ObjectID_t> Mover;
+        optional<ObjectID_t> Mover;
 
         while ( pEntity )
         {
@@ -446,7 +453,7 @@ BrushTransform_t DirectionFrame( Vec3 vecDirection )
     return { vecAxis, vecSide, Cross( vecAxis, vecSide ), {} };
 }
 
-std::optional<Vec3> EntityTargets_t::Position( const MapEntity_t &Entity ) const
+optional<Vec3> EntityTargets_t::Position( const MapEntity_t &Entity ) const
 {
     if ( Entity.IsPoint() )
         return EntityOrigin( Entity );
@@ -457,7 +464,7 @@ std::optional<Vec3> EntityTargets_t::Position( const MapEntity_t &Entity ) const
     return {};
 }
 
-std::optional<RotationGuide_t> EntityRotationGuide( const MapEntity_t &Entity, const BrushEntityFrame_t &Frame )
+optional<RotationGuide_t> EntityRotationGuide( const MapEntity_t &Entity, const BrushEntityFrame_t &Frame )
 {
     const auto strName = FoldedEntityName( Entity.strClassName );
     const bool bDoor = strName == "func_door_rotating";
@@ -496,7 +503,7 @@ std::optional<RotationGuide_t> EntityRotationGuide( const MapEntity_t &Entity, c
     return RotationGuide_t{ Frame.vecOrigin, vecAxis, vecRadial, dblSweep, bDoor && ( iFlags & 1 ) };
 }
 
-LightColorBrightness_t ParseLightColorBrightness( std::string_view strValue )
+LightColorBrightness_t ParseLightColorBrightness( string_view strValue )
 {
     LightColorBrightness_t ResultValue;
     std::istringstream Input{ std::string( strValue ) };
@@ -560,7 +567,7 @@ std::array<Vec3, 32> SpotLightGuide_t::RimOffsets( double dblHalfAngle ) const
     return RingOffsets<32>( DirectionFrame( vecDirection ), RANGE, RANGE * std::tan( dblAngle ) );
 }
 
-void AppendLinkArrow( std::vector<EntityGuideLine_t> &Lines, Vec3 vecFrom, Vec3 vecTo, Vec3 vecColor, bool bDashed )
+void AppendLinkArrow( vector<EntityGuideLine_t> &Lines, Vec3 vecFrom, Vec3 vecTo, Vec3 vecColor, bool bDashed )
 {
     const auto vecDelta = vecTo - vecFrom;
 
@@ -568,7 +575,7 @@ void AppendLinkArrow( std::vector<EntityGuideLine_t> &Lines, Vec3 vecFrom, Vec3 
         Lines.push_back( { vecFrom, vecTo, vecColor, false, true, {}, bDashed } );
 }
 
-void AppendEntityLinks( std::vector<EntityGuideLine_t> &Lines, const EntityTargets_t &Targets,
+void AppendEntityLinks( vector<EntityGuideLine_t> &Lines, const EntityTargets_t &Targets,
                         const std::map<const MapEntity_t *, Vec3> &Positions, bool bShowPaths, bool bShowConnections,
                         const MapEntity_t *pExtendedPath, Vec3 vecExtension )
 {
@@ -578,7 +585,7 @@ void AppendEntityLinks( std::vector<EntityGuideLine_t> &Lines, const EntityTarge
         AppendLinkArrow( Lines, Positions.at( pExtendedPath ), vecExtension, PATH_COLOR );
 
     using Endpoint = std::pair<const MapEntity_t *, Vec3>;
-    std::map<std::string_view, std::vector<Endpoint>> VisibleTargets;
+    std::map<string_view, vector<Endpoint>> VisibleTargets;
     std::size_t nCount{};
 
     for ( const auto &Link : Targets.Links )
@@ -622,7 +629,7 @@ void AppendEntityLinks( std::vector<EntityGuideLine_t> &Lines, const EntityTarge
     }
 }
 
-void AppendRotationGuide( std::vector<EntityGuideLine_t> &Lines, const RotationGuide_t &Guide )
+void AppendRotationGuide( vector<EntityGuideLine_t> &Lines, const RotationGuide_t &Guide )
 {
     constexpr Vec3 START_COLOR{ 0.20, 0.79, 0.21 };
     constexpr Vec3 vecEndColor{ 1, 0.82, 0.10 };
@@ -662,7 +669,7 @@ void AppendRotationGuide( std::vector<EntityGuideLine_t> &Lines, const RotationG
     }
 }
 
-void AppendSpotLightGuide( std::vector<EntityGuideLine_t> &Lines, Vec3 vecOrigin, const SpotLightGuide_t &Guide, bool bSelected )
+void AppendSpotLightGuide( vector<EntityGuideLine_t> &Lines, Vec3 vecOrigin, const SpotLightGuide_t &Guide, bool bSelected )
 {
     const auto Frame = DirectionFrame( Guide.vecDirection );
     bool bModelEdge = true;

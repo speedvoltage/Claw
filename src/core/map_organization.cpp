@@ -3,12 +3,18 @@
 #include <algorithm>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace claw
 {
+
+using std::optional;
+using std::set;
+using std::vector;
 
 namespace
 {
@@ -24,32 +30,32 @@ struct Location_t
 {
     Kind KindValue;
     const MapObjectHeader_t *pHeader{};
-    std::optional<ObjectID_t> Parent;
-    std::optional<EntityId> Owner;
+    optional<ObjectID_t> Parent;
+    optional<EntityId> Owner;
 };
 
 using Locations = std::map<MapMemberID, Location_t>;
-using Selection = std::set<MapMemberID>;
+using Selection = set<MapMemberID>;
 
-void VisitObjects( auto &Objects, std::optional<ObjectID_t> Parent, const auto &fnVisit )
+void VisitObjects( auto &Objects, optional<ObjectID_t> Parent, const auto &fnVisit )
 {
     for ( auto &Object : Objects )
     {
         if ( auto pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
         {
-            fnVisit( std::get<ObjectID_t>( pSolid->Geometry ), pSolid->Header, Kind::Brush, Parent, std::optional<EntityId>{} );
+            fnVisit( std::get<ObjectID_t>( pSolid->Geometry ), pSolid->Header, Kind::Brush, Parent, optional<EntityId>{} );
         }
         else if ( auto pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
         {
-            fnVisit( pEntity->ID, pEntity->Header, Kind::Entity, Parent, std::optional<EntityId>{} );
+            fnVisit( pEntity->ID, pEntity->Header, Kind::Entity, Parent, optional<EntityId>{} );
 
             for ( auto &Solid : pEntity->Solids )
-                fnVisit( std::get<ObjectID_t>( Solid.Geometry ), Solid.Header, Kind::Brush, Parent, std::optional{ pEntity->ID } );
+                fnVisit( std::get<ObjectID_t>( Solid.Geometry ), Solid.Header, Kind::Brush, Parent, optional{ pEntity->ID } );
         }
         else
         {
             auto &Group = std::get<MapGroup_t>( Object.Data );
-            fnVisit( Group.ID, Group.Header, Kind::Group, Parent, std::optional<EntityId>{} );
+            fnVisit( Group.ID, Group.Header, Kind::Group, Parent, optional<EntityId>{} );
             VisitObjects( Group.Objects, Group.ID, fnVisit );
         }
     }
@@ -58,7 +64,7 @@ void VisitObjects( auto &Objects, std::optional<ObjectID_t> Parent, const auto &
 Locations Inspect( const CDocument &Document )
 {
     Locations LocationsValue;
-    VisitObjects( Document.Metadata().Objects, {}, [&]( MapMemberID Member, const MapObjectHeader_t &Header, Kind KindValue, std::optional<ObjectID_t> Parent, std::optional<EntityId> Owner )
+    VisitObjects( Document.Metadata().Objects, {}, [&]( MapMemberID Member, const MapObjectHeader_t &Header, Kind KindValue, optional<ObjectID_t> Parent, optional<EntityId> Owner )
                   {
                       LocationsValue.emplace( Member, Location_t{ KindValue, &Header, Parent, Owner } );
                   } );
@@ -97,7 +103,7 @@ const Location_t *LiveLocation( const CDocument &Document, const Locations &Loca
     return &Location;
 }
 
-std::optional<ObjectID_t> Outermost( const Locations &LocationsValue, std::optional<ObjectID_t> Group )
+optional<ObjectID_t> Outermost( const Locations &LocationsValue, optional<ObjectID_t> Group )
 {
     while ( Group )
     {
@@ -112,7 +118,7 @@ std::optional<ObjectID_t> Outermost( const Locations &LocationsValue, std::optio
     return Group;
 }
 
-bool Inside( const Locations &LocationsValue, std::optional<ObjectID_t> Group, ObjectID_t Ancestor )
+bool Inside( const Locations &LocationsValue, optional<ObjectID_t> Group, ObjectID_t Ancestor )
 {
     for ( ; Group; Group = LocationsValue.at( *Group ).Parent )
         if ( *Group == Ancestor )
@@ -121,7 +127,7 @@ bool Inside( const Locations &LocationsValue, std::optional<ObjectID_t> Group, O
     return false;
 }
 
-std::optional<Selection> SelectedMembers( const CDocument &Document, const Locations &LocationsValue,
+optional<Selection> SelectedMembers( const CDocument &Document, const Locations &LocationsValue,
                                      std::span<const MapMemberID> SelectionValue )
 {
     Selection ResultValue;
@@ -145,7 +151,7 @@ MapMemberID SelectionRoot( const Locations &LocationsValue, MapMemberID Member, 
     if ( Focus == GroupFocus::WholeGroup )
     {
         const auto &Location = LocationsValue.at( Member );
-        const auto Group = Location.KindValue == Kind::Group ? std::optional{ std::get<ObjectID_t>( Member ) } : Location.Parent;
+        const auto Group = Location.KindValue == Kind::Group ? optional{ std::get<ObjectID_t>( Member ) } : Location.Parent;
 
         if ( const auto Root = Outermost( LocationsValue, Group ) )
             return *Root;
@@ -154,7 +160,7 @@ MapMemberID SelectionRoot( const Locations &LocationsValue, MapMemberID Member, 
     return Member;
 }
 
-std::optional<Selection> OrdinaryUnits( const CDocument &Document, const Locations &LocationsValue,
+optional<Selection> OrdinaryUnits( const CDocument &Document, const Locations &LocationsValue,
                                    std::span<const MapMemberID> SelectionValue, GroupFocus Focus )
 {
     const auto Selected = SelectedMembers( Document, LocationsValue, SelectionValue );
@@ -183,7 +189,7 @@ std::optional<Selection> OrdinaryUnits( const CDocument &Document, const Locatio
     return ResultValue;
 }
 
-std::vector<MapObject_t> *Children( std::vector<MapObject_t> &Objects, ObjectID_t Wanted )
+vector<MapObject_t> *Children( vector<MapObject_t> &Objects, ObjectID_t Wanted )
 {
     for ( auto &Object : Objects )
         if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
@@ -198,14 +204,14 @@ std::vector<MapObject_t> *Children( std::vector<MapObject_t> &Objects, ObjectID_
     return nullptr;
 }
 
-std::vector<MapObject_t> *Destination( MapFile_t &Map, std::optional<ObjectID_t> Parent )
+vector<MapObject_t> *Destination( MapFile_t &Map, optional<ObjectID_t> Parent )
 {
     return Parent ? Children( Map.Objects, *Parent ) : &Map.Objects;
 }
 
 void Materialize( MapFile_t &Map, const CDocument &Document, const Locations &LocationsValue, const Selection &Targets )
 {
-    std::set<ObjectID_t> Related;
+    set<ObjectID_t> Related;
 
     for ( const auto Member : Targets )
     {
@@ -268,11 +274,11 @@ MapMemberID ObjectID( const MapObject_t &Object )
     return std::get<MapGroup_t>( Object.Data ).ID;
 }
 
-using MovedObjects = std::vector<std::pair<MapMemberID, MapObject_t>>;
+using MovedObjects = vector<std::pair<MapMemberID, MapObject_t>>;
 
-void Extract( std::vector<MapObject_t> &Objects, const Selection &SelectionValue, MovedObjects &Moved )
+void Extract( vector<MapObject_t> &Objects, const Selection &SelectionValue, MovedObjects &Moved )
 {
-    std::vector<MapObject_t> Retained;
+    vector<MapObject_t> Retained;
     Retained.reserve( Objects.size() );
 
     for ( auto &Object : Objects )
@@ -295,9 +301,9 @@ void Extract( std::vector<MapObject_t> &Objects, const Selection &SelectionValue
     Objects = std::move( Retained );
 }
 
-void Dissolve( std::vector<MapObject_t> &Objects, const Selection &Groups )
+void Dissolve( vector<MapObject_t> &Objects, const Selection &Groups )
 {
-    std::vector<MapObject_t> Unpacked;
+    vector<MapObject_t> Unpacked;
     Unpacked.reserve( Objects.size() );
 
     for ( auto &Object : Objects )
@@ -311,7 +317,7 @@ void Dissolve( std::vector<MapObject_t> &Objects, const Selection &Groups )
     Objects = std::move( Unpacked );
 }
 
-void PruneVacated( std::vector<MapObject_t> &Objects, const std::set<ObjectID_t> &Parents )
+void PruneVacated( vector<MapObject_t> &Objects, const set<ObjectID_t> &Parents )
 {
     for ( auto &Object : Objects )
         if ( auto pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
@@ -335,7 +341,7 @@ bool AlreadyGrouped( const CDocument &Document, const Locations &LocationsValue,
                                 } );
 }
 
-std::optional<EditResult> SaveMetadata( CDocument &Document, DocumentVersion_t Version, MapFile_t Map )
+optional<EditResult> SaveMetadata( CDocument &Document, DocumentVersion_t Version, MapFile_t Map )
 {
     if ( Document.Version() != Version || Map == Document.Metadata() )
         return {};
@@ -346,9 +352,9 @@ std::optional<EditResult> SaveMetadata( CDocument &Document, DocumentVersion_t V
     return Document.Commit( Edit );
 }
 
-std::vector<MapMemberID> CollectLeaves( const CDocument &Document, const Locations &LocationsValue, const auto &fnMatches )
+vector<MapMemberID> CollectLeaves( const CDocument &Document, const Locations &LocationsValue, const auto &fnMatches )
 {
-    std::vector<MapMemberID> ResultValue;
+    vector<MapMemberID> ResultValue;
 
     for ( const auto &[ID, Location] : LocationsValue )
     {
@@ -432,7 +438,7 @@ char Folded( char iCh )
     return iCh >= 'A' && iCh <= 'Z' ? char( iCh - 'A' + 'a' ) : iCh;
 }
 
-bool ValidName( const MapFile_t &Map, std::string_view strName, std::optional<std::int32_t> Ignored = {} )
+bool ValidName( const MapFile_t &Map, std::string_view strName, optional<std::int32_t> Ignored = {} )
 {
     if ( strName.size() >= 128 || strName.find( '\0' ) != std::string_view::npos ||
          strName.find_first_not_of( " \t\r\n" ) == std::string_view::npos )
@@ -532,7 +538,7 @@ void SetAssignments( MapFile_t &Map, const Locations &LocationsValue, const Sele
 
 std::int32_t NextVISGroupID( const MapFile_t &Map )
 {
-    std::set<std::int32_t> Used{ Map.WorldHeader.iVISGroupID };
+    set<std::int32_t> Used{ Map.WorldHeader.iVISGroupID };
 
     if ( Map.RMF )
         for ( const auto &Group : Map.RMF->VISGroupsValue )
@@ -552,7 +558,7 @@ std::int32_t NextVISGroupID( const MapFile_t &Map )
     return iID;
 }
 
-void RedirectVISGroups( MapFile_t &Map, const std::set<std::int32_t> &Removed, std::int32_t iReplacement )
+void RedirectVISGroups( MapFile_t &Map, const set<std::int32_t> &Removed, std::int32_t iReplacement )
 {
     const auto fnRedirect = [&]( MapObjectHeader_t &Header )
     {
@@ -606,7 +612,7 @@ MapFile_t MetadataWithLooseBrushes( const CDocument &Document )
     return Map;
 }
 
-std::optional<ObjectID_t> ContainingGroup( const CDocument &Document, MapMemberID Member, GroupFocus Focus )
+optional<ObjectID_t> ContainingGroup( const CDocument &Document, MapMemberID Member, GroupFocus Focus )
 {
     const auto LocationsValue = Inspect( Document );
     const auto *pLocation = LiveLocation( Document, LocationsValue, Member );
@@ -617,7 +623,7 @@ std::optional<ObjectID_t> ContainingGroup( const CDocument &Document, MapMemberI
     return Focus == GroupFocus::WholeGroup ? Outermost( LocationsValue, pLocation->Parent ) : pLocation->Parent;
 }
 
-std::map<MapMemberID, std::vector<MapMemberID>> SelectionUnits( const CDocument &Document, std::span<const MapMemberID> Members, GroupFocus Focus )
+std::map<MapMemberID, vector<MapMemberID>> SelectionUnits( const CDocument &Document, std::span<const MapMemberID> Members, GroupFocus Focus )
 {
     const auto LocationsValue = Inspect( Document );
     const auto Units = OrdinaryUnits( Document, LocationsValue, Members, Focus );
@@ -625,7 +631,7 @@ std::map<MapMemberID, std::vector<MapMemberID>> SelectionUnits( const CDocument 
     if ( !Units )
         return {};
 
-    std::map<MapMemberID, std::vector<MapMemberID>> Result;
+    std::map<MapMemberID, vector<MapMemberID>> Result;
     const auto Leaves = CollectLeaves( Document, LocationsValue, []( const Location_t & )
                                        {
                                            return true;
@@ -642,7 +648,7 @@ std::map<MapMemberID, std::vector<MapMemberID>> SelectionUnits( const CDocument 
     return Result;
 }
 
-std::vector<MapMemberID> OrdinaryGroupMembers( const CDocument &Document, MapMemberID Member )
+vector<MapMemberID> OrdinaryGroupMembers( const CDocument &Document, MapMemberID Member )
 {
     const auto LocationsValue = Inspect( Document );
     const auto *pLocation = LiveLocation( Document, LocationsValue, Member );
@@ -651,7 +657,7 @@ std::vector<MapMemberID> OrdinaryGroupMembers( const CDocument &Document, MapMem
         return {};
 
     const auto Group = Outermost( LocationsValue, pLocation->KindValue == Kind::Group
-                                                      ? std::optional{ std::get<ObjectID_t>( Member ) }
+                                                      ? optional{ std::get<ObjectID_t>( Member ) }
                                                       : pLocation->Parent );
 
     if ( !Group )
@@ -663,7 +669,7 @@ std::vector<MapMemberID> OrdinaryGroupMembers( const CDocument &Document, MapMem
                           } );
 }
 
-std::optional<EditResult> GetGroupMembers( CDocument &Document, DocumentVersion_t Version,
+optional<EditResult> GetGroupMembers( CDocument &Document, DocumentVersion_t Version,
                                       std::span<const MapMemberID> SelectionValue, GroupFocus Focus )
 {
     if ( Document.Version() != Version )
@@ -676,7 +682,7 @@ std::optional<EditResult> GetGroupMembers( CDocument &Document, DocumentVersion_
         return {};
 
     auto CommonParent = LocationsValue.at( *Units->begin() ).Parent;
-    std::set<ObjectID_t> PreviousParents;
+    set<ObjectID_t> PreviousParents;
 
     for ( const auto ID : *Units )
     {
@@ -716,7 +722,7 @@ std::optional<EditResult> GetGroupMembers( CDocument &Document, DocumentVersion_
     return SaveMetadata( Document, Version, std::move( Map ) );
 }
 
-std::optional<EditResult> UngroupMembers( CDocument &Document, DocumentVersion_t Version,
+optional<EditResult> UngroupMembers( CDocument &Document, DocumentVersion_t Version,
                                      std::span<const MapMemberID> SelectionValue, GroupFocus Focus )
 {
     if ( Document.Version() != Version )
@@ -747,7 +753,7 @@ std::optional<EditResult> UngroupMembers( CDocument &Document, DocumentVersion_t
     }
 
     Selection Moving;
-    std::set<ObjectID_t> PreviousParents;
+    set<ObjectID_t> PreviousParents;
 
     for ( const auto ID : *Units )
         if ( const auto Parent = LocationsValue.at( ID ).Parent )
@@ -783,10 +789,10 @@ std::optional<EditResult> UngroupMembers( CDocument &Document, DocumentVersion_t
     return SaveMetadata( Document, Version, std::move( Map ) );
 }
 
-std::optional<std::vector<VISGroupMembership_t>> VISGroupMemberships( const CDocument &Document,
+optional<vector<VISGroupMembership_t>> VISGroupMemberships( const CDocument &Document,
                                                             std::span<const MapMemberID> Members )
 {
-    std::vector<VISGroupMembership_t> Memberships;
+    vector<VISGroupMembership_t> Memberships;
     Memberships.reserve( Members.size() );
 
     if ( Members.empty() )
@@ -807,14 +813,14 @@ std::optional<std::vector<VISGroupMembership_t>> VISGroupMemberships( const CDoc
     return Memberships;
 }
 
-std::optional<VISGroupMembership_t> VISGroupMembership( const CDocument &Document, MapMemberID Member )
+optional<VISGroupMembership_t> VISGroupMembership( const CDocument &Document, MapMemberID Member )
 {
     auto Memberships = VISGroupMemberships( Document, std::span( &Member, 1 ) );
 
-    return Memberships ? std::optional{ std::move( Memberships->front() ) } : std::nullopt;
+    return Memberships ? optional{ std::move( Memberships->front() ) } : std::nullopt;
 }
 
-std::vector<MapMemberID> VISGroupMembers( const CDocument &Document, std::int32_t iID )
+vector<MapMemberID> VISGroupMembers( const CDocument &Document, std::int32_t iID )
 {
     const auto &Map = Document.Metadata();
 
@@ -831,7 +837,7 @@ std::vector<MapMemberID> VISGroupMembers( const CDocument &Document, std::int32_
                           } );
 }
 
-std::optional<MapVISGroup_t> MakeVISGroup( const MapFile_t &Map, std::string strName,
+optional<MapVISGroup_t> MakeVISGroup( const MapFile_t &Map, std::string strName,
                                       std::array<std::uint8_t, 4> Color, bool bVisible )
 {
     if ( !ValidName( Map, strName ) || ( Map.RMF && Map.RMF->VISGroupsValue.size() >= MAX_MAP_OBJECTS ) )
@@ -859,7 +865,7 @@ bool PrepareVISGroupChoice( MapFile_t &Map, const VISGroupChoice_t &Choice )
     return true;
 }
 
-std::optional<CreatedVISGroup_t> CreateVISGroup( CDocument &Document, DocumentVersion_t Version,
+optional<CreatedVISGroup_t> CreateVISGroup( CDocument &Document, DocumentVersion_t Version,
                                             std::span<const MapMemberID> SelectionValue, std::string strName,
                                             std::array<std::uint8_t, 4> Color, bool bVisible, VISGroupAssignment Assignment )
 {
@@ -892,7 +898,7 @@ std::optional<CreatedVISGroup_t> CreateVISGroup( CDocument &Document, DocumentVe
     return CreatedVISGroup_t{ iID, std::move( *ResultValue ) };
 }
 
-std::optional<EditResult> AssignVISGroup( CDocument &Document, DocumentVersion_t Version,
+optional<EditResult> AssignVISGroup( CDocument &Document, DocumentVersion_t Version,
                                      std::span<const MapMemberID> SelectionValue, std::int32_t iID, VISGroupAssignment Assignment, bool bHideGroup )
 {
     if ( Document.Version() != Version )
@@ -933,7 +939,7 @@ std::optional<EditResult> AssignVISGroup( CDocument &Document, DocumentVersion_t
     return SaveMetadata( Document, Version, std::move( Map ) );
 }
 
-std::optional<EditResult> RenameVISGroup( CDocument &Document, DocumentVersion_t Version, std::int32_t iID, std::string strName )
+optional<EditResult> RenameVISGroup( CDocument &Document, DocumentVersion_t Version, std::int32_t iID, std::string strName )
 {
     if ( Document.Version() != Version || !ValidName( Document.Metadata(), strName, iID ) )
         return {};
@@ -949,7 +955,7 @@ std::optional<EditResult> RenameVISGroup( CDocument &Document, DocumentVersion_t
     return SaveMetadata( Document, Version, std::move( Map ) );
 }
 
-std::optional<EditResult> RecolorVISGroup( CDocument &Document, DocumentVersion_t Version, std::int32_t iID,
+optional<EditResult> RecolorVISGroup( CDocument &Document, DocumentVersion_t Version, std::int32_t iID,
                                       std::array<std::uint8_t, 4> Color )
 {
     if ( Document.Version() != Version )
@@ -966,14 +972,14 @@ std::optional<EditResult> RecolorVISGroup( CDocument &Document, DocumentVersion_
     return SaveMetadata( Document, Version, std::move( Map ) );
 }
 
-std::optional<EditResult> ApplyVISGroupVisibility( CDocument &Document, DocumentVersion_t Version,
+optional<EditResult> ApplyVISGroupVisibility( CDocument &Document, DocumentVersion_t Version,
                                               std::span<const VISGroupVisibility_t> Visibility )
 {
     if ( Document.Version() != Version || Visibility.empty() )
         return {};
 
     auto Map = Document.Metadata();
-    std::set<std::int32_t> Seen;
+    set<std::int32_t> Seen;
 
     for ( const auto [iID, bVisible] : Visibility )
     {
@@ -988,7 +994,7 @@ std::optional<EditResult> ApplyVISGroupVisibility( CDocument &Document, Document
     return SaveMetadata( Document, Version, std::move( Map ) );
 }
 
-std::optional<EditResult> MergeVISGroups( CDocument &Document, DocumentVersion_t Version,
+optional<EditResult> MergeVISGroups( CDocument &Document, DocumentVersion_t Version,
                                      std::span<const std::int32_t> Sources, std::int32_t iDestinationID )
 {
     const auto &Original = Document.Metadata();
@@ -996,7 +1002,7 @@ std::optional<EditResult> MergeVISGroups( CDocument &Document, DocumentVersion_t
     if ( Document.Version() != Version || Sources.empty() || !FindVISGroup( Original, iDestinationID ) )
         return {};
 
-    std::set<std::int32_t> Removed;
+    set<std::int32_t> Removed;
 
     for ( const auto iID : Sources )
         if ( iID == iDestinationID || !FindVISGroup( Original, iID ) || !Removed.insert( iID ).second )
@@ -1008,7 +1014,7 @@ std::optional<EditResult> MergeVISGroups( CDocument &Document, DocumentVersion_t
     return SaveMetadata( Document, Version, std::move( Map ) );
 }
 
-std::optional<EditResult> RemoveVISGroup( CDocument &Document, DocumentVersion_t Version, std::int32_t iID )
+optional<EditResult> RemoveVISGroup( CDocument &Document, DocumentVersion_t Version, std::int32_t iID )
 {
     const auto &Original = Document.Metadata();
 
@@ -1021,7 +1027,7 @@ std::optional<EditResult> RemoveVISGroup( CDocument &Document, DocumentVersion_t
     return SaveMetadata( Document, Version, std::move( Map ) );
 }
 
-std::optional<EditResult> PurgeEmptyVISGroups( CDocument &Document, DocumentVersion_t Version )
+optional<EditResult> PurgeEmptyVISGroups( CDocument &Document, DocumentVersion_t Version )
 {
     const auto &Original = Document.Metadata();
 
@@ -1029,7 +1035,7 @@ std::optional<EditResult> PurgeEmptyVISGroups( CDocument &Document, DocumentVers
         return {};
 
     const auto LocationsValue = Inspect( Document );
-    std::set<std::int32_t> Used{ 0, Original.WorldHeader.iVISGroupID };
+    set<std::int32_t> Used{ 0, Original.WorldHeader.iVISGroupID };
 
     for ( const auto &[ID, Location] : LocationsValue )
         if ( LiveLocation( Document, LocationsValue, ID ) )
@@ -1040,7 +1046,7 @@ std::optional<EditResult> PurgeEmptyVISGroups( CDocument &Document, DocumentVers
                 Used.insert( Location.pHeader->AdditionalVISGroups.begin(), Location.pHeader->AdditionalVISGroups.end() );
         }
 
-    std::set<std::int32_t> Removed;
+    set<std::int32_t> Removed;
 
     for ( const auto &Group : Original.RMF->VISGroupsValue )
         if ( !Used.contains( Group.iID ) )

@@ -6,10 +6,17 @@
 #include <charconv>
 #include <exception>
 #include <map>
+#include <optional>
 #include <set>
+#include <string>
+#include <string_view>
 
 namespace claw
 {
+
+using std::optional;
+using std::string;
+using std::string_view;
 
 namespace
 {
@@ -32,15 +39,15 @@ char Lower( char iCh )
     return iCh >= 'A' && iCh <= 'Z' ? char( iCh + ( 'a' - 'A' ) ) : iCh;
 }
 
-std::string Folded( std::string_view strValue )
+string Folded( string_view strValue )
 {
-    std::string strResult( strValue );
+    string strResult( strValue );
     std::ranges::transform( strValue, strResult.begin(), Lower );
 
     return strResult;
 }
 
-bool Equivalent( std::string_view strLeft, std::string_view strRight )
+bool Equivalent( string_view strLeft, string_view strRight )
 {
     return std::ranges::equal( strLeft, strRight, {}, Lower, Lower );
 }
@@ -50,7 +57,7 @@ struct FGDFailure_t
     FGDDiagnostic_t Diagnostic;
 };
 
-[[noreturn]] void Fail( FGDLocation_t Location, std::string strMessage )
+[[noreturn]] void Fail( FGDLocation_t Location, string strMessage )
 {
     throw FGDFailure_t{ { std::move( Location ), std::move( strMessage ) } };
 }
@@ -74,12 +81,12 @@ enum class TokenKind
 struct Token_t
 {
     TokenKind KindValue{};
-    std::string strText;
+    string strText;
     std::size_t iLine{};
     std::size_t iColumn{};
 };
 
-std::optional<TokenKind> Syntax( char iCh )
+optional<TokenKind> Syntax( char iCh )
 {
     switch ( iCh )
     {
@@ -119,7 +126,7 @@ bool Control( unsigned char iCh )
 class CSource
 {
 public:
-    CSource( const std::filesystem::path &File, std::string_view strText )
+    CSource( const std::filesystem::path &File, string_view strText )
         : m_File( File ), m_strText( strText )
     {
         if ( m_strText.starts_with( "\xef\xbb\xbf" ) )
@@ -153,18 +160,18 @@ public:
         return true;
     }
 
-    void Expect( TokenKind KindValue, std::string strMessage )
+    void Expect( TokenKind KindValue, string strMessage )
     {
         if ( !Take( KindValue ) )
             Error( std::move( strMessage ) );
     }
 
-    [[noreturn]] void Error( std::string strMessage ) const
+    [[noreturn]] void Error( string strMessage ) const
     {
         Fail( Location(), std::move( strMessage ) );
     }
 
-    std::string Word( std::string strMessage )
+    string Word( string strMessage )
     {
         if ( !At( TokenKind::Word ) )
             Error( std::move( strMessage ) );
@@ -172,7 +179,7 @@ public:
         return Consume();
     }
 
-    std::string Quoted( std::string strMessage )
+    string Quoted( string strMessage )
     {
         if ( !At( TokenKind::Quoted ) )
             Error( std::move( strMessage ) );
@@ -193,7 +200,7 @@ public:
         return strValue;
     }
 
-    std::string ReadValue()
+    string ReadValue()
     {
         if ( At( TokenKind::Quoted ) )
             return Quoted( "Expected an FGD text value." );
@@ -205,7 +212,7 @@ public:
     }
 
     template <class Value>
-    Value Numeric( std::string strMessage )
+    Value Numeric( string strMessage )
     {
         const auto Start = Location();
         const auto Parsed = ParseFiniteNumber<Value>( ReadValue() );
@@ -356,7 +363,7 @@ private:
         }
     }
 
-    std::string Consume()
+    string Consume()
     {
         auto strValue = std::move( m_Token.strText );
         Advance();
@@ -365,14 +372,14 @@ private:
     }
 
     const std::filesystem::path &m_File;
-    std::string_view m_strText;
+    string_view m_strText;
     Token_t m_Token;
     std::size_t m_iLine = 1;
     std::size_t m_iColumn = 1;
 };
 
 template <class T>
-void overlayHint( std::optional<T> &Target, const std::optional<T> &Incoming )
+void overlayHint( optional<T> &Target, const optional<T> &Incoming )
 {
     if ( Incoming )
         Target = Incoming;
@@ -474,7 +481,7 @@ public:
 
 private:
     using SourceSet = std::set<std::filesystem::path>;
-    using Index = std::map<std::string, std::size_t, std::less<>>;
+    using Index = std::map<string, std::size_t, std::less<>>;
     enum class Visit
     {
         Unvisited,
@@ -484,11 +491,11 @@ private:
 
     struct ClassBinding_t
     {
-        std::optional<std::size_t> Base;
-        std::optional<std::size_t> Entity;
+        optional<std::size_t> Base;
+        optional<std::size_t> Entity;
     };
 
-    void Warn( const FGDLocation_t &Location, std::string strMessage )
+    void Warn( const FGDLocation_t &Location, string strMessage )
     {
         if ( m_Catalog.Diagnostics.size() < MAX_WARNINGS )
             m_Catalog.Diagnostics.push_back( { Location, std::move( strMessage ) } );
@@ -510,7 +517,7 @@ private:
         if ( iDepth > MAX_INCLUDE_DEPTH || ++m_nSourceCount > MAX_SOURCES )
             Fail( Site, "FGD includes exceed the source or nesting limit." );
 
-        std::optional<std::string> BytesValue;
+        optional<string> BytesValue;
 
         try
         {
@@ -611,7 +618,7 @@ private:
         ResultValue.strTitle = OptionalField( SourceValue ).value_or( "" );
         ResultValue.strDescription = OptionalField( SourceValue ).value_or( "" );
         SourceValue.Expect( TokenKind::List, "Expected '[' before FGD properties." );
-        std::set<std::string> Keys;
+        std::set<string> Keys;
 
         while ( !SourceValue.Take( TokenKind::EndList ) )
         {
@@ -682,7 +689,7 @@ private:
         }
         else if ( strName == "studio" || strName == "sprite" || strName == "iconsprite" )
         {
-            auto strPath = SourceValue.At( TokenKind::Close ) ? std::string{} : SourceValue.ReadValue();
+            auto strPath = SourceValue.At( TokenKind::Close ) ? string{} : SourceValue.ReadValue();
             auto &Target = strName == "studio" ? Definition.Studio : strName == "sprite" ? Definition.Sprite
                                                                                          : Definition.IconSprite;
             Target = std::move( strPath );
@@ -697,7 +704,7 @@ private:
             if ( !SourceValue.At( TokenKind::Close ) )
             {
                 const auto strRaw = SourceValue.ReadValue();
-                auto strNumber = std::string_view( strRaw );
+                auto strNumber = string_view( strRaw );
 
                 if ( strNumber.starts_with( '+' ) )
                     strNumber.remove_prefix( 1 );
@@ -751,7 +758,7 @@ private:
         SourceValue.Expect( TokenKind::Close, "Expected ')' after FGD class helper arguments." );
     }
 
-    std::optional<std::string> OptionalField( CSource &SourceValue )
+    optional<string> OptionalField( CSource &SourceValue )
     {
         if ( SourceValue.Take( TokenKind::Colon ) && SourceValue.ValueReady() )
             return SourceValue.ReadValue();
@@ -808,7 +815,7 @@ private:
                     Fail( Location, "An FGD flag must use a single unsigned 32-bit mask bit." );
 
                 const auto Selected = OptionalField( SourceValue );
-                const auto Checked = Selected ? ParseFiniteNumber<unsigned>( *Selected ) : std::optional<unsigned>{ 0 };
+                const auto Checked = Selected ? ParseFiniteNumber<unsigned>( *Selected ) : optional<unsigned>{ 0 };
 
                 if ( !Checked || *Checked > 1 )
                     Fail( Location, "An FGD flag default must be 0 or 1." );
@@ -937,7 +944,7 @@ private:
     const FGDReadFile &m_fnReadFile;
     FGDCatalog_t m_Catalog;
     SourceSet m_Active;
-    std::map<std::string, ClassBinding_t> m_Bindings;
+    std::map<string, ClassBinding_t> m_Bindings;
     std::vector<Visit> m_State;
     std::vector<std::size_t> m_InheritanceDepth;
     std::size_t m_nSourceCount{};
@@ -950,7 +957,7 @@ private:
 
 }
 
-const FGDClass_t *FGDCatalog_t::Find( std::string_view strName ) const
+const FGDClass_t *FGDCatalog_t::Find( string_view strName ) const
 {
     const FGDClass_t *pBase = nullptr;
 

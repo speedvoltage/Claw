@@ -9,14 +9,21 @@
 #include <QtEndian>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <charconv>
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <string>
+#include <vector>
 
 namespace claw
 {
+
+using std::array;
+using std::string;
+using std::vector;
 
 namespace
 {
@@ -53,9 +60,9 @@ bool Fits( Bytes BytesValue, qint64 iOffset, qint64 nSize )
     return iOffset >= 0 && nSize >= 0 && nSize <= BytesValue.size() && iOffset <= BytesValue.size() - nSize;
 }
 
-std::vector<MapEntity_t> ReadEntities( Bytes BytesValue )
+vector<MapEntity_t> ReadEntities( Bytes BytesValue )
 {
-    std::vector<MapEntity_t> ResultValue;
+    vector<MapEntity_t> ResultValue;
     qsizetype iPos = 0;
     const auto fnSkip = [&]
     {
@@ -63,7 +70,7 @@ std::vector<MapEntity_t> ReadEntities( Bytes BytesValue )
             ++iPos;
     };
 
-    const auto fnQuoted = [&]() -> std::optional<std::string>
+    const auto fnQuoted = [&]() -> std::optional<string>
     {
         fnSkip();
 
@@ -78,7 +85,7 @@ std::vector<MapEntity_t> ReadEntities( Bytes BytesValue )
         if ( iPos == BytesValue.size() || BytesValue[iPos] != '"' )
             return {};
 
-        return std::string( BytesValue.data() + iStart, size_t( iPos++ - iStart ) );
+        return string( BytesValue.data() + iStart, size_t( iPos++ - iStart ) );
     };
 
     fnSkip();
@@ -127,9 +134,9 @@ int StyleIndex( const MapEntity_t &Entity )
     return Parsed.ec == std::errc{} && Parsed.ptr == strValue.data() + strValue.size() && nNumber >= 0 && nNumber < 255 ? nNumber : 0;
 }
 
-std::array<std::string, 256> StylePatterns( const std::vector<MapEntity_t> &Entities )
+array<string, 256> StylePatterns( const vector<MapEntity_t> &Entities )
 {
-    std::array<std::string, 256> Styles;
+    array<string, 256> Styles;
 
     for ( int iLoopIndex = 0; iLoopIndex < 255; ++iLoopIndex )
         Styles[iLoopIndex] = LightStylePattern( iLoopIndex );
@@ -159,21 +166,21 @@ bool Overlaps( const Bounds_t &A, const Bounds_t &B )
 
 }
 
-std::string LightStylePattern( int iStyle )
+string LightStylePattern( int iStyle )
 {
-    static constexpr std::array<std::string_view, 13> STANDARD{
+    static constexpr array<std::string_view, 13> STANDARD{
         "m", "mmnmmommommnonmmonqnmmo", "abcdefghijklmnopqrstuvwxyzyxwvutsrqponmlkjihgfedcba",
         "mmmmmaaaaammmmmaaaaaabcdefgabcdefg", "mamamamamama", "jklmnopqrstuvwxyzyxwvutsrqponmlkj",
         "nmonqnmomnmomomno", "mmmaaaabcdefgmmmmaaaammmaamm", "mmmaaammmaaammmabcdefaaaammmmabcdefmmmaaaa",
         "aaaaaaaazzzzzzzz", "mmamammmmammamamaaamammma", "abcdefghijklmnopqrrqponmlkjihgfedcba", "mmnnmmnnnmmnn" };
 
     if ( iStyle >= 0 && iStyle < int( STANDARD.size() ) )
-        return std::string( STANDARD[iStyle] );
+        return string( STANDARD[iStyle] );
 
     return iStyle == 63 ? "a" : "";
 }
 
-std::string LightAppearance( const MapEntity_t &Entity, bool bCompiled )
+string LightAppearance( const MapEntity_t &Entity, bool bCompiled )
 {
     const int iStyle = StyleIndex( Entity );
     const bool bNamed = !EntityProperty( Entity, "targetname" ).empty();
@@ -189,7 +196,7 @@ std::string LightAppearance( const MapEntity_t &Entity, bool bCompiled )
                                                          {
                                                              return iC >= 'a' && iC <= 'z';
                                                          } ) )
-            return std::string( strPattern );
+            return string( strPattern );
 
         return "m";
     }
@@ -258,20 +265,20 @@ unsigned char LightTransfer_t::operator()( int iSum ) const
     return Channel[std::min( qint64( 1023 ), qint64( iScale ) * iSum >> 14 )];
 }
 
-std::vector<LightmapRGB> StyledLightmap_t::Colors( const LightTransfer_t &Transfer, qint64 iTick ) const
+vector<LightmapRGB> StyledLightmap_t::Colors( const LightTransfer_t &Transfer, qint64 iTick ) const
 {
-    std::vector<int> Weights;
+    vector<int> Weights;
 
     for ( const auto &Layer : Layers )
         Weights.push_back( LightStyleValue( Layer.strPattern, iTick ) );
 
-    std::vector<LightmapRGB> Out( size_t( nWidth ) * nHeight );
+    vector<LightmapRGB> Out( size_t( nWidth ) * nHeight );
 
     if ( Transfer.bClassicPreview )
     {
         static const auto Radiance = []
         {
-            std::array<double, 256> Values{};
+            array<double, 256> Values{};
 
             for ( size_t iLoopIndex = 0; iLoopIndex < Values.size(); ++iLoopIndex )
                 Values[iLoopIndex] = UnpackClassicRadiance( iLoopIndex / 255.0 );
@@ -297,7 +304,7 @@ std::vector<LightmapRGB> StyledLightmap_t::Colors( const LightTransfer_t &Transf
 
     for ( size_t iLoopIndex = 0; iLoopIndex < Out.size(); ++iLoopIndex )
     {
-        std::array<int, 3> Sum{};
+        array<int, 3> Sum{};
 
         for ( size_t iThirdIndex = 0; iThirdIndex < Layers.size(); ++iThirdIndex )
             for ( int iC = 0; iC < 3; ++iC )
@@ -310,10 +317,10 @@ std::vector<LightmapRGB> StyledLightmap_t::Colors( const LightTransfer_t &Transf
     return Out;
 }
 
-std::array<unsigned char, 256> StyleZeroTransfer( const LightGamma_t &Settings )
+array<unsigned char, 256> StyleZeroTransfer( const LightGamma_t &Settings )
 {
     const LightTransfer_t Transfer( Settings );
-    std::array<unsigned char, 256> ResultValue{};
+    array<unsigned char, 256> ResultValue{};
 
     for ( int iLoopIndex = 0; iLoopIndex < int( ResultValue.size() ); ++iLoopIndex )
         ResultValue[iLoopIndex] = Transfer( 264 * iLoopIndex );
@@ -336,7 +343,7 @@ std::shared_ptr<CBSPLighting> CBSPLighting::Read( const QString &strPath, const 
     if ( !ExpectedHash.isEmpty() && QCryptographicHash::hash( Data, QCryptographicHash::Sha256 ) != ExpectedHash )
         return {};
 
-    std::array<Bytes, 15> Lump;
+    array<Bytes, 15> Lump;
 
     for ( int iLoopIndex = 0; iLoopIndex < int( Lump.size() ); ++iLoopIndex )
     {
@@ -367,7 +374,7 @@ std::shared_ptr<CBSPLighting> CBSPLighting::Read( const QString &strPath, const 
     if ( nTextureCount > 32768 || !Fits( Textures, 4, 4LL * nTextureCount ) || Models.size() / 64 > 65536 || Faces.size() / 20 > 1000000 )
         return {};
 
-    std::vector<std::string> Names( nTextureCount );
+    vector<string> Names( nTextureCount );
 
     for ( int iLoopIndex = 0; iLoopIndex < nTextureCount; ++iLoopIndex )
     {
@@ -385,11 +392,11 @@ std::shared_ptr<CBSPLighting> CBSPLighting::Read( const QString &strPath, const 
 
     struct Owner_t
     {
-        std::string strName;
+        string strName;
         Vec3 vecOrigin;
     };
 
-    std::vector<Owner_t> Owners( Models.size() / 64 );
+    vector<Owner_t> Owners( Models.size() / 64 );
     Owners[0].strName = "worldspawn";
 
     for ( const auto &E : Entities )
@@ -511,7 +518,7 @@ std::shared_ptr<CBSPLighting> CBSPLighting::Read( const QString &strPath, const 
                 return {};
 
             bool bAnimated = false;
-            std::array<int, 4> Weights{};
+            array<int, 4> Weights{};
 
             for ( int iThirdIndex = 0; iThirdIndex < iLayers; ++iThirdIndex )
             {
@@ -543,7 +550,7 @@ std::shared_ptr<CBSPLighting> CBSPLighting::Read( const QString &strPath, const 
 
                 for ( int iLoopIndex = 0; iLoopIndex < nSize; ++iLoopIndex )
                 {
-                    std::array<int, 3> Sum{};
+                    array<int, 3> Sum{};
 
                     for ( int iThirdIndex = 0; iThirdIndex < iLayers; ++iThirdIndex )
                         for ( int iC = 0; iC < 3; ++iC )
@@ -562,9 +569,9 @@ std::shared_ptr<CBSPLighting> CBSPLighting::Read( const QString &strPath, const 
     return pResult->m_Surfaces.empty() ? nullptr : pResult;
 }
 
-std::vector<const BSPLightFace_t *> CBSPLighting::Patches( const CBrush &Brush, const BrushFace_t &Face, const std::string &strOwner ) const
+vector<const BSPLightFace_t *> CBSPLighting::Patches( const CBrush &Brush, const BrushFace_t &Face, const string &strOwner ) const
 {
-    std::vector<const BSPLightFace_t *> ResultValue;
+    vector<const BSPLightFace_t *> ResultValue;
     const auto Found = m_Surfaces.find( { strOwner, FoldedEntityName( Face.Texture.strName ) } );
 
     if ( Found == m_Surfaces.end() || Face.Winding.empty() )
@@ -572,7 +579,7 @@ std::vector<const BSPLightFace_t *> CBSPLighting::Patches( const CBrush &Brush, 
 
     const auto vecPoint = Brush.Vertices()[Face.Winding.front()];
     Bounds_t Bounds{ vecPoint, vecPoint };
-    std::vector<Vec3> PolygonValue;
+    vector<Vec3> PolygonValue;
 
     for ( const auto iLoopIndex : Face.Winding )
     {
@@ -627,7 +634,7 @@ std::vector<const BSPLightFace_t *> CBSPLighting::Patches( const CBrush &Brush, 
     return ResultValue;
 }
 
-std::optional<Vec3> SampleBspPatches( const std::vector<const BSPLightFace_t *> &Patches, Vec3 vecPoint, double dblPadding,
+std::optional<Vec3> SampleBspPatches( const vector<const BSPLightFace_t *> &Patches, Vec3 vecPoint, double dblPadding,
                                       const BSPLightFace_t **ppSource, LightmapTap_t *pLocation )
 {
     const BSPLightFace_t *pBest = nullptr;
@@ -687,7 +694,7 @@ std::optional<Vec3> SampleBspPatches( const std::vector<const BSPLightFace_t *> 
     return Tap.Sample( F.Light, F.nWidth, F.nHeight );
 }
 
-Vec3 LightmapTap_t::Sample( const std::vector<LightmapRGB> &Pixels, int nWidth, int nHeight ) const
+Vec3 LightmapTap_t::Sample( const vector<LightmapRGB> &Pixels, int nWidth, int nHeight ) const
 {
     const auto fnPixel = [&]( int iPx, int iPy )
     {

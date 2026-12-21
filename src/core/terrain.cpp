@@ -6,19 +6,24 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <set>
 #include <tuple>
+#include <vector>
 
 namespace claw
 {
 
-std::optional<std::vector<CBrush>> BuildSurfaceTerrain( const TerrainPatch_t &Patch, const CBrush &SourceValue );
+using std::optional;
+using std::vector;
+
+optional<vector<CBrush>> BuildSurfaceTerrain( const TerrainPatch_t &Patch, const CBrush &SourceValue );
 
 namespace
 {
 
 using Index = std::size_t;
-using Indices = std::vector<Index>;
+using Indices = vector<Index>;
 
 bool Valid( const TerrainPatch_t &Patch )
 {
@@ -68,9 +73,9 @@ struct BoundaryEdge_t
 
 constexpr std::array<Vec3, 4> DIRECTIONS{ { { 0, -1, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { -1, 0, 0 } } };
 
-std::vector<BoundaryEdge_t> BoundaryEdges( const TerrainPatch_t &Patch )
+vector<BoundaryEdge_t> BoundaryEdges( const TerrainPatch_t &Patch )
 {
-    std::vector<BoundaryEdge_t> Edges;
+    vector<BoundaryEdge_t> Edges;
     const Index nCount = Patch.iCells;
     const Index iStride = nCount + 1;
     const auto fnAppend = [&]( Index iA, Index iB, unsigned iSide )
@@ -111,7 +116,7 @@ bool Intersects( const BoundaryEdge_t &E, const BoundaryEdge_t &F )
     return !fnSameSide( Turn( E.vecA, E.vecB, F.vecA ), Turn( E.vecA, E.vecB, F.vecB ) ) && !fnSameSide( Turn( F.vecA, F.vecB, E.vecA ), Turn( F.vecA, F.vecB, E.vecB ) );
 }
 
-bool SimpleOutline( const std::vector<BoundaryEdge_t> &Edges )
+bool SimpleOutline( const vector<BoundaryEdge_t> &Edges )
 {
     for ( Index iLoopIndex = 0; iLoopIndex < Edges.size(); ++iLoopIndex )
     {
@@ -130,7 +135,7 @@ bool SimpleOutline( const std::vector<BoundaryEdge_t> &Edges )
     return true;
 }
 
-unsigned BoundaryMask( const std::vector<BoundaryEdge_t> &Edges, Vec2_t vecA, Vec2_t vecB, double dblTolerance )
+unsigned BoundaryMask( const vector<BoundaryEdge_t> &Edges, Vec2_t vecA, Vec2_t vecB, double dblTolerance )
 {
     const double dblDx = vecB.dblX - vecA.dblX;
     const double dblDy = vecB.dblY - vecA.dblY;
@@ -249,7 +254,7 @@ public:
         }
     }
 
-    std::optional<std::vector<CBrush>> Brushes() const
+    optional<vector<CBrush>> Brushes() const
     {
         if ( m_TriangleCaps.size() != m_Triangles.size() )
             return {};
@@ -259,9 +264,9 @@ public:
 
         if ( const auto Whole = Region( All ) )
             if ( auto Brush = MakeBrush( *Whole ) )
-                return std::vector<CBrush>{ std::move( *Brush ) };
+                return vector<CBrush>{ std::move( *Brush ) };
 
-        std::vector<Region_t> Regions;
+        vector<Region_t> Regions;
 
         for ( const auto iLoopIndex : All )
         {
@@ -279,7 +284,7 @@ public:
         {
         }
 
-        std::vector<CBrush> ResultValue;
+        vector<CBrush> ResultValue;
 
         for ( const auto &Panel : Regions )
         {
@@ -352,7 +357,7 @@ private:
         return Hull;
     }
 
-    std::optional<Region_t> Region( Indices Faces ) const
+    optional<Region_t> Region( Indices Faces ) const
     {
         Indices Vertices;
         Indices Caps;
@@ -400,7 +405,7 @@ private:
         return Region_t{ std::move( Faces ), std::move( Boundary ), std::move( Caps ) };
     }
 
-    bool MergePass( std::vector<Region_t> &Regions, Indices &Owners ) const
+    bool MergePass( vector<Region_t> &Regions, Indices &Owners ) const
     {
         struct Candidate_t
         {
@@ -416,7 +421,7 @@ private:
             if ( Owners[iA] != Owners[iB] )
                 Adjacent.emplace( std::minmax( Owners[iA], Owners[iB] ) );
 
-        std::vector<Candidate_t> Candidates;
+        vector<Candidate_t> Candidates;
 
         for ( const auto &[iLoopIndex, iInnerIndex] : Adjacent )
         {
@@ -440,7 +445,7 @@ private:
                                return std::tuple{ -C.iSaved, C.Joined.Caps.size(), C.iA, C.iB };
                            } );
 
-        std::vector<bool> Used( Regions.size() );
+        vector<bool> Used( Regions.size() );
 
         for ( auto &C : Candidates )
         {
@@ -478,10 +483,10 @@ private:
         return BoundaryMask( m_Perimeter, { vecA.dblX, vecA.dblY }, { vecB.dblX, vecB.dblY }, 64 * std::numeric_limits<double>::epsilon() * dblScale );
     }
 
-    std::optional<CBrush> MakeBrush( const Region_t &Panel ) const
+    optional<CBrush> MakeBrush( const Region_t &Panel ) const
     {
         const auto &[vecLo, vecHi] = m_Patch.Bounds;
-        std::vector<FacePlane_t> Planes;
+        vector<FacePlane_t> Planes;
         Planes.reserve( Panel.FaceCount() );
         const Vec3 vecDown{ 0, 0, -1 };
         Planes.push_back( { { vecDown, -vecLo.dblZ }, Texture( vecDown, vecDown ) } );
@@ -508,24 +513,24 @@ private:
 
     const TerrainPatch_t &m_Patch;
     const CBrush &m_Source;
-    std::vector<Vec3> m_Points;
-    std::vector<TerrainTriangle> m_Triangles;
-    std::vector<BoundaryEdge_t> m_Perimeter;
-    std::vector<double> m_Areas;
-    std::vector<Cap_t> m_Caps;
+    vector<Vec3> m_Points;
+    vector<TerrainTriangle> m_Triangles;
+    vector<BoundaryEdge_t> m_Perimeter;
+    vector<double> m_Areas;
+    vector<Cap_t> m_Caps;
     Indices m_TriangleCaps;
-    std::vector<std::pair<Index, Index>> m_Neighbors;
+    vector<std::pair<Index, Index>> m_Neighbors;
     double m_dblTolerance{};
 };
 
 }
 
-std::vector<Vec3> TerrainVertices( const TerrainPatch_t &Patch )
+vector<Vec3> TerrainVertices( const TerrainPatch_t &Patch )
 {
     if ( !Valid( Patch ) )
         return {};
 
-    std::vector<Vec3> Points;
+    vector<Vec3> Points;
     Points.reserve( Patch.Heights.size() );
 
     for ( Index iLoopIndex = 0; iLoopIndex < Patch.Heights.size(); ++iLoopIndex )
@@ -537,13 +542,13 @@ std::vector<Vec3> TerrainVertices( const TerrainPatch_t &Patch )
     return Points;
 }
 
-std::vector<TerrainTriangle> TerrainTriangles( const TerrainPatch_t &Patch )
+vector<TerrainTriangle> TerrainTriangles( const TerrainPatch_t &Patch )
 {
     if ( !Valid( Patch ) )
         return {};
 
     const Index iStride = static_cast<Index>( Patch.iCells + 1 );
-    std::vector<TerrainTriangle> Triangles;
+    vector<TerrainTriangle> Triangles;
     Triangles.reserve( 2 * Patch.iCells * Patch.iCells );
 
     for ( int iY = 0; iY < Patch.iCells; ++iY )
@@ -571,7 +576,7 @@ std::vector<TerrainTriangle> TerrainTriangles( const TerrainPatch_t &Patch )
     return Triangles;
 }
 
-std::optional<std::vector<CBrush>> BuildTerrainBrushes( const TerrainPatch_t &Patch, const CBrush &SourceValue )
+optional<vector<CBrush>> BuildTerrainBrushes( const TerrainPatch_t &Patch, const CBrush &SourceValue )
 {
     if ( !Patch.Surface.empty() )
         return BuildSurfaceTerrain( Patch, SourceValue );
@@ -590,7 +595,7 @@ TextureProjection_t TerrainSplitTexture( Vec3 vecNormal )
     return Texture;
 }
 
-std::optional<TextureProjection_t> TerrainSourceProjection( Vec3 vecLogicalNormal, std::span<const BrushFace_t *const> Faces, bool bSurface )
+optional<TextureProjection_t> TerrainSourceProjection( Vec3 vecLogicalNormal, std::span<const BrushFace_t *const> Faces, bool bSurface )
 {
     if ( Faces.empty() )
         return {};
@@ -599,7 +604,7 @@ std::optional<TextureProjection_t> TerrainSourceProjection( Vec3 vecLogicalNorma
     const auto Axes = TextureProjection_t::ForNormal( vecLogicalNormal );
     Fallback.vecUAxis = Axes.vecUAxis;
     Fallback.vecVAxis = Axes.vecVAxis;
-    std::vector<const TextureProjection_t *> Candidates;
+    vector<const TextureProjection_t *> Candidates;
 
     for ( const BrushFace_t *pFace : Faces )
     {
@@ -634,7 +639,7 @@ std::optional<TextureProjection_t> TerrainSourceProjection( Vec3 vecLogicalNorma
     return {};
 }
 
-std::optional<Vec3> TerrainBoundaryDirection( const TerrainPatch_t &Patch, const CBrush &Brush, const BrushFace_t &Face )
+optional<Vec3> TerrainBoundaryDirection( const TerrainPatch_t &Patch, const CBrush &Brush, const BrushFace_t &Face )
 {
     if ( Patch.iCells < 1 || Patch.iCells > MAX_TERRAIN_CELLS || Face.Winding.empty() || std::abs( Face.Plane.vecNormal.dblZ ) > 1e-8 )
         return {};

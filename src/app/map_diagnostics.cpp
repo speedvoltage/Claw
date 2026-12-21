@@ -30,17 +30,24 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <set>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace claw
 {
+
+using std::set;
+using std::string_view;
+using std::vector;
 
 namespace
 {
 
 constexpr std::size_t ROW_LIMIT = 4096;
 
-QString Text( std::string_view strBytes )
+QString Text( string_view strBytes )
 {
     return QString::fromUtf8( strBytes.data(), static_cast<qsizetype>( strBytes.size() ) );
 }
@@ -54,19 +61,19 @@ std::optional<std::size_t> PropertyIndex( const MapEntity_t &Entity, QByteArrayV
     return {};
 }
 
-std::string_view PropertyValue( const MapEntity_t &Entity, QByteArrayView Key )
+string_view PropertyValue( const MapEntity_t &Entity, QByteArrayView Key )
 {
     const auto IndexValue = PropertyIndex( Entity, Key );
 
-    return IndexValue ? std::string_view( Entity.Properties[*IndexValue].second ) : std::string_view{};
+    return IndexValue ? string_view( Entity.Properties[*IndexValue].second ) : string_view{};
 }
 
-QByteArray FoldedMapName( std::string_view strName )
+QByteArray FoldedMapName( string_view strName )
 {
     return QByteArrayView( strName ).toByteArray().toLower();
 }
 
-QString MaterialLabel( std::string_view strValue )
+QString MaterialLabel( string_view strValue )
 {
     const QByteArrayView BytesValue( strValue );
 
@@ -78,7 +85,7 @@ QSet<QByteArray> MapTargetNames( const CDocument &Document )
     QSet<QByteArray> Names;
     const auto &Metadata = Document.Metadata();
     const bool bHasPaths = Metadata.RMF && !Metadata.RMF->Paths.empty();
-    std::vector<const MapEntity_t *> Entities;
+    vector<const MapEntity_t *> Entities;
 
     for ( const auto &[ID, pIndexed] : Document.Entities() )
     {
@@ -103,7 +110,7 @@ QSet<QByteArray> MapTargetNames( const CDocument &Document )
 
         const auto Assigned = MapPathNodeNames( Metadata.RMF->Paths, Entities, Metadata.WorldProperties );
 
-        if ( const auto *pNodes = std::get_if<std::vector<std::string>>( &Assigned ) )
+        if ( const auto *pNodes = std::get_if<vector<std::string>>( &Assigned ) )
             for ( const auto &strName : *pNodes )
                 Names.insert( FoldedMapName( strName ) );
     }
@@ -138,7 +145,7 @@ bool MatchesProperties( const MapEntity_t &Entity, const EntityReportFilter_t &F
     if ( Matches( u"classname", Filter.strKey, Filter.bExact ) && fnValueMatches( Text( Entity.strClassName ) ) )
         return true;
 
-    const auto fnHasRaw = [&]( std::string_view strKey )
+    const auto fnHasRaw = [&]( string_view strKey )
     {
         return std::ranges::any_of( Entity.Properties, [&]( const auto &Entry )
                                     {
@@ -159,8 +166,8 @@ bool MatchesProperties( const MapEntity_t &Entity, const EntityReportFilter_t &F
            !fnHasRaw( "spawnflags" ) && fnValueMatches( QString::number( *Entity.RMFSpawnFlags ) );
 }
 
-bool IsHidden( const CDocument &Document, const MapEntity_t &Entity, const std::set<ObjectID_t> &HiddenBrushes,
-               const std::set<EntityId> &HiddenPoints )
+bool IsHidden( const CDocument &Document, const MapEntity_t &Entity, const set<ObjectID_t> &HiddenBrushes,
+               const set<EntityId> &HiddenPoints )
 {
     if ( Entity.IsPoint() )
         return HiddenPoints.contains( Entity.ID );
@@ -285,18 +292,18 @@ void CheckKeys( MapCheckResults_t &Results, const FGDClass_t &Definition, const 
 struct CompilerOrder_t
 {
     const CDocument &Document;
-    const std::set<ObjectID_t> *pExcluded;
-    const std::set<EntityId> HiddenPoints;
-    std::set<ObjectID_t> Attached;
-    std::vector<ObjectID_t> World;
-    std::vector<std::vector<ObjectID_t>> Entities;
+    const set<ObjectID_t> *pExcluded;
+    const set<EntityId> HiddenPoints;
+    set<ObjectID_t> Attached;
+    vector<ObjectID_t> World;
+    vector<vector<ObjectID_t>> Entities;
 
     bool Visible( ObjectID_t ID ) const
     {
         return !pExcluded || !pExcluded->contains( ID );
     }
 
-    void AppendAttached( const MapSolid_t &Solid, std::vector<ObjectID_t> &BrushIDs )
+    void AppendAttached( const MapSolid_t &Solid, vector<ObjectID_t> &BrushIDs )
     {
         const auto ID = std::get<ObjectID_t>( Solid.Geometry );
         Attached.insert( ID );
@@ -305,7 +312,7 @@ struct CompilerOrder_t
             BrushIDs.push_back( ID );
     }
 
-    void Collect( const std::vector<MapObject_t> &Objects )
+    void Collect( const vector<MapObject_t> &Objects )
     {
         for ( const auto &Object : Objects )
         {
@@ -320,7 +327,7 @@ struct CompilerOrder_t
             else
             {
                 const auto &Entity = std::get<MapEntity_t>( Object.Data );
-                std::vector<ObjectID_t> BrushIDs;
+                vector<ObjectID_t> BrushIDs;
 
                 for ( const auto &Solid : Entity.Solids )
                     AppendAttached( Solid, BrushIDs );
@@ -333,7 +340,7 @@ struct CompilerOrder_t
 
     void AppendLoose()
     {
-        std::vector<std::vector<ObjectID_t>> Batches;
+        vector<vector<ObjectID_t>> Batches;
         std::map<ObjectID_t, std::size_t> Grouped;
 
         for ( const auto &[ID, Brush] : Document.Brushes() )
@@ -363,8 +370,8 @@ struct CompilerOrder_t
 
 }
 
-EntityReportResults_t ReportEntities( const CDocument &Document, const std::set<ObjectID_t> &HiddenBrushes,
-                                      const std::set<EntityId> &HiddenPoints, const EntityReportFilter_t &Filter, const MapAnnotations_t *pAnnotations )
+EntityReportResults_t ReportEntities( const CDocument &Document, const set<ObjectID_t> &HiddenBrushes,
+                                      const set<EntityId> &HiddenPoints, const EntityReportFilter_t &Filter, const MapAnnotations_t *pAnnotations )
 {
     EntityReportResults_t Results;
     Results.Rows.reserve( std::min( ROW_LIMIT, Document.Entities().size() ) );
@@ -577,9 +584,9 @@ MapInformation_t MapInformation( const CDocument &Document, const CTextureCatalo
 }
 
 std::optional<ObjectID_t> CompilerBrushAt( const CDocument &Document, std::size_t nZeroBasedEntityNumber,
-                                           std::size_t nZeroBasedBrushNumber, const std::set<ObjectID_t> *pExcluded )
+                                           std::size_t nZeroBasedBrushNumber, const set<ObjectID_t> *pExcluded )
 {
-    CompilerOrder_t Order{ Document, pExcluded, pExcluded ? HiddenPointEntities( Document ) : std::set<EntityId>{}, {}, {}, {} };
+    CompilerOrder_t Order{ Document, pExcluded, pExcluded ? HiddenPointEntities( Document ) : set<EntityId>{}, {}, {}, {} };
     Order.Collect( Document.Metadata().Objects );
 
     if ( nZeroBasedEntityNumber == 0 )
@@ -593,8 +600,8 @@ std::optional<ObjectID_t> CompilerBrushAt( const CDocument &Document, std::size_
 }
 
 std::optional<EntityReportAction_t> ShowEntityReport( QWidget &Parent, const CDocument &Document,
-                                                      const std::set<ObjectID_t> &HiddenBrushes, const std::set<EntityId> &HiddenPoints,
-                                                      const std::function<bool( const std::vector<EntityId> &, bool )> &fnQuickHide,
+                                                      const set<ObjectID_t> &HiddenBrushes, const set<EntityId> &HiddenPoints,
+                                                      const std::function<bool( const vector<EntityId> &, bool )> &fnQuickHide,
                                                       const MapAnnotations_t *pAnnotations )
 {
     QDialog Dialog( &Parent );
@@ -769,7 +776,7 @@ std::optional<EntityReportAction_t> ShowEntityReport( QWidget &Parent, const CDo
         if ( !fnQuickHide || TypingDelay.isActive() )
             return;
 
-        std::vector<EntityId> IDs;
+        vector<EntityId> IDs;
 
         for ( const auto &Index : pTable->selectionModel()->selectedRows() )
             IDs.push_back( Matches.Rows[static_cast<std::size_t>( Index.row() )].ID );
@@ -781,7 +788,7 @@ std::optional<EntityReportAction_t> ShowEntityReport( QWidget &Parent, const CDo
         }
 
         fnRefresh();
-        const std::set<EntityId> Selected( IDs.begin(), IDs.end() );
+        const set<EntityId> Selected( IDs.begin(), IDs.end() );
 
         for ( int iRow = 0; iRow < pTable->rowCount(); ++iRow )
         {
@@ -836,7 +843,7 @@ bool CanRepairMaterial( MapIssueKind KindValue, const QString &strCurrentMateria
     return KindValue == MapIssueKind::EmptyMaterial || ( KindValue == MapIssueKind::MissingMaterial && Textures.Find( strCurrentMaterial ) );
 }
 
-std::vector<std::pair<FaceID_t, TextureProjection_t>> MaterialRepairs( const CDocument &Document, const CTextureCatalog &Textures,
+vector<std::pair<FaceID_t, TextureProjection_t>> MaterialRepairs( const CDocument &Document, const CTextureCatalog &Textures,
                                                                   const QString &strCurrentMaterial, MapIssueKind KindValue, FaceID_t Face, bool bAll )
 {
     const auto *pBrush = Document.FindBrush( Face.Brush );
@@ -852,7 +859,7 @@ std::vector<std::pair<FaceID_t, TextureProjection_t>> MaterialRepairs( const CDo
         return {};
 
     const auto strReplacement = ( bMissing ? Textures.Find( strCurrentMaterial )->strName : strCurrentMaterial ).toStdString();
-    std::vector<std::pair<FaceID_t, TextureProjection_t>> Fixes;
+    vector<std::pair<FaceID_t, TextureProjection_t>> Fixes;
     const auto fnAdd = [&]( FaceID_t ID, const TextureProjection_t &ProjectionValue )
     {
         auto Edited = ProjectionValue;

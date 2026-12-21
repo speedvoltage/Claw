@@ -5,9 +5,12 @@
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <optional>
 
 namespace claw
 {
+
+using std::optional;
 
 namespace
 {
@@ -25,7 +28,7 @@ bool Finite( Vec2_t vecValue )
     return std::isfinite( vecValue.dblX ) && std::isfinite( vecValue.dblY );
 }
 
-std::optional<Vec3> Direction( Vec3 vecValue )
+optional<Vec3> Direction( Vec3 vecValue )
 {
     const double dblScale = LargestComponent( vecValue );
 
@@ -58,7 +61,7 @@ struct TextureBounds_t
     Vec2_t vecMaxs;
 };
 
-std::optional<TextureBounds_t> TextureBounds( const TextureProjection_t &ProjectionValue, TextureFace_t Target,
+optional<TextureBounds_t> TextureBounds( const TextureProjection_t &ProjectionValue, TextureFace_t Target,
                                          std::span<const TextureFace_t> Extent )
 {
     const auto *pDestination = GetFace( Target );
@@ -112,7 +115,7 @@ std::optional<TextureBounds_t> TextureBounds( const TextureProjection_t &Project
 
 }
 
-std::optional<TextureProjection_t> AlignFaceTexture( const TextureProjection_t &ProjectionValue, Vec3 vecNormal,
+optional<TextureProjection_t> AlignFaceTexture( const TextureProjection_t &ProjectionValue, Vec3 vecNormal,
                                                 TextureAlignment Alignment )
 {
     const auto AxisValue = Direction( vecNormal );
@@ -154,7 +157,7 @@ bool IsFaceTextureAligned( const TextureProjection_t &ProjectionValue, Vec3 vecN
     return Aligned && U && V && LargestComponent( *U - Aligned->vecUAxis ) <= ALIGNMENT_TOLERANCE && LargestComponent( *V - Aligned->vecVAxis ) <= ALIGNMENT_TOLERANCE;
 }
 
-std::optional<TextureProjection_t> RotateFaceTexture( const TextureProjection_t &ProjectionValue, Vec3 vecNormal,
+optional<TextureProjection_t> RotateFaceTexture( const TextureProjection_t &ProjectionValue, Vec3 vecNormal,
                                                  double dblAngleDegrees )
 {
     const auto AxisValue = Direction( vecNormal );
@@ -188,7 +191,7 @@ std::optional<TextureProjection_t> RotateFaceTexture( const TextureProjection_t 
     return ResultValue;
 }
 
-std::optional<TextureProjection_t> ProjectFaceTextureFromView( const TextureProjection_t &ProjectionValue, Vec3 vecNormal,
+optional<TextureProjection_t> ProjectFaceTextureFromView( const TextureProjection_t &ProjectionValue, Vec3 vecNormal,
                                                           Vec3 vecOrigin, Vec3 vecRight, Vec3 vecDown )
 {
     const auto U = Direction( vecRight );
@@ -216,7 +219,7 @@ std::optional<TextureProjection_t> ProjectFaceTextureFromView( const TextureProj
     return ResultValue;
 }
 
-std::optional<TextureProjection_t> FitFaceTexture( const TextureProjection_t &ProjectionValue,
+optional<TextureProjection_t> FitFaceTexture( const TextureProjection_t &ProjectionValue,
                                               TextureFace_t Target, std::span<const TextureFace_t> Extent,
                                               Vec2_t vecTextureSize )
 {
@@ -249,7 +252,7 @@ std::optional<TextureProjection_t> FitFaceTexture( const TextureProjection_t &Pr
     return ResultValue;
 }
 
-std::optional<TextureProjection_t> JustifyFaceTexture( const TextureProjection_t &ProjectionValue,
+optional<TextureProjection_t> JustifyFaceTexture( const TextureProjection_t &ProjectionValue,
                                                   TextureFace_t Target, std::span<const TextureFace_t> Extent,
                                                   Vec2_t vecTextureSize,
                                                   TextureJustify Justification )
@@ -300,7 +303,7 @@ std::optional<TextureProjection_t> JustifyFaceTexture( const TextureProjection_t
     return ResultValue;
 }
 
-std::optional<TextureProjection_t> TransferFaceTexture( TextureFace_t SourceValue, TextureFace_t Target )
+optional<TextureProjection_t> TransferFaceTexture( TextureFace_t SourceValue, TextureFace_t Target )
 {
     const auto *pFrom = GetFace( SourceValue );
     const auto *pTo = GetFace( Target );

@@ -4,12 +4,19 @@
 #include "source_plane.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <string_view>
+#include <vector>
 
 namespace claw
 {
+
+using std::array;
+using std::string_view;
+using std::vector;
 
 namespace
 {
@@ -19,9 +26,9 @@ static_assert( sizeof( float ) == 4 && std::numeric_limits<float>::is_iec559 );
 static_assert( 2 * CBrush::MAX_FACES <= std::numeric_limits<std::uint16_t>::max() );
 static_assert( MAX_MAP_FILE_BYTES <= std::numeric_limits<std::uint32_t>::max() );
 
-constexpr std::string_view SIGNATURE{ "PWMAP\x01" };
-constexpr std::string_view SOURCE_SIGNATURE{ "PWMAP\x02" };
-constexpr std::string_view WIDE_SIGNATURE{ "PWMAP\x03" };
+constexpr string_view SIGNATURE{ "PWMAP\x01" };
+constexpr string_view SOURCE_SIGNATURE{ "PWMAP\x02" };
+constexpr string_view WIDE_SIGNATURE{ "PWMAP\x03" };
 
 constexpr std::size_t POINT_BYTES = 3 * sizeof( double );
 constexpr std::size_t MIN_FACE_BYTES = 15 * sizeof( double ) + sizeof( std::uint32_t ) + 4;
@@ -41,7 +48,7 @@ struct PayloadFailure_t
     MapFileError_t Error;
 };
 
-[[noreturn]] void FailAt( std::size_t iOffset, std::string_view strMessage )
+[[noreturn]] void FailAt( std::size_t iOffset, string_view strMessage )
 {
     throw PayloadFailure_t{ { "Recovery payload byte " + std::to_string( iOffset ) + ". " + std::string( strMessage ) } };
 }
@@ -77,7 +84,7 @@ struct PayloadFeatures_t
     bool bWide{};
 };
 
-void InspectFeatures( const std::vector<MapObject_t> &Objects, std::size_t iDepth, PayloadFeatures_t &Features )
+void InspectFeatures( const vector<MapObject_t> &Objects, std::size_t iDepth, PayloadFeatures_t &Features )
 {
     const auto fnInspect = [&]( const MapSolid_t &Solid )
     {
@@ -114,7 +121,7 @@ bool EmptySourceBrush( const MapRetainedBrush_t &Record, std::size_t &iWork )
     if ( Record.iLine == 0 || nCount < 4 || nCount > CBrush::MAX_FACES || !TakeBudget( iWork, nCount * nCount * nCount ) )
         return false;
 
-    std::vector<FacePlane_t> Planes;
+    vector<FacePlane_t> Planes;
 
     for ( const auto &Face : Record.Faces )
     {
@@ -157,12 +164,12 @@ public:
     }
 
 private:
-    [[noreturn]] void Fail( std::string_view strMessage ) const
+    [[noreturn]] void Fail( string_view strMessage ) const
     {
         FailAt( m_strBytes.size(), strMessage );
     }
 
-    void Append( std::string_view strBytes )
+    void Append( string_view strBytes )
     {
         if ( strBytes.size() > MAX_MAP_FILE_BYTES - m_strBytes.size() )
             Fail( "Size limit exceeded." );
@@ -171,7 +178,7 @@ private:
     }
 
     template <std::size_t nSize>
-    void Raw( const std::array<std::uint8_t, nSize> &BytesValue )
+    void Raw( const array<std::uint8_t, nSize> &BytesValue )
     {
         Append( { reinterpret_cast<const char *>( BytesValue.data() ), nSize } );
     }
@@ -179,7 +186,7 @@ private:
     template <typename Number>
     void Word( Number nNumber )
     {
-        std::array<std::uint8_t, sizeof( Number )> BytesValue;
+        array<std::uint8_t, sizeof( Number )> BytesValue;
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < BytesValue.size(); ++iLoopIndex )
             BytesValue[iLoopIndex] = static_cast<std::uint8_t>( nNumber >> ( 8 * iLoopIndex ) );
@@ -189,7 +196,7 @@ private:
 
     void Byte( std::uint8_t iValue )
     {
-        Raw( std::array{ iValue } );
+        Raw( array{ iValue } );
     }
 
     void GeometryIndex( std::size_t iValue )
@@ -205,7 +212,7 @@ private:
         Word( std::bit_cast<std::uint32_t>( iValue ) );
     }
 
-    void Count( std::size_t iValue, std::size_t nLimit, std::string_view strError )
+    void Count( std::size_t iValue, std::size_t nLimit, string_view strError )
     {
         if ( iValue > nLimit )
             Fail( strError );
@@ -228,7 +235,7 @@ private:
         Number( vecValue.dblZ );
     }
 
-    void Text( std::string_view strValue )
+    void Text( string_view strValue )
     {
         Count( strValue.size(), MAX_MAP_FILE_BYTES, "String length exceeds the size limit." );
         Append( strValue );
@@ -264,7 +271,7 @@ private:
         Number( Texture.dblRotation );
     }
 
-    void SourcePoints( const std::array<Vec3, 3> &Points )
+    void SourcePoints( const array<Vec3, 3> &Points )
     {
         if ( !MapFacePlane( Points ) )
             Fail( "Invalid source plane points." );
@@ -273,7 +280,7 @@ private:
             Point( vecV );
     }
 
-    void SourceFaces( const std::vector<MapSourceFace_t> &Faces, std::size_t nLimit )
+    void SourceFaces( const vector<MapSourceFace_t> &Faces, std::size_t nLimit )
     {
         Count( Faces.size(), nLimit, "Too many source planes." );
 
@@ -284,7 +291,7 @@ private:
         }
     }
 
-    void Retained( const std::vector<MapRetainedBrush_t> &Records )
+    void Retained( const vector<MapRetainedBrush_t> &Records )
     {
         Count( Records.size(), m_iObjectsLeft, "Too many retained MAP brushes." );
         m_iObjectsLeft -= Records.size();
@@ -407,7 +414,7 @@ private:
             Retained( Value.RetainedBrushes );
     }
 
-    void Objects( const std::vector<MapObject_t> &Values, std::size_t iDepth )
+    void Objects( const vector<MapObject_t> &Values, std::size_t iDepth )
     {
         Count( Values.size(), m_iObjectsLeft, "Map object count exceeds the limit." );
         m_iObjectsLeft -= Values.size();
@@ -512,7 +519,7 @@ private:
 template <typename ReadItem>
 auto Items( std::size_t nCount, ReadItem fnReadItem )
 {
-    std::vector<decltype( fnReadItem() )> ResultValue;
+    vector<decltype( fnReadItem() )> ResultValue;
     ResultValue.reserve( nCount );
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < nCount; ++iLoopIndex )
@@ -524,7 +531,7 @@ auto Items( std::size_t nCount, ReadItem fnReadItem )
 class CPayloadReader
 {
 public:
-    explicit CPayloadReader( std::string_view strBytes )
+    explicit CPayloadReader( string_view strBytes )
         : m_strBytes( strBytes )
     {
     }
@@ -562,7 +569,7 @@ public:
     }
 
 private:
-    [[noreturn]] void Fail( std::string_view strMessage ) const
+    [[noreturn]] void Fail( string_view strMessage ) const
     {
         FailAt( m_iOffset, strMessage );
     }
@@ -572,7 +579,7 @@ private:
         return m_strBytes.size() - m_iOffset;
     }
 
-    std::string_view Take( std::size_t nSize )
+    string_view Take( std::size_t nSize )
     {
         if ( nSize > Available() )
             Fail( "Truncated field." );
@@ -584,10 +591,10 @@ private:
     }
 
     template <std::size_t nSize>
-    std::array<std::uint8_t, nSize> Raw()
+    array<std::uint8_t, nSize> Raw()
     {
         const auto strBytes = Take( nSize );
-        std::array<std::uint8_t, nSize> Value;
+        array<std::uint8_t, nSize> Value;
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < nSize; ++iLoopIndex )
             Value[iLoopIndex] = static_cast<std::uint8_t>( strBytes[iLoopIndex] );
@@ -632,7 +639,7 @@ private:
         return iValue != 0;
     }
 
-    std::size_t Count( std::size_t nLimit, std::size_t nMinBytes, std::string_view strError )
+    std::size_t Count( std::size_t nLimit, std::size_t nMinBytes, string_view strError )
     {
         const auto iValue = Word<std::uint32_t>();
 
@@ -685,9 +692,9 @@ private:
         return { Text(), Point(), Point(), { Number(), Number() }, { Number(), Number() }, Number() };
     }
 
-    std::array<Vec3, 3> SourcePoints()
+    array<Vec3, 3> SourcePoints()
     {
-        std::array<Vec3, 3> Points{ Point(), Point(), Point() };
+        array<Vec3, 3> Points{ Point(), Point(), Point() };
 
         if ( !MapFacePlane( Points ) )
             Fail( "Invalid source plane points." );
@@ -695,7 +702,7 @@ private:
         return Points;
     }
 
-    std::vector<MapSourceFace_t> SourceFaces( std::size_t nLimit )
+    vector<MapSourceFace_t> SourceFaces( std::size_t nLimit )
     {
         const auto nSize = Count( nLimit, 3 * POINT_BYTES + 11 * sizeof( double ) + 4, "Invalid source plane count." );
 
@@ -711,7 +718,7 @@ private:
                       } );
     }
 
-    std::vector<MapRetainedBrush_t> Retained()
+    vector<MapRetainedBrush_t> Retained()
     {
         const auto nSize = Count( m_iObjectsLeft, 8, "Invalid retained MAP brush count." );
         m_iObjectsLeft -= nSize;
@@ -847,7 +854,7 @@ private:
         return ResultValue;
     }
 
-    std::vector<MapObject_t> Objects( std::size_t iDepth )
+    vector<MapObject_t> Objects( std::size_t iDepth )
     {
         const auto nSize = Count( m_iObjectsLeft, MIN_OBJECT_BYTES, "Invalid or truncated map object count." );
         m_iObjectsLeft -= nSize;
@@ -929,7 +936,7 @@ private:
 
     bool m_bSourceFields{};
     bool m_bWide{};
-    std::string_view m_strBytes;
+    string_view m_strBytes;
     std::size_t m_iOffset{};
     std::size_t m_iObjectsLeft = MAX_MAP_OBJECTS;
     std::size_t m_iPropertiesLeft = MAX_MAP_PROPERTIES;
@@ -953,7 +960,7 @@ MapWriteResult WriteRecoveryPayload( const MapFile_t &Snapshot )
     }
 }
 
-MapReadResult ReadRecoveryPayload( std::string_view strBytes )
+MapReadResult ReadRecoveryPayload( string_view strBytes )
 {
     try
     {

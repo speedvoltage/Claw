@@ -10,10 +10,17 @@
 #include <array>
 #include <cmath>
 #include <numeric>
+#include <optional>
+#include <set>
 #include <tuple>
+#include <vector>
 
 namespace claw
 {
+
+using std::optional;
+using std::set;
+using std::vector;
 
 namespace
 {
@@ -37,7 +44,7 @@ QPointF Projected( const ViewState_t &View, Vec3 vecPoint, QSize Size )
     return View.ScreenAt( { float( vecPoint.dblX ), float( vecPoint.dblY ), float( vecPoint.dblZ ) }, Size );
 }
 
-std::optional<Plane_t> ClipPlane( Vec3 vecDepth, Vec3 vecFirst, Vec3 vecSecond, std::optional<Vec3> Third )
+optional<Plane_t> ClipPlane( Vec3 vecDepth, Vec3 vecFirst, Vec3 vecSecond, optional<Vec3> Third )
 {
     const auto Line = vecSecond - vecFirst;
     const auto Across = Third ? *Third - vecFirst : vecDepth;
@@ -97,7 +104,7 @@ bool MatchesExtrusionCap( const CBrush &Source, const BrushFace_t &Face, Vec3 ve
     return true;
 }
 
-std::optional<CBrush> ExtrudeFace( const CBrush &Source, std::size_t iFace, double dblDepth, bool bFaceAlign )
+optional<CBrush> ExtrudeFace( const CBrush &Source, std::size_t iFace, double dblDepth, bool bFaceAlign )
 {
     if ( !std::isfinite( dblDepth ) || dblDepth <= 0 || iFace >= Source.Faces().size() )
         return {};
@@ -115,7 +122,7 @@ std::optional<CBrush> ExtrudeFace( const CBrush &Source, std::size_t iFace, doub
     auto Cap = Face.Texture;
     Cap.vecOffset = Face.Texture.Texels( vecOffset * -1 );
 
-    std::vector<FacePlane_t> Planes;
+    vector<FacePlane_t> Planes;
     Planes.reserve( nEdges + 2 );
     Planes.push_back( { { vecNormal * -1, -Face.Plane.dblDistance }, Face.Texture } );
     Planes.push_back( { { vecNormal, Face.Plane.dblDistance + dblDepth }, std::move( Cap ) } );
@@ -144,12 +151,12 @@ std::optional<CBrush> ExtrudeFace( const CBrush &Source, std::size_t iFace, doub
          !MatchesExtrusionCap( Source, Face, vecOffset, *Prism, Prism->Faces()[1] ) )
         return {};
 
-    std::vector<FaceTextureChange_t> Changes;
+    vector<FaceTextureChange_t> Changes;
 
     for ( std::size_t i = 0; i < nEdges; ++i )
     {
         const auto &Side = Prism->Faces()[i + 2];
-        std::optional<TextureProjection_t> Texture;
+        optional<TextureProjection_t> Texture;
 
         // Peter: The adjacent face traverses the same edge in reverse. Fold its projection about that edge.
         for ( std::size_t j = 0; j < Source.Faces().size(); ++j )
@@ -187,12 +194,12 @@ std::optional<CBrush> ExtrudeFace( const CBrush &Source, std::size_t iFace, doub
     return Prism->WithFaceTextures( Changes );
 }
 
-bool AlignNewFaceTextures( CBrush &Brush, std::span<const std::optional<std::size_t>> SourceFaces = {} )
+bool AlignNewFaceTextures( CBrush &Brush, std::span<const optional<std::size_t>> SourceFaces = {} )
 {
     if ( !SourceFaces.empty() && SourceFaces.size() != Brush.Faces().size() )
         return false;
 
-    std::vector<FaceTextureChange_t> Changes;
+    vector<FaceTextureChange_t> Changes;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Brush.Faces().size(); ++iLoopIndex )
     {
@@ -339,7 +346,7 @@ void BrushEditing::SetPrimitiveReorientation( bool bEnabled )
     emit changed();
 }
 
-std::optional<std::vector<CBrush>> BrushEditing::PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges, PolygonFit *pFit ) const
+optional<vector<CBrush>> BrushEditing::PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges, PolygonFit *pFit ) const
 {
     const auto ProjectionValue = m_bReorientPrimitives || m_BlockShape == BlockShape::Polygon ? m_PrimitiveProjection : Projection::Top;
     auto Bounds = m_Overlay.GridBounds ? *m_Overlay.GridBounds : *m_Overlay.Bounds;
@@ -355,11 +362,11 @@ std::optional<std::vector<CBrush>> BrushEditing::PrimitiveBrushes( PrimitiveEdge
 
     const auto AxisValue = ProjectionValue == Projection::Front ? BuildAxis::X : ProjectionValue == Projection::Side ? BuildAxis::Y
                                                                                                                      : BuildAxis::Z;
-    std::vector<CBrush> ResultValue;
+    vector<CBrush> ResultValue;
 
     if ( m_BlockShape == BlockShape::Arch || m_BlockShape == BlockShape::Torus || m_BlockShape == BlockShape::Polygon || m_BlockShape >= BlockShape::Stairs )
     {
-        std::optional<std::vector<CBrush>> Parts;
+        optional<vector<CBrush>> Parts;
 
         if ( m_BlockShape >= BlockShape::Stairs )
         {
@@ -394,7 +401,7 @@ std::optional<std::vector<CBrush>> BrushEditing::PrimitiveBrushes( PrimitiveEdge
         constexpr std::array KINDS{ PrimitiveKind::Block, PrimitiveKind::Wedge, PrimitiveKind::Cylinder, PrimitiveKind::Spike, PrimitiveKind::Sphere };
         const auto KindValue = KINDS.at( static_cast<std::size_t>( m_BlockShape ) );
         const auto nSides = KindValue == PrimitiveKind::Sphere ? m_nSphereSubdivisions : m_nPrimitiveSides;
-        std::optional<CBrush> Brush;
+        optional<CBrush> Brush;
 
         if ( KindValue == PrimitiveKind::Sphere && m_SphereDetail == SphereDetail::Sides )
             Brush = MakeSphereWithSides( Bounds, m_nSphereSides, m_strCurrentTexture );
@@ -584,7 +591,7 @@ void BrushEditing::ToggleClipDimensions()
     emit changed();
 }
 
-void BrushEditing::HoverExtrude( const std::optional<FaceHit> &Hit )
+void BrushEditing::HoverExtrude( const optional<FaceHit> &Hit )
 {
     if ( m_Tool != ViewTool::Extrude || m_Gesture )
         return;
@@ -592,7 +599,7 @@ void BrushEditing::HoverExtrude( const std::optional<FaceHit> &Hit )
     if ( Hit && Hit->ID == m_ExtrudeFace && !Hit->BrushPose )
         return;
 
-    std::optional<FaceID_t> Target;
+    optional<FaceID_t> Target;
     QString strIssue;
 
     if ( Hit )
@@ -736,7 +743,7 @@ void BrushEditing::FinishExtrusion( const ViewState_t &View, QSize Size, QPointF
 
     Replacement.Parts.push_back( std::move( *Gesture.Extrusion ) );
 
-    std::vector<BrushGeometryReplacement_t> Replacements;
+    vector<BrushGeometryReplacement_t> Replacements;
     Replacements.push_back( std::move( Replacement ) );
     const auto Result = ReplaceBrushGeometry( m_Document, std::move( Replacements ) );
 
@@ -934,7 +941,7 @@ QString BrushEditing::GeometryStatus() const
     return m_strGeometryDetail;
 }
 
-std::vector<MappedVertex_t> BrushEditing::MappedPoints( ObjectID_t ID, const VertexScale_t *pScale ) const
+vector<MappedVertex_t> BrushEditing::MappedPoints( ObjectID_t ID, const VertexScale_t *pScale ) const
 {
     const auto *pBrush = pScale ? &pScale->Baseline.Sources.at( ID ).Brush : m_Document.FindBrush( ID );
 
@@ -944,7 +951,7 @@ std::vector<MappedVertex_t> BrushEditing::MappedPoints( ObjectID_t ID, const Ver
     const auto &Vertices = pBrush->Vertices();
     const auto &Inserted = pScale ? pScale->Inserted : m_VerticesInserted;
     const auto Extra = Inserted.find( ID );
-    std::vector<MappedVertex_t> Points;
+    vector<MappedVertex_t> Points;
     Points.reserve( Vertices.size() + ( Extra == Inserted.end() ? 0 : Extra->second.size() ) );
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Vertices.size(); ++iLoopIndex )
@@ -956,9 +963,9 @@ std::vector<MappedVertex_t> BrushEditing::MappedPoints( ObjectID_t ID, const Ver
     return Points;
 }
 
-std::vector<std::pair<BrushEditing::VertexHandle_t, Vec3>> BrushEditing::VertexHandles( const std::map<ObjectID_t, CBrush> *pPreviews ) const
+vector<std::pair<BrushEditing::VertexHandle_t, Vec3>> BrushEditing::VertexHandles( const std::map<ObjectID_t, CBrush> *pPreviews ) const
 {
-    std::vector<std::pair<VertexHandle_t, Vec3>> Handles;
+    vector<std::pair<VertexHandle_t, Vec3>> Handles;
 
     for ( const auto ID : m_Selection )
     {
@@ -1020,7 +1027,7 @@ void BrushEditing::SelectVertexBox( const ViewState_t &View, QSize Size, QRectF 
     const double dblRatio = View.dblPixelRatio;
     const double dblSize = qRound( VERTEX_GRIP_DIAMETER * dblRatio );
     const auto vecForward = World( View.CameraForward() );
-    std::set<VertexHandle_t> Hits;
+    set<VertexHandle_t> Hits;
 
     for ( const auto &[Handle, vecAt] : VertexHandles() )
     {
@@ -1081,7 +1088,7 @@ void BrushEditing::SelectVertexBox( const ViewState_t &View, QSize Size, QRectF 
     SelectVertexHandles( std::move( Hits ) );
 }
 
-void BrushEditing::SetVertexSelection( std::set<VertexHandle_t> Handles )
+void BrushEditing::SetVertexSelection( set<VertexHandle_t> Handles )
 {
     if ( !Handles.empty() )
     {
@@ -1099,7 +1106,7 @@ void BrushEditing::SetVertexSelection( std::set<VertexHandle_t> Handles )
     m_VerticesSelected = std::move( Handles );
 }
 
-void BrushEditing::SelectVertexHandles( std::set<VertexHandle_t> Handles )
+void BrushEditing::SelectVertexHandles( set<VertexHandle_t> Handles )
 {
     const bool bChanged = Handles != m_VerticesSelected;
     SetVertexSelection( std::move( Handles ) );
@@ -1111,9 +1118,9 @@ void BrushEditing::SelectVertexHandles( std::set<VertexHandle_t> Handles )
         ResetVertexScaleTarget();
 }
 
-void BrushEditing::RetainVertexHandles( const std::set<VertexHandle_t> &Handles )
+void BrushEditing::RetainVertexHandles( const set<VertexHandle_t> &Handles )
 {
-    std::set<VertexHandle_t> ValidHandles;
+    set<VertexHandle_t> ValidHandles;
 
     for ( const auto &[Handle, vecCenter] : VertexHandles() )
         if ( Handles.contains( Handle ) )
@@ -1122,7 +1129,7 @@ void BrushEditing::RetainVertexHandles( const std::set<VertexHandle_t> &Handles 
     SetVertexSelection( std::move( ValidHandles ) );
 }
 
-std::optional<Vec3> BrushEditing::ClipPoint( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
+optional<Vec3> BrushEditing::ClipPoint( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
                                         const BrushTransform_t &Frame ) const
 {
     const auto Hit = View.BlockPlaneHit( Pixel, Size, Frame );
@@ -1143,8 +1150,8 @@ std::optional<Vec3> BrushEditing::ClipPoint( const ViewState_t &View, QSize Size
     return Frame.Apply( { ConstructionCoordinate( Local.dblX, View, Modifiers ), ConstructionCoordinate( Local.dblY, View, Modifiers ), 0 } );
 }
 
-std::optional<Vec3> BrushEditing::PathControlPoint( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
-                                               Vec3 vecAnchor, std::optional<BrushTransform_t> &Frame, bool bDrag ) const
+optional<Vec3> BrushEditing::PathControlPoint( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
+                                               Vec3 vecAnchor, optional<BrushTransform_t> &Frame, bool bDrag ) const
 {
     if ( !InsideViewport( Pixel, Size ) )
         return {};
@@ -1167,7 +1174,7 @@ std::optional<Vec3> BrushEditing::PathControlPoint( const ViewState_t &View, QSi
 
     if ( !Frame )
     {
-        std::optional<FaceID_t> Face;
+        optional<FaceID_t> Face;
         Frame = BlockFrame( View, Size, Pixel, Modifiers, Face );
 
         if ( bDrag )
@@ -1195,7 +1202,7 @@ bool BrushEditing::SetClipPlane( const SurfaceWorkplane_t &Frame )
     return true;
 }
 
-std::optional<BrushEditing::ClipPlacement_t> BrushEditing::CameraClipPlacement( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers ) const
+optional<BrushEditing::ClipPlacement_t> BrushEditing::CameraClipPlacement( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers ) const
 {
     if ( m_Selection.empty() || !InsideViewport( Pixel, Size ) || !View.Preferences.bWorldBuilding )
         return {};
@@ -1206,7 +1213,7 @@ std::optional<BrushEditing::ClipPlacement_t> BrushEditing::CameraClipPlacement( 
     if ( bContinue )
     {
         double dblBest = 8;
-        std::optional<ClipPlacement_t> Grip;
+        optional<ClipPlacement_t> Grip;
         const auto fnTest = [&]( Vec3 vecAt, ClipHandle Kind )
         {
             const auto Screen = View.HandleScreenPosition( vecAt, Size );
@@ -1265,11 +1272,11 @@ std::optional<BrushEditing::ClipPlacement_t> BrushEditing::CameraClipPlacement( 
     return ClipPlacement_t{ bContinue && !bSecond ? ClipHandle::Third : ClipHandle::Second, *Point, Frame };
 }
 
-std::optional<Vec3> BrushEditing::CameraClipMarker( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers ) const
+optional<Vec3> BrushEditing::CameraClipMarker( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers ) const
 {
     const auto Placement = CameraClipPlacement( View, Size, Pixel, Modifiers );
 
-    return Placement ? std::optional( Placement->vecPoint ) : std::nullopt;
+    return Placement ? optional( Placement->vecPoint ) : std::nullopt;
 }
 
 bool BrushEditing::PressCameraClip( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
@@ -1506,7 +1513,7 @@ bool BrushEditing::PressVertexHandle( const ViewState_t &View, QSize Size, QPoin
         }
     }
 
-    std::set<VertexHandle_t> Stack;
+    set<VertexHandle_t> Stack;
 
     if ( pHit )
     {
@@ -1599,7 +1606,7 @@ bool BrushEditing::PressVertexHandle( const ViewState_t &View, QSize Size, QPoin
     return true;
 }
 
-std::optional<Vec3> BrushEditing::ConstructionTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers ) const
+optional<Vec3> BrushEditing::ConstructionTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers ) const
 {
     if ( const auto Target = SnapTarget( View, Size, Pixel, Modifiers ) )
         return Target;
@@ -1610,7 +1617,7 @@ std::optional<Vec3> BrushEditing::ConstructionTarget( const ViewState_t &View, Q
     return SnapTarget( View, Size, Pixel, Modifiers, nullptr, nullptr, true );
 }
 
-std::optional<Vec3> BrushEditing::SnapTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
+optional<Vec3> BrushEditing::SnapTarget( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers,
                                          const Plane_t *pPlane, const Bounds_t *pSearch, bool bEdges, bool bCenters ) const
 {
     const bool bEnabled = bCenters ? m_ConstructionSettings.bMidpoints || m_ConstructionSettings.bFaces
@@ -1624,14 +1631,14 @@ std::optional<Vec3> BrushEditing::SnapTarget( const ViewState_t &View, QSize Siz
     const bool bBounds = ActiveGizmo() == GizmoHandle::Bounds;
     const bool bPlaneSnap = bCamera && pPlane && ( bBounds || m_Tool == ViewTool::Clip || UsesCameraFootprint() );
     const auto vecForward = World( View.CameraForward() );
-    std::map<ObjectID_t, std::set<std::size_t>> Moving;
+    std::map<ObjectID_t, set<std::size_t>> Moving;
 
     if ( m_VertexDrag && !m_VertexDrag->bScaleOrigin )
         Moving = SelectedVertexIndices( m_VerticesSelected );
 
     constexpr double PLANE_TOLERANCE = 1e-5;
     double dblBest = SNAP_RADIUS * SNAP_RADIUS;
-    std::optional<Vec3> Target;
+    optional<Vec3> Target;
 
     double dblBestCrossing = std::numeric_limits<double>::infinity();
     const bool bGridEdge = bEdges && View.bSnapEnabled && m_Tool == ViewTool::Block;
@@ -1983,7 +1990,7 @@ void BrushEditing::GeometryRelease( const ViewState_t &View, QSize Size, QPointF
     emit changed();
 }
 
-bool BrushEditing::PrepareGeometryTextures( std::vector<BrushGeometryReplacement_t> &Replacements ) const
+bool BrushEditing::PrepareGeometryTextures( vector<BrushGeometryReplacement_t> &Replacements ) const
 {
     if ( m_bFaceAlignedNewTextures )
         for ( auto &Replacement : Replacements )
@@ -1994,7 +2001,7 @@ bool BrushEditing::PrepareGeometryTextures( std::vector<BrushGeometryReplacement
     return true;
 }
 
-bool BrushEditing::ApplyGeometry( std::vector<BrushGeometryReplacement_t> Replacements, bool bSelectAdded )
+bool BrushEditing::ApplyGeometry( vector<BrushGeometryReplacement_t> Replacements, bool bSelectAdded )
 {
     if ( !PrepareGeometryTextures( Replacements ) )
         return false;
@@ -2014,7 +2021,7 @@ bool BrushEditing::ApplyGeometry( std::vector<BrushGeometryReplacement_t> Replac
     return true;
 }
 
-std::optional<std::vector<BrushGeometryReplacement_t>> BrushEditing::ClipReplacements() const
+optional<vector<BrushGeometryReplacement_t>> BrushEditing::ClipReplacements() const
 {
     if ( !m_ClipDraft )
         return {};
@@ -2025,7 +2032,7 @@ std::optional<std::vector<BrushGeometryReplacement_t>> BrushEditing::ClipReplace
         return {};
 
     bool bSplit = false;
-    std::vector<BrushGeometryReplacement_t> Replacements;
+    vector<BrushGeometryReplacement_t> Replacements;
 
     for ( const auto ID : m_Selection )
     {
@@ -2095,18 +2102,18 @@ bool BrushEditing::ConfirmClip()
     return false;
 }
 
-bool BrushEditing::CarveSelection( const std::set<ObjectID_t> &Hidden )
+bool BrushEditing::CarveSelection( const set<ObjectID_t> &Hidden )
 {
     if ( m_Selection.empty() )
         return false;
 
-    std::vector<const CBrush *> CuttersValue;
+    vector<const CBrush *> CuttersValue;
 
     for ( const auto ID : m_Selection )
         if ( !Hidden.contains( ID ) )
             CuttersValue.push_back( m_Document.FindBrush( ID ) );
 
-    std::vector<BrushGeometryReplacement_t> Replacements;
+    vector<BrushGeometryReplacement_t> Replacements;
     std::size_t iFragments{};
 
     for ( const auto &[ID, Brush] : m_Document.Brushes() )
@@ -2134,7 +2141,7 @@ bool BrushEditing::CarveSelection( const std::set<ObjectID_t> &Hidden )
 
 bool BrushEditing::HollowSelection( double dblThickness )
 {
-    std::vector<BrushGeometryReplacement_t> Replacements;
+    vector<BrushGeometryReplacement_t> Replacements;
     std::size_t iFragments{};
 
     for ( const auto ID : m_Selection )
@@ -2151,9 +2158,9 @@ bool BrushEditing::HollowSelection( double dblThickness )
     return ApplyGeometry( std::move( Replacements ), true );
 }
 
-bool BrushEditing::BuildHullParts( std::vector<BrushGeometryReplacement_t> &Replacements ) const
+bool BrushEditing::BuildHullParts( vector<BrushGeometryReplacement_t> &Replacements ) const
 {
-    std::vector<const CBrush *> Brushes;
+    vector<const CBrush *> Brushes;
 
     for ( const auto ID : m_Selection )
     {
@@ -2173,7 +2180,7 @@ bool BrushEditing::BuildHullParts( std::vector<BrushGeometryReplacement_t> &Repl
 
 bool BrushEditing::MergeSelection()
 {
-    std::vector<BrushGeometryReplacement_t> Replacements;
+    vector<BrushGeometryReplacement_t> Replacements;
 
     if ( !BuildHullParts( Replacements ) )
         return false;
@@ -2217,7 +2224,7 @@ bool BrushEditing::SplitSelectedEdges()
     if ( Brush.Vertices().size() + Inserted.size() + 2 > 512 )
         return false;
 
-    std::set<VertexHandle_t> Handles;
+    set<VertexHandle_t> Handles;
 
     for ( const auto &EdgeValue : { First, Second } )
     {
@@ -2346,7 +2353,7 @@ bool BrushEditing::SplitSelectedFace()
 
         if ( auto Mesh = CBrush::FromStoredHull( pBrush->Vertices(), Faces ) )
         {
-            std::vector<std::optional<std::size_t>> Sources;
+            vector<optional<std::size_t>> Sources;
 
             for ( std::size_t iLoopIndex = 0; iLoopIndex < pBrush->Faces().size(); ++iLoopIndex )
                 Sources.push_back( iLoopIndex );
@@ -2366,7 +2373,7 @@ bool BrushEditing::TriangulateFace()
         return false;
 
     const auto Marked = SelectedVertexIndices( m_VerticesSelected );
-    std::vector<BrushGeometryReplacement_t> Replacements;
+    vector<BrushGeometryReplacement_t> Replacements;
 
     for ( const auto ID : m_Selection )
     {
@@ -2379,8 +2386,8 @@ bool BrushEditing::TriangulateFace()
             continue;
 
         const auto &Brush = *m_Document.FindBrush( ID );
-        std::vector<BrushFace_t> Faces;
-        std::vector<std::optional<std::size_t>> Sources;
+        vector<BrushFace_t> Faces;
+        vector<optional<std::size_t>> Sources;
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < Brush.Faces().size(); ++iLoopIndex )
         {
@@ -2435,9 +2442,9 @@ bool BrushEditing::TriangulateFace()
     return !Replacements.empty() && ApplyGeometry( std::move( Replacements ), false );
 }
 
-std::map<ObjectID_t, std::set<std::size_t>> BrushEditing::SelectedVertexIndices( const std::set<VertexHandle_t> &Handles ) const
+std::map<ObjectID_t, set<std::size_t>> BrushEditing::SelectedVertexIndices( const set<VertexHandle_t> &Handles ) const
 {
-    std::map<ObjectID_t, std::set<std::size_t>> Selected;
+    std::map<ObjectID_t, set<std::size_t>> Selected;
 
     for ( const auto &Handle : Handles )
     {
@@ -2448,10 +2455,10 @@ std::map<ObjectID_t, std::set<std::size_t>> BrushEditing::SelectedVertexIndices(
     return Selected;
 }
 
-std::optional<std::vector<BrushGeometryReplacement_t>> BrushEditing::VertexReplacements( const BrushTransform_t &Transform,
+optional<vector<BrushGeometryReplacement_t>> BrushEditing::VertexReplacements( const BrushTransform_t &Transform,
                                                                                bool *pMerges, const VertexScale_t *pScale ) const
 {
-    std::vector<BrushGeometryReplacement_t> ResultValue;
+    vector<BrushGeometryReplacement_t> ResultValue;
 
     for ( const auto &[ID, IndicesValue] : SelectedVertexIndices( pScale ? pScale->Handles : m_VerticesSelected ) )
     {
@@ -2496,10 +2503,10 @@ std::optional<std::vector<BrushGeometryReplacement_t>> BrushEditing::VertexRepla
     return ResultValue;
 }
 
-std::set<BrushEditing::VertexHandle_t> BrushEditing::RemappedVertexSelection(
-    const std::vector<BrushGeometryReplacement_t> &Replacements, const BrushTransform_t &Transform, const VertexScale_t *pScale ) const
+set<BrushEditing::VertexHandle_t> BrushEditing::RemappedVertexSelection(
+    const vector<BrushGeometryReplacement_t> &Replacements, const BrushTransform_t &Transform, const VertexScale_t *pScale ) const
 {
-    std::set<VertexHandle_t> RetainedSelection;
+    set<VertexHandle_t> RetainedSelection;
 
     for ( const auto &Replacement : Replacements )
     {
@@ -2995,7 +3002,7 @@ void BrushEditing::RebuildGeometryOverlay( bool bGeometryOverlayChanged )
                     iTouching += Parts->Contact == PlaneContact::Touching;
                 }
 
-                const auto fnShow = [&]( const std::optional<BrushFragment_t> &Part, bool bKept, Vec3 vecSide )
+                const auto fnShow = [&]( const optional<BrushFragment_t> &Part, bool bKept, Vec3 vecSide )
                 {
                     if ( !Part )
                         return;
@@ -3077,7 +3084,7 @@ void BrushEditing::RebuildGeometryOverlay( bool bGeometryOverlayChanged )
             m_VertexDrag->vecLastValid = m_vecVertexDelta;
         }
 
-        std::set<VertexHandle_t> Remapped;
+        set<VertexHandle_t> Remapped;
 
         if ( Replacements )
         {
@@ -3091,7 +3098,7 @@ void BrushEditing::RebuildGeometryOverlay( bool bGeometryOverlayChanged )
             }
         }
 
-        std::vector<GeometryHandle_t> SelectedHandles;
+        vector<GeometryHandle_t> SelectedHandles;
         SelectedHandles.reserve( m_VerticesSelected.size() );
         const auto Handles = VertexHandles( Replacements ? &pOverlay->VertexPreviews : nullptr );
         const auto &SelectionValue = Replacements ? Remapped : m_VerticesSelected;

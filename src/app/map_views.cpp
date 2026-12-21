@@ -36,11 +36,18 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <numbers>
+#include <optional>
+#include <set>
 #include <utility>
 
 namespace claw
 {
+
+using std::optional;
+using std::set;
+using std::shared_ptr;
 
 class CViewSplitter final : public QSplitter
 {
@@ -131,7 +138,7 @@ private:
 
     CViewSplitter &m_Rows;
     CViewSplitter &m_Columns;
-    std::optional<QPoint> m_PressOffset;
+    optional<QPoint> m_PressOffset;
 };
 
 class CCameraCrosshair final : public QWidget
@@ -814,7 +821,7 @@ void MapViews::UpdateDiagnostics( int iIndex )
     Pane.pDiagnostics->setText( tr( "%1 fps  Yaw %2°  Pitch %3°" ).arg( Pane.dblFramesPerSecond, 0, 'f', 1 ).arg( Pane.State.dblYaw, 0, 'f', 1 ).arg( Pane.State.dblPitch, 0, 'f', 1 ) );
 }
 
-void MapViews::UpdateCameraHover( int iIndex, std::optional<QPointF> Pixel )
+void MapViews::UpdateCameraHover( int iIndex, optional<QPointF> Pixel )
 {
     auto &Pane = m_Panes[iIndex];
     auto &Overlay = Pane.State.Overlay;
@@ -1130,7 +1137,7 @@ void MapViews::ApplyEdit( const EditResult &Edit )
     emit statusChanged();
 }
 
-void MapViews::SetSelection( std::set<ObjectID_t> SelectionValue )
+void MapViews::SetSelection( set<ObjectID_t> SelectionValue )
 {
     m_Editing.SetSelection( std::move( SelectionValue ) );
 }
@@ -1200,7 +1207,7 @@ void MapViews::SetTextureTransparency( const QMap<QString, int> &Rules, int nNul
     }
 }
 
-void MapViews::SetMaterialImages( std::shared_ptr<const MaterialImages> pImages )
+void MapViews::SetMaterialImages( shared_ptr<const MaterialImages> pImages )
 {
     for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
     {
@@ -1216,7 +1223,7 @@ void MapViews::SetMaterialImages( std::shared_ptr<const MaterialImages> pImages 
     }
 }
 
-void MapViews::SetBrushEntityColors( std::shared_ptr<const BrushEntityColors> pColors )
+void MapViews::SetBrushEntityColors( shared_ptr<const BrushEntityColors> pColors )
 {
     for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
     {
@@ -1232,14 +1239,14 @@ void MapViews::SetBrushEntityColors( std::shared_ptr<const BrushEntityColors> pC
     }
 }
 
-void MapViews::SetFaceMask( const std::set<FaceID_t> &Faces, bool bVisible )
+void MapViews::SetFaceMask( const set<FaceID_t> &Faces, bool bVisible )
 {
     auto pMask = m_Panes[0].State.pFaceMask;
 
     if ( Faces.empty() )
         pMask.reset();
     else if ( !pMask || *pMask != Faces )
-        pMask = std::make_shared<const std::set<FaceID_t>>( Faces );
+        pMask = std::make_shared<const set<FaceID_t>>( Faces );
 
     for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
     {
@@ -1258,7 +1265,7 @@ void MapViews::SetFaceMask( const std::set<FaceID_t> &Faces, bool bVisible )
     }
 }
 
-void MapViews::SetEntityPlacement( std::optional<Vec3> Position )
+void MapViews::SetEntityPlacement( optional<Vec3> Position )
 {
     for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
     {
@@ -1274,7 +1281,7 @@ void MapViews::SetEntityPlacement( std::optional<Vec3> Position )
     }
 }
 
-void MapViews::SetTextureLights( std::shared_ptr<const TextureLights_t> pLights )
+void MapViews::SetTextureLights( shared_ptr<const TextureLights_t> pLights )
 {
     for ( auto &Pane : m_Panes )
     {
@@ -1285,7 +1292,7 @@ void MapViews::SetTextureLights( std::shared_ptr<const TextureLights_t> pLights 
     }
 }
 
-void MapViews::SetSkybox( std::shared_ptr<const SkyboxPreview_t> pSkybox )
+void MapViews::SetSkybox( shared_ptr<const SkyboxPreview_t> pSkybox )
 {
     for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
     {
@@ -1301,7 +1308,7 @@ void MapViews::SetSkybox( std::shared_ptr<const SkyboxPreview_t> pSkybox )
     }
 }
 
-void MapViews::SetDecalPreview( std::shared_ptr<const DecalView_t> pDecal )
+void MapViews::SetDecalPreview( shared_ptr<const DecalView_t> pDecal )
 {
     for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
     {
@@ -1317,7 +1324,7 @@ void MapViews::SetDecalPreview( std::shared_ptr<const DecalView_t> pDecal )
     }
 }
 
-void MapViews::SetTrainPreview( std::shared_ptr<const TrainPreview_t> pPreview )
+void MapViews::SetTrainPreview( shared_ptr<const TrainPreview_t> pPreview )
 {
     for ( int i = 0; i < m_nCount; ++i )
     {
@@ -1326,7 +1333,7 @@ void MapViews::SetTrainPreview( std::shared_ptr<const TrainPreview_t> pPreview )
     }
 }
 
-void MapViews::SetPathPreview( std::shared_ptr<const GeometryOverlay_t> pPreview )
+void MapViews::SetPathPreview( shared_ptr<const GeometryOverlay_t> pPreview )
 {
     for ( int i = 0; i < m_nCount; ++i )
     {
@@ -1335,7 +1342,7 @@ void MapViews::SetPathPreview( std::shared_ptr<const GeometryOverlay_t> pPreview
     }
 }
 
-void MapViews::SetPointEntities( std::shared_ptr<const PointEntityDisplay_t> pDisplay )
+void MapViews::SetPointEntities( shared_ptr<const PointEntityDisplay_t> pDisplay )
 {
     if ( m_OriginDrag && ( m_OriginDrag->Version != m_Document.Version() || !pDisplay || !pDisplay->BrushOrigin ||
                            pDisplay->BrushOrigin->ID != m_OriginDrag->ID ) )
@@ -1358,8 +1365,8 @@ void MapViews::SetPointEntities( std::shared_ptr<const PointEntityDisplay_t> pDi
     SyncEditing();
 }
 
-void MapViews::SetAnnotations( std::shared_ptr<const GeometryOverlay_t> pOrthographic,
-                               std::shared_ptr<const GeometryOverlay_t> pCordon, bool bHasLeakPoints )
+void MapViews::SetAnnotations( shared_ptr<const GeometryOverlay_t> pOrthographic,
+                               shared_ptr<const GeometryOverlay_t> pCordon, bool bHasLeakPoints )
 {
     m_bHasLeakPoints = bHasLeakPoints;
 
@@ -1450,7 +1457,7 @@ void MapViews::SyncEditing()
     if ( m_Tool == ViewTool::Extrude || m_Tool == ViewTool::Block )
     {
         const auto Face = m_Tool == ViewTool::Block ? m_Editing.BlockFace() : m_Editing.ExtrusionFace();
-        SetFaceMask( Face ? std::set<FaceID_t>{ *Face } : std::set<FaceID_t>{}, true );
+        SetFaceMask( Face ? set<FaceID_t>{ *Face } : set<FaceID_t>{}, true );
     }
 
     if ( m_pTerrain && ( m_Tool != ViewTool::Terrain || m_pTerrain->Layers.front().Target.Version != m_Document.Version() ||
@@ -1486,7 +1493,7 @@ void MapViews::SyncEditing()
             Overlay.BlockGuide.reset();
 
         const bool bPolygon = Overlay.KindValue == OverlayKind::Block && m_Editing.GetBlockShape() == BlockShape::Polygon;
-        std::optional<BrushTransform_t> NextFrame;
+        optional<BrushTransform_t> NextFrame;
 
         if ( Pane.State.ProjectionValue != Projection::Camera )
         {
@@ -1673,7 +1680,7 @@ void MapViews::CancelPointer()
     UpdateCursor( iIndex );
 }
 
-void MapViews::ShowBrushOriginPreview( std::optional<Vec3> Origin )
+void MapViews::ShowBrushOriginPreview( optional<Vec3> Origin )
 {
     for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
     {
@@ -1776,7 +1783,7 @@ bool MapViews::DragBrushOrigin( int iIndex, QEvent &Event )
     }
     else
     {
-        ShowBrushOriginPreview( bMoved ? std::optional<Vec3>( vecDestination ) : std::nullopt );
+        ShowBrushOriginPreview( bMoved ? optional<Vec3>( vecDestination ) : std::nullopt );
     }
 
     return true;
@@ -1832,7 +1839,7 @@ void MapViews::ShowCreateContext( int iIndex, QPoint Position )
     pMenu->popup( Position );
 }
 
-void MapViews::SetHiddenBrushes( const std::set<ObjectID_t> &Hidden )
+void MapViews::SetHiddenBrushes( const set<ObjectID_t> &Hidden )
 {
     if ( m_pTerrain && ActiveState().HiddenBrushes != Hidden )
         ClearTerrain();
@@ -1851,7 +1858,7 @@ void MapViews::SetHiddenBrushes( const std::set<ObjectID_t> &Hidden )
     SyncEditing();
 }
 
-void MapViews::SetVISGroupMembers( const std::set<ObjectID_t> &Members )
+void MapViews::SetVISGroupMembers( const set<ObjectID_t> &Members )
 {
     for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
     {
@@ -1865,7 +1872,7 @@ void MapViews::SetVISGroupMembers( const std::set<ObjectID_t> &Members )
     }
 }
 
-void MapViews::SetVISGroupColors( std::shared_ptr<const std::map<ObjectID_t, Vec3>> pColors )
+void MapViews::SetVISGroupColors( shared_ptr<const std::map<ObjectID_t, Vec3>> pColors )
 {
     for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
     {
@@ -1881,7 +1888,7 @@ void MapViews::SetVISGroupColors( std::shared_ptr<const std::map<ObjectID_t, Vec
     }
 }
 
-void MapViews::SetPreviewClock( const std::shared_ptr<CEntityPreviewClock> &pClock )
+void MapViews::SetPreviewClock( const shared_ptr<CEntityPreviewClock> &pClock )
 {
     for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
         m_Panes[iLoopIndex].State.pPreviewClock = pClock;
@@ -2885,7 +2892,7 @@ bool MapViews::HandleKey( int iIndex, QKeyEvent *pEvent )
     return true;
 }
 
-bool MapViews::TryPickEntity( QObject *pReceiver, const QMouseEvent &Mouse, std::optional<EntityId> &Target )
+bool MapViews::TryPickEntity( QObject *pReceiver, const QMouseEvent &Mouse, optional<EntityId> &Target )
 {
     for ( int iIndex = 0; iIndex < m_nCount; ++iIndex )
     {
@@ -2963,7 +2970,7 @@ std::vector<MapViews::ObjectHit_t> MapViews::ObjectsAt( int iPane, QPointF Pixel
     }
 
     std::vector<ObjectHit_t> Result;
-    std::set<MapMemberID> Seen;
+    set<MapMemberID> Seen;
 
     for ( const auto Member : Members )
     {
@@ -2975,7 +2982,7 @@ std::vector<MapViews::ObjectHit_t> MapViews::ObjectsAt( int iPane, QPointF Pixel
         ObjectHit_t Hit;
         Hit.Members = Units.contains( Key ) ? std::move( Units.at( Key ) ) : std::vector<MapMemberID>{ Member };
         const auto pSolid = std::get_if<ObjectID_t>( &Member );
-        auto Owner = pSolid ? m_Document.OwnerOf( *pSolid ) : std::optional{ std::get<EntityId>( Member ) };
+        auto Owner = pSolid ? m_Document.OwnerOf( *pSolid ) : optional{ std::get<EntityId>( Member ) };
         const auto pEntity = Owner ? m_Document.FindEntity( *Owner ) : nullptr;
         Hit.bEntity = pEntity != nullptr;
 
@@ -3013,8 +3020,8 @@ std::vector<MapViews::ObjectHit_t> MapViews::ObjectsAt( int iPane, QPointF Pixel
 
 void MapViews::SelectHits( const std::vector<ObjectHit_t> &Hits, const std::vector<int> &Indices, bool bAdd, bool bToggle )
 {
-    auto Brushes = bAdd ? m_Editing.GetSelection() : std::set<ObjectID_t>{};
-    auto Points = bAdd ? m_Editing.SelectedPoints() : std::set<EntityId>{};
+    auto Brushes = bAdd ? m_Editing.GetSelection() : set<ObjectID_t>{};
+    auto Points = bAdd ? m_Editing.SelectedPoints() : set<EntityId>{};
 
     for ( int i : Indices )
     {

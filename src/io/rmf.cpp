@@ -4,6 +4,7 @@
 #include "source_plane.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <charconv>
 #include <cmath>
@@ -12,10 +13,16 @@
 #include <numeric>
 #include <set>
 #include <span>
+#include <string_view>
 #include <tuple>
+#include <vector>
 
 namespace claw
 {
+
+using std::array;
+using std::string_view;
+using std::vector;
 
 namespace
 {
@@ -23,7 +30,7 @@ namespace
 static_assert( sizeof( float ) == sizeof( std::uint32_t ) && std::numeric_limits<float>::is_iec559 );
 
 constexpr float RMF_VERSION = 2.2f;
-constexpr std::string_view CAMERA_TAG{ "DOCINFO\0", 8 };
+constexpr string_view CAMERA_TAG{ "DOCINFO\0", 8 };
 constexpr std::size_t POINT_BYTES = 12;
 constexpr double MAX_POSITION_DRIFT = 1.0 / 128;
 constexpr double MAX_TEXEL_DRIFT = 1.0 / 32;
@@ -34,7 +41,7 @@ struct RMFFailure_t
     MapFileError_t Error;
 };
 
-[[noreturn]] void FailAt( std::size_t iOffset, std::string_view strReason )
+[[noreturn]] void FailAt( std::size_t iOffset, string_view strReason )
 {
     throw RMFFailure_t{ { "RMF byte " + std::to_string( iOffset ) + ": " + std::string( strReason ) } };
 }
@@ -65,8 +72,8 @@ struct StoredFace_t
 {
     TextureProjection_t Texture;
     MapFaceFields_t Fields;
-    std::vector<Vec3> PolygonValue;
-    std::array<Vec3, 3> PlanePoints;
+    vector<Vec3> PolygonValue;
+    array<Vec3, 3> PlanePoints;
 };
 
 std::optional<CBrush> ConstructBrush( std::span<const StoredFace_t> Faces )
@@ -84,7 +91,7 @@ std::optional<CBrush> ConstructBrush( std::span<const StoredFace_t> Faces )
 
     vecCenter = vecCenter * ( 1.0 / double( nPointCount ) );
 
-    std::vector<FacePlane_t> Definitions;
+    vector<FacePlane_t> Definitions;
     Definitions.reserve( Faces.size() );
 
     for ( const auto &Face : Faces )
@@ -104,9 +111,9 @@ std::optional<CBrush> ConstructBrush( std::span<const StoredFace_t> Faces )
     if ( auto Ordinary = CBrush::FromPlanes( Definitions ); Ordinary && Ordinary->Faces().size() == Faces.size() )
         return Ordinary;
 
-    std::vector<FacePlane_t> Supports;
-    std::vector<Plane_t> Planes;
-    std::vector<std::size_t> Owner;
+    vector<FacePlane_t> Supports;
+    vector<Plane_t> Planes;
+    vector<std::size_t> Owner;
 
     for ( const auto &Face : Definitions )
     {
@@ -139,7 +146,7 @@ std::optional<CBrush> ConstructBrush( std::span<const StoredFace_t> Faces )
         return {};
 
     const double dblTolerance = PositionTolerance( *Hull );
-    std::vector<BrushFace_t> FacetsValue;
+    vector<BrushFace_t> FacetsValue;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Faces.size(); ++iLoopIndex )
     {
@@ -202,7 +209,7 @@ bool WindingMatches( std::span<const Vec3> Points, std::span<const Vec3> Vertice
     return false;
 }
 
-using CornerFaces = std::vector<std::vector<std::size_t>>;
+using CornerFaces = vector<vector<std::size_t>>;
 
 CornerFaces IncidentFaces( const CBrush &Brush )
 {
@@ -215,9 +222,9 @@ CornerFaces IncidentFaces( const CBrush &Brush )
     return ResultValue;
 }
 
-std::vector<int> PlaneAnchorPriorities( const CBrush &Brush, const CornerFaces &Incident )
+vector<int> PlaneAnchorPriorities( const CBrush &Brush, const CornerFaces &Incident )
 {
-    std::vector<int> Priorities;
+    vector<int> Priorities;
 
     for ( const auto &Faces : Incident )
     {
@@ -247,12 +254,12 @@ double Length( Vec3 vecDirection )
 
 constexpr double MAX_NORMAL_DRIFT = MAX_ANGLE_DRIFT * std::numbers::pi / 180;
 
-std::array<Vec3, 3> ConsecutiveAnchors( std::span<const Vec3> PolygonValue, std::size_t iStart )
+array<Vec3, 3> ConsecutiveAnchors( std::span<const Vec3> PolygonValue, std::size_t iStart )
 {
     return { PolygonValue[iStart], PolygonValue[( iStart + 1 ) % PolygonValue.size()], PolygonValue[( iStart + 2 ) % PolygonValue.size()] };
 }
 
-Vec3 AnchorNormal( const std::array<Vec3, 3> &Points )
+Vec3 AnchorNormal( const array<Vec3, 3> &Points )
 {
     return Cross( Points[2] - Points[0], Points[1] - Points[0] );
 }
@@ -291,11 +298,11 @@ Vec3 FloatPoint( Vec3 vecP )
     return { fnComponent( vecP.dblX ), fnComponent( vecP.dblY ), fnComponent( vecP.dblZ ) };
 }
 
-std::vector<Vec3> RoundedCorners( const CBrush &Brush, double dblSeparation )
+vector<Vec3> RoundedCorners( const CBrush &Brush, double dblSeparation )
 {
     const auto &Vertices = Brush.Vertices();
-    std::vector<Vec3> Directions( Vertices.size() );
-    std::vector<bool> NearEdge( Vertices.size() );
+    vector<Vec3> Directions( Vertices.size() );
+    vector<bool> NearEdge( Vertices.size() );
 
     if ( dblSeparation > 0 )
     {
@@ -318,7 +325,7 @@ std::vector<Vec3> RoundedCorners( const CBrush &Brush, double dblSeparation )
         }
     }
 
-    std::vector<Vec3> ResultValue;
+    vector<Vec3> ResultValue;
     ResultValue.reserve( Vertices.size() );
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Vertices.size(); ++iLoopIndex )
@@ -331,10 +338,10 @@ std::vector<Vec3> RoundedCorners( const CBrush &Brush, double dblSeparation )
     return ResultValue;
 }
 
-std::array<Vec3, 3> ConditionedPlane( const BrushFace_t &Face, std::span<const Vec3> Vertices,
+array<Vec3, 3> ConditionedPlane( const BrushFace_t &Face, std::span<const Vec3> Vertices,
                                  std::span<const int> Priority, double dblTolerance, double dblSpan, double dblTilt )
 {
-    std::array<Vec3, 3> ResultValue{};
+    array<Vec3, 3> ResultValue{};
     std::pair<int, double> BestTriangle{ -1, 0 };
     std::pair<int, double> BestEdge{ -1, 0 };
     std::size_t iFirst{};
@@ -432,7 +439,7 @@ bool StoreRoundedWindings( const CBrush &SourceValue, const CornerFaces &Inciden
         return false;
 
     const auto Target = IncidentFaces( Rebuilt );
-    std::vector<std::size_t> Correspondence;
+    vector<std::size_t> Correspondence;
 
     for ( const auto &Faces : Incident )
     {
@@ -514,7 +521,7 @@ bool StoreRoundedWindings( const CBrush &SourceValue, const CornerFaces &Inciden
     return false;
 }
 
-using Triangle = std::array<Vec3, 3>;
+using Triangle = array<Vec3, 3>;
 
 bool NearTriangle( Vec3 vecPoint, const Triangle &TriangleValue, double dblSquaredTolerance )
 {
@@ -545,8 +552,8 @@ bool NearTriangle( Vec3 vecPoint, const Triangle &TriangleValue, double dblSquar
 
 bool SurfacesAgree( std::span<const StoredFace_t> Faces, const CBrush &Brush, double dblTolerance )
 {
-    std::vector<Triangle> CachedSurface;
-    std::vector<Triangle> RebuiltSurface;
+    vector<Triangle> CachedSurface;
+    vector<Triangle> RebuiltSurface;
     Bounds_t CacheBounds{ Faces.front().PolygonValue.front(), Faces.front().PolygonValue.front() };
     const double dblPositionUncertainty = std::sqrt( 3.0 ) * dblTolerance;
     double dblMeasuredWarp{};
@@ -631,7 +638,7 @@ bool ConsistentFaceCache( std::span<const StoredFace_t> Faces, const CBrush &Bru
         return false;
 
     const double dblTolerance = bIntegral ? 1.0 : 1.0 / 8;
-    std::vector<Edge_t> Edges;
+    vector<Edge_t> Edges;
     Edges.reserve( nCornerCount );
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Faces.size(); ++iLoopIndex )
@@ -698,7 +705,7 @@ bool ConsistentFaceCache( std::span<const StoredFace_t> Faces, const CBrush &Bru
         }
     }
 
-    std::vector<std::tuple<double, std::size_t, std::size_t>> Candidates;
+    vector<std::tuple<double, std::size_t, std::size_t>> Candidates;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Edges.size(); ++iLoopIndex )
     {
@@ -715,8 +722,8 @@ bool ConsistentFaceCache( std::span<const StoredFace_t> Faces, const CBrush &Bru
     }
 
     std::ranges::sort( Candidates );
-    std::vector<bool> Matched( nCornerCount );
-    std::vector<std::size_t> Vertices( nCornerCount );
+    vector<bool> Matched( nCornerCount );
+    vector<std::size_t> Vertices( nCornerCount );
     std::iota( Vertices.begin(), Vertices.end(), 0 );
     const auto fnRoot = [&]( std::size_t iV )
     {
@@ -758,11 +765,11 @@ bool ConsistentFaceCache( std::span<const StoredFace_t> Faces, const CBrush &Bru
     return nVertexCount + Faces.size() == iPairs + 2 && SurfacesAgree( Faces, Brush, dblTolerance );
 }
 
-bool SharedCacheMatches( const std::vector<StoredFace_t> &Faces, const CBrush &Brush )
+bool SharedCacheMatches( const vector<StoredFace_t> &Faces, const CBrush &Brush )
 {
-    std::vector<Vec3> Points;
+    vector<Vec3> Points;
     CornerFaces Incident;
-    std::vector<std::vector<std::size_t>> Windings( Faces.size() );
+    vector<vector<std::size_t>> Windings( Faces.size() );
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Faces.size(); ++iLoopIndex )
     {
@@ -791,7 +798,7 @@ bool SharedCacheMatches( const std::vector<StoredFace_t> &Faces, const CBrush &B
         return false;
 
     const auto dblTolerance = PositionTolerance( Brush );
-    std::vector<std::size_t> Corresponding;
+    vector<std::size_t> Corresponding;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Points.size(); ++iLoopIndex )
     {
@@ -829,7 +836,7 @@ bool SharedCacheMatches( const std::vector<StoredFace_t> &Faces, const CBrush &B
     return true;
 }
 
-std::optional<CBrush> RefitHammerWindings( std::vector<StoredFace_t> &Stored )
+std::optional<CBrush> RefitHammerWindings( vector<StoredFace_t> &Stored )
 {
     auto Alternative = Stored;
     bool bChanged = false;
@@ -864,7 +871,7 @@ std::optional<CBrush> RefitHammerWindings( std::vector<StoredFace_t> &Stored )
 class CRMFReader
 {
 public:
-    explicit CRMFReader( std::string_view strBytes )
+    explicit CRMFReader( string_view strBytes )
         : m_strBytes( strBytes )
     {
     }
@@ -899,7 +906,7 @@ public:
 
         if ( m_flVersion == 0.9f )
         {
-            if ( Raw<4>() != std::array<std::uint8_t, 4>{} || !Remaining().empty() )
+            if ( Raw<4>() != array<std::uint8_t, 4>{} || !Remaining().empty() )
                 Fail( "unsupported RMF 0.9 world trailer" );
 
             return Map;
@@ -922,17 +929,17 @@ public:
     }
 
 private:
-    std::string_view Remaining() const
+    string_view Remaining() const
     {
         return m_strBytes.substr( m_iOffset );
     }
 
-    [[noreturn]] void Fail( std::string_view strReason ) const
+    [[noreturn]] void Fail( string_view strReason ) const
     {
         FailAt( m_iOffset, strReason );
     }
 
-    std::string_view Take( std::size_t nSize )
+    string_view Take( std::size_t nSize )
     {
         if ( nSize > Remaining().size() )
             Fail( "truncated record" );
@@ -944,9 +951,9 @@ private:
     }
 
     template <std::size_t nSize>
-    std::array<std::uint8_t, nSize> Raw()
+    array<std::uint8_t, nSize> Raw()
     {
-        std::array<std::uint8_t, nSize> ResultValue{};
+        array<std::uint8_t, nSize> ResultValue{};
         const auto strData = Take( nSize );
         std::copy_n( strData.begin(), nSize, ResultValue.begin() );
 
@@ -985,7 +992,7 @@ private:
     }
 
     std::size_t Count( std::size_t iMinimum, std::size_t nLimit, std::size_t nRecordBytes,
-                       std::string_view strReason )
+                       string_view strReason )
     {
         const auto iStart = m_iOffset;
         const auto nSignedCount = Integer();
@@ -1008,7 +1015,7 @@ private:
         if ( !strValue.empty() && strValue.back() == '\0' )
             strValue.remove_suffix( 1 );
 
-        if ( strValue.find( '\0' ) != std::string_view::npos )
+        if ( strValue.find( '\0' ) != string_view::npos )
             Fail( "embedded NUL in a length-prefixed string" );
 
         return std::string( strValue );
@@ -1019,19 +1026,19 @@ private:
         const auto strValue = Take( nSize );
         const auto iEnd = strValue.find( '\0' );
 
-        if ( iEnd == std::string_view::npos )
+        if ( iEnd == string_view::npos )
             FailAt( m_iOffset - nSize, "unterminated fixed-width string" );
 
         return std::string( strValue.substr( 0, iEnd ) );
     }
 
-    void Signature( std::string_view strExpected )
+    void Signature( string_view strExpected )
     {
         if ( Take( strExpected.size() ) != strExpected )
             FailAt( m_iOffset - strExpected.size(), "unexpected file signature or trailer" );
     }
 
-    void ExpectString( std::string_view strExpected )
+    void ExpectString( string_view strExpected )
     {
         const auto iStart = m_iOffset;
 
@@ -1043,7 +1050,7 @@ private:
     {
         if ( m_flVersion == 0.9f )
         {
-            if ( Integer() != 8 || Raw<8>() != std::array<std::uint8_t, 8>{} )
+            if ( Integer() != 8 || Raw<8>() != array<std::uint8_t, 8>{} )
                 Fail( "unsupported RMF 0.9 object mask" );
 
             return { 0, Raw<3>() };
@@ -1089,10 +1096,10 @@ private:
             Fail( "map object limit exceeded" );
     }
 
-    std::vector<MapObject_t> Objects( std::size_t iDepth )
+    vector<MapObject_t> Objects( std::size_t iDepth )
     {
         const auto nSize = Count( 0, MAX_MAP_OBJECTS - m_iObjectsRead, 21, "invalid child object count" );
-        std::vector<MapObject_t> ResultValue;
+        vector<MapObject_t> ResultValue;
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < nSize; ++iLoopIndex )
         {
@@ -1244,14 +1251,14 @@ private:
         if ( !ReserveBudget( m_iPlaneWork, nSize * nSize * nSize, MAX_MAP_PLANE_WORK ) )
             FailAt( iStart, "brush geometry budget exceeded" );
 
-        std::vector<StoredFace_t> Stored;
+        vector<StoredFace_t> Stored;
         Stored.reserve( nSize );
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < nSize; ++iLoopIndex )
             Stored.push_back( Face( nSize ) );
 
         auto Brush = ConstructBrush( Stored );
-        std::vector<MapFaceFields_t> Fields;
+        vector<MapFaceFields_t> Fields;
         Fields.reserve( nSize );
         const auto fnFirstMismatch = [&]( std::span<const Vec3> Vertices, double dblTolerance )
         {
@@ -1345,7 +1352,7 @@ private:
         return ResultValue;
     }
 
-    std::string_view m_strBytes;
+    string_view m_strBytes;
     float m_flVersion{};
     std::size_t m_iOffset{};
     std::size_t m_iObjectsRead{};
@@ -1354,14 +1361,14 @@ private:
     std::size_t m_iPlaneWork{};
 };
 
-void TrimLeadingSpace( std::string_view &strText )
+void TrimLeadingSpace( string_view &strText )
 {
     const auto iFirst = strText.find_first_not_of( " \t\r\n\v\f" );
-    strText.remove_prefix( iFirst == std::string_view::npos ? strText.size() : iFirst );
+    strText.remove_prefix( iFirst == string_view::npos ? strText.size() : iFirst );
 }
 
 template <typename Number>
-bool ReadNumber( std::string_view &strText, Number &iResult )
+bool ReadNumber( string_view &strText, Number &iResult )
 {
     TrimLeadingSpace( strText );
 
@@ -1386,7 +1393,7 @@ bool ReadNumber( std::string_view &strText, Number &iResult )
     return strText.empty() || strText.find_first_of( " \t\r\n\v\f" ) == 0;
 }
 
-std::optional<Vec3> ParseOrigin( std::string_view strText )
+std::optional<Vec3> ParseOrigin( string_view strText )
 {
     Vec3 vecResult;
 
@@ -1399,7 +1406,7 @@ std::optional<Vec3> ParseOrigin( std::string_view strText )
     return strText.empty() ? std::optional{ vecResult } : std::nullopt;
 }
 
-std::optional<std::int32_t> ParseFlags( std::string_view strText )
+std::optional<std::int32_t> ParseFlags( string_view strText )
 {
     std::int64_t iResult{};
 
@@ -1451,12 +1458,12 @@ public:
     }
 
 private:
-    [[noreturn]] void Fail( std::string_view strReason ) const
+    [[noreturn]] void Fail( string_view strReason ) const
     {
         FailAt( m_strBytes.size(), strReason );
     }
 
-    void RequireSolidGeometry( const std::vector<MapRetainedBrush_t> &Records ) const
+    void RequireSolidGeometry( const vector<MapRetainedBrush_t> &Records ) const
     {
         if ( !Records.empty() )
             Fail( "the retained MAP brush from line " + std::to_string( Records.front().iLine ) + " has no volume. Save as MAP to preserve its planes, or remove it in Check for Problems before saving RMF." );
@@ -1468,21 +1475,21 @@ private:
             Fail( "file exceeds the size limit" );
     }
 
-    void Append( std::string_view strBytes )
+    void Append( string_view strBytes )
     {
         Capacity( strBytes.size() );
         m_strBytes.append( strBytes );
     }
 
     template <std::size_t nSize>
-    void Raw( const std::array<std::uint8_t, nSize> &BytesValue )
+    void Raw( const array<std::uint8_t, nSize> &BytesValue )
     {
-        Append( std::string_view( reinterpret_cast<const char *>( BytesValue.data() ), nSize ) );
+        Append( string_view( reinterpret_cast<const char *>( BytesValue.data() ), nSize ) );
     }
 
     void Word( std::uint32_t iValue )
     {
-        Raw( std::array{ std::uint8_t( iValue ), std::uint8_t( iValue >> 8 ),
+        Raw( array{ std::uint8_t( iValue ), std::uint8_t( iValue >> 8 ),
                     std::uint8_t( iValue >> 16 ), std::uint8_t( iValue >> 24 ) } );
     }
 
@@ -1531,7 +1538,7 @@ private:
         Point( vecRounded );
     }
 
-    void Count( std::size_t nSize, std::size_t nLimit, std::string_view strReason )
+    void Count( std::size_t nSize, std::size_t nLimit, string_view strReason )
     {
         if ( nSize > nLimit )
             Fail( strReason );
@@ -1539,19 +1546,19 @@ private:
         Integer( static_cast<std::int32_t>( nSize ) );
     }
 
-    void Prefixed( std::string_view strValue )
+    void Prefixed( string_view strValue )
     {
-        if ( strValue.size() >= 255 || strValue.find( '\0' ) != std::string_view::npos )
+        if ( strValue.size() >= 255 || strValue.find( '\0' ) != string_view::npos )
             Fail( "invalid or overlong length-prefixed string (254 byte limit)" );
 
-        Raw( std::array{ std::uint8_t( strValue.size() + 1 ) } );
+        Raw( array{ std::uint8_t( strValue.size() + 1 ) } );
         Append( strValue );
-        Append( std::string_view( "\0", 1 ) );
+        Append( string_view( "\0", 1 ) );
     }
 
-    void Fixed( std::string_view strValue, std::size_t nWidth )
+    void Fixed( string_view strValue, std::size_t nWidth )
     {
-        if ( strValue.size() >= nWidth || strValue.find( '\0' ) != std::string_view::npos )
+        if ( strValue.size() >= nWidth || strValue.find( '\0' ) != string_view::npos )
             Fail( "invalid or overlong fixed-width string" );
 
         Capacity( nWidth );
@@ -1582,12 +1589,12 @@ private:
         Fixed( Group.strName, 128 );
         Raw( Group.Color );
         Integer( Group.iID );
-        Raw( std::array{ std::uint8_t( Group.bVisible ) } );
+        Raw( array{ std::uint8_t( Group.bVisible ) } );
         Raw( Group.Reserved );
     }
 
     template <typename Number, typename Parse>
-    Number DeriveProperty( const MapProperties &Values, std::string_view strName, Parse fnParse ) const
+    Number DeriveProperty( const MapProperties &Values, string_view strName, Parse fnParse ) const
     {
         std::optional<Number> Property;
 
@@ -1621,7 +1628,7 @@ private:
             Fail( "map object limit exceeded" );
     }
 
-    void Objects( const std::vector<MapObject_t> &Values, std::size_t iDepth )
+    void Objects( const vector<MapObject_t> &Values, std::size_t iDepth )
     {
         Count( Values.size(), MAX_MAP_OBJECTS - m_iObjectsWritten, "invalid child object count" );
 
@@ -1677,10 +1684,10 @@ private:
         Raw( Value.RMFTrailingFields );
     }
 
-    std::array<Vec3, 3> PlanePoints( const std::vector<Vec3> &PolygonValue ) const
+    array<Vec3, 3> PlanePoints( const vector<Vec3> &PolygonValue ) const
     {
         double dblLargestArea{};
-        std::array<Vec3, 3> ResultValue{};
+        array<Vec3, 3> ResultValue{};
 
         for ( std::size_t iLoopIndex = 1; iLoopIndex + 1 < PolygonValue.size(); ++iLoopIndex )
         {
@@ -1709,7 +1716,7 @@ private:
         Texture.vecOffset = { Narrow( Texture.vecOffset.dblX ), Narrow( Texture.vecOffset.dblY ) };
         Texture.vecScale = { Narrow( Texture.vecScale.dblX ), Narrow( Texture.vecScale.dblY ) };
 
-        std::vector<Vec3> PolygonValue;
+        vector<Vec3> PolygonValue;
         PolygonValue.reserve( Face.Winding.size() );
 
         for ( auto Corner = Face.Winding.rbegin(); Corner != Face.Winding.rend(); ++Corner )
@@ -1730,9 +1737,9 @@ private:
         return { std::move( Texture ), Fields, std::move( PolygonValue ), Points };
     }
 
-    void PrepareFacetAnchors( const CBrush &Brush, std::vector<StoredFace_t> &Faces ) const
+    void PrepareFacetAnchors( const CBrush &Brush, vector<StoredFace_t> &Faces ) const
     {
-        std::vector<bool> Visited( Faces.size() );
+        vector<bool> Visited( Faces.size() );
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < Faces.size(); ++iLoopIndex )
         {
@@ -1767,7 +1774,7 @@ private:
 
             const auto iFirst = Boundary.begin()->first;
             auto iCorner = iFirst;
-            std::vector<Vec3> PolygonValue;
+            vector<Vec3> PolygonValue;
 
             do
             {
@@ -1849,7 +1856,7 @@ private:
         if ( !ReserveBudget( m_iPlaneWork, nSize * nSize * nSize, MAX_MAP_PLANE_WORK ) )
             Fail( "brush geometry budget exceeded" );
 
-        std::vector<StoredFace_t> Faces;
+        vector<StoredFace_t> Faces;
         Faces.reserve( nSize );
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < nSize; ++iLoopIndex )
@@ -1893,7 +1900,7 @@ private:
             EmitFace( Face );
     }
 
-    bool PrepareSolidWindings( const CBrush &Brush, std::vector<StoredFace_t> &Faces )
+    bool PrepareSolidWindings( const CBrush &Brush, vector<StoredFace_t> &Faces )
     {
         const auto fnSharePlaneAnchors = [&]
         {
@@ -1991,7 +1998,7 @@ private:
 
 }
 
-MapReadResult ReadRMF( std::string_view strBytes )
+MapReadResult ReadRMF( string_view strBytes )
 {
     try
     {

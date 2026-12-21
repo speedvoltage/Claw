@@ -7,12 +7,18 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
+#include <span>
 #include <string_view>
 #include <utility>
 
 namespace claw
 {
+
+using std::optional;
+using std::span;
+using std::string_view;
 
 namespace
 {
@@ -26,7 +32,7 @@ char AsciiLower( char iValue )
     return iValue >= 'A' && iValue <= 'Z' ? static_cast<char>( iValue + ( 'a' - 'A' ) ) : iValue;
 }
 
-bool MatchesKey( std::string_view strValue, std::string_view strLowerKey )
+bool MatchesKey( string_view strValue, string_view strLowerKey )
 {
     return std::ranges::equal( strValue, strLowerKey, []( char iLeft, char iRight )
                                {
@@ -34,7 +40,7 @@ bool MatchesKey( std::string_view strValue, std::string_view strLowerKey )
                                } );
 }
 
-bool ValidName( std::string_view strName )
+bool ValidName( string_view strName )
 {
     return !strName.empty() && strName.size() <= RMF_PATH_NAME_LIMIT &&
            std::ranges::any_of( strName, []( char iValue )
@@ -47,9 +53,9 @@ bool ValidName( std::string_view strName )
                                  } );
 }
 
-bool ValidPathSettings( std::string_view strName, std::string_view strClassName, std::int32_t iTopology )
+bool ValidPathSettings( string_view strName, string_view strClassName, std::int32_t iTopology )
 {
-    return ValidName( strName ) && ValidName( strClassName ) && strClassName.find( ' ' ) == std::string_view::npos &&
+    return ValidName( strName ) && ValidName( strClassName ) && strClassName.find( ' ' ) == string_view::npos &&
            !MatchesKey( strClassName, "worldspawn" ) && iTopology >= static_cast<std::int32_t>( MapPathTopology::OneWay ) &&
            iTopology <= static_cast<std::int32_t>( MapPathTopology::PingPong );
 }
@@ -86,7 +92,7 @@ bool ValidCamera( const MapCamera_t &Camera )
 }
 
 template <typename Change>
-std::optional<EditResult> ChangeRMF( CDocument &Document, Change fnChange )
+optional<EditResult> ChangeRMF( CDocument &Document, Change fnChange )
 {
     auto Edit = Document.BeginEdit();
     auto Metadata = Document.Metadata();
@@ -99,17 +105,17 @@ std::optional<EditResult> ChangeRMF( CDocument &Document, Change fnChange )
     return Document.Commit( Edit );
 }
 
-MapPath_t *FindPath( std::optional<MapRMFData_t> &RMF, std::size_t iPath )
+MapPath_t *FindPath( optional<MapRMFData_t> &RMF, std::size_t iPath )
 {
     return RMF && iPath < RMF->Paths.size() ? &RMF->Paths[iPath] : nullptr;
 }
 
-MapCameras_t *FindCameraSet( std::optional<MapRMFData_t> &RMF, std::size_t iIndex )
+MapCameras_t *FindCameraSet( optional<MapRMFData_t> &RMF, std::size_t iIndex )
 {
     return RMF && RMF->Cameras && iIndex < RMF->Cameras->Cameras.size() ? &*RMF->Cameras : nullptr;
 }
 
-bool RoomForNodes( std::span<const MapPath_t> Paths, std::size_t iAdditional )
+bool RoomForNodes( span<const MapPath_t> Paths, std::size_t iAdditional )
 {
     auto iRemaining = MAX_MAP_OBJECTS - iAdditional;
 
@@ -124,7 +130,7 @@ bool RoomForNodes( std::span<const MapPath_t> Paths, std::size_t iAdditional )
     return true;
 }
 
-bool RemoveNodeProperty( MapPathNode_t &Node, std::string_view strLowerKey )
+bool RemoveNodeProperty( MapPathNode_t &Node, string_view strLowerKey )
 {
     return std::erase_if( Node.Properties, [&]( const auto &Property )
                           {
@@ -144,7 +150,7 @@ bool ReplaceNodeName( MapPathNode_t &Node, std::string strName )
     return true;
 }
 
-auto LastNodeProperty( auto &Properties, std::string_view strLowerKey )
+auto LastNodeProperty( auto &Properties, string_view strLowerKey )
 {
     return std::find_if( Properties.rbegin(), Properties.rend(), [&]( const auto &Property )
                          {
@@ -152,7 +158,7 @@ auto LastNodeProperty( auto &Properties, std::string_view strLowerKey )
                          } );
 }
 
-std::int64_t NodeInteger( const MapPathNode_t &Node, std::string_view strLowerKey,
+std::int64_t NodeInteger( const MapPathNode_t &Node, string_view strLowerKey,
                           std::int64_t iMaximum = std::numeric_limits<std::int32_t>::max() )
 {
     const auto Property = LastNodeProperty( Node.Properties, strLowerKey );
@@ -160,11 +166,11 @@ std::int64_t NodeInteger( const MapPathNode_t &Node, std::string_view strLowerKe
     if ( Property == Node.Properties.rend() )
         return 0;
 
-    constexpr std::string_view WHITESPACE = " \t\r\n\v\f";
-    std::string_view strValue = Property->second;
+    constexpr string_view WHITESPACE = " \t\r\n\v\f";
+    string_view strValue = Property->second;
     const auto iFirst = strValue.find_first_not_of( WHITESPACE );
 
-    if ( iFirst == std::string_view::npos )
+    if ( iFirst == string_view::npos )
         return 0;
 
     strValue = strValue.substr( iFirst, strValue.find_last_not_of( WHITESPACE ) - iFirst + 1 );
@@ -193,7 +199,7 @@ std::uint32_t NodeSpawnFlags( const MapPathNode_t &Node )
     return static_cast<std::uint32_t>( NodeInteger( Node, "spawnflags", std::numeric_limits<std::uint32_t>::max() ) );
 }
 
-void SetNodeInteger( MapPathNode_t &Node, std::string_view strLowerKey, std::int32_t nNumber )
+void SetNodeInteger( MapPathNode_t &Node, string_view strLowerKey, std::int32_t nNumber )
 {
     auto Property = LastNodeProperty( Node.Properties, strLowerKey );
 
@@ -227,7 +233,7 @@ std::vector<MapPathNode_t>::iterator FindNode( MapPath_t &Path, std::int32_t iNo
     return std::ranges::find( Path.Nodes, iNode, &MapPathNode_t::iIndex );
 }
 
-std::string Folded( std::string_view strValue )
+std::string Folded( string_view strValue )
 {
     std::string strResult( strValue );
     std::ranges::transform( strResult, strResult.begin(), AsciiLower );
@@ -238,17 +244,17 @@ std::string Folded( std::string_view strValue )
 class CTargetNames
 {
 public:
-    bool Reserve( std::string_view strName )
+    bool Reserve( string_view strName )
     {
         return m_Names.insert( Folded( strName ) ).second;
     }
 
-    bool Contains( std::string_view strName ) const
+    bool Contains( string_view strName ) const
     {
         return m_Names.contains( Folded( strName ) );
     }
 
-    void ReserveProperties( std::span<const MapProperties::value_type> Properties )
+    void ReserveProperties( span<const MapProperties::value_type> Properties )
     {
         for ( const auto &[strKey, strValue] : Properties )
             if ( MatchesKey( strKey, "targetname" ) && !strValue.empty() )
@@ -276,8 +282,8 @@ private:
     std::map<std::string, std::size_t> m_Suffixes;
 };
 
-CTargetNames ReservedTargetNames( std::span<const MapEntity_t *const> OrdinaryEntities,
-                                  std::span<const MapProperties::value_type> WorldProperties )
+CTargetNames ReservedTargetNames( span<const MapEntity_t *const> OrdinaryEntities,
+                                  span<const MapProperties::value_type> WorldProperties )
 {
     CTargetNames Names;
     Names.ReserveProperties( WorldProperties );
@@ -289,12 +295,12 @@ CTargetNames ReservedTargetNames( std::span<const MapEntity_t *const> OrdinaryEn
     return Names;
 }
 
-std::set<std::string> DanglingTargetReferences( const CTargetNames &Names, std::span<const MapEntity_t> PathEntities,
-                                                std::span<const MapEntity_t *const> OrdinaryEntities,
-                                                std::span<const MapProperties::value_type> WorldProperties )
+std::set<std::string> DanglingTargetReferences( const CTargetNames &Names, span<const MapEntity_t> PathEntities,
+                                                span<const MapEntity_t *const> OrdinaryEntities,
+                                                span<const MapProperties::value_type> WorldProperties )
 {
     std::set<std::string> Targets;
-    const auto fnCollect = [&]( std::span<const MapProperties::value_type> Properties )
+    const auto fnCollect = [&]( span<const MapProperties::value_type> Properties )
     {
         for ( const auto &[strKey, strValue] : Properties )
         {
@@ -318,9 +324,9 @@ std::set<std::string> DanglingTargetReferences( const CTargetNames &Names, std::
     return Targets;
 }
 
-std::optional<std::string_view> RequestedName( const MapPathNode_t &Node )
+optional<string_view> RequestedName( const MapPathNode_t &Node )
 {
-    std::string_view strName = Node.strNameOverride;
+    string_view strName = Node.strNameOverride;
 
     for ( const auto &[strKey, strValue] : Node.Properties )
     {
@@ -367,7 +373,7 @@ enum class RouteNaming
     NodeIndex
 };
 
-std::vector<RouteNode_t> MakeRoute( const MapPath_t &Path, std::span<const std::string_view> Overrides,
+std::vector<RouteNode_t> MakeRoute( const MapPath_t &Path, span<const string_view> Overrides,
                                     CTargetNames &Names, RouteNaming Naming )
 {
     std::vector<RouteNode_t> Route;
@@ -398,10 +404,10 @@ std::vector<RouteNode_t> MakeRoute( const MapPath_t &Path, std::span<const std::
     return Route;
 }
 
-std::optional<std::size_t> AppendNodeProperties( MapProperties &ResultValue, const RouteNode_t &Node, std::string_view strClassName,
-                                            std::string_view strNext )
+optional<std::size_t> AppendNodeProperties( MapProperties &ResultValue, const RouteNode_t &Node, string_view strClassName,
+                                            string_view strNext )
 {
-    std::optional<std::string_view> Origin;
+    optional<string_view> Origin;
 
     for ( const auto &Entry : Node.pSource->Properties )
     {
@@ -446,21 +452,21 @@ std::optional<std::size_t> AppendNodeProperties( MapProperties &ResultValue, con
     return ResultValue.size() + ( Origin ? 1 : 2 );
 }
 
-MapPathExportError_t PathError( const MapPath_t &Path, std::string_view strDescription )
+MapPathExportError_t PathError( const MapPath_t &Path, string_view strDescription )
 {
     return { "RMF path objects include '" + Path.strName + "', which " + std::string( strDescription ) + "." };
 }
 
 }
 
-std::optional<EditResult> AddMapPath( CDocument &Document, MapPathSettings_t Settings, Vec3 vecStart, Vec3 vecEnd )
+optional<EditResult> AddMapPath( CDocument &Document, MapPathSettings_t Settings, Vec3 vecStart, Vec3 vecEnd )
 {
     const auto iTopology = static_cast<std::int32_t>( Settings.Topology );
 
     if ( !ValidPathSettings( Settings.strName, Settings.strClassName, iTopology ) || !ValidPosition( vecStart ) || !ValidPosition( vecEnd ) )
         return {};
 
-    return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
+    return ChangeRMF( Document, [&]( optional<MapRMFData_t> &RMF )
                       {
                           if ( !RMF )
                               RMF.emplace();
@@ -474,14 +480,14 @@ std::optional<EditResult> AddMapPath( CDocument &Document, MapPathSettings_t Set
                       } );
 }
 
-std::optional<EditResult> SetMapPathSettings( CDocument &Document, std::size_t iPath, MapPathSettings_t Settings )
+optional<EditResult> SetMapPathSettings( CDocument &Document, std::size_t iPath, MapPathSettings_t Settings )
 {
     const auto iTopology = static_cast<std::int32_t>( Settings.Topology );
 
     if ( !ValidPathSettings( Settings.strName, Settings.strClassName, iTopology ) )
         return {};
 
-    return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
+    return ChangeRMF( Document, [&]( optional<MapRMFData_t> &RMF )
                       {
                           auto pCurrent = FindPath( RMF, iPath );
 
@@ -500,12 +506,12 @@ std::optional<EditResult> SetMapPathSettings( CDocument &Document, std::size_t i
                       } );
 }
 
-std::optional<EditResult> InsertMapPathNode( CDocument &Document, std::size_t iPath, std::int32_t iAfterNode, Vec3 vecPosition )
+optional<EditResult> InsertMapPathNode( CDocument &Document, std::size_t iPath, std::int32_t iAfterNode, Vec3 vecPosition )
 {
     if ( iAfterNode < 0 || !ValidPosition( vecPosition ) )
         return {};
 
-    return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
+    return ChangeRMF( Document, [&]( optional<MapRMFData_t> &RMF )
                       {
                           auto pCurrent = FindPath( RMF, iPath );
 
@@ -539,12 +545,12 @@ std::optional<EditResult> InsertMapPathNode( CDocument &Document, std::size_t iP
                       } );
 }
 
-std::optional<EditResult> MoveMapPathNode( CDocument &Document, std::size_t iPath, std::int32_t iNode, Vec3 vecPosition )
+optional<EditResult> MoveMapPathNode( CDocument &Document, std::size_t iPath, std::int32_t iNode, Vec3 vecPosition )
 {
     if ( iNode <= 0 || !ValidPosition( vecPosition ) )
         return {};
 
-    return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
+    return ChangeRMF( Document, [&]( optional<MapRMFData_t> &RMF )
                       {
                           auto pCurrent = FindPath( RMF, iPath );
 
@@ -563,12 +569,12 @@ std::optional<EditResult> MoveMapPathNode( CDocument &Document, std::size_t iPat
                       } );
 }
 
-std::optional<EditResult> SetMapPathNodeName( CDocument &Document, std::size_t iPath, std::int32_t iNode, std::string strName )
+optional<EditResult> SetMapPathNodeName( CDocument &Document, std::size_t iPath, std::int32_t iNode, std::string strName )
 {
     if ( iNode <= 0 || ( !strName.empty() && !ValidName( strName ) ) )
         return {};
 
-    return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
+    return ChangeRMF( Document, [&]( optional<MapRMFData_t> &RMF )
                       {
                           auto pCurrent = FindPath( RMF, iPath );
 
@@ -604,13 +610,13 @@ MapPathNodeSettings_t MapPathNodeSettings( const MapPathNode_t &Node )
              static_cast<std::int32_t>( NodeInteger( Node, "wait" ) ), ( NodeSpawnFlags( Node ) & WAIT_FOR_RETRIGGER_FLAG ) != 0 };
 }
 
-std::optional<EditResult> SetMapPathNodeSettings( CDocument &Document, std::size_t iPath, std::int32_t iNode,
+optional<EditResult> SetMapPathNodeSettings( CDocument &Document, std::size_t iPath, std::int32_t iNode,
                                              MapPathNodeSettings_t Settings )
 {
     if ( iNode <= 0 )
         return {};
 
-    return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
+    return ChangeRMF( Document, [&]( optional<MapRMFData_t> &RMF )
                       {
                           auto pCurrent = FindPath( RMF, iPath );
 
@@ -652,12 +658,12 @@ std::optional<EditResult> SetMapPathNodeSettings( CDocument &Document, std::size
                       } );
 }
 
-std::optional<EditResult> RemoveMapPathNode( CDocument &Document, std::size_t iPath, std::int32_t iNode )
+optional<EditResult> RemoveMapPathNode( CDocument &Document, std::size_t iPath, std::int32_t iNode )
 {
     if ( iNode <= 0 )
         return {};
 
-    return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
+    return ChangeRMF( Document, [&]( optional<MapRMFData_t> &RMF )
                       {
                           auto pCurrent = FindPath( RMF, iPath );
 
@@ -678,9 +684,9 @@ std::optional<EditResult> RemoveMapPathNode( CDocument &Document, std::size_t iP
                       } );
 }
 
-std::optional<EditResult> RemoveMapPath( CDocument &Document, std::size_t iPath )
+optional<EditResult> RemoveMapPath( CDocument &Document, std::size_t iPath )
 {
-    return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
+    return ChangeRMF( Document, [&]( optional<MapRMFData_t> &RMF )
                       {
                           if ( !FindPath( RMF, iPath ) )
                               return false;
@@ -691,12 +697,12 @@ std::optional<EditResult> RemoveMapPath( CDocument &Document, std::size_t iPath 
                       } );
 }
 
-std::optional<EditResult> AddMapCamera( CDocument &Document, Vec3 vecEye, Vec3 vecTarget )
+optional<EditResult> AddMapCamera( CDocument &Document, Vec3 vecEye, Vec3 vecTarget )
 {
     if ( !ValidCamera( { vecEye, vecTarget } ) )
         return {};
 
-    return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
+    return ChangeRMF( Document, [&]( optional<MapRMFData_t> &RMF )
                       {
                           if ( !RMF )
                               RMF.emplace();
@@ -716,10 +722,10 @@ std::optional<EditResult> AddMapCamera( CDocument &Document, Vec3 vecEye, Vec3 v
                       } );
 }
 
-std::optional<EditResult> MoveMapCameraEndpoint( CDocument &Document, std::size_t iCamera, MapCameraEndpoint EndpointValue,
+optional<EditResult> MoveMapCameraEndpoint( CDocument &Document, std::size_t iCamera, MapCameraEndpoint EndpointValue,
                                             Vec3 vecPosition )
 {
-    return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
+    return ChangeRMF( Document, [&]( optional<MapRMFData_t> &RMF )
                       {
                           auto pCurrent = FindCameraSet( RMF, iCamera );
 
@@ -746,9 +752,9 @@ std::optional<EditResult> MoveMapCameraEndpoint( CDocument &Document, std::size_
                       } );
 }
 
-std::optional<EditResult> RemoveMapCamera( CDocument &Document, std::size_t iCamera )
+optional<EditResult> RemoveMapCamera( CDocument &Document, std::size_t iCamera )
 {
-    return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
+    return ChangeRMF( Document, [&]( optional<MapRMFData_t> &RMF )
                       {
                           auto pCurrent = FindCameraSet( RMF, iCamera );
 
@@ -773,9 +779,9 @@ std::optional<EditResult> RemoveMapCamera( CDocument &Document, std::size_t iCam
                       } );
 }
 
-std::optional<EditResult> ActivateMapCamera( CDocument &Document, std::size_t iCamera )
+optional<EditResult> ActivateMapCamera( CDocument &Document, std::size_t iCamera )
 {
-    return ChangeRMF( Document, [&]( std::optional<MapRMFData_t> &RMF )
+    return ChangeRMF( Document, [&]( optional<MapRMFData_t> &RMF )
                       {
                           auto pCurrent = FindCameraSet( RMF, iCamera );
 
@@ -794,9 +800,9 @@ namespace
 struct PathNameAssignments_t
 {
     CTargetNames Names;
-    std::vector<std::vector<std::string_view>> Overrides;
+    std::vector<std::vector<string_view>> Overrides;
     std::size_t nEntityCount{};
-    std::optional<MapPathExportError_t> ExportError;
+    optional<MapPathExportError_t> ExportError;
 
     void RecordError( MapPathExportError_t Error )
     {
@@ -805,8 +811,8 @@ struct PathNameAssignments_t
     }
 };
 
-std::variant<PathNameAssignments_t, MapPathExportError_t> PreparePathNames( std::span<const MapPath_t> Paths,
-                                                                            std::span<const MapEntity_t *const> OrdinaryEntities, std::span<const MapProperties::value_type> WorldProperties )
+std::variant<PathNameAssignments_t, MapPathExportError_t> PreparePathNames( span<const MapPath_t> Paths,
+                                                                            span<const MapEntity_t *const> OrdinaryEntities, span<const MapProperties::value_type> WorldProperties )
 {
     if ( Paths.size() > MAX_MAP_OBJECTS )
         return MapPathExportError_t{ "RMF path objects exceed the map object limit." };
@@ -855,7 +861,7 @@ std::variant<PathNameAssignments_t, MapPathExportError_t> PreparePathNames( std:
             if ( !OverrideName )
             {
                 ResultValue.RecordError( PathError( Path, "has an invalid or conflicting node name override" ) );
-                OverrideName = ValidName( Node.strNameOverride ) ? std::string_view( Node.strNameOverride ) : std::string_view{};
+                OverrideName = ValidName( Node.strNameOverride ) ? string_view( Node.strNameOverride ) : string_view{};
             }
 
             if ( !OverrideName->empty() && !ResultValue.Names.Reserve( *OverrideName ) )
@@ -870,8 +876,8 @@ std::variant<PathNameAssignments_t, MapPathExportError_t> PreparePathNames( std:
 
 }
 
-MapPathNamesResult MapPathNodeNames( std::span<const MapPath_t> Paths, std::span<const MapEntity_t *const> OrdinaryEntities,
-                                     std::span<const MapProperties::value_type> WorldProperties )
+MapPathNamesResult MapPathNodeNames( span<const MapPath_t> Paths, span<const MapEntity_t *const> OrdinaryEntities,
+                                     span<const MapProperties::value_type> WorldProperties )
 {
     auto Prepared = PreparePathNames( Paths, OrdinaryEntities, WorldProperties );
 
@@ -896,8 +902,8 @@ MapPathNamesResult MapPathNodeNames( std::span<const MapPath_t> Paths, std::span
     return ResultValue;
 }
 
-MapPathExportResult ExpandMapPaths( std::span<const MapPath_t> Paths, std::span<const MapEntity_t *const> OrdinaryEntities,
-                                    std::span<const MapProperties::value_type> WorldProperties )
+MapPathExportResult ExpandMapPaths( span<const MapPath_t> Paths, span<const MapEntity_t *const> OrdinaryEntities,
+                                    span<const MapProperties::value_type> WorldProperties )
 {
     auto Prepared = PreparePathNames( Paths, OrdinaryEntities, WorldProperties );
 
@@ -928,7 +934,7 @@ MapPathExportResult ExpandMapPaths( std::span<const MapPath_t> Paths, std::span<
         for ( std::size_t iNode = 0; iNode < Route.size(); ++iNode )
         {
             const auto &Entry = Route[iNode];
-            std::string_view strNext;
+            string_view strNext;
 
             if ( iNode + 1 < Route.size() )
                 strNext = Route[iNode + 1].strName;

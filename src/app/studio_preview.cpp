@@ -12,9 +12,12 @@
 #include <cmath>
 #include <numbers>
 #include <set>
+#include <vector>
 
 namespace claw
 {
+
+using std::vector;
 
 namespace
 {
@@ -121,11 +124,11 @@ private:
 constexpr std::size_t MAX_DECODED = 64 * 1024 * 1024;
 constexpr int MAX_TRIANGLES = 65536;
 
-std::vector<StudioBone_t> ReadBones( const CStudioFile &File )
+vector<StudioBone_t> ReadBones( const CStudioFile &File )
 {
     const int nCount = File.Integer( 140 );
     const int iStart = File.Table( File.Integer( 144 ), nCount, 112, 256 );
-    std::vector<StudioBone_t> Bones;
+    vector<StudioBone_t> Bones;
 
     for ( int iLoopIndex = 0; iLoopIndex < nCount; ++iLoopIndex )
     {
@@ -210,12 +213,12 @@ struct BoneVector_t
     std::uint8_t iBone{};
 };
 
-std::vector<BoneVector_t> ReadVectors( const CStudioFile &File, int iTable, std::vector<StudioBone_t> &Bones, bool bNormals )
+vector<BoneVector_t> ReadVectors( const CStudioFile &File, int iTable, vector<StudioBone_t> &Bones, bool bNormals )
 {
     const int nCount = File.Integer( iTable );
     const int iBoneIDs = File.Table( File.Integer( iTable + 4 ), nCount, 1, 65536 );
     const int iPositions = File.Table( File.Integer( iTable + 8 ), nCount, 12, 65536 );
-    std::vector<BoneVector_t> ResultValue;
+    vector<BoneVector_t> ResultValue;
     ResultValue.reserve( nCount );
 
     for ( int iLoopIndex = 0; iLoopIndex < nCount; ++iLoopIndex )
@@ -242,8 +245,8 @@ std::vector<BoneVector_t> ReadVectors( const CStudioFile &File, int iTable, std:
     return ResultValue;
 }
 
-StudioMesh_t ReadMesh( const CStudioFile &File, int iMesh, const std::vector<BoneVector_t> &Positions,
-                       const std::vector<BoneVector_t> &Normals, int &iTriangleBudget )
+StudioMesh_t ReadMesh( const CStudioFile &File, int iMesh, const vector<BoneVector_t> &Positions,
+                       const vector<BoneVector_t> &Normals, int &iTriangleBudget )
 {
     const int nCount = File.Integer( iMesh );
     Require( nCount >= 0 && nCount <= iTriangleBudget );
@@ -369,7 +372,7 @@ void ReadSequences( const CStudioFile &Model, StudioPreview_t &Preview, const St
     const int iGroupTable = Model.Table( Model.Integer( 176 ), iGroups, 104, 32 );
     Require( iGroups > 0 );
 
-    std::vector<std::vector<int>> ByGroup( iGroups );
+    vector<vector<int>> ByGroup( iGroups );
 
     for ( int iLoopIndex = 0; iLoopIndex < nCount; ++iLoopIndex )
     {
@@ -448,7 +451,7 @@ BrushTransform_t LocalTransform( Vec3 vecPosition, Vec3 angAngles, Vec3 angNextA
 }
 
 std::array<PosedStudioVertex_t, 3> PoseStudioTriangle( std::span<const StudioVertex_t, 3> TriangleValue,
-                                                       const std::vector<BrushTransform_t> &Pose, const StudioTexture_t *pTexture )
+                                                       const vector<BrushTransform_t> &Pose, const StudioTexture_t *pTexture )
 {
     std::array<PosedStudioVertex_t, 3> ResultValue;
 
@@ -617,7 +620,7 @@ bool PointStudioView_t::AnimatesAfter( double dblSeconds ) const
     return Seq.bLoop || ( dblFrameRate > 0 ? SequenceFrame( dblSeconds ) < Seq.nFrames - 1.001 : SequenceFrame( dblSeconds ) > 0 );
 }
 
-std::vector<BrushTransform_t> PointStudioView_t::Pose( double dblSeconds ) const
+vector<BrushTransform_t> PointStudioView_t::Pose( double dblSeconds ) const
 {
     if ( !pPreview )
         return {};
@@ -629,7 +632,7 @@ std::vector<BrushTransform_t> PointStudioView_t::Pose( double dblSeconds ) const
         Vec3 angNextAngles;
     };
 
-    std::vector<BonePose_t> Local;
+    vector<BonePose_t> Local;
     Local.reserve( pPreview->Bones.size() );
 
     for ( const auto &Bone : pPreview->Bones )
@@ -670,7 +673,7 @@ std::vector<BrushTransform_t> PointStudioView_t::Pose( double dblSeconds ) const
     }
 
     auto PlacementValue = BrushTransform_t::Scaling( { dblScale, dblScale, dblScale } ).Then( Rotation );
-    std::vector<BrushTransform_t> ResultValue;
+    vector<BrushTransform_t> ResultValue;
     ResultValue.reserve( Local.size() );
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Local.size(); ++iLoopIndex )
@@ -718,7 +721,7 @@ std::optional<Bounds_t> PointStudioView_t::AnimationBounds( Vec3 vecOrigin ) con
     return ResultValue;
 }
 
-Bounds_t PointStudioView_t::PosedBounds( const std::vector<BrushTransform_t> &Pose, Vec3 vecOrigin ) const
+Bounds_t PointStudioView_t::PosedBounds( const vector<BrushTransform_t> &Pose, Vec3 vecOrigin ) const
 {
     if ( !pPreview || Pose.size() != pPreview->Bones.size() )
         return { vecOrigin, vecOrigin };

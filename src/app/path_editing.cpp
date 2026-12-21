@@ -7,9 +7,14 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <string>
+#include <vector>
 
 namespace claw
 {
+
+using std::string;
+using std::vector;
 
 namespace
 {
@@ -30,7 +35,7 @@ Vec3 StoredOrigin( Vec3 P )
     return { float( P.dblX ), float( P.dblY ), float( P.dblZ ) };
 }
 
-bool NeutralField( const OpenMap_t &Map, const MapEntity_t &Entity, const std::string &strKey, const std::string &strValue )
+bool NeutralField( const OpenMap_t &Map, const MapEntity_t &Entity, const string &strKey, const string &strValue )
 {
     const auto Key = FoldedEntityName( strKey );
 
@@ -61,7 +66,7 @@ bool NeutralField( const OpenMap_t &Map, const MapEntity_t &Entity, const std::s
     return false;
 }
 
-bool InsertPath( std::vector<MapObject_t> &Objects, EntityId Middle, std::vector<MapObject_t> &Interior )
+bool InsertPath( vector<MapObject_t> &Objects, EntityId Middle, vector<MapObject_t> &Interior )
 {
     for ( auto It = Objects.begin(); It != Objects.end(); ++It )
     {
@@ -115,7 +120,7 @@ QString ResolvePathCorner( OpenMap_t &Map, PathCorner_t &Corner )
     if ( !pA || !pC || pA == pB || pB == pC || pA == pC )
         return "The corner needs a distinct predecessor and successor.";
 
-    Corner = { pA->ID, pB->ID, pC->ID, {}, pB->strClassName, std::string( EntityProperty( *pB, "targetname" ) ) };
+    Corner = { pA->ID, pB->ID, pC->ID, {}, pB->strClassName, string( EntityProperty( *pB, "targetname" ) ) };
 
     for ( const auto pNode : { pA, pB, pC } )
     {
@@ -129,7 +134,7 @@ QString ResolvePathCorner( OpenMap_t &Map, PathCorner_t &Corner )
              ( pNode == pC && Name != strNext ) )
             return "Every node needs a unique literal targetname.";
 
-        std::set<std::string> Keys;
+        std::set<string> Keys;
 
         for ( const auto &[Key, Value] : pNode->Properties )
         {
@@ -177,7 +182,7 @@ QString ResolvePathCorner( OpenMap_t &Map, PathCorner_t &Corner )
     return {};
 }
 
-PathDraft_t BevelPath( const std::vector<Vec3> &Controls, double dblRadius, int nSegments, double dblTolerance )
+PathDraft_t BevelPath( const vector<Vec3> &Controls, double dblRadius, int nSegments, double dblTolerance )
 {
     PathDraft_t Draft;
     Draft.strIssue = "Choose a finite radius and three distinct points.";
@@ -363,7 +368,7 @@ struct Cubic_t
 
 }
 
-PathDraft_t DrawPathCurve( const std::vector<Vec3> &Points, int nSegments, double dblTolerance )
+PathDraft_t DrawPathCurve( const vector<Vec3> &Points, int nSegments, double dblTolerance )
 {
     PathDraft_t Draft;
     Draft.strIssue = "Click to place two controls. Shift-click to extend. Drag a control to adjust it.";
@@ -467,7 +472,7 @@ QString ValidatePath( OpenMap_t &Map, const PathDraft_t &Draft, int nExisting, i
     return {};
 }
 
-std::vector<MapEntity_t> PathEntities( OpenMap_t &Map, const PathDraft_t &Draft, const PathCorner_t *pCorner, std::string strClass, std::string strBase )
+vector<MapEntity_t> PathEntities( OpenMap_t &Map, const PathDraft_t &Draft, const PathCorner_t *pCorner, string strClass, string strBase )
 {
     const auto fnSchema = [&Map]( const MapEntity_t &Entity, std::string_view Key )
     {
@@ -489,7 +494,7 @@ std::vector<MapEntity_t> PathEntities( OpenMap_t &Map, const PathDraft_t &Draft,
     }
 
     CEntityNameAllocator Names( std::move( Reserved ) );
-    std::vector<MapEntity_t> Nodes( Draft.Nodes.size() );
+    vector<MapEntity_t> Nodes( Draft.Nodes.size() );
 
     for ( std::size_t i = 0; i < Nodes.size(); ++i )
     {
@@ -524,18 +529,18 @@ std::vector<MapEntity_t> PathEntities( OpenMap_t &Map, const PathDraft_t &Draft,
     }
 
     for ( std::size_t i = 1; i < Nodes.size(); ++i )
-        AssignEntityProperty( Nodes[i - 1], "target", std::string( EntityProperty( Nodes[i], "targetname" ) ) );
+        AssignEntityProperty( Nodes[i - 1], "target", string( EntityProperty( Nodes[i], "targetname" ) ) );
 
     return Nodes;
 }
 
-std::optional<EditResult> CommitPath( CDocument &Document, const PathCorner_t *pCorner, std::vector<MapEntity_t> Nodes )
+std::optional<EditResult> CommitPath( CDocument &Document, const PathCorner_t *pCorner, vector<MapEntity_t> Nodes )
 {
     if ( Nodes.size() < ( pCorner ? 3u : 2u ) )
         return {};
 
     auto Metadata = Document.Metadata();
-    std::vector<MapObject_t> Interior;
+    vector<MapObject_t> Interior;
 
     if ( pCorner )
     {

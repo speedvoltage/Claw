@@ -4,11 +4,18 @@
 #include <algorithm>
 #include <limits>
 #include <map>
+#include <optional>
+#include <set>
 #include <stdexcept>
 #include <tuple>
+#include <vector>
 
 namespace claw
 {
+
+using std::optional;
+using std::set;
+using std::vector;
 
 namespace
 {
@@ -28,7 +35,7 @@ struct Visibility_t
     Vec3 vecColor;
 };
 
-VISGroups GetVISGroups( const MapFile_t &Map, const std::set<std::int32_t> &Revealed = {} )
+VISGroups GetVISGroups( const MapFile_t &Map, const set<std::int32_t> &Revealed = {} )
 {
     VISGroups ResultValue;
 
@@ -70,7 +77,7 @@ Visibility_t WithMembership( const VISGroups &Groups, const MapObjectHeader_t &H
 MapSolid_t DetachSolid( const MapSolid_t &SourceValue, const CBrush &Brush, bool bIncludeBrushSource )
 {
     const auto ID = std::get<ObjectID_t>( SourceValue.Geometry );
-    MapSolid_t Copy{ Brush, SourceValue.Header, {}, bIncludeBrushSource ? std::optional{ ID } : std::nullopt };
+    MapSolid_t Copy{ Brush, SourceValue.Header, {}, bIncludeBrushSource ? optional{ ID } : std::nullopt };
 
     Copy.pEntityTerrain = SourceValue.pEntityTerrain;
 
@@ -90,13 +97,13 @@ MapSolid_t DetachSolid( const MapSolid_t &SourceValue, const CBrush &Brush, bool
 struct Snapshot_t
 {
     const CDocument &Document;
-    const std::set<ObjectID_t> *pExcluded;
-    const std::set<EntityId> *pExcludedPoints;
+    const set<ObjectID_t> *pExcluded;
+    const set<EntityId> *pExcludedPoints;
     const VISGroups &Groups;
     bool bIncludeBrushSources;
-    std::set<ObjectID_t> SourceIDs;
+    set<ObjectID_t> SourceIDs;
 
-    std::optional<MapSolid_t> CopySolid( const MapSolid_t &SourceValue )
+    optional<MapSolid_t> CopySolid( const MapSolid_t &SourceValue )
     {
         const auto ID = std::get<ObjectID_t>( SourceValue.Geometry );
 
@@ -115,9 +122,9 @@ struct Snapshot_t
         return DetachSolid( SourceValue, *pBrush, bIncludeBrushSources );
     }
 
-    std::vector<MapObject_t> CopyObjects( const std::vector<MapObject_t> &ObjectsValue, Visibility_t Inherited )
+    vector<MapObject_t> CopyObjects( const vector<MapObject_t> &ObjectsValue, Visibility_t Inherited )
     {
-        std::vector<MapObject_t> ResultValue;
+        vector<MapObject_t> ResultValue;
         ResultValue.reserve( ObjectsValue.size() );
 
         for ( const auto &Object : ObjectsValue )
@@ -166,7 +173,7 @@ struct Snapshot_t
                 if ( !pExcluded || !Children.empty() )
                 {
                     const int iCells = Children.size() == Group.Objects.size() ? Group.iTerrainCells : 0;
-                    ResultValue.push_back( { MapGroup_t{ Group.Header, std::move( Children ), {}, iCells, iCells ? Group.TerrainLayout : std::vector<Vec2_t>{}, iCells ? Group.TerrainSurface : std::vector<Vec3>{}, iCells ? Group.TerrainBorders : std::vector<std::vector<std::size_t>>{} } } );
+                    ResultValue.push_back( { MapGroup_t{ Group.Header, std::move( Children ), {}, iCells, iCells ? Group.TerrainLayout : vector<Vec2_t>{}, iCells ? Group.TerrainSurface : vector<Vec3>{}, iCells ? Group.TerrainBorders : vector<vector<std::size_t>>{} } } );
                 }
             }
         }
@@ -199,8 +206,8 @@ void AddVisibility( const MapSolid_t &Solid, const CDocument &Document, const VI
     }
 }
 
-void CollectVisibility( const std::vector<MapObject_t> &ObjectsValue, const CDocument &Document, const VISGroups &Groups,
-                        Visibility_t Inherited, MapBrushVisibility_t *pBrushes, std::set<EntityId> *pHiddenPoints )
+void CollectVisibility( const vector<MapObject_t> &ObjectsValue, const CDocument &Document, const VISGroups &Groups,
+                        Visibility_t Inherited, MapBrushVisibility_t *pBrushes, set<EntityId> *pHiddenPoints )
 {
     for ( const auto &Object : ObjectsValue )
     {
@@ -237,7 +244,7 @@ void CollectVisibility( const std::vector<MapObject_t> &ObjectsValue, const CDoc
     }
 }
 
-bool FinishImport( CDocument &Document, const std::optional<EditResult> &ResultValue )
+bool FinishImport( CDocument &Document, const optional<EditResult> &ResultValue )
 {
     if ( !ResultValue )
     {
@@ -251,9 +258,9 @@ bool FinishImport( CDocument &Document, const std::optional<EditResult> &ResultV
     return true;
 }
 
-using BrushRemovals = std::map<std::optional<EntityId>, std::map<std::size_t, std::size_t>>;
+using BrushRemovals = std::map<optional<EntityId>, std::map<std::size_t, std::size_t>>;
 
-void PruneEmptyOwners( std::vector<MapObject_t> &Objects, const BrushRemovals &Requested, const CDocument &Document )
+void PruneEmptyOwners( vector<MapObject_t> &Objects, const BrushRemovals &Requested, const CDocument &Document )
 {
     const auto fnEmptyOwner = [&]( const MapObject_t &Object )
     {
@@ -278,10 +285,10 @@ void PruneEmptyOwners( std::vector<MapObject_t> &Objects, const BrushRemovals &R
 
 }
 
-std::vector<RetainedMapBrushLocation_t> RetainedMapBrushes( const MapFile_t &Map )
+vector<RetainedMapBrushLocation_t> RetainedMapBrushes( const MapFile_t &Map )
 {
-    std::vector<RetainedMapBrushLocation_t> ResultValue;
-    const auto fnCollect = [&]( std::optional<EntityId> Owner, const std::vector<MapRetainedBrush_t> &Records )
+    vector<RetainedMapBrushLocation_t> ResultValue;
+    const auto fnCollect = [&]( optional<EntityId> Owner, const vector<MapRetainedBrush_t> &Records )
     {
         for ( std::size_t iLoopIndex = 0; iLoopIndex < Records.size(); ++iLoopIndex )
             ResultValue.push_back( { Owner, iLoopIndex, Records[iLoopIndex].iLine } );
@@ -303,7 +310,7 @@ std::vector<RetainedMapBrushLocation_t> RetainedMapBrushes( const MapFile_t &Map
     return ResultValue;
 }
 
-std::optional<EditResult> RemoveRetainedMapBrushes( CDocument &Document,
+optional<EditResult> RemoveRetainedMapBrushes( CDocument &Document,
                                                std::span<const RetainedMapBrushLocation_t> LocationsValue )
 {
     if ( LocationsValue.empty() )
@@ -319,7 +326,7 @@ std::optional<EditResult> RemoveRetainedMapBrushes( CDocument &Document,
 
     auto Metadata = Document.Metadata();
     std::size_t nRemoved{};
-    const auto fnRemove = [&]( std::optional<EntityId> Owner, std::vector<MapRetainedBrush_t> &Records )
+    const auto fnRemove = [&]( optional<EntityId> Owner, vector<MapRetainedBrush_t> &Records )
     {
         const auto Group = Requested.find( Owner );
 
@@ -396,15 +403,15 @@ bool ImportMap( MapFile_t Detached, CDocument &Fresh )
     return FinishImport( Fresh, Fresh.Commit( Edit ) );
 }
 
-std::optional<MapSolid_t> SnapshotSolid( const CDocument &Document, ObjectID_t ID )
+optional<MapSolid_t> SnapshotSolid( const CDocument &Document, ObjectID_t ID )
 {
     const auto *pBrush = Document.FindBrush( ID );
 
-    return pBrush ? std::optional{ DetachSolid( Document.BrushRecord( ID ), *pBrush, false ) } : std::nullopt;
+    return pBrush ? optional{ DetachSolid( Document.BrushRecord( ID ), *pBrush, false ) } : std::nullopt;
 }
 
-MapFile_t SnapshotMap( const MapFile_t &Attached, const CDocument &Document, const std::set<ObjectID_t> *pExcluded,
-                       bool bIncludeBrushSources, const std::set<EntityId> *pExcludedPoints )
+MapFile_t SnapshotMap( const MapFile_t &Attached, const CDocument &Document, const set<ObjectID_t> *pExcluded,
+                       bool bIncludeBrushSources, const set<EntityId> *pExcludedPoints )
 {
     const auto Groups = pExcluded ? GetVISGroups( Attached ) : VISGroups{};
     Snapshot_t Snapshot{ Document, pExcluded, pExcludedPoints, Groups, bIncludeBrushSources, {} };
@@ -447,13 +454,13 @@ MapFile_t SnapshotMap( const MapFile_t &Attached, const CDocument &Document, con
     return ResultValue;
 }
 
-MapFile_t SnapshotMap( const CDocument &Document, const std::set<ObjectID_t> *pExcluded, bool bIncludeBrushSources,
-                       const std::set<EntityId> *pExcludedPoints )
+MapFile_t SnapshotMap( const CDocument &Document, const set<ObjectID_t> *pExcluded, bool bIncludeBrushSources,
+                       const set<EntityId> *pExcludedPoints )
 {
     return SnapshotMap( Document.Metadata(), Document, pExcluded, bIncludeBrushSources, pExcludedPoints );
 }
 
-MapBrushVisibility_t MapBrushVisibility( const MapFile_t &Attached, const CDocument &Document, const std::set<std::int32_t> &Revealed )
+MapBrushVisibility_t MapBrushVisibility( const MapFile_t &Attached, const CDocument &Document, const set<std::int32_t> &Revealed )
 {
     const auto Groups = GetVISGroups( Attached, Revealed );
     MapBrushVisibility_t ResultValue;
@@ -480,11 +487,11 @@ MapBrushVisibility_t MapBrushVisibility( const CDocument &Document )
     return MapBrushVisibility( Document.Metadata(), Document );
 }
 
-std::set<EntityId> HiddenPointEntities( const CDocument &Document, const std::set<std::int32_t> &Revealed )
+set<EntityId> HiddenPointEntities( const CDocument &Document, const set<std::int32_t> &Revealed )
 {
     const auto &Map = Document.Metadata();
     const auto Groups = GetVISGroups( Map, Revealed );
-    std::set<EntityId> ResultValue;
+    set<EntityId> ResultValue;
     CollectVisibility( Map.Objects, Document, Groups, WithMembership( Groups, Map.WorldHeader, {} ), nullptr, &ResultValue );
 
     return ResultValue;

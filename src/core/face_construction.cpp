@@ -4,11 +4,16 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
+#include <vector>
 
 namespace claw
 {
 
-std::optional<BrushTransform_t> RotationAboutAxis( Vec3 vecAxis, double dblDegrees, Vec3 vecPivot )
+using std::optional;
+using std::vector;
+
+optional<BrushTransform_t> RotationAboutAxis( Vec3 vecAxis, double dblDegrees, Vec3 vecPivot )
 {
     const auto Axis = Plane_t{ vecAxis, 0 }.Unit();
 
@@ -45,12 +50,12 @@ bool SamePlane( Plane_t A, Plane_t B )
     return Dot( A.vecNormal, B.vecNormal ) > 1 - 1e-8 && std::abs( A.dblDistance - B.dblDistance ) < 0.001;
 }
 
-std::optional<std::vector<Vec3>> InsetLoop( const CBrush &Source, const BrushFace_t &Face, double dblInset )
+optional<vector<Vec3>> InsetLoop( const CBrush &Source, const BrushFace_t &Face, double dblInset )
 {
     const auto &Loop = Face.Winding;
     const auto &Vertices = Source.Vertices();
-    std::vector<Vec3> Result;
-    std::vector<Vec3> Normals;
+    vector<Vec3> Result;
+    vector<Vec3> Normals;
     Vec3 vecCenter{};
 
     for ( auto i : Loop )
@@ -92,7 +97,7 @@ std::optional<std::vector<Vec3>> InsetLoop( const CBrush &Source, const BrushFac
     return Result;
 }
 
-std::optional<BrushFragment_t> Sweep( const CBrush &Source, std::size_t iFace, const std::vector<Vec3> &Loop,
+optional<BrushFragment_t> Sweep( const CBrush &Source, std::size_t iFace, const vector<Vec3> &Loop,
                                  const BrushTransform_t &Transform, bool bLock )
 {
     const auto &Face = Source.Faces()[iFace];
@@ -103,7 +108,7 @@ std::optional<BrushFragment_t> Sweep( const CBrush &Source, std::size_t iFace, c
 
     const auto &Cap = End->Faces()[iFace];
     const auto &N = Face.Plane.vecNormal;
-    std::vector<Vec3> Points = Loop;
+    vector<Vec3> Points = Loop;
 
     for ( auto P : Loop )
     {
@@ -121,8 +126,8 @@ std::optional<BrushFragment_t> Sweep( const CBrush &Source, std::size_t iFace, c
     if ( !Brush )
         return {};
 
-    std::vector<FaceTextureChange_t> Textures;
-    std::vector<std::optional<std::size_t>> Sources( Brush->Faces().size() );
+    vector<FaceTextureChange_t> Textures;
+    vector<optional<std::size_t>> Sources( Brush->Faces().size() );
     bool bStart = false;
     bool bEnd = false;
 
@@ -167,9 +172,9 @@ std::optional<BrushFragment_t> Sweep( const CBrush &Source, std::size_t iFace, c
     return BrushFragment_t{ std::move( *Mapped ), std::move( Sources ) };
 }
 
-std::optional<BrushFragment_t> Resize( const CBrush &Source, std::span<const std::size_t> Faces, const FaceConstruction_t &Settings )
+optional<BrushFragment_t> Resize( const CBrush &Source, std::span<const std::size_t> Faces, const FaceConstruction_t &Settings )
 {
-    std::vector<FacePlane_t> Planes;
+    vector<FacePlane_t> Planes;
 
     for ( const auto &Face : Source.Faces() )
         Planes.push_back( { Face.Plane, Face.Texture } );
@@ -210,13 +215,13 @@ std::optional<BrushFragment_t> Resize( const CBrush &Source, std::span<const std
     return Part;
 }
 
-std::optional<std::vector<BrushFragment_t>> Panel( const CBrush &Source, std::size_t iFace,
-                                         const std::vector<Vec3> &Inner, const FaceConstruction_t &Settings )
+optional<vector<BrushFragment_t>> Panel( const CBrush &Source, std::size_t iFace,
+                                         const vector<Vec3> &Inner, const FaceConstruction_t &Settings )
 {
     const auto &Face = Source.Faces()[iFace];
     const auto &Loop = Face.Winding;
-    std::vector<Plane_t> Edges;
-    std::vector<BrushFragment_t> Parts{ OriginalFragment( Source ) };
+    vector<Plane_t> Edges;
+    vector<BrushFragment_t> Parts{ OriginalFragment( Source ) };
 
     if ( Loop.size() > 64 )
         return {};
@@ -307,7 +312,7 @@ std::optional<std::vector<BrushFragment_t>> Panel( const CBrush &Source, std::si
 
 }
 
-std::optional<std::vector<BrushFragment_t>> ConstructFaces( const CBrush &Source, std::span<const std::size_t> Faces, const FaceConstruction_t &Settings )
+optional<vector<BrushFragment_t>> ConstructFaces( const CBrush &Source, std::span<const std::size_t> Faces, const FaceConstruction_t &Settings )
 {
     const auto Op = Settings.Operation;
     const auto dblAmount = Settings.dblDistance;
@@ -327,13 +332,13 @@ std::optional<std::vector<BrushFragment_t>> ConstructFaces( const CBrush &Source
         if ( !Resized )
             return {};
 
-        return std::vector<BrushFragment_t>{ std::move( *Resized ) };
+        return vector<BrushFragment_t>{ std::move( *Resized ) };
     }
 
     if ( ( Op == FaceOperation::Panel || Op == FaceOperation::Inset ) && Faces.size() != 1 )
         return {};
 
-    std::vector<BrushFragment_t> Parts{ OriginalFragment( Source ) };
+    vector<BrushFragment_t> Parts{ OriginalFragment( Source ) };
 
     for ( auto iFace : Faces )
     {
@@ -341,7 +346,7 @@ std::optional<std::vector<BrushFragment_t>> ConstructFaces( const CBrush &Source
         const auto N = Face.Plane.vecNormal;
         const auto Axis = Settings.Axis.value_or( N );
         auto Transform = BrushTransform_t::Translation( Axis * dblAmount );
-        std::vector<Vec3> Loop;
+        vector<Vec3> Loop;
 
         for ( auto i : Face.Winding )
             Loop.push_back( Source.Vertices()[i] );
@@ -358,7 +363,7 @@ std::optional<std::vector<BrushFragment_t>> ConstructFaces( const CBrush &Source
 
             if ( Op == FaceOperation::Inset )
             {
-                std::vector<MappedVertex_t> Points;
+                vector<MappedVertex_t> Points;
 
                 for ( std::size_t i = 0; i < Source.Vertices().size(); ++i )
                     Points.push_back( { Source.Vertices()[i], i } );
@@ -405,7 +410,7 @@ std::optional<std::vector<BrushFragment_t>> ConstructFaces( const CBrush &Source
 
     if ( Op == FaceOperation::Extend )
     {
-        std::vector<const CBrush *> Pieces;
+        vector<const CBrush *> Pieces;
         double dblVolume = 0;
 
         for ( const auto &Part : Parts )

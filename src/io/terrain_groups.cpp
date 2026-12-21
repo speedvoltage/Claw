@@ -4,20 +4,23 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <string_view>
 
 namespace claw
 {
 
+using std::string_view;
+
 namespace
 {
 
-constexpr std::string_view KEY_PREFIX = "_projectw_terrain_v1_";
-constexpr std::string_view GRID_PREFIX = "_projectw_terrain_grid_";
+constexpr string_view KEY_PREFIX = "_projectw_terrain_v1_";
+constexpr string_view GRID_PREFIX = "_projectw_terrain_grid_";
 constexpr std::size_t CHUNK_SIZE = 224;
 constexpr std::size_t MAX_CHUNKS = 1 + ( 64 + 78 * ( 6 * MAX_TERRAIN_CELLS * MAX_TERRAIN_CELLS + 2 ) ) / CHUNK_SIZE;
 
 template <typename Number>
-bool ReadNumber( std::string_view &strText, Number &Value )
+bool ReadNumber( string_view &strText, Number &Value )
 {
     const auto strToken = strText.substr( 0, strText.find( ' ' ) );
 
@@ -185,7 +188,7 @@ std::string TerrainRangeText( std::size_t iFirst, const TerrainGroupRange_t &Ran
     return strText;
 }
 
-bool ReadTerrainRange( TerrainGroupRanges &Ranges, std::string_view strText, bool bShell )
+bool ReadTerrainRange( TerrainGroupRanges &Ranges, string_view strText, bool bShell )
 {
     unsigned iFirst{};
     unsigned nCount{};
@@ -339,7 +342,7 @@ void ReadTerrainWorldProperties( MapFile_t &Map )
         std::vector<std::size_t> Properties;
     };
 
-    std::map<std::string_view, std::size_t> Chunks;
+    std::map<string_view, std::size_t> Chunks;
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < Map.WorldProperties.size(); ++iLoopIndex )
         if ( Map.WorldProperties[iLoopIndex].first.starts_with( GRID_PREFIX ) && Map.WorldProperties[iLoopIndex].second.starts_with( "XY2 " ) )
@@ -354,7 +357,7 @@ void ReadTerrainWorldProperties( MapFile_t &Map )
         if ( !strKey.starts_with( KEY_PREFIX ) )
             continue;
 
-        auto strSuffix = std::string_view( strKey ).substr( KEY_PREFIX.size() );
+        auto strSuffix = string_view( strKey ).substr( KEY_PREFIX.size() );
         std::size_t iFirst{};
 
         if ( !ReadNumber( strSuffix, iFirst ) || !strSuffix.empty() || strKey != std::string( KEY_PREFIX ) + std::to_string( iFirst ) )
@@ -362,7 +365,7 @@ void ReadTerrainWorldProperties( MapFile_t &Map )
 
         std::vector<std::size_t> IndicesValue{ iLoopIndex };
         std::string strJoined;
-        auto strText = std::string_view( strValue );
+        auto strText = string_view( strValue );
         const bool bShell = strText.starts_with( "PW3 " );
 
         if ( strText.starts_with( "PW1 " ) )

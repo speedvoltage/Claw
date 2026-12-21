@@ -3,9 +3,14 @@
 #include "map_path_camera.h"
 
 #include <algorithm>
+#include <string>
+#include <string_view>
 
 namespace claw
 {
+
+using std::string;
+using std::string_view;
 
 namespace
 {
@@ -15,7 +20,7 @@ char Lower( char iC )
     return iC >= 'A' && iC <= 'Z' ? static_cast<char>( iC + 'a' - 'A' ) : iC;
 }
 
-bool Same( std::string_view strA, std::string_view strB )
+bool Same( string_view strA, string_view strB )
 {
     return std::ranges::equal( strA, strB, []( char iLeft, char iRight )
                                {
@@ -25,15 +30,15 @@ bool Same( std::string_view strA, std::string_view strB )
 
 }
 
-std::string FoldedEntityName( std::string_view strText )
+string FoldedEntityName( string_view strText )
 {
-    std::string strResult( strText );
+    string strResult( strText );
     std::ranges::transform( strResult, strResult.begin(), Lower );
 
     return strResult;
 }
 
-std::string_view EntityProperty( const MapEntity_t &Entity, std::string_view strKey )
+string_view EntityProperty( const MapEntity_t &Entity, string_view strKey )
 {
     for ( auto It = Entity.Properties.rbegin(); It != Entity.Properties.rend(); ++It )
         if ( Same( It->first, strKey ) )
@@ -42,7 +47,7 @@ std::string_view EntityProperty( const MapEntity_t &Entity, std::string_view str
     return {};
 }
 
-void AssignEntityProperty( MapEntity_t &Entity, std::string_view strKey, std::string strValue )
+void AssignEntityProperty( MapEntity_t &Entity, string_view strKey, string strValue )
 {
     bool bFound = false;
 
@@ -57,7 +62,7 @@ void AssignEntityProperty( MapEntity_t &Entity, std::string_view strKey, std::st
         Entity.Properties.emplace_back( strKey, std::move( strValue ) );
 }
 
-EntityLinkRole GetEntityLinkRole( const MapEntity_t &Entity, std::string_view strKey, const EntityLinkSchema &fnSchema )
+EntityLinkRole GetEntityLinkRole( const MapEntity_t &Entity, string_view strKey, const EntityLinkSchema &fnSchema )
 {
     if ( Same( strKey, "targetname" ) )
         return EntityLinkRole::Name;
@@ -78,7 +83,7 @@ EntityLinkRole GetEntityLinkRole( const MapEntity_t &Entity, std::string_view st
     return fnSchema ? fnSchema( Entity, strKey ) : EntityLinkRole::None;
 }
 
-std::string_view PathLinkKey( const MapEntity_t &Entity )
+string_view PathLinkKey( const MapEntity_t &Entity )
 {
     if ( Same( Entity.strClassName, "path_corner" ) || Same( Entity.strClassName, "path_track" ) ||
          Same( Entity.strClassName, "env_rope" ) || Same( Entity.strClassName, "rope_segment" ) )
@@ -90,9 +95,9 @@ std::string_view PathLinkKey( const MapEntity_t &Entity )
     return {};
 }
 
-std::set<std::string> ReservedEntityNames( const CDocument &Document, const EntityLinkSchema &fnSchema )
+std::set<string> ReservedEntityNames( const CDocument &Document, const EntityLinkSchema &fnSchema )
 {
-    std::set<std::string> Names;
+    std::set<string> Names;
     const auto &Map = Document.Metadata();
     std::vector<const MapEntity_t *> Ordinary;
 
@@ -113,7 +118,7 @@ std::set<std::string> ReservedEntityNames( const CDocument &Document, const Enti
     {
         const auto Assigned = MapPathNodeNames( Map.RMF->Paths, Ordinary, Map.WorldProperties );
 
-        if ( const auto *pNodes = std::get_if<std::vector<std::string>>( &Assigned ) )
+        if ( const auto *pNodes = std::get_if<std::vector<string>>( &Assigned ) )
             for ( const auto &strName : *pNodes )
                 Names.insert( FoldedEntityName( strName ) );
     }
@@ -121,7 +126,7 @@ std::set<std::string> ReservedEntityNames( const CDocument &Document, const Enti
     return Names;
 }
 
-std::optional<std::string_view> ManagerTargetName( const MapEntity_t &Entity, std::string_view strKey )
+std::optional<string_view> ManagerTargetName( const MapEntity_t &Entity, string_view strKey )
 {
     if ( FoldedEntityName( Entity.strClassName ) != "multi_manager" )
         return {};
@@ -132,7 +137,7 @@ std::optional<std::string_view> ManagerTargetName( const MapEntity_t &Entity, st
         return {};
 
     const auto strField = FoldedEntityName( strKey );
-    static const std::set<std::string> Reserved{ "classname", "origin", "angles", "angle", "targetname", "target",
+    static const std::set<string> Reserved{ "classname", "origin", "angles", "angle", "targetname", "target",
                                             "master", "killtarget", "wait", "spawnflags", "model", "rendercolor", "renderamt", "renderfx", "rendermode",
                                             "message", "health", "speed", "skin", "body", "frame", "scale", "framerate", "effects", "delay", "globalname" };
 
@@ -142,12 +147,12 @@ std::optional<std::string_view> ManagerTargetName( const MapEntity_t &Entity, st
     return strTarget;
 }
 
-bool IsLiteralEntityName( std::string_view strName )
+bool IsLiteralEntityName( string_view strName )
 {
-    return !strName.empty() && strName.find_first_of( "!*$@" ) != 0 && strName.find_first_of( "\"\r\n" ) == std::string_view::npos;
+    return !strName.empty() && strName.find_first_of( "!*$@" ) != 0 && strName.find_first_of( "\"\r\n" ) == string_view::npos;
 }
 
-void ReserveEntityLinks( std::set<std::string> &Names, const MapEntity_t &Entity, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
+void ReserveEntityLinks( std::set<string> &Names, const MapEntity_t &Entity, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
 {
     for ( const auto &[strKey, strValue] : Entity.Properties )
     {
@@ -159,7 +164,7 @@ void ReserveEntityLinks( std::set<std::string> &Names, const MapEntity_t &Entity
     }
 }
 
-std::set<std::string> ReservedLinkNames( const CDocument &Document, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
+std::set<string> ReservedLinkNames( const CDocument &Document, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
 {
     auto Names = ReservedEntityNames( Document, fnSchema );
 
@@ -186,13 +191,13 @@ std::set<std::string> ReservedLinkNames( const CDocument &Document, const Entity
     return Names;
 }
 
-std::string CEntityNameAllocator::Next( std::string strBase )
+string CEntityNameAllocator::Next( string strBase )
 {
     const auto iLast = strBase.find_last_not_of( "0123456789" );
-    const auto iDigits = iLast == std::string::npos ? 0 : iLast + 1;
+    const auto iDigits = iLast == string::npos ? 0 : iLast + 1;
     auto strSuffix = strBase.substr( iDigits );
     strBase.resize( iDigits );
-    std::vector<std::string> Occupied;
+    std::vector<string> Occupied;
     const auto fnIncrement = [&]
     {
         auto iDigit = strSuffix.size();

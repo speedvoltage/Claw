@@ -6,9 +6,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 
 namespace claw
 {
+
+using std::vector;
 
 namespace
 {
@@ -21,8 +24,8 @@ constexpr std::array COORDS{ &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ };
 
 struct Grid_t
 {
-    std::vector<Vec3> Points;
-    std::array<std::vector<Index>, 6> Faces;
+    vector<Vec3> Points;
+    std::array<vector<Index>, 6> Faces;
     std::array<unsigned, 6> Matches{};
     Index iOffset{};
 };
@@ -36,7 +39,7 @@ struct Join_t
     Index iFirst;
 };
 
-std::optional<Join_t> MatchingSide( const std::vector<TerrainTarget_t> &Targets, const std::vector<Grid_t> &Grids,
+std::optional<Join_t> MatchingSide( const vector<TerrainTarget_t> &Targets, const vector<Grid_t> &Grids,
                                     Index iA, Index iB, Index iAxis )
 {
     const auto nCount = Targets[iA].Patch.iCells;
@@ -86,7 +89,7 @@ std::optional<Join_t> MatchingSide( const std::vector<TerrainTarget_t> &Targets,
     return Join_t{ iA, iB, iSideA, iSideB, iFirst };
 }
 
-TerrainPatch_t SewnPatch( const TerrainPatch_t &Before, const Grid_t &Grid, const std::vector<Vec3> &Points,
+TerrainPatch_t SewnPatch( const TerrainPatch_t &Before, const Grid_t &Grid, const vector<Vec3> &Points,
                           std::span<const unsigned> Joined )
 {
     auto Patch = Before;
@@ -131,12 +134,12 @@ TerrainPatch_t SewnPatch( const TerrainPatch_t &Before, const Grid_t &Grid, cons
 
 }
 
-TerrainManualSewResult_t SewSelectedTerrain( CDocument &Document, const std::vector<TerrainTarget_t> &Targets )
+TerrainManualSewResult_t SewSelectedTerrain( CDocument &Document, const vector<TerrainTarget_t> &Targets )
 {
     if ( Targets.size() < 2 )
         return { {}, QObject::tr( "Select at least two complete terrain patches or six-face brushes to sew." ) };
 
-    std::vector<Grid_t> Grids;
+    vector<Grid_t> Grids;
     Index nVertexCount = 0;
 
     for ( const auto &Target : Targets )
@@ -154,7 +157,7 @@ TerrainManualSewResult_t SewSelectedTerrain( CDocument &Document, const std::vec
         nVertexCount += Grid.Points.size();
     }
 
-    std::vector<Join_t> Candidates;
+    vector<Join_t> Candidates;
 
     for ( Index iA = 0; iA < Grids.size(); ++iA )
     {
@@ -200,7 +203,7 @@ TerrainManualSewResult_t SewSelectedTerrain( CDocument &Document, const std::vec
         unsigned nCount{};
     };
 
-    std::vector<Group_t> Groups( nVertexCount );
+    vector<Group_t> Groups( nVertexCount );
 
     for ( const auto &Grid : Grids )
     {
@@ -223,15 +226,15 @@ TerrainManualSewResult_t SewSelectedTerrain( CDocument &Document, const std::vec
         }
     }
 
-    std::vector<TerrainPatch_t> DraftsValue( Targets.size() );
-    std::vector<std::vector<CBrush>> Generated( Targets.size() );
-    std::vector<TerrainStrokePart_t> Parts;
+    vector<TerrainPatch_t> DraftsValue( Targets.size() );
+    vector<vector<CBrush>> Generated( Targets.size() );
+    vector<TerrainStrokePart_t> Parts;
 
     for ( Index iThirdIndex = 0; iThirdIndex < Grids.size(); ++iThirdIndex )
     {
         const auto &Grid = Grids[iThirdIndex];
         auto Points = Grid.Points;
-        std::vector<unsigned> Joined( Points.size() );
+        vector<unsigned> Joined( Points.size() );
         bool bChanged = false;
 
         for ( Index iInnerIndex = 0; iInnerIndex < Points.size(); ++iInnerIndex )

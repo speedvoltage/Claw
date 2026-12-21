@@ -33,15 +33,22 @@
 #include <future>
 #include <iterator>
 #include <limits>
+#include <map>
+#include <memory>
 #include <numeric>
 #include <numbers>
 #include <set>
 #include <sstream>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace claw
 {
+
+using std::map;
+using std::shared_ptr;
+using std::vector;
 
 namespace
 {
@@ -170,8 +177,8 @@ QByteArray ResourceHash( const ResourceFile_t &File )
     };
 
     static QMutex Mutex;
-    static QHash<QString, std::shared_ptr<Digest_t>> Files;
-    std::shared_ptr<Digest_t> pEntry;
+    static QHash<QString, shared_ptr<Digest_t>> Files;
+    shared_ptr<Digest_t> pEntry;
     {
         QMutexLocker Lock( &Mutex );
         auto &pCurrent = Files[QFileInfo( File.strPath ).absoluteFilePath()];
@@ -487,9 +494,9 @@ struct Solid_t
     ObjectID_t ID;
     CBrush Brush;
     bool bCasts;
-    std::vector<bool> Sky;
+    vector<bool> Sky;
     std::string strOwner;
-    std::vector<QImage> ShadowMasks;
+    vector<QImage> ShadowMasks;
     std::optional<EntityId> Model;
 
     bool operator==( const Solid_t & ) const = default;
@@ -497,10 +504,10 @@ struct Solid_t
 
 struct Scene_t
 {
-    std::vector<Solid_t> Solids;
-    std::vector<Light_t> Lights;
-    std::map<EntityId, Vec3> Models;
-    std::map<std::string, Vec3> TextureLights;
+    vector<Solid_t> Solids;
+    vector<Light_t> Lights;
+    map<EntityId, Vec3> Models;
+    map<std::string, Vec3> TextureLights;
     Vec3 vecAmbient;
 };
 
@@ -528,7 +535,7 @@ bool CastsShadow( const MapEntity_t *pOwner, const LightCompiler_t *pCompiler )
            strName != "func_illusionary" && strName != "func_clip" && EntityNumber( *pOwner, "rendermode", 0 ) == 0;
 }
 
-Scene_t Snapshot( const CDocument &Document, const std::map<EntityId, Vec3> &Moving, const TextureLights_t *pTextures )
+Scene_t Snapshot( const CDocument &Document, const map<EntityId, Vec3> &Moving, const TextureLights_t *pTextures )
 {
     Scene_t Scene;
     const auto *pCompiler = pTextures ? pTextures->pCompiler.get() : nullptr;
@@ -539,7 +546,7 @@ Scene_t Snapshot( const CDocument &Document, const std::map<EntityId, Vec3> &Mov
             Scene.vecAmbient = Intensity( strValue ) * ( 1.0 / 255 );
 
     const EntityTargets_t Targets( Document, {} );
-    std::map<std::string, std::string> Switches;
+    map<std::string, std::string> Switches;
 
     for ( const auto &[ID, pEntity] : Document.Entities() )
     {
@@ -724,28 +731,28 @@ struct CompiledLightingSource_t : std::enable_shared_from_this<CompiledLightingS
     QMutex Mutex;
     QMutex Compiling;
     QMutex FileMutex;
-    std::shared_ptr<LightingFiles_t> pActiveFiles;
+    shared_ptr<LightingFiles_t> pActiveFiles;
     QElapsedTimer FileCheck;
     bool bScanning{};
-    std::vector<std::function<void()>> FileListeners;
+    vector<std::function<void()>> FileListeners;
     QByteArray ExactKey;
     QByteArray ExternalKey;
-    std::shared_ptr<CBSPLighting> pExact;
-    std::shared_ptr<CBSPLighting> pExternal;
+    shared_ptr<CBSPLighting> pExact;
+    shared_ptr<CBSPLighting> pExternal;
     quint64 iStamp{};
     quint64 iExactGeneration{};
     quint64 iTopologyStamp{};
     LightCompilerCache_t Topology;
     QMutex InteractionMutex;
-    std::shared_ptr<const InteractiveLighting_t> pInteraction;
-    std::shared_ptr<BakedLighting_t> pInteractionFrame;
-    std::map<EntityId, Vec3> InteractionDrag;
+    shared_ptr<const InteractiveLighting_t> pInteraction;
+    shared_ptr<BakedLighting_t> pInteractionFrame;
+    map<EntityId, Vec3> InteractionDrag;
     quint64 iInteractionStamp{};
 
     struct CachedFrame_t
     {
-        std::shared_ptr<BakedLighting_t> pFrame;
-        std::shared_ptr<const InteractiveLighting_t> pHistory;
+        shared_ptr<BakedLighting_t> pFrame;
+        shared_ptr<const InteractiveLighting_t> pHistory;
         quint64 iStamp{};
         QString strDiagnostic;
     };
@@ -783,7 +790,7 @@ public:
         std::swap( Cached, Frame );
     }
 
-    std::shared_ptr<const LightingFiles_t> CheckFiles( const std::function<void()> &fnFrameReady, bool bForce, bool &bPending )
+    shared_ptr<const LightingFiles_t> CheckFiles( const std::function<void()> &fnFrameReady, bool bForce, bool &bPending )
     {
         QMutexLocker Lock( &FileMutex );
 
@@ -814,7 +821,7 @@ public:
                                               {
                                                   auto Products = InspectResources( pSelf->Builds + pSelf->Mounts );
                                                   auto Resources = InspectResources( pSelf->Resources );
-                                                  std::vector<std::function<void()>> Listeners;
+                                                  vector<std::function<void()>> Listeners;
                                                   {
                                                       QMutexLocker Guard( &pSelf->FileMutex );
                                                       auto &pFiles = pSelf->pActiveFiles;
@@ -846,7 +853,7 @@ public:
         return pActiveFiles;
     }
 
-    std::shared_ptr<CBSPLighting> Current( const QByteArray &Key, quint64 iRevision, const LightGamma_t &Gamma )
+    shared_ptr<CBSPLighting> Current( const QByteArray &Key, quint64 iRevision, const LightGamma_t &Gamma )
     {
         if ( Key.isEmpty() )
             return {};
@@ -880,7 +887,7 @@ public:
         return pExternal ? pExternal : ( Key == ExactKey && iExactGeneration == iRevision ? pExact : nullptr );
     }
 
-    std::shared_ptr<CBSPLighting> Generate( const QByteArray &Key, MapFile_t SourceValue, const TextureLights_t &Lights,
+    shared_ptr<CBSPLighting> Generate( const QByteArray &Key, MapFile_t SourceValue, const TextureLights_t &Lights,
                                        quint64 iRevision, const std::atomic_bool &Canceled, QString *pDiagnostic,
                                        const QVector<ResourceFile_t> &ExpectedFiles, const QMap<QString, QByteArray> &Digests )
     {
@@ -985,7 +992,7 @@ double RayEntry( const Bounds_t &Bounds, Vec3 vecPoint, Vec3 vecInverse, double 
 class CShadowGeometry
 {
 public:
-    explicit CShadowGeometry( const std::vector<Solid_t> &Solids )
+    explicit CShadowGeometry( const vector<Solid_t> &Solids )
         : m_Solids( Solids )
     {
         for ( std::size_t iLoopIndex = 0; iLoopIndex < Solids.size(); ++iLoopIndex )
@@ -1034,9 +1041,9 @@ public:
         return HitValue;
     }
 
-    std::vector<const CBrush *> Neighbors( const Solid_t &Solid, bool bWithinModel = false ) const
+    vector<const CBrush *> Neighbors( const Solid_t &Solid, bool bWithinModel = false ) const
     {
-        std::vector<const CBrush *> ResultValue;
+        vector<const CBrush *> ResultValue;
 
         if ( m_Nodes.empty() )
             return ResultValue;
@@ -1052,7 +1059,7 @@ public:
                    Other.vecMaxs.dblZ >= Bounds.vecMins.dblZ && Other.vecMins.dblZ <= Bounds.vecMaxs.dblZ;
         };
 
-        std::vector<size_t> PendingValue{ 0 };
+        vector<size_t> PendingValue{ 0 };
 
         while ( !PendingValue.empty() )
         {
@@ -1092,9 +1099,9 @@ private:
         std::size_t iRight{};
     };
 
-    const std::vector<Solid_t> &m_Solids;
-    std::vector<std::size_t> m_Indices;
-    std::vector<Node_t> m_Nodes;
+    const vector<Solid_t> &m_Solids;
+    vector<std::size_t> m_Indices;
+    vector<Node_t> m_Nodes;
     bool m_bMaskedModels{};
 
     static bool TransparentAt( const Solid_t &Solid, size_t iFace, Vec3 vecPoint )
@@ -1262,7 +1269,7 @@ bool InRange( const Light_t &Light, const Bounds_t &B )
 
 void ResolveSuns( Scene_t &Scene )
 {
-    std::vector<Light_t> Lights;
+    vector<Light_t> Lights;
 
     if ( std::ranges::any_of( Scene.Lights, []( const Light_t &Light )
                               {
@@ -1294,7 +1301,7 @@ void ResolveSuns( Scene_t &Scene )
         return;
     }
 
-    std::vector<size_t> Sky;
+    vector<size_t> Sky;
 
     for ( size_t iLoopIndex = 0; iLoopIndex < Scene.Lights.size(); ++iLoopIndex )
         if ( Scene.Lights[iLoopIndex].bHemisphereSky )
@@ -1326,11 +1333,11 @@ void ResolveSuns( Scene_t &Scene )
     }
 }
 
-const std::vector<Vec3> &SkyDirections()
+const vector<Vec3> &SkyDirections()
 {
     static const auto Directions = []
     {
-        std::vector<Vec3> Vertices;
+        vector<Vec3> Vertices;
         const double dblPhi = ( 1 + std::sqrt( 5.0 ) ) / 2;
 
         for ( const int iA : { -1, 1 } )
@@ -1342,7 +1349,7 @@ const std::vector<Vec3> &SkyDirections()
             }
 
         using Triangle = std::array<int, 3>;
-        std::vector<Triangle> Triangles;
+        vector<Triangle> Triangles;
 
         for ( int iA = 0; iA < 12; ++iA )
             for ( int iB = iA + 1; iB < 12; ++iB )
@@ -1354,7 +1361,7 @@ const std::vector<Vec3> &SkyDirections()
 
         for ( int iDepth = 0; iDepth < 2; ++iDepth )
         {
-            std::map<std::pair<int, int>, int> Edges;
+            map<std::pair<int, int>, int> Edges;
             const auto fnMidpoint = [&]( int iA, int iB )
             {
                 auto [It, bInserted] = Edges.try_emplace( std::minmax( iA, iB ), int( Vertices.size() ) );
@@ -1365,7 +1372,7 @@ const std::vector<Vec3> &SkyDirections()
                 return It->second;
             };
 
-            std::vector<Triangle> Next;
+            vector<Triangle> Next;
 
             for ( const auto &[iA, iB, iC] : Triangles )
             {
@@ -1384,7 +1391,7 @@ const std::vector<Vec3> &SkyDirections()
     return Directions;
 }
 
-Vec3 Illuminate( Vec3 vecPoint, Vec3 vecNormal, const std::vector<const Light_t *> &Sources, const CShadowGeometry &Shadows, Vec3 vecColor,
+Vec3 Illuminate( Vec3 vecPoint, Vec3 vecNormal, const vector<const Light_t *> &Sources, const CShadowGeometry &Shadows, Vec3 vecColor,
                  bool bRefined = false )
 {
     using Hit = CShadowGeometry::Hit;
@@ -1450,7 +1457,7 @@ Vec3 Illuminate( Vec3 vecPoint, Vec3 vecNormal, const std::vector<const Light_t 
             {
                 static const auto Directions = []
                 {
-                    std::array<std::vector<Vec3>, 3> Sets;
+                    std::array<vector<Vec3>, 3> Sets;
 
                     for ( size_t iSet = 0; iSet < Sets.size(); ++iSet )
                     {
@@ -1626,7 +1633,7 @@ Vec3 OnPolygon( Vec3 vecSample, const CBrush &Brush, const BrushFace_t &Face, Ve
 
 struct LuxelFilter_t
 {
-    std::vector<double> Weights;
+    vector<double> Weights;
 
     explicit LuxelFilter_t( double dblWidth )
     {
@@ -1855,7 +1862,7 @@ void AddSurfaceLights( Scene_t &Scene, const TextureLights_t *pTextures, const s
 
     const auto Settings = RADSettings( pTextures ? pTextures->pCompiler.get() : nullptr );
     std::optional<CShadowGeometry> Shadows;
-    std::map<std::string, Vec3> Radiances;
+    map<std::string, Vec3> Radiances;
 
     if ( Settings.bModern )
         Shadows.emplace( Scene.Solids );
@@ -1937,7 +1944,7 @@ void AddSurfaceLights( Scene_t &Scene, const TextureLights_t *pTextures, const s
     }
 }
 
-using MatchedPatches = std::map<ObjectID_t, std::vector<std::vector<const BSPLightFace_t *>>>;
+using MatchedPatches = map<ObjectID_t, vector<vector<const BSPLightFace_t *>>>;
 
 MatchedPatches MatchScene( const Scene_t &Scene, const CBSPLighting &BSP, int &nCount, const std::atomic_bool &Canceled )
 {
@@ -2106,8 +2113,8 @@ struct LightSample_t
 
 struct Radiosity_t
 {
-    std::map<ObjectID_t, std::vector<PatchFace_t>> Faces;
-    std::vector<LightPatch_t> Mesh;
+    map<ObjectID_t, vector<PatchFace_t>> Faces;
+    vector<LightPatch_t> Mesh;
 };
 
 Radiosity_t SolveIndirect( const Scene_t &Scene, const CShadowGeometry &Shadows, const TextureLights_t *pTextures,
@@ -2125,7 +2132,7 @@ struct PreviewFace_t
     Vec3 vecReflectance;
     LightChart_t Chart;
     size_t iFirst{};
-    std::vector<ReflectedSample_t> Incident;
+    vector<ReflectedSample_t> Incident;
 };
 
 template <class Work>
@@ -2147,7 +2154,7 @@ void ParallelLightRows( size_t nCount, const std::atomic_bool &Canceled, const W
     };
 
     const int iWorkers = std::min( int( ( nCount + 31 ) / 32 ), std::clamp( QThread::idealThreadCount() / 2, 1, 6 ) );
-    std::vector<std::jthread> Threads;
+    vector<std::jthread> Threads;
 
     for ( int iLoopIndex = 1; iLoopIndex < iWorkers; ++iLoopIndex )
         Threads.emplace_back( fnRun );
@@ -2162,17 +2169,17 @@ struct InteractiveGeometry_t
     {
     }
 
-    std::vector<Solid_t> Solids;
+    vector<Solid_t> Solids;
     CShadowGeometry Shadows;
     BakedLighting_t Layout;
-    std::vector<size_t> FirstFace;
-    std::vector<PreviewFace_t> Faces;
-    std::vector<LightSample_t> Samples;
+    vector<size_t> FirstFace;
+    vector<PreviewFace_t> Faces;
+    vector<LightSample_t> Samples;
 };
 
 constexpr int HEMISPHERE_SAMPLES = 12;
 
-std::shared_ptr<InteractiveGeometry_t> PreviewGeometry( const Scene_t &Scene, const TextureLights_t *pTextures,
+shared_ptr<InteractiveGeometry_t> PreviewGeometry( const Scene_t &Scene, const TextureLights_t *pTextures,
                                                    const RADSettings_t &Settings, const std::atomic_bool &Canceled )
 {
     auto pMesh = std::make_shared<InteractiveGeometry_t>( Scene );
@@ -2202,7 +2209,7 @@ std::shared_ptr<InteractiveGeometry_t> PreviewGeometry( const Scene_t &Scene, co
             return {};
     }
 
-    std::map<std::string, Vec3> Reflectance;
+    map<std::string, Vec3> Reflectance;
     size_t nSamples = 0;
 
     for ( const auto &Solid : pMesh->Solids )
@@ -2303,12 +2310,12 @@ std::shared_ptr<InteractiveGeometry_t> PreviewGeometry( const Scene_t &Scene, co
 
 struct InteractiveLighting_t
 {
-    std::shared_ptr<const InteractiveGeometry_t> pMesh;
-    std::shared_ptr<const BakedLighting_t> pFrame;
-    std::vector<Light_t> Lights;
-    std::vector<Vec3> Direct;
+    shared_ptr<const InteractiveGeometry_t> pMesh;
+    shared_ptr<const BakedLighting_t> pFrame;
+    vector<Light_t> Lights;
+    vector<Vec3> Direct;
     Vec3 vecAmbient;
-    std::map<std::string, std::shared_ptr<const InteractiveLighting_t>> StyleHistory;
+    map<std::string, shared_ptr<const InteractiveLighting_t>> StyleHistory;
 };
 
 struct LightmapAnimation_t
@@ -2322,9 +2329,9 @@ struct LightmapAnimation_t
 
     struct Patch_t
     {
-        std::shared_ptr<const StyledLightmap_t> pLight;
+        shared_ptr<const StyledLightmap_t> pLight;
         QPoint Origin;
-        std::vector<Sample_t> Samples;
+        vector<Sample_t> Samples;
     };
 
     explicit LightmapAnimation_t( const LightGamma_t &Gamma )
@@ -2333,13 +2340,13 @@ struct LightmapAnimation_t
     }
 
     LightTransfer_t Transfer;
-    std::vector<Patch_t> Patches;
+    vector<Patch_t> Patches;
     std::set<std::string> Patterns;
     std::set<std::pair<ObjectID_t, size_t>> Faces;
-    std::shared_ptr<const LightmapAnimation_t> pPrevious;
-    std::shared_ptr<const LightmapAnimation_t> pProjected;
+    shared_ptr<const LightmapAnimation_t> pPrevious;
+    shared_ptr<const LightmapAnimation_t> pProjected;
     QImage ProjectedAtlas;
-    std::vector<Sample_t> ProjectionValue;
+    vector<Sample_t> ProjectionValue;
 
     void ProjectFrom( const BakedLighting_t &SourceValue )
     {
@@ -2359,7 +2366,7 @@ struct LightmapAnimation_t
         return { int( dblX ), int( dblY ), float( dblX - int( dblX ) ), float( dblY - int( dblY ) ) };
     }
 
-    size_t Add( std::shared_ptr<const StyledLightmap_t> pLight, QPoint Origin = {} )
+    size_t Add( shared_ptr<const StyledLightmap_t> pLight, QPoint Origin = {} )
     {
         for ( const auto &Layer : pLight->Layers )
             if ( AnimatedPattern( Layer.strPattern ) )
@@ -2429,8 +2436,8 @@ struct LightmapAnimation_t
 namespace
 {
 
-std::shared_ptr<BakedLighting_t> InteractiveBake( const Scene_t &Scene, DocumentVersion_t Version,
-                                             const TextureLights_t *pTextures, std::shared_ptr<const InteractiveLighting_t> &pHistory,
+shared_ptr<BakedLighting_t> InteractiveBake( const Scene_t &Scene, DocumentVersion_t Version,
+                                             const TextureLights_t *pTextures, shared_ptr<const InteractiveLighting_t> &pHistory,
                                              const std::atomic_bool &Canceled, bool bRaw = false )
 {
     const auto Settings = RADSettings( pTextures ? pTextures->pCompiler.get() : nullptr );
@@ -2444,12 +2451,12 @@ std::shared_ptr<BakedLighting_t> InteractiveBake( const Scene_t &Scene, Document
     const auto &Mesh = *pNext->pMesh;
     pNext->vecAmbient = Scene.vecAmbient;
     pNext->Lights = Scene.Lights;
-    std::vector<const Light_t *> Added;
-    std::vector<const Light_t *> Removed;
+    vector<const Light_t *> Added;
+    vector<const Light_t *> Removed;
 
     if ( bReuse )
     {
-        std::vector<bool> Used( pNext->Lights.size() );
+        vector<bool> Used( pNext->Lights.size() );
 
         for ( const auto &Old : pHistory->Lights )
         {
@@ -2489,9 +2496,9 @@ std::shared_ptr<BakedLighting_t> InteractiveBake( const Scene_t &Scene, Document
     ParallelLightRows( Mesh.Solids.size(), Canceled, [&]( size_t iS )
                        {
                            const auto &Solid = Mesh.Solids[iS];
-                           const auto fnInBrush = [&]( const std::vector<const Light_t *> &Sources )
+                           const auto fnInBrush = [&]( const vector<const Light_t *> &Sources )
                            {
-                               std::vector<const Light_t *> Local;
+                               vector<const Light_t *> Local;
 
                                for ( const auto *pLamp : Sources )
                                    if ( InRange( *pLamp, Solid.Brush.Bounds() ) )
@@ -2528,8 +2535,8 @@ std::shared_ptr<BakedLighting_t> InteractiveBake( const Scene_t &Scene, Document
 
     const bool bPatchBounce = InteractivePatchBudget( Scene, Settings );
     const auto Radiosity = bPatchBounce ? SolveIndirect( Scene, Mesh.Shadows, pTextures, Settings, Canceled ) : Radiosity_t{};
-    std::vector<Vec3> Reflected( Mesh.Faces.size() );
-    std::vector<Vec3> Previous( Mesh.Faces.size() );
+    vector<Vec3> Reflected( Mesh.Faces.size() );
+    vector<Vec3> Previous( Mesh.Faces.size() );
 
     for ( int iBounce = 0; !bPatchBounce && iBounce < std::min( 4, Settings.iBounces ); ++iBounce )
     {
@@ -2601,8 +2608,8 @@ std::shared_ptr<BakedLighting_t> InteractiveBake( const Scene_t &Scene, Document
     return pResult;
 }
 
-std::shared_ptr<BakedLighting_t> RelightDetail( const BakedLighting_t &Base, const InteractiveLighting_t &Before,
-                                           const InteractiveLighting_t &After, const std::map<EntityId, Vec3> &Models,
+shared_ptr<BakedLighting_t> RelightDetail( const BakedLighting_t &Base, const InteractiveLighting_t &Before,
+                                           const InteractiveLighting_t &After, const map<EntityId, Vec3> &Models,
                                            const std::atomic_bool &Canceled )
 {
     const auto &Mesh = *After.pMesh;
@@ -2619,9 +2626,9 @@ std::shared_ptr<BakedLighting_t> RelightDetail( const BakedLighting_t &Base, con
     const auto iStride = pResult->Atlas.bytesPerLine();
     const auto &DetailedCharts = Base.Charts;
     const bool bStyled = Base.pAnimation || Before.pFrame->pAnimation || After.pFrame->pAnimation;
-    std::shared_ptr<LightmapAnimation_t> pAnimation;
-    std::vector<std::vector<LightmapAnimation_t::Sample_t>> Projections;
-    std::vector<std::vector<size_t>> Replaced;
+    shared_ptr<LightmapAnimation_t> pAnimation;
+    vector<vector<LightmapAnimation_t::Sample_t>> Projections;
+    vector<vector<size_t>> Replaced;
     std::set<std::string> Dynamic;
 
     if ( bStyled )
@@ -2787,7 +2794,7 @@ struct IncidentLuxel_t
     Vec2_t vecTexel;
 };
 
-std::vector<IncidentLuxel_t> StockPatchSamples( const CBrush &Brush, const BrushFace_t &Face, const std::vector<const Light_t *> &Sources,
+vector<IncidentLuxel_t> StockPatchSamples( const CBrush &Brush, const BrushFace_t &Face, const vector<const Light_t *> &Sources,
                                            const CShadowGeometry &Shadows, const std::atomic_bool &Canceled )
 {
     const auto Chart = MakeChart( Brush, Face, nullptr, true );
@@ -2804,7 +2811,7 @@ std::vector<IncidentLuxel_t> StockPatchSamples( const CBrush &Brush, const Brush
 
     const int nWidth = fnIntervals( Chart.vecMaxs.dblX - Chart.vecMins.dblX );
     const int nHeight = fnIntervals( Chart.vecMaxs.dblY - Chart.vecMins.dblY );
-    std::vector<IncidentLuxel_t> Samples;
+    vector<IncidentLuxel_t> Samples;
 
     for ( int iY = 0; iY <= nHeight && !Canceled; ++iY )
     {
@@ -2824,7 +2831,7 @@ std::vector<IncidentLuxel_t> StockPatchSamples( const CBrush &Brush, const Brush
     return Samples;
 }
 
-Vec3 StockPatchEnergy( const std::vector<Vec3> &PolygonValue, Vec3 vecCenter, const std::vector<IncidentLuxel_t> &Samples,
+Vec3 StockPatchEnergy( const vector<Vec3> &PolygonValue, Vec3 vecCenter, const vector<IncidentLuxel_t> &Samples,
                        const LuxelBounds_t &Luxels, const CShadowGeometry &Shadows )
 {
     Bounds_t Bounds{ PolygonValue.front(), PolygonValue.front() };
@@ -2869,7 +2876,7 @@ Radiosity_t SolveIndirect( const Scene_t &Scene, const CShadowGeometry &Shadows,
     if ( !Settings.iBounces || Scene.Lights.empty() )
         return ResultValue;
 
-    std::map<std::string, Vec3> Reflectance;
+    map<std::string, Vec3> Reflectance;
     const auto fnIgnored = []( const std::string &strName )
     {
         return strName == "null" || strName == "origin" || strName == "clip" || strName == "hint" ||
@@ -2907,18 +2914,18 @@ Radiosity_t SolveIndirect( const Scene_t &Scene, const CShadowGeometry &Shadows,
 
     struct PatchGroup_t
     {
-        std::vector<PatchFace_t> Faces;
-        std::vector<LightPatch_t> Mesh;
+        vector<PatchFace_t> Faces;
+        vector<LightPatch_t> Mesh;
     };
 
-    std::vector<PatchGroup_t> Groups( Scene.Solids.size() );
+    vector<PatchGroup_t> Groups( Scene.Solids.size() );
     const auto &Albedo = std::as_const( Reflectance );
     ParallelLightRows( Scene.Solids.size(), Canceled, [&]( size_t iIndex )
                        {
                            const auto &Solid = Scene.Solids[iIndex];
                            auto &[Faces, Mesh] = Groups[iIndex];
-                           std::vector<const Light_t *> Sources;
-                           const auto Neighbors = Settings.bNeutralReflectance || Settings.bModern ? Shadows.Neighbors( Solid, Settings.bModern ) : std::vector<const CBrush *>{};
+                           vector<const Light_t *> Sources;
+                           const auto Neighbors = Settings.bNeutralReflectance || Settings.bModern ? Shadows.Neighbors( Solid, Settings.bModern ) : vector<const CBrush *>{};
 
                            for ( const auto &Light : Scene.Lights )
                                if ( InRange( Light, Solid.Brush.Bounds() ) )
@@ -2945,7 +2952,7 @@ Radiosity_t SolveIndirect( const Scene_t &Scene, const CShadowGeometry &Shadows,
                                                                         } );
 
                                const auto Samples = Settings.bNeutralReflectance ? StockPatchSamples( Solid.Brush, Face, Sources, Shadows, Canceled )
-                                                                                 : std::vector<IncidentLuxel_t>{};
+                                                                                 : vector<IncidentLuxel_t>{};
                                double dblSpacing = bLocal ? Settings.dblChop : dblCoarse;
 
                                if ( Settings.bModern )
@@ -3051,8 +3058,8 @@ Radiosity_t SolveIndirect( const Scene_t &Scene, const CShadowGeometry &Shadows,
     return ResultValue;
 }
 
-std::shared_ptr<BakedLighting_t> Bake( const Scene_t &Scene, DocumentVersion_t Version, const TextureLights_t *pTextures,
-                                  const std::shared_ptr<CBSPLighting> &pBSP, const BakedLighting_t *pFallback,
+shared_ptr<BakedLighting_t> Bake( const Scene_t &Scene, DocumentVersion_t Version, const TextureLights_t *pTextures,
+                                  const shared_ptr<CBSPLighting> &pBSP, const BakedLighting_t *pFallback,
                                   const std::atomic_bool &Canceled, bool bRaw = false )
 {
     auto pBaked = std::make_shared<BakedLighting_t>();
@@ -3065,7 +3072,7 @@ std::shared_ptr<BakedLighting_t> Bake( const Scene_t &Scene, DocumentVersion_t V
     const int iDensity = Settings.bModern && Settings.bExtra && !Settings.bFast ? 3 : 1;
     const LuxelFilter_t Filter( Settings.dblBlur * iDensity );
     auto pAnimation = std::make_shared<LightmapAnimation_t>( Gamma );
-    std::map<const StyledLightmap_t *, size_t> AnimationPatches;
+    map<const StyledLightmap_t *, size_t> AnimationPatches;
     MatchedPatches Matched;
 
     if ( pBSP )
@@ -3091,7 +3098,7 @@ std::shared_ptr<BakedLighting_t> Bake( const Scene_t &Scene, DocumentVersion_t V
             auto &Chart = Charts.emplace_back( MakeChart( Solid.Brush, Face, pPatch, true ) );
 
             if ( pPatch && IsTiledMaterial( Face.Texture.strName ) )
-                Chart.pMaterialTiles = std::make_shared<const std::vector<TiledMaterialSurface_t>>(
+                Chart.pMaterialTiles = std::make_shared<const vector<TiledMaterialSurface_t>>(
                     TiledMaterialSurfaces( Solid.Brush, Face, Matched.at( Solid.ID )[iLoopIndex], &Canceled ) );
         }
     }
@@ -3119,7 +3126,7 @@ std::shared_ptr<BakedLighting_t> Bake( const Scene_t &Scene, DocumentVersion_t V
     const auto fnShadeSolid = [&]( size_t iIndex )
     {
         const auto &Solid = Scene.Solids[iIndex];
-        std::vector<const Light_t *> Sources;
+        vector<const Light_t *> Sources;
 
         for ( const auto &Light : Scene.Lights )
             if ( InRange( Light, Solid.Brush.Bounds() ) )
@@ -3151,7 +3158,7 @@ std::shared_ptr<BakedLighting_t> Bake( const Scene_t &Scene, DocumentVersion_t V
 
             const int nSampleWidth = ( Chart.nWidth - 1 ) * iDensity + 1;
             const int nSampleHeight = ( Chart.nHeight - 1 ) * iDensity + 1;
-            std::vector<Vec3> DirectSamples;
+            vector<Vec3> DirectSamples;
 
             if ( !pBSP && Chart.bTextureGrid && ( Filter.Weights.size() > 1 || iDensity > 1 ) )
             {
@@ -3283,7 +3290,7 @@ std::shared_ptr<BakedLighting_t> Bake( const Scene_t &Scene, DocumentVersion_t V
         pBaked->pAnimation = std::move( pAnimation );
     }
 
-    std::vector<const Light_t *> Sources;
+    vector<const Light_t *> Sources;
 
     for ( const auto &[ID, vecPosition] : Scene.Models )
     {
@@ -3309,8 +3316,8 @@ std::shared_ptr<BakedLighting_t> Bake( const Scene_t &Scene, DocumentVersion_t V
     return pBaked;
 }
 
-std::shared_ptr<BakedLighting_t> AuthoredBake( const Scene_t &Scene, DocumentVersion_t Version, const TextureLights_t *pTextures,
-                                          const std::atomic_bool &Canceled, std::shared_ptr<const InteractiveLighting_t> *pInteractive = nullptr )
+shared_ptr<BakedLighting_t> AuthoredBake( const Scene_t &Scene, DocumentVersion_t Version, const TextureLights_t *pTextures,
+                                          const std::atomic_bool &Canceled, shared_ptr<const InteractiveLighting_t> *pInteractive = nullptr )
 {
     const bool bLayered = std::ranges::any_of( Scene.Lights, []( const Light_t &Light )
                                                {
@@ -3323,15 +3330,15 @@ std::shared_ptr<BakedLighting_t> AuthoredBake( const Scene_t &Scene, DocumentVer
                             : Bake( Scene, Version, pTextures, {}, nullptr, Canceled );
     }
 
-    std::map<std::string, std::vector<Light_t>> Groups{ { "m", {} } };
+    map<std::string, vector<Light_t>> Groups{ { "m", {} } };
 
     for ( const auto &Light : Scene.Lights )
         Groups[Light.strPattern].push_back( Light );
 
-    std::map<std::string, std::shared_ptr<BakedLighting_t>> Layers;
-    std::map<std::string, std::shared_ptr<const InteractiveLighting_t>> Histories;
+    map<std::string, shared_ptr<BakedLighting_t>> Layers;
+    map<std::string, shared_ptr<const InteractiveLighting_t>> Histories;
     Scene_t Pass = Scene;
-    std::shared_ptr<const InteractiveLighting_t> pGeometry = pInteractive ? *pInteractive : nullptr;
+    shared_ptr<const InteractiveLighting_t> pGeometry = pInteractive ? *pInteractive : nullptr;
 
     for ( auto &[strPattern, Lights] : Groups )
     {
@@ -3340,7 +3347,7 @@ std::shared_ptr<BakedLighting_t> AuthoredBake( const Scene_t &Scene, DocumentVer
 
         Pass.Lights = std::move( Lights );
         Pass.vecAmbient = strPattern == "m" ? Scene.vecAmbient : Vec3{};
-        Pass.TextureLights = strPattern == "m" ? Scene.TextureLights : std::map<std::string, Vec3>{};
+        Pass.TextureLights = strPattern == "m" ? Scene.TextureLights : map<std::string, Vec3>{};
         auto pPrior = pGeometry;
 
         if ( pInteractive && *pInteractive )
@@ -3482,10 +3489,10 @@ std::shared_ptr<BakedLighting_t> AuthoredBake( const Scene_t &Scene, DocumentVer
 
 }
 
-std::shared_ptr<const TextureLights_t> ReadTextureLights( const QStringList &Files, const QStringList &CompiledPaths,
+shared_ptr<const TextureLights_t> ReadTextureLights( const QStringList &Files, const QStringList &CompiledPaths,
                                                      const CDocument *pAuthored, const QStringList &GameConfigs,
-                                                     std::shared_ptr<const QMap<QString, QImage>> pMaterials,
-                                                     const QStringList &MountedBSPPaths, std::shared_ptr<const LightCompiler_t> pCompiler,
+                                                     shared_ptr<const QMap<QString, QImage>> pMaterials,
+                                                     const QStringList &MountedBSPPaths, shared_ptr<const LightCompiler_t> pCompiler,
                                                      QString strProfileID, GameEngine Engine )
 {
     auto pResult = std::make_shared<TextureLights_t>();
@@ -3605,7 +3612,7 @@ struct LightingBuildInputs_t
     QVector<ResourceFile_t> Files;
 };
 
-std::shared_ptr<const LightingBuildInputs_t> CaptureLightingBuildInputs( const std::shared_ptr<const TextureLights_t> &pLights )
+shared_ptr<const LightingBuildInputs_t> CaptureLightingBuildInputs( const shared_ptr<const TextureLights_t> &pLights )
 {
     auto pInputs = std::make_shared<LightingBuildInputs_t>();
 
@@ -3617,15 +3624,15 @@ std::shared_ptr<const LightingBuildInputs_t> CaptureLightingBuildInputs( const s
     return pInputs;
 }
 
-void RememberCompiledLighting( const QString &strPath, const CDocument &Document, const std::shared_ptr<const TextureLights_t> &pLights )
+void RememberCompiledLighting( const QString &strPath, const CDocument &Document, const shared_ptr<const TextureLights_t> &pLights )
 {
     const auto pInputs = CaptureLightingBuildInputs( pLights );
     const auto Key = InputHash( SnapshotMap( Document ), pLights.get(), pInputs->Files );
     WriteLightingReceipt( strPath, Key, FileHash( strPath ) );
 }
 
-void RecordStagedLighting( const QString &strProduct, const QString &strStagedProduct, const CDocument &Document, std::shared_ptr<const TextureLights_t> pLights,
-                           std::shared_ptr<const LightingBuildInputs_t> pInputs, std::shared_ptr<QTemporaryDir> pStaging,
+void RecordStagedLighting( const QString &strProduct, const QString &strStagedProduct, const CDocument &Document, shared_ptr<const TextureLights_t> pLights,
+                           shared_ptr<const LightingBuildInputs_t> pInputs, shared_ptr<QTemporaryDir> pStaging,
                            QMap<QString, QByteArray> StagedRAD, std::function<void()> fnFinished )
 {
     QThreadPool::globalInstance()->start( [strProduct, strStagedProduct, ProductState = FileState( strProduct ), pInput = Document.ReadSnapshot(),
@@ -3749,19 +3756,19 @@ struct CLightingPreview::Task_t
     DocumentVersion_t Version;
     quint64 iStamp{};
     bool bFastBake{};
-    std::shared_ptr<const TextureLights_t> pLights;
-    std::map<EntityId, Vec3> Moving;
-    std::shared_ptr<BakedLighting_t> pResult;
+    shared_ptr<const TextureLights_t> pLights;
+    map<EntityId, Vec3> Moving;
+    shared_ptr<BakedLighting_t> pResult;
     QString strDiagnostic;
-    std::atomic<std::shared_ptr<const BakedLighting_t>> Latest;
-    std::atomic<std::shared_ptr<const BakedLighting_t>> Refined;
-    std::atomic<std::shared_ptr<const InteractiveLighting_t>> History;
+    std::atomic<shared_ptr<const BakedLighting_t>> Latest;
+    std::atomic<shared_ptr<const BakedLighting_t>> Refined;
+    std::atomic<shared_ptr<const InteractiveLighting_t>> History;
     std::atomic_bool Canceled{};
     std::atomic_bool StopRefinement{};
     std::atomic_bool Finished{};
 
-    std::shared_ptr<BakedLighting_t> BuildInteractiveFrame( const Scene_t &Scene, CompiledLightingSource_t *pCache,
-                                                       std::shared_ptr<const InteractiveLighting_t> &pHistory )
+    shared_ptr<BakedLighting_t> BuildInteractiveFrame( const Scene_t &Scene, CompiledLightingSource_t *pCache,
+                                                       shared_ptr<const InteractiveLighting_t> &pHistory )
     {
         if ( !pCache )
             return AuthoredBake( Scene, Version, pLights.get(), Canceled, &pHistory );
@@ -3852,7 +3859,7 @@ CLightingPreview::~CLightingPreview()
     Cancel();
 }
 
-QString CLightingPreview::FrameStatus( DocumentVersion_t Version, const std::map<EntityId, Vec3> &Moving ) const
+QString CLightingPreview::FrameStatus( DocumentVersion_t Version, const map<EntityId, Vec3> &Moving ) const
 {
     if ( !m_pResult )
         return QObject::tr( "Preparing lighting" );
@@ -3897,8 +3904,8 @@ void CLightingPreview::RetryFailedBake()
     }
 }
 
-void CLightingPreview::Update( const CDocument &Document, const std::shared_ptr<const TextureLights_t> &pTextureLights,
-                               const std::map<EntityId, Vec3> &MovingLights, std::function<void()> fnFrameReady, bool bFastBake )
+void CLightingPreview::Update( const CDocument &Document, const shared_ptr<const TextureLights_t> &pTextureLights,
+                               const map<EntityId, Vec3> &MovingLights, std::function<void()> fnFrameReady, bool bFastBake )
 {
     const auto pCache = pTextureLights ? pTextureLights->pCompiled : nullptr;
     const bool bOtherDocument = m_iUsedDocument != Document.Version().iDocumentID;
@@ -4034,7 +4041,7 @@ void CLightingPreview::Update( const CDocument &Document, const std::shared_ptr<
     if ( !m_pQueue )
         m_pQueue = std::make_shared<WorkerQueue_t>();
 
-    m_pQueue->Submit( [pTask = m_pTask, pInput = std::shared_ptr<const CDocument>( Document.ReadSnapshot() ), pCache, pFiles,
+    m_pQueue->Submit( [pTask = m_pTask, pInput = shared_ptr<const CDocument>( Document.ReadSnapshot() ), pCache, pFiles,
                        pHistory = m_pInteractive, fnFrameReady = std::move( fnFrameReady ),
                        pSettled = m_pSettledFrame, pBaseline = m_pSettledInteraction]() mutable
                       {
@@ -4157,7 +4164,7 @@ void CLightingPreview::Update( const CDocument &Document, const std::shared_ptr<
                                   return;
                           }
 
-                          std::future<std::shared_ptr<CBSPLighting>> Compiler;
+                          std::future<shared_ptr<CBSPLighting>> Compiler;
 
                           if ( SourceValue && pCache && pTask->pLights->pCompiler && !Key.isEmpty() )
                           {
@@ -4167,7 +4174,7 @@ void CLightingPreview::Update( const CDocument &Document, const std::shared_ptr<
                                                              QThread::msleep( 8 );
 
                                                          if ( pTask->Canceled )
-                                                             return std::shared_ptr<CBSPLighting>{};
+                                                             return shared_ptr<CBSPLighting>{};
 
                                                          auto pExact = pCache->Generate( Key, std::move( *SourceValue ), *pTask->pLights, pTask->iStamp, pTask->Canceled, &pTask->strDiagnostic,
                                                                                          pFiles->Resources, Digests );
@@ -4182,7 +4189,7 @@ void CLightingPreview::Update( const CDocument &Document, const std::shared_ptr<
                                                      } );
                           }
 
-                          std::shared_ptr<BakedLighting_t> pRefinement;
+                          shared_ptr<BakedLighting_t> pRefinement;
 
                           if ( !Compiler.valid() || !bKeepDetail || !pSettled->iCompiledFaces )
                               pRefinement = AuthoredBake( Scene, pTask->Version, pTask->pLights.get(), pTask->StopRefinement );
