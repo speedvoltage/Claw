@@ -17,39 +17,48 @@ namespace pble
         Other
     };
 
+    struct ToolTexture_t
+    {
+        const char *pszName;
+        ToolMaterial Material;
+    };
+
+    inline constexpr ToolTexture_t TOOL_TEXTURES[] = {
+        { "solidhint", ToolMaterial::SolidHint },
+        { "hint", ToolMaterial::HintSkip },
+        { "skip", ToolMaterial::HintSkip },
+        { "bevelhint", ToolMaterial::HintSkip },
+        { "aaatrigger", ToolMaterial::Trigger },
+        { "aatrigger", ToolMaterial::Trigger },
+        { "trigger", ToolMaterial::Trigger },
+        { "clip", ToolMaterial::Clip },
+        { "playerclip", ToolMaterial::Clip },
+        { "monsterclip", ToolMaterial::Clip },
+        { "clipbevel", ToolMaterial::Clip },
+        { "cliphull1", ToolMaterial::Clip },
+        { "cliphull2", ToolMaterial::Clip },
+        { "cliphull3", ToolMaterial::Clip },
+        { "clipbevelbrush", ToolMaterial::Clip },
+        { "null", ToolMaterial::Null },
+        { "origin", ToolMaterial::Other },
+        { "nodraw", ToolMaterial::Other },
+        { "boundingbox", ToolMaterial::Other },
+        { "bevel", ToolMaterial::Other },
+        { "contentempty", ToolMaterial::Other },
+        { "contentsolid", ToolMaterial::Other },
+        { "contentwater", ToolMaterial::Other },
+        { "contentlava", ToolMaterial::Other },
+        { "contentslime", ToolMaterial::Other },
+        { "contenttranslucent", ToolMaterial::Other }
+    };
+
     inline ToolMaterial GetToolMaterial( QStringView strName )
     {
-        const auto fnIs = [&]( const char *pszCandidate )
-        {
-            return strName.compare( QLatin1StringView( pszCandidate ), Qt::CaseInsensitive ) == 0;
-        };
-
-        if ( fnIs( "solidhint" ) )
-            return ToolMaterial::SolidHint;
-
-        if ( fnIs( "hint" ) || fnIs( "skip" ) || fnIs( "bevelhint" ) )
-            return ToolMaterial::HintSkip;
-
-        if ( fnIs( "aaatrigger" ) || fnIs( "aatrigger" ) || fnIs( "trigger" ) )
-            return ToolMaterial::Trigger;
-
-        if ( fnIs( "clip" ) || fnIs( "playerclip" ) || fnIs( "monsterclip" ) || fnIs( "clipbevel" ) || fnIs( "cliphull1" ) ||
-             fnIs( "cliphull2" ) || fnIs( "cliphull3" ) || fnIs( "clipbevelbrush" ) )
-            return ToolMaterial::Clip;
-
-        if ( fnIs( "null" ) )
-            return ToolMaterial::Null;
-
-        if ( fnIs( "origin" ) || fnIs( "nodraw" ) || fnIs( "boundingbox" ) || fnIs( "bevel" ) || fnIs( "contentempty" ) || fnIs( "contentsolid" ) ||
-             fnIs( "contentwater" ) || fnIs( "contentlava" ) || fnIs( "contentslime" ) || fnIs( "contenttranslucent" ) )
-            return ToolMaterial::Other;
+        for ( const auto &Tool : TOOL_TEXTURES )
+            if ( strName.compare( QLatin1StringView( Tool.pszName ), Qt::CaseInsensitive ) == 0 )
+                return Tool.Material;
 
         return ToolMaterial::None;
-    }
-
-    inline bool TranslucentToolMaterial( ToolMaterial Material )
-    {
-        return Material != ToolMaterial::None && Material != ToolMaterial::Null;
     }
 
     inline bool VisibleMaterialFace( ToolMaterial Material, const ViewPreferences_t &Settings )

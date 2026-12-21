@@ -4,6 +4,7 @@
 #include "game_engine.h"
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <functional>
@@ -21,6 +22,8 @@ namespace pble
         QStringList Global;
         QStringList Map;
     };
+
+    QMap<QString, int> DefaultTextureTransparency();
 
     struct GameProfile_t
     {
@@ -41,6 +44,8 @@ namespace pble
         QString strRAD;
         QString strBaseGameDirectory;
         QString strRMFDirectory;
+        QMap<QString, int> TextureTransparency = DefaultTextureTransparency();
+        int nNullTransparency = 65;
 
         QStringList ResourceRoots() const;
         QString CompiledMapPath( const QString &strSourcePath, const QString &strFilename ) const;

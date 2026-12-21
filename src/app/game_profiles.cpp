@@ -1,6 +1,10 @@
 #include "entity_class_search.h"
 #include "keyboard_shortcuts.h"
 #include "game_profiles.h"
+#include "application_identity.h"
+#include "camera_material.h"
+#include "texture_catalog.h"
+#include "texture_library.h"
 #include "dialog_unit_layout.h"
 #include "editor_options.h"
 
@@ -1483,6 +1487,17 @@ namespace pble
         return Item == Profiles.end() ? nullptr : &*Item;
     }
 
+    QMap<QString, int> DefaultTextureTransparency()
+    {
+        QMap<QString, int> Rules;
+
+        for ( const auto &Tool : TOOL_TEXTURES )
+            if ( Tool.Material != ToolMaterial::Null )
+                Rules.insert( QString::fromLatin1( Tool.pszName ).toUpper(), 65 );
+
+        return Rules;
+    }
+
     GameProfiles_t LoadGameProfiles( const QSettings &Settings )
     {
         const auto Stored = Settings.value( SETTINGS_KEY ).toMap();
@@ -1511,6 +1526,26 @@ namespace pble
             Profile.Engine = strEngine == "xash3d" ? GameEngine::Xash3D : GameEngine::GoldSrc;
             Profile.FGDFiles = Record.value( "fgdFiles" ).toStringList();
             Profile.WADFiles = Record.value( "wadFiles" ).toStringList();
+            Profile.nNullTransparency = std::clamp( Record.value( "nullTransparency", 65 ).toInt(), 0, 100 );
+
+            // Peter: An empty list is intentional. Only older profiles need the tool defaults.
+            if ( Record.contains( "textureTransparency" ) )
+            {
+                Profile.TextureTransparency.clear();
+                QSet<QString> Seen{ "null" };
+                const auto Rules = Record.value( "textureTransparency" ).toMap();
+
+                for ( auto It = Rules.cbegin(); It != Rules.cend(); ++It )
+                {
+                    const auto strKey = It.key().toCaseFolded();
+
+                    if ( strKey.isEmpty() || Seen.contains( strKey ) )
+                        continue;
+
+                    Seen.insert( strKey );
+                    Profile.TextureTransparency.insert( It.key(), std::clamp( It.value().toInt(), 0, 100 ) );
+                }
+            }
 
             if ( !Record.contains( "toolWadInitialized" ) )
                 AddInstalledToolWAD( Profile, Stored.value( "wadFiles" ).toStringList() );
@@ -1548,6 +1583,13 @@ namespace pble
             Entry.insert( "engine", EngineKey( Profile.Engine ) );
             Entry.insert( "fgdFiles", Profile.FGDFiles );
             Entry.insert( "wadFiles", Profile.WADFiles );
+            Entry.insert( "nullTransparency", Profile.nNullTransparency );
+            QVariantMap Rules;
+
+            for ( auto It = Profile.TextureTransparency.cbegin(); It != Profile.TextureTransparency.cend(); ++It )
+                Rules.insert( It.key(), It.value() );
+
+            Entry.insert( "textureTransparency", Rules );
             Entry.insert( "toolWadInitialized", true );
             Entries.append( Entry );
         }
