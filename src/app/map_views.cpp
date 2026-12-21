@@ -754,7 +754,7 @@ namespace pble
             strLabel += tr( " [workplane]" );
 
         if ( Pane.State.ProjectionValue == Projection::Camera && Pane.State.DisplayModeValue == DisplayMode::LightingPreview )
-            Pane.pLabel->setText( tr( "Camers - Lighting Preview" ) );
+            Pane.pLabel->setText( tr( "Camera - Lighting Preview" ) );
         else
             Pane.pLabel->setText( Pane.State.OrthoCamera() ? tr( "3D ortho textured shaded" ) : strLabel.toLower() );
 
