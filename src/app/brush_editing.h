@@ -206,6 +206,7 @@ public:
     }
 
     bool SetDimensions( Vec3 vecBase, Vec3 vecSize );
+    bool ResizeDraft( Vec3 vecSize );
     bool CanCreatePrimitive() const;
     bool ConfirmDimensions();
     bool DrawingCameraBlock() const;
@@ -707,6 +708,7 @@ private:
     std::optional<Vec3> m_CustomPivot;
     bool m_bSelectionWasAdditive{};
     BlockShape m_BlockShape = BlockShape::Block;
+    Vec3 m_vecDraftDirection;
     std::size_t m_nPrimitiveBrushes{};
     std::size_t m_nPrimitiveSides = 8;
     std::uint32_t m_nRockSeed{};

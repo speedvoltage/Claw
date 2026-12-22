@@ -1701,6 +1701,49 @@ bool BrushEditing::CanCreatePrimitive() const
     return vecSize.dblX > 0 && vecSize.dblY > 0 && vecSize.dblZ > 0;
 }
 
+bool BrushEditing::ResizeDraft( Vec3 vecSize )
+{
+    if ( PointerDown() || m_Overlay.KindValue != OverlayKind::Block || !m_Overlay.Bounds || !UsesCameraFootprint() ||
+         !IsFinite( vecSize ) || vecSize.dblX <= 0 || vecSize.dblY <= 0 || vecSize.dblZ == 0 || ( !DrawingCameraBlock() && vecSize.dblZ < 0 ) )
+        return false;
+
+    auto Local = m_Overlay.GridBounds.value_or( *m_Overlay.Bounds );
+
+    // Peter: Keep the corner where drawing started, even when the drag ran backwards.
+    for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+    {
+        if ( m_vecDraftDirection.*pAxis < 0 )
+            Local.vecMins.*pAxis = Local.vecMaxs.*pAxis - vecSize.*pAxis;
+        else
+            Local.vecMaxs.*pAxis = Local.vecMins.*pAxis + vecSize.*pAxis;
+    }
+
+    if ( DrawingCameraBlock() )
+    {
+        Local.vecMins.dblZ = 0;
+
+        if ( !SetDimensions( m_Overlay.DraftFrame->Apply( Local.vecMins ), vecSize ) )
+            return false;
+
+        PauseCameraDraft();
+
+        return true;
+    }
+
+    const auto Bounds = m_Overlay.DraftFrame ? TransformBounds( Local, *m_Overlay.DraftFrame ) : Local;
+
+    if ( !ConstructionPointValid( Bounds.vecMins, m_dblWorldLimit ) || !ConstructionPointValid( Bounds.vecMaxs, m_dblWorldLimit ) )
+        return false;
+
+    if ( m_Overlay.GridBounds )
+        m_Overlay.GridBounds = Local;
+
+    m_Overlay.Bounds = Bounds;
+    emit changed();
+
+    return true;
+}
+
 bool BrushEditing::ConfirmDimensions()
 {
     return DrawingCameraBlock() && !PointerDown() && AcceptDraft( *m_Gesture->pView, false );
@@ -1974,6 +2017,7 @@ void BrushEditing::UpdateCameraBlock( const ViewState_t &View, QSize Size, QPoin
                 m_Overlay.BlockSnap.reset();
             }
 
+            m_vecDraftDirection = vecCorner - Gesture.Bounds.vecMins;
             Local = Bounds_t::Between( Gesture.Bounds.vecMins, vecCorner );
 
             Gesture.vecPressWorld = Basis.Apply( vecCorner );
@@ -3256,6 +3300,7 @@ void BrushEditing::Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt:
         {
             vecStart.*Frame.pDepth = Gesture.Bounds.vecMins.*Frame.pDepth;
             vecEnd.*Frame.pDepth = Gesture.Bounds.vecMaxs.*Frame.pDepth;
+            m_vecDraftDirection = vecEnd - vecStart;
         }
         else
         {

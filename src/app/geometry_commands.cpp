@@ -158,6 +158,9 @@ public:
             pForm->addRow( pHint );
         }
 
+        if ( Shape != BlockShape::Polygon && Shape != BlockShape::Torus && Shape != BlockShape::CurvedRamp && Shape != BlockShape::CurvedStairs )
+            AddDimensions( *pForm, *pEditing );
+
         for ( auto pField : m_pPage->findChildren<QAbstractSpinBox *>() )
         {
             pField->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Fixed );
@@ -187,6 +190,66 @@ private:
         Form.setRowWrapPolicy( QFormLayout::DontWrapRows );
         Form.setFieldGrowthPolicy( QFormLayout::AllNonFixedFieldsGrow );
         Form.setFormAlignment( Qt::AlignTop );
+    }
+
+    void AddDimensions( QFormLayout &Form, BrushEditing &Editing )
+    {
+        const auto pWidth = GetDecimalField( Form, tr( "Width" ), "PrimitiveWidth", 0, 0, DISTANCE_LIMIT );
+        const auto pLength = GetDecimalField( Form, tr( "Length" ), "PrimitiveLength", 0, 0, DISTANCE_LIMIT );
+        const auto pHeight = GetDecimalField( Form, tr( "Height" ), "PrimitiveHeight", 0, -DISTANCE_LIMIT, DISTANCE_LIMIT );
+        const auto fnSize = [&Editing]
+        {
+            const auto &Overlay = Editing.Overlay();
+            const auto Box = Overlay.GridBounds.value_or( Overlay.Bounds.value_or( Bounds_t{} ) );
+            auto Size = Box.vecMaxs - Box.vecMins;
+
+            if ( Editing.DrawingCameraBlock() )
+                Size.dblZ = Box.vecMaxs.dblZ + Box.vecMins.dblZ;
+
+            return Size;
+        };
+
+        const auto fnRefresh = [=, &Editing]
+        {
+            const bool bBounds = Editing.HasDraft() && Editing.Overlay().Bounds;
+            const auto Size = fnSize();
+
+            for ( auto pField : { pWidth, pLength, pHeight } )
+                pField->setEnabled( bBounds && !Editing.PointerDown() );
+
+            const QSignalBlocker Width( pWidth );
+            const QSignalBlocker Length( pLength );
+            const QSignalBlocker Height( pHeight );
+            pWidth->setValue( bBounds ? Size.dblX : 0 );
+            pLength->setValue( bBounds ? Size.dblY : 0 );
+            pHeight->setValue( bBounds ? Size.dblZ : 0 );
+        };
+
+        for ( auto pField : { pWidth, pLength, pHeight } )
+        {
+            pField->setToolTip( tr( "Draft size in Hammer units along the construction axes." ) );
+
+            if ( pField != pHeight )
+                pField->setSpecialValueText( tr( "-" ) );
+
+            connect( pField, &QDoubleSpinBox::valueChanged, m_pPage, [=, &Editing]
+                     {
+                         auto Size = fnSize();
+
+                         if ( pField == pWidth )
+                             Size.dblX = pWidth->value();
+                         else if ( pField == pLength )
+                             Size.dblY = pLength->value();
+                         else
+                             Size.dblZ = pHeight->value();
+
+                         if ( !Editing.ResizeDraft( Size ) )
+                             fnRefresh();
+                     } );
+        }
+
+        connect( &Editing, &BrushEditing::changed, m_pPage, fnRefresh );
+        fnRefresh();
     }
 
     void keyPressEvent( QKeyEvent *pEvent ) override
