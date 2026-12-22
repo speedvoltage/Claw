@@ -2298,6 +2298,7 @@ struct CBrushViewport::Resources_t
     std::map<EntityId, EntityAppearance_t> Appearances;
     std::map<EntityId, std::pair<EntityAppearance_t, double>> EffectStart;
     QElapsedTimer MaterialTime;
+    double dblNextCameraFrame{};
     std::weak_ptr<const SkyboxPreview_t> pCurrentSky;
     Material_t Sky;
     std::map<qint64, Material_t> SpriteMaterials;
@@ -2903,6 +2904,9 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         const auto ViewProjection = m_State.ViewProjection( size() );
         const auto ProjectionValue = Res.pDevice->clipSpaceCorrMatrix() * ViewProjection;
         const auto &Prefs = m_State.Preferences;
+
+        const bool bCamera = m_State.ProjectionValue == Projection::Camera;
+        const double dblAnimationInterval = bCamera ? 1.0 / 60 : 1.0 / 30;
         const double dblSeconds = Res.MaterialTime.nsecsElapsed() / 1e9;
         const double dblMotionSeconds = EntityMotionSeconds();
         double dblMaterialDelay = std::numeric_limits<double>::infinity();
@@ -2944,7 +2948,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                     Start->second = { Style, dblSeconds };
 
                 dblElapsed -= Start->second.second;
-                dblMaterialDelay = std::min( dblMaterialDelay, 1.0 / 30 );
+                dblMaterialDelay = std::min( dblMaterialDelay, dblAnimationInterval );
             }
             else
             {
@@ -2959,7 +2963,6 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
             return Style;
         };
 
-        const bool bCamera = m_State.ProjectionValue == Projection::Camera;
         const bool bVertexCamera = bCamera && m_State.Tool == ViewTool::Vertex;
 
         if ( bVertexCamera && !Res.pVertexSurfaces )
@@ -3181,6 +3184,13 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         };
 
         std::map<std::pair<QString, bool>, TiledMaterialFamily_t> TiledFamilies;
+
+        // Peter: Reject off-screen brushes before looking up meshes. A preview
+        // or moving entity can enter the view from outside its authored bounds.
+        const bool bCullCommitted = bCamera && !MovingSelection( m_State.Overlay ) &&
+                                    ( !m_State.pPointEntities || !m_State.pPointEntities->pMotion ) &&
+                                    ( !m_State.pGeometryOverlay || m_State.pGeometryOverlay->VertexPreviews.empty() );
+
         const auto fnDrawBrush = [&]( ObjectID_t ID, const CBrush &Committed, BrushMesh_t &Mesh, bool bDraft, bool bSource = false )
         {
             const bool bSelected = !bSource && ( bDraft || m_State.SelectionValue.contains( ID ) );
@@ -3229,7 +3239,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
 
             const auto &Brush = *pGeometry;
 
-            if ( bCamera && !IntersectsFrustum( Brush.Bounds(), ViewProjection ) )
+            if ( bCamera && ( !bCullCommitted || bDraft ) && !IntersectsFrustum( Brush.Bounds(), ViewProjection ) )
                 return;
 
             if ( bFilled || bSurfaceGrid )
@@ -3296,7 +3306,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                             }
                             else if ( strName.startsWith( '!' ) || strName.startsWith( '*' ) || ( Style.dblConveyor && strName.startsWith( "scroll" ) ) )
                             {
-                                dblMaterialDelay = std::min( dblMaterialDelay, 1.0 / 30 );
+                                dblMaterialDelay = std::min( dblMaterialDelay, dblAnimationInterval );
                             }
                         }
 
@@ -3419,6 +3429,9 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         for ( const auto &[ID, Brush] : m_Document.Brushes() )
         {
             if ( pGenerated && pTerrain->Members.contains( ID ) )
+                continue;
+
+            if ( bCullCommitted && !IntersectsFrustum( Brush.Bounds(), ViewProjection ) )
                 continue;
 
             if ( !VisibleViewportBrush( m_State, ID, Brush ) )
@@ -3797,7 +3810,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
             bPoseChanged |= Studio.SequenceFrame( dblModelTime ) != Studio.SequenceFrame( Res.dblPointSeconds );
 
             if ( Prefs.bAnimateModels && Studio.AnimatesAfter( dblModelTime ) )
-                dblNextSpriteFrame = std::min( dblNextSpriteFrame, 1.0 / 30 );
+                dblNextSpriteFrame = std::min( dblNextSpriteFrame, dblAnimationInterval );
         }
 
         const bool bPointMeshChanged = bSceneChanged || bModelsChanged || bPoseChanged || Res.bPointEffects || bTextured != Res.bPointsTextured ||
@@ -4240,14 +4253,32 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         pCommands->endPass();
 
         if ( bCamera && m_State.pPointEntities && m_State.pPointEntities->HasMotion() )
-            dblMaterialDelay = std::min( dblMaterialDelay, 1.0 / 30 );
+            dblMaterialDelay = std::min( dblMaterialDelay, dblAnimationInterval );
 
         if ( m_State.pPreviewClock->Playing() )
             dblMaterialDelay = std::min( dblMaterialDelay, dblNextSpriteFrame );
 
         if ( ( bCamera || bOrthoModels ) && std::isfinite( dblMaterialDelay ) && CanRender() && isVisible() )
         {
-            const double dblDelay = std::clamp( dblMaterialDelay * 1000, 16.0, double( std::numeric_limits<int>::max() ) );
+            // Peter: Keep continuous animation on its timeline. Restart after a
+            // missed interval or a fresh input frame instead of catching up.
+            if ( bCamera && dblMaterialDelay <= dblAnimationInterval )
+            {
+                const double dblLate = dblSeconds - Res.dblNextCameraFrame;
+
+                if ( dblLate < 0 || dblLate >= dblAnimationInterval )
+                    Res.dblNextCameraFrame = dblSeconds;
+
+                Res.dblNextCameraFrame += dblAnimationInterval;
+                dblMaterialDelay = Res.dblNextCameraFrame - dblSeconds;
+            }
+            else
+            {
+                dblMaterialDelay = std::max( dblMaterialDelay, 0.016 );
+            }
+
+            const double dblWork = bCamera ? Res.MaterialTime.nsecsElapsed() / 1e9 - dblSeconds : 0.0;
+            const double dblDelay = std::clamp( ( dblMaterialDelay - dblWork ) * 1000, 1.0, double( std::numeric_limits<int>::max() ) );
             m_SpriteTimer.start( int( std::ceil( dblDelay ) ) );
         }
         else
