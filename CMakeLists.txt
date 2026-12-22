@@ -213,6 +213,7 @@ set(toolbar_icons
     sky-preview.png animate-textures.png selection-outline.png
     cut.png copy.png paste.png undo.png redo.png hide.png handles.png auto-select.png
     texture-lock.png uv-lock.png snap-to-vertex.png world-align.png face-align.png
+    gizmo.png show-handles.png local-axes.png snap-to-grid.png snap-to-edge.png select-through.png
     transform.png align-left.png align-right.png align-top.png align-bottom.png
     flip-h.png flip-v.png rotate-ccw.png rotate-cw.png merge.png
     grid.png 3d-grid.png grid-smaller.png

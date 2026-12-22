@@ -207,8 +207,14 @@ public:
 
     QPixmap scaledPixmap( const QSize &Size, QIcon::Mode Mode, QIcon::State State, qreal dblScale ) override
     {
+        const auto PixelSize = Size * dblScale;
+
+        // Peter: Let Qt filter larger artwork when shrinking it. Keep pixel art sharp when enlarging it.
+        if ( PixelSize.width() < m_SourceSize.width() || PixelSize.height() < m_SourceSize.height() )
+            return m_Source.pixmap( Size, dblScale, Mode, State );
+
         auto Pixmap = m_Source.pixmap( m_SourceSize, 1.0, Mode, State );
-        Pixmap = Pixmap.scaled( Size * dblScale, Qt::KeepAspectRatio, Qt::FastTransformation );
+        Pixmap = Pixmap.scaled( PixelSize, Qt::KeepAspectRatio, Qt::FastTransformation );
         Pixmap.setDevicePixelRatio( dblScale );
 
         return Pixmap;
@@ -1555,7 +1561,8 @@ void CMainWindow::InitializeMenus()
     BindGestureTip( *pSnapToVertex, "drag.snap", tr( "Snap new geometry and moving handles to nearby brush vertices. Hold %1 to bypass snapping." ) );
 
     auto pSnapToEdge = fnViewToggle( pMap, tr( "Snap to Edge" ), "SnapToEdge", &ViewPreferences_t::bSnapToEdge );
-    BindGestureTip( *pSnapToEdge, "drag.snap", tr( "Snap rectangular 3D block corners to brush edges on the workplane. Hold %1 to bypass snapping." ) );
+    SetToolbarIcon( pSnapToEdge, "snap-to-edge" );
+    pSnapToEdge->setToolTip( tr( "Snap to Edge" ) );
 
     auto pGridMenu = pMap->addMenu( "Grid Settings" );
     auto pSmaller = MapAction( pGridMenu, "Smaller Grid", QKeySequence( "[" ),
@@ -1628,9 +1635,12 @@ void CMainWindow::InitializeMenus()
     m_pShowGizmo = fnViewToggle( pGizmoMenu, tr( "Gizmo" ), "ShowGizmo", &ViewPreferences_t::bShowGizmo );
     auto pHandles = fnViewToggle( pGizmoMenu, tr( "Handles" ), "ShowHandles", &ViewPreferences_t::bShowHandles );
     auto pThrough = fnViewToggle( pMap, tr( "Select Through" ), "SelectThrough", &ViewPreferences_t::bSelectThrough );
-    m_pShowGizmo->setToolTip( tr( "Show the selection gizmo. Press X in the camera to cycle Move, Rotate and Scale." ) );
-    pHandles->setToolTip( tr( "Show box handles. Click the selection to cycle Resize, Rotate and Skew. Page Up and Page Down cycle overlapping handles." ) );
-    pThrough->setToolTip( tr( "Include occluded objects in camera rectangle selections. Vertex selection always goes through." ) );
+    SetToolbarIcon( m_pShowGizmo, "gizmo" );
+    SetToolbarIcon( pHandles, "show-handles" );
+    SetToolbarIcon( pThrough, "select-through" );
+    m_pShowGizmo->setToolTip( tr( "Show Gizmo" ) );
+    pHandles->setToolTip( tr( "Show Box Handles" ) );
+    pThrough->setToolTip( tr( "Include occluded objects in selection" ) );
     pGizmoMenu->addSeparator();
     auto pGizmoGroup = new QActionGroup( pGizmoMenu );
     const auto fnGizmoAction = [&]( const QString &strLabel, GizmoMode Mode )
@@ -1770,7 +1780,7 @@ void CMainWindow::InitializeMenus()
     };
 
     auto pTransparent = fnCameraSwitch( pBrushVisibility, "Transparent Tool Textures", "TransparentToolTextures", "transparent-tools", &ViewPreferences_t::bTransparentToolTextures );
-    pTransparent->setToolTip( tr( "Preview transparency for tool textures and other textures configured in Options > Textures." ) );
+    pTransparent->setToolTip( tr( "Preview texture transparency" ) );
     fnCameraSwitch( pBrushVisibility, "Brush Entity Opacity", "BrushEntityOpacity", "brush-entity-opacity", &ViewPreferences_t::bBrushEntityOpacity );
     fnCameraSwitch( pBrushVisibility, "Show HINT and SKIP Brushes", "ShowHintSkip", "hint-skip", &ViewPreferences_t::bShowHintSkip );
     fnCameraSwitch( pBrushVisibility, "Show Trigger Brushes", "ShowTriggers", "trigger-brushes", &ViewPreferences_t::bShowTriggers );
@@ -2092,6 +2102,7 @@ void CMainWindow::InitializeMenus()
     m_pBuildingBar->addAction( pHandles );
 
     auto pAxes = fnViewToggle( pGizmoMenu, tr( "Local" ), "LocalAxes", &ViewPreferences_t::bLocalAxes );
+    SetToolbarIcon( pAxes, "local-axes" );
     pAxes->setToolTip( tr( "Use the active object's axes for the gizmo and resize handles. Turn off to use world axes." ) );
     m_pBuildingBar->addAction( pAxes );
     m_BuildingActions.append( pAxes );
@@ -2100,7 +2111,7 @@ void CMainWindow::InitializeMenus()
     const auto fnAxis = [&]( const char *pszAxis, const char *pszName, bool ViewPreferences_t::*pMember )
     {
         auto pAxis = fnViewToggle( pGizmoMenu, tr( pszAxis ), pszName, pMember );
-        pAxis->setToolTip( tr( "Allow %1 for 3D transforms. Choose two axes for the drawing plane. Clear all for free editing." ).arg( pszAxis ) );
+        pAxis->setToolTip( tr( "Lock to %1 coordinates" ).arg( pszAxis ) );
         m_pBuildingBar->addAction( pAxis );
         m_BuildingActions.append( pAxis );
     };
@@ -2112,6 +2123,7 @@ void CMainWindow::InitializeMenus()
     // Peter: The Map action and its original grid icon stay available when the camera toolbar is hidden.
     auto pGridButton = m_pBuildingBar->addAction( m_pSnap->text() );
     pGridButton->setProperty( "sharedMapAction", true );
+    SetToolbarIcon( pGridButton, "snap-to-grid" );
     pGridButton->setToolTip( m_pSnap->toolTip() );
     connect( m_pSnap, &QAction::changed, pGridButton, [this, pGridButton]
              {
