@@ -3304,7 +3304,9 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, bool bDefer
         if ( Type == QEvent::Hide && m_iHovered == iIndex )
             m_iHovered = -1;
 
-        if ( ( m_iGesturePane == iIndex && !m_bEditingDimensions ) || m_iAnnotationPane == iIndex || m_iEntityPlacementPane == iIndex || m_iTerrainDragPane == iIndex || m_iPaintPane == iIndex )
+        if ( Type == QEvent::FocusOut && m_iGesturePane == iIndex && m_Editing.DrawingCameraBlock() && !m_Editing.PointerDown() )
+            m_Editing.PauseCameraDraft();
+        else if ( ( m_iGesturePane == iIndex && !m_bEditingDimensions ) || m_iAnnotationPane == iIndex || m_iEntityPlacementPane == iIndex || m_iTerrainDragPane == iIndex || m_iPaintPane == iIndex )
             CancelPointer();
 
         if ( Type == QEvent::FocusOut || Type == QEvent::Hide )

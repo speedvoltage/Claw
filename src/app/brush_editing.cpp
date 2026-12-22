@@ -1679,6 +1679,28 @@ bool BrushEditing::SetDimensions( Vec3 vecBase, Vec3 vecSize )
     return true;
 }
 
+bool BrushEditing::CanCreatePrimitive() const
+{
+    if ( DrawingPolygon() )
+        return m_PolygonNodes.size() >= 3;
+
+    if ( PointerDown() || m_Tool != ViewTool::Block || m_Overlay.KindValue != OverlayKind::Block || !m_Overlay.Bounds )
+        return false;
+
+    const auto &Bounds = *m_Overlay.Bounds;
+
+    if ( !ConstructionPointValid( Bounds.vecMins, m_dblWorldLimit ) || !ConstructionPointValid( Bounds.vecMaxs, m_dblWorldLimit ) )
+        return false;
+
+    if ( m_BlockShape != BlockShape::Block )
+        return m_nPrimitiveBrushes != 0;
+
+    const auto &Local = m_Overlay.GridBounds.value_or( Bounds );
+    const auto vecSize = Local.vecMaxs - Local.vecMins;
+
+    return vecSize.dblX > 0 && vecSize.dblY > 0 && vecSize.dblZ > 0;
+}
+
 bool BrushEditing::ConfirmDimensions()
 {
     return DrawingCameraBlock() && !PointerDown() && AcceptDraft( *m_Gesture->pView, false );

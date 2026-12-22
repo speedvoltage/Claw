@@ -163,7 +163,9 @@ void CSidebarLayout::Arrange()
     }
 
     int iSpare = iAvailable - std::accumulate( Sizes.begin(), Sizes.end(), 0 );
-    const int iPreferredSpare = m_Heights.isEmpty() ? std::max( 1, iAvailable / 12 ) : 1;
+    const auto pSettings = m_Window.findChild<QWidget *>( "PrimitiveSettings" );
+    const bool bConfiguring = pSettings && pSettings->isVisible() && pSettings->window() == &m_Window;
+    const int iPreferredSpare = m_Heights.isEmpty() && !bConfiguring ? std::max( 1, iAvailable / 12 ) : 1;
 
     for ( auto iLoopIndex = Sizes.size(); iSpare < iPreferredSpare && iLoopIndex > 0; --iLoopIndex )
     {

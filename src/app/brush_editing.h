@@ -206,6 +206,7 @@ public:
     }
 
     bool SetDimensions( Vec3 vecBase, Vec3 vecSize );
+    bool CanCreatePrimitive() const;
     bool ConfirmDimensions();
     bool DrawingCameraBlock() const;
     void PauseCameraDraft();
@@ -630,7 +631,7 @@ private:
     bool ApplyGeometry( std::vector<BrushGeometryReplacement_t> Replacements, bool bSelectAdded );
     bool BuildHullParts( std::vector<BrushGeometryReplacement_t> &Replacements ) const;
     void RebuildGeometryOverlay( bool bGeometryOverlayChanged );
-    std::optional<std::vector<CBrush>> PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges = nullptr, PolygonFit *pFit = nullptr ) const;
+    std::optional<std::vector<CBrush>> PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges = nullptr, PolygonFit *pFit = nullptr );
     std::optional<std::vector<BrushGeometryReplacement_t>> ClipReplacements() const;
     std::vector<std::pair<VertexHandle_t, Vec3>> VertexHandles( const std::map<ObjectID_t, CBrush> *pPreviews = nullptr ) const;
     std::set<VertexHandle_t> RemappedVertexSelection( const std::vector<BrushGeometryReplacement_t> &Replacements,
@@ -706,6 +707,7 @@ private:
     std::optional<Vec3> m_CustomPivot;
     bool m_bSelectionWasAdditive{};
     BlockShape m_BlockShape = BlockShape::Block;
+    std::size_t m_nPrimitiveBrushes{};
     std::size_t m_nPrimitiveSides = 8;
     std::uint32_t m_nRockSeed{};
     std::vector<Vec3> m_PolygonNodes;

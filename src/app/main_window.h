@@ -44,6 +44,7 @@ class MapViews;
 class CMapWindow;
 struct DecalView_t;
 class CSidebarLayout;
+class CPrimitivePanel;
 struct OpenMap_t;
 struct BrushEntityOptions_t;
 struct FaceHit;
@@ -125,7 +126,7 @@ private:
     void InitializeTransformCommands( QMenu *pMenu );
     void InitializeGeometryCommands( QMenu *pMenu, QMenu *pAdditional );
     void InitializePrimitiveControls( QFormLayout *pForm );
-    void UpdatePrimitiveControls( const OpenMap_t *pMap );
+    void UpdatePrimitiveControls( OpenMap_t *pMap );
     void HollowSelectedBrushes( CMapWindow &Window );
     void ScaleSelectedVertices( CMapWindow &Window );
     void InitializeTextureCommands( QMenu *pMenu, QMenu *pAdditional );
@@ -387,7 +388,8 @@ private:
     QSpinBox *m_pPrimitiveSides{};
     QComboBox *m_pSphereCountMode{};
     QCheckBox *m_pReturnToBlock{};
-    QPointer<QDialog> m_pPrimitiveToolbox;
+    CPrimitivePanel *m_pPrimitivePanel{};
+    QWidget *m_pPrimitiveButtons{};
     QPushButton *m_pCreatePrefab{};
     QListWidget *m_pFilters{};
     QTreeWidget *m_pAutoFilters{};

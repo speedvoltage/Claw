@@ -18,7 +18,8 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QScopedValueRollback>
-#include <QScreen>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -35,10 +36,26 @@ namespace
 
 constexpr double DISTANCE_LIMIT = 65536;
 
+class CCompactDecimalField final : public DecimalField
+{
+protected:
+    QString textFromValue( double dblValue ) const override
+    {
+        QString strText = DecimalField::textFromValue( dblValue );
+        const auto strZero = locale().zeroDigit();
+        const auto strTenths = locale().decimalPoint() + strZero;
+
+        while ( strText.endsWith( strZero ) && !strText.endsWith( strTenths ) )
+            strText.chop( strZero.size() );
+
+        return strText;
+    }
+};
+
 QDoubleSpinBox *GetDecimalField( QFormLayout &Form, const QString &strLabel, const char *pszName, double dblValue,
                                  double dblMinimum, double dblMaximum, int iDecimals = 3 )
 {
-    auto pField = new DecimalField;
+    DecimalField *pField = iDecimals == 6 ? new DecimalField : new CCompactDecimalField;
     pField->setObjectName( pszName );
     pField->setDecimals( iDecimals );
     pField->setRange( dblMinimum, dblMaximum );
@@ -69,112 +86,134 @@ QDialogButtonBox *AddDialogButtons( QDialog &Dialog, QVBoxLayout &Layout )
     return pButtons;
 }
 
-class CScaleFactorField final : public DecimalField
-{
-protected:
-    QString textFromValue( double dblValue ) const override
-    {
-        QString strText = DecimalField::textFromValue( dblValue );
-        const auto strZero = locale().zeroDigit();
-        const auto strTenths = locale().decimalPoint() + strZero;
+}
 
-        while ( strText.endsWith( strZero ) && !strText.endsWith( strTenths ) )
-            strText.chop( strZero.size() );
-
-        return strText;
-    }
-};
-
-class CPrimitiveToolbox final : public QDialog
+class CPrimitivePanel final : public QScrollArea
 {
 public:
-    CPrimitiveToolbox( CMapWindow &Window, QWidget *pParent )
-        : QDialog( pParent, Qt::Tool ), m_pWindow( &Window ), m_Shape( Window.Map()->Editing.GetBlockShape() )
+    CPrimitivePanel()
     {
-        setAttribute( Qt::WA_ShowWithoutActivating );
-        const bool bArch = m_Shape == BlockShape::Arch;
-        const bool bStair = m_Shape >= BlockShape::Stairs && m_Shape <= BlockShape::CurvedRamp;
-        setWindowTitle( bStair ? tr( "Stairs and ramps" ) : bArch ? tr( "Arch" )
-                                                                  : tr( "Torus" ) );
-        setObjectName( bStair ? "StairToolbox" : bArch ? "ArchToolbox"
-                                                       : "TorusToolbox" );
+        setObjectName( "PrimitiveSettings" );
+        setWidgetResizable( true );
+        setHorizontalScrollBarPolicy( Qt::ScrollBarAlwaysOff );
+        setFrameShape( QFrame::NoFrame );
+        setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Maximum );
 
-        auto pLayout = new QVBoxLayout( this );
-        pLayout->setSizeConstraint( QLayout::SetFixedSize );
+        auto pContents = new QWidget;
+        m_pLayout = new QVBoxLayout( pContents );
+        m_pLayout->setContentsMargins( 0, 0, 0, 0 );
+        m_pLayout->setSpacing( 0 );
+        m_pLayout->setAlignment( Qt::AlignTop );
+        setWidget( pContents );
 
-        auto pForm = new QFormLayout;
-        pForm->setRowWrapPolicy( QFormLayout::DontWrapRows );
-        pLayout->addLayout( pForm );
-        auto &Editing = Window.Map()->Editing;
+        m_pForm = new QFormLayout;
+        Compact( *m_pForm );
+        m_pLayout->addLayout( m_pForm );
+    }
 
-        if ( bStair )
-            AddStairFields( *pForm, Editing );
-        else if ( bArch )
-            AddArchFields( *pForm, Editing );
-        else
-            AddTorusFields( *pForm, Editing );
+    QSize sizeHint() const override
+    {
+        return { 0, 7 * EditorButtonHeight( *this ) + 6 * ROW_GAP };
+    }
 
-        m_pFeedback = new QLabel;
-        m_pFeedback->setWordWrap( true );
-        m_pFeedback->setMaximumWidth( 245 );
-        pLayout->addWidget( m_pFeedback );
+    QSize minimumSizeHint() const override
+    {
+        return { 0, 2 * EditorButtonHeight( *this ) + ROW_GAP };
+    }
 
-        auto pButtons = new QDialogButtonBox( QDialogButtonBox::Close );
-        m_pCreate = pButtons->addButton( tr( "Create" ), QDialogButtonBox::AcceptRole );
-        m_pCreate->setObjectName( "CreatePrimitive" );
-        m_pCreate->setDefault( true );
-        pLayout->addWidget( pButtons );
-        connect( pButtons, &QDialogButtonBox::rejected, this, &QDialog::hide );
-        connect( m_pCreate, &QPushButton::clicked, this, [this]
-                 {
-                     if ( m_pWindow && !m_pWindow->Map()->Editing.AcceptDraft( m_pWindow->Views()->ActiveState(), false ) )
-                     {
-                         m_pFeedback->setText( tr( "Increase the draft size or adjust the shape settings." ) );
-                         m_pFeedback->show();
-                     }
-                 } );
+    QFormLayout &Form()
+    {
+        return *m_pForm;
+    }
 
-        const auto fnRefresh = [this, &Editing]
+    void Bind( BrushEditing *pEditing, BlockShape Shape, QPushButton *pCreate, QPushButton *pCancel )
+    {
+        if ( m_pEditing == pEditing && m_Shape == Shape && m_pPage )
+            return;
+
+        delete m_pPage;
+        m_pPage = nullptr;
+        m_pEditing = pEditing;
+        m_Shape = Shape;
+
+        if ( !pEditing )
+            return;
+
+        m_pPage = new QWidget;
+        m_pLayout->addWidget( m_pPage );
+        auto pForm = new QFormLayout( m_pPage );
+        Compact( *pForm );
+
+        if ( Shape == BlockShape::Arch )
+            AddArchFields( *pForm, *pEditing );
+        else if ( Shape == BlockShape::Torus )
+            AddTorusFields( *pForm, *pEditing );
+        else if ( Shape >= BlockShape::Stairs && Shape <= BlockShape::CurvedRamp )
+            AddStairFields( *pForm, *pEditing );
+        else if ( Shape == BlockShape::Polygon )
         {
-            m_pCreate->setEnabled( Editing.HasDraft() && !Editing.PointerDown() );
-            m_pFeedback->hide();
+            auto pHint = new QLabel( tr( "Place corners in a view. Close the outline to adjust the bounds." ) );
+            pHint->setWordWrap( true );
+            pHint->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Preferred );
+            pForm->addRow( pHint );
+        }
+
+        for ( auto pField : m_pPage->findChildren<QAbstractSpinBox *>() )
+        {
+            pField->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Fixed );
+            pField->setMinimumWidth( fontMetrics().horizontalAdvance( "0000" ) + 20 );
+            pField->setMinimumHeight( EditorButtonHeight( *this ) );
+        }
+
+        const auto fnRefresh = [=, this]
+        {
+            const bool bOutline = m_pEditing->DrawingPolygon();
+            pCreate->setEnabled( m_pEditing->CanCreatePrimitive() );
+            pCancel->setEnabled( m_pEditing->HasDraft() || bOutline );
         };
 
-        connect( &Editing, &BrushEditing::changed, this, fnRefresh );
-        connect( &Window, &QObject::destroyed, this, &QDialog::hide );
+        connect( pEditing, &BrushEditing::changed, m_pPage, fnRefresh );
         fnRefresh();
+        verticalScrollBar()->setValue( 0 );
     }
 
-    bool Matches( CMapWindow *pWindow, BlockShape Shape ) const
+private:
+    static constexpr int ROW_GAP = 3;
+
+    static void Compact( QFormLayout &Form )
     {
-        return m_pWindow == pWindow && m_Shape == Shape;
+        Form.setContentsMargins( 0, 0, 0, 0 );
+        Form.setSpacing( ROW_GAP );
+        Form.setRowWrapPolicy( QFormLayout::DontWrapRows );
+        Form.setFieldGrowthPolicy( QFormLayout::AllNonFixedFieldsGrow );
+        Form.setFormAlignment( Qt::AlignTop );
     }
 
-protected:
     void keyPressEvent( QKeyEvent *pEvent ) override
     {
-        if ( ShortcutMatches( "viewport.cancel", *pEvent ) && m_pWindow && m_pWindow->Map()->Editing.HasDraft() )
+        if ( m_pEditing && ShortcutMatches( "viewport.cancel", *pEvent ) && ( m_pEditing->HasDraft() || m_pEditing->DrawingPolygon() ) )
         {
-            m_pWindow->Map()->Editing.Cancel();
+            m_pEditing->Cancel();
             pEvent->accept();
 
             return;
         }
 
-        QDialog::keyPressEvent( pEvent );
+        QScrollArea::keyPressEvent( pEvent );
     }
 
-private:
     void AddStairFields( QFormLayout &Form, BrushEditing &Editing )
     {
-        const auto &S = Editing.StairParameters();
+        const StairParameters_t S;
         const bool bCurved = m_Shape == BlockShape::CurvedStairs || m_Shape == BlockShape::CurvedRamp;
-        auto pCount = GetIntegerField( Form, tr( "Steps / segments" ), "StairCount", 1, 128, S.nSteps );
+        auto pCount = GetIntegerField( Form, bCurved ? tr( "Segments" ) : tr( "Steps" ), "StairCount", 1, 128, S.nSteps );
         auto pWidth = GetDecimalField( Form, tr( "Path width" ), "StairWidth", S.dblWidth, 0.01, DISTANCE_LIMIT );
         auto pStart = GetDecimalField( Form, tr( "Start angle" ), "StairStart", S.dblStart, -360, 360 );
         auto pTurn = GetDecimalField( Form, tr( "Turn angle" ), "StairTurn", S.dblTurn, -1440, 1440 );
         auto pOpen = new QCheckBox( tr( "Open underneath" ) );
         auto pReverse = new QCheckBox( tr( "Reverse climb" ) );
+        pOpen->setObjectName( "StairOpen" );
+        pReverse->setObjectName( "StairReverse" );
         pOpen->setChecked( S.bOpen );
         pReverse->setChecked( S.bReverse );
         Form.addRow( pOpen );
@@ -192,6 +231,7 @@ private:
             Editing.SetStairParameters( { pCount->value(), pWidth->value(), pStart->value(), pTurn->value(), pThickness->value(), pOpen->isChecked(), pReverse->isChecked() } );
         };
 
+        fnUpdate();
         connect( pCount, &QSpinBox::valueChanged, this, fnUpdate );
         connect( pOpen, &QCheckBox::toggled, this, fnUpdate );
         connect( pReverse, &QCheckBox::toggled, this, fnUpdate );
@@ -202,23 +242,26 @@ private:
 
     void AddArchFields( QFormLayout &Form, BrushEditing &Editing )
     {
-        const auto S = Editing.ArchParameters();
+        ArchParameters_t S;
+        S.bStretchToBounds = Editing.ArchParameters().bStretchToBounds;
         auto pSegments = GetIntegerField( Form, tr( "Segments" ), "ArchSegments", 1, int( CBrush::MAX_FACES ), int( S.nSegments ) );
-        auto pWall = GetDecimalField( Form, tr( "Wall thickness (HU)" ), "ArchWallThickness", S.dblWallThickness, -DISTANCE_LIMIT, DISTANCE_LIMIT );
+        auto pWall = GetDecimalField( Form, tr( "Wall" ), "ArchWallThickness", S.dblWallThickness, -DISTANCE_LIMIT, DISTANCE_LIMIT );
         pWall->setToolTip( tr( "Positive thickness extends inward. Negative thickness extends outward." ) );
-        auto pStart = GetDecimalField( Form, tr( "Start angle (°)" ), "ArchStartDegrees", S.dblStartDegrees, -360, 360 );
+        auto pStart = GetDecimalField( Form, tr( "Start (°)" ), "ArchStartDegrees", S.dblStartDegrees, -360, 360 );
         auto pSweep = GetDecimalField( Form, tr( "Sweep (°)" ), "ArchSweepDegrees", S.dblSweepDegrees, -360, 360 );
-        auto pRise = GetDecimalField( Form, tr( "Rise per segment (HU)" ), "ArchRisePerSegment", S.dblRisePerSegment, -DISTANCE_LIMIT, DISTANCE_LIMIT );
-        auto pStretch = new QCheckBox( tr( "Stretch footprint to draft bounds" ) );
+        auto pRise = GetDecimalField( Form, tr( "Rise / step" ), "ArchRisePerSegment", S.dblRisePerSegment, -DISTANCE_LIMIT, DISTANCE_LIMIT );
+        auto pStretch = new QCheckBox( tr( "Stretch to bounds" ) );
         pStretch->setObjectName( "ArchStretchToBounds" );
         pStretch->setChecked( S.bStretchToBounds );
         Form.addRow( pStretch );
+
         const auto fnChanged = [=, &Editing]
         {
             Editing.SetArchParameters( { std::size_t( pSegments->value() ), pWall->value(), pStart->value(), pSweep->value(),
                                          pRise->value(), pStretch->isChecked() } );
         };
 
+        fnChanged();
         connect( pSegments, &QSpinBox::valueChanged, &Editing, fnChanged );
 
         for ( auto pField : { pWall, pStart, pSweep, pRise } )
@@ -234,12 +277,12 @@ private:
 
     void AddTorusFields( QFormLayout &Form, BrushEditing &Editing )
     {
-        const auto S = Editing.TorusParameters();
-        auto pSegments = GetIntegerField( Form, tr( "Ring segments" ), "TorusSegments", 1, 32, int( S.nSegments ) );
+        const TorusParameters_t S;
+        auto pSegments = GetIntegerField( Form, tr( "Segments" ), "TorusSegments", 1, 32, int( S.nSegments ) );
         auto pSweep = GetDecimalField( Form, tr( "Sweep (°)" ), "TorusSweepDegrees", S.dblSweepDegrees, -360, 360 );
         pSweep->setToolTip( tr( "A full turn closes the ring. Smaller angles leave the tube ends exposed." ) );
         auto pSides = GetIntegerField( Form, tr( "Tube sides" ), "TorusSides", 3, 16, int( S.nSides ) );
-        auto pWidth = GetDecimalField( Form, tr( "Tube width (%)" ), "TorusTubePercent", S.dblTubePercent, 1, 99, 1 );
+        auto pWidth = GetDecimalField( Form, tr( "Width (%)" ), "TorusTubePercent", S.dblTubePercent, 1, 99, 1 );
         pWidth->setToolTip( tr( "Tube diameter as a percentage of the ring's outer radius." ) );
 
         auto pHollow = new QCheckBox( tr( "Hollow tube" ) );
@@ -247,7 +290,7 @@ private:
         pHollow->setChecked( S.bHollow );
         Form.addRow( pHollow );
 
-        auto pWall = GetDecimalField( Form, tr( "Wall thickness (HU)" ), "TorusWallThickness", S.dblWallThickness, 1, DISTANCE_LIMIT );
+        auto pWall = GetDecimalField( Form, tr( "Wall" ), "TorusWallThickness", S.dblWallThickness, 1, DISTANCE_LIMIT );
         pWall->setEnabled( S.bHollow );
 
         auto pTriangulate = new QCheckBox( tr( "Triangulate faces" ) );
@@ -255,6 +298,7 @@ private:
         pTriangulate->setChecked( S.bTriangulate );
         pTriangulate->setToolTip( tr( "Add editable diagonals to each brush face. The brush count stays the same." ) );
         Form.addRow( pTriangulate );
+
         const auto fnChanged = [=, &Editing]
         {
             pWall->setEnabled( pHollow->isChecked() );
@@ -263,6 +307,7 @@ private:
                                           pTriangulate->isChecked() } );
         };
 
+        fnChanged();
         connect( pSegments, &QSpinBox::valueChanged, &Editing, fnChanged );
         connect( pSweep, &QDoubleSpinBox::valueChanged, &Editing, fnChanged );
         connect( pSides, &QSpinBox::valueChanged, &Editing, fnChanged );
@@ -272,11 +317,15 @@ private:
         connect( pTriangulate, &QCheckBox::toggled, &Editing, fnChanged );
     }
 
-    QPointer<CMapWindow> m_pWindow;
-    BlockShape m_Shape;
-    QLabel *m_pFeedback{};
-    QPushButton *m_pCreate{};
+    QVBoxLayout *m_pLayout{};
+    QFormLayout *m_pForm{};
+    QWidget *m_pPage{};
+    QPointer<BrushEditing> m_pEditing;
+    BlockShape m_Shape{};
 };
+
+namespace
+{
 
 class CVertexScaleDialog final : public QDialog
 {
@@ -290,7 +339,7 @@ public:
 
         auto pLayout = new QFormLayout( this );
         pLayout->setSizeConstraint( QLayout::SetFixedSize );
-        m_pFactor = new CScaleFactorField;
+        m_pFactor = new CCompactDecimalField;
         m_pFactor->setObjectName( "VertexScaleFactor" );
         m_pFactor->setDecimals( 4 );
         m_pFactor->setRange( -1024, 1024 );
@@ -514,6 +563,9 @@ void CMainWindow::InitializeGeometryCommands( QMenu *pMenu, QMenu *pAdditional )
 void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
 {
     m_pObjectForm = pForm;
+    m_pPrimitivePanel = new CPrimitivePanel();
+    pForm->addRow( m_pPrimitivePanel );
+    auto &Fields = m_pPrimitivePanel->Form();
 
     m_pSphereCountMode = new QComboBox;
     m_pSphereCountMode->setObjectName( "SphereCountMode" );
@@ -521,17 +573,50 @@ void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
     m_pSphereCountMode->addItem( tr( "Sides" ), int( SphereDetail::Sides ) );
     m_pSphereCountMode->addItem( tr( "Subdivisions" ), int( SphereDetail::Subdivisions ) );
     m_pSphereCountMode->addItem( tr( "Face count" ), int( SphereDetail::FaceCount ) );
-    pForm->addRow( m_pSphereCountMode );
+    Fields.addRow( m_pSphereCountMode );
     m_pPrimitiveSides = new IntegerField;
     m_pPrimitiveSides->setObjectName( "PrimitiveSides" );
     m_pPrimitiveSides->setRange( 3, 64 );
-    pForm->addRow( "Sides", m_pPrimitiveSides );
+    Fields.addRow( "Sides", m_pPrimitiveSides );
 
     m_pReturnToBlock = new QCheckBox( tr( "Return to Block" ) );
     m_pReturnToBlock->setObjectName( "ReturnToBlock" );
     m_pReturnToBlock->setToolTip( tr( "Return to Block after creating a primitive." ) );
     m_pReturnToBlock->setChecked( m_Settings.value( "Options/returnToBlock", false ).toBool() );
     pForm->addRow( m_pReturnToBlock );
+
+    m_pPrimitiveButtons = new QWidget;
+    auto pButtons = new QHBoxLayout( m_pPrimitiveButtons );
+    pButtons->setContentsMargins( 0, 0, 0, 0 );
+    pButtons->setSpacing( 3 );
+    auto pCreate = new QPushButton( tr( "Create" ) );
+    auto pCancel = new QPushButton( tr( "Cancel" ) );
+    pCreate->setObjectName( "CreatePrimitive" );
+    pCancel->setObjectName( "CancelPrimitive" );
+    pCreate->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Fixed );
+    pCancel->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Fixed );
+    pButtons->addWidget( pCreate );
+    pButtons->addWidget( pCancel );
+    pForm->addRow( m_pPrimitiveButtons );
+
+    connect( pCreate, &QPushButton::clicked, this, [this]
+             {
+                 if ( auto pWindow = CurrentMapWindow() )
+                 {
+                     auto &Editing = pWindow->Map()->Editing;
+
+                     if ( Editing.DrawingCameraBlock() )
+                         Editing.ConfirmDimensions();
+                     else
+                         Editing.AcceptDraft( pWindow->Views()->ActiveState(), false );
+                 }
+             } );
+    connect( pCancel, &QPushButton::clicked, this, [this]
+             {
+                 if ( auto pWindow = CurrentMapWindow() )
+                     pWindow->Map()->Editing.Cancel();
+             } );
+
     connect( m_pReturnToBlock, &QCheckBox::toggled, this, [this]( bool bChecked )
              {
                  m_Settings.setValue( "Options/returnToBlock", bChecked );
@@ -561,7 +646,11 @@ void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
                      if ( Map.Editing.GetBlockShape() == BlockShape::Prefab )
                          Map.strSelectedPrefab = m_pObjectTypes->itemText( iIndex );
                      else
-                         Map.Editing.SetBlockShape( static_cast<BlockShape>( Shape.toInt() ) );
+                     {
+                         auto &Editing = Map.Editing;
+                         const auto Kind = static_cast<BlockShape>( Shape.toInt() );
+                         Editing.SetBlockShape( Kind );
+                     }
 
                      UpdatePrimitiveControls( &Map );
                  }
@@ -591,21 +680,17 @@ void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
                          Editing.SetPrimitiveSides( std::size_t( nSides ) );
                  }
              } );
-    connect( m_pObjectTypes, &QComboBox::activated, this, [this]
-             {
-                 if ( m_pPrimitiveToolbox )
-                     m_pPrimitiveToolbox->show();
-             } );
 }
 
-void CMainWindow::UpdatePrimitiveControls( const OpenMap_t *pMap )
+void CMainWindow::UpdatePrimitiveControls( OpenMap_t *pMap )
 {
     const bool bBuilding = pMap && pMap->Tool == ViewTool::Block;
     const auto Shape = bBuilding ? pMap->Editing.GetBlockShape() : BlockShape::Block;
     const bool bSphere = Shape == BlockShape::Sphere;
     const auto Detail = bSphere ? pMap->Editing.GetSphereDetail() : SphereDetail::Sides;
     const bool bShowSides = Shape == BlockShape::Cylinder || Shape == BlockShape::Spike || Shape == BlockShape::Rock || bSphere;
-    m_pObjectForm->setRowVisible( m_pSphereCountMode, bSphere );
+    auto &Fields = m_pPrimitivePanel->Form();
+    Fields.setRowVisible( m_pSphereCountMode, bSphere );
 
     if ( bSphere )
     {
@@ -635,40 +720,19 @@ void CMainWindow::UpdatePrimitiveControls( const OpenMap_t *pMap )
         }
 
         const auto strLabel = Shape == BlockShape::Rock ? tr( "Faces" ) : tr( "Sides" );
-        static_cast<QLabel *>( m_pObjectForm->labelForField( m_pPrimitiveSides ) )->setText( strLabel );
+        static_cast<QLabel *>( Fields.labelForField( m_pPrimitiveSides ) )->setText( strLabel );
         m_pPrimitiveSides->setAccessibleName( bSphere ? m_pSphereCountMode->currentText() : strLabel );
     }
 
-    m_pObjectForm->setRowVisible( m_pPrimitiveSides, bShowSides );
-    m_pObjectForm->labelForField( m_pPrimitiveSides )->setVisible( bShowSides && !bSphere );
-    m_pObjectForm->setRowVisible( m_pReturnToBlock, bBuilding && Shape != BlockShape::Block && Shape != BlockShape::Prefab );
-    auto pActive = CurrentMapWindow();
-    auto pToolbox = static_cast<CPrimitiveToolbox *>( m_pPrimitiveToolbox.data() );
-
-    if ( pToolbox && pToolbox->Matches( pActive, Shape ) )
-        return;
-
-    const auto Position = pToolbox ? std::optional( pToolbox->pos() ) : std::nullopt;
-
-    if ( pToolbox )
-    {
-        pToolbox->hide();
-        pToolbox->deleteLater();
-        m_pPrimitiveToolbox.clear();
-    }
-
-    if ( pActive && pActive->Map().get() == pMap && ( Shape == BlockShape::Arch || Shape == BlockShape::Torus || ( Shape >= BlockShape::Stairs && Shape <= BlockShape::CurvedRamp ) ) )
-    {
-        pToolbox = new CPrimitiveToolbox( *pActive, this );
-        m_pPrimitiveToolbox = pToolbox;
-        pToolbox->adjustSize();
-        const QRect Screen = m_pObjectTypes->screen()->availableGeometry();
-        auto Initial = Position.value_or( m_pObjectTypes->mapToGlobal( QPoint( -pToolbox->width() - 12, 0 ) ) );
-        Initial.setX( std::clamp( Initial.x(), Screen.left(), std::max( Screen.left(), Screen.right() - pToolbox->width() + 1 ) ) );
-        Initial.setY( std::clamp( Initial.y(), Screen.top(), std::max( Screen.top(), Screen.bottom() - pToolbox->height() - 28 ) ) );
-        pToolbox->move( Initial );
-        pToolbox->show();
-    }
+    Fields.setRowVisible( m_pPrimitiveSides, bShowSides );
+    Fields.labelForField( m_pPrimitiveSides )->setVisible( bShowSides && !bSphere );
+    const bool bActive = bBuilding && Shape != BlockShape::Prefab;
+    m_pObjectForm->setRowVisible( m_pPrimitivePanel, bActive );
+    m_pObjectForm->setRowVisible( m_pReturnToBlock, bActive );
+    m_pObjectForm->setRowVisible( m_pPrimitiveButtons, bActive );
+    m_pPrimitivePanel->Bind( bActive ? &pMap->Editing : nullptr, Shape,
+                             m_pPrimitiveButtons->findChild<QPushButton *>( "CreatePrimitive" ),
+                             m_pPrimitiveButtons->findChild<QPushButton *>( "CancelPrimitive" ) );
 }
 
 void CMainWindow::HollowSelectedBrushes( CMapWindow &Window )

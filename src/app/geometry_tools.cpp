@@ -236,7 +236,7 @@ void BrushEditing::SetBlockShape( BlockShape Shape )
     if ( m_BlockShape == Shape )
         return;
 
-    if ( DrawingCameraBlock() || ( ( Shape == BlockShape::Polygon || m_BlockShape == BlockShape::Polygon ) && HasDraft() ) )
+    if ( ( Shape == BlockShape::Polygon || m_BlockShape == BlockShape::Polygon || Shape == BlockShape::Prefab || m_BlockShape == BlockShape::Prefab ) && HasDraft() )
         Cancel();
 
     m_Overlay.BlockSnap.reset();
@@ -346,7 +346,7 @@ void BrushEditing::SetPrimitiveReorientation( bool bEnabled )
     emit changed();
 }
 
-optional<vector<CBrush>> BrushEditing::PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges, PolygonFit *pFit ) const
+optional<vector<CBrush>> BrushEditing::PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges, PolygonFit *pFit )
 {
     const auto ProjectionValue = m_bReorientPrimitives || m_BlockShape == BlockShape::Polygon ? m_PrimitiveProjection : Projection::Top;
     auto Bounds = m_Overlay.GridBounds ? *m_Overlay.GridBounds : *m_Overlay.Bounds;
@@ -2847,6 +2847,7 @@ void BrushEditing::RebuildGeometryOverlay( bool bGeometryOverlayChanged )
         return;
 
     m_strGeometryDetail.clear();
+    m_nPrimitiveBrushes = 0;
     auto pPrevious = std::move( m_pGeometryOverlay );
     const bool bPrimitive = m_Tool == ViewTool::Block && m_BlockShape != BlockShape::Block && m_BlockShape != BlockShape::Prefab &&
                             m_Overlay.KindValue == OverlayKind::Block && m_Overlay.Bounds;
@@ -2920,6 +2921,8 @@ void BrushEditing::RebuildGeometryOverlay( bool bGeometryOverlayChanged )
 
         if ( const auto Brushes = PrimitiveBrushes( &Surface, &Fit ) )
         {
+            m_nPrimitiveBrushes = Brushes->size();
+
             if ( Fit == PolygonFit::ConvexHull )
                 m_strGeometryDetail = tr( "Polygon - using the convex hull of the outer corners." );
             else if ( Fit == PolygonFit::Box )
