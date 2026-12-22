@@ -30,7 +30,10 @@ struct MapImport_t
     void Charge( std::size_t nBytes );
     void CountObject();
     void EntityFields( MapEntity_t &Entity, bool bWorldspawn );
-    MapSolid_t Solid( std::vector<ImportFace_t> &Faces, MapObjectHeader_t Header );
+
+    // Peter: Only errors returned after a complete solid record allow recovery.
+    // Invalid record lengths and exhausted budgets still abort the read.
+    MapResult<MapSolid_t> Solid( std::vector<ImportFace_t> &Faces, MapObjectHeader_t Header );
     MapFile_t Finish( std::vector<std::string> *pWarnings );
 };
 

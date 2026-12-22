@@ -101,8 +101,10 @@ public:
     {
     }
 
-    MapReadResult Read( std::vector<std::string> *pWarnings )
+    MapReadResult Read( std::vector<std::string> *pWarnings, MapRecovery_t *pRecovery )
     {
+        m_pRecovery = pRecovery;
+
         try
         {
             if ( m_strText.size() > MAX_SMF_FILE_BYTES )
@@ -535,6 +537,8 @@ private:
         MapObjectHeader_t Header;
         std::vector<ImportFace_t> Faces;
         bool bData = false;
+        bool bHadSolids = false;
+        const auto iStartLine = m_iLine;
         std::set<int> Memberships;
 
         while ( !End() )
@@ -587,6 +591,7 @@ private:
                 if ( strName == "Group" && nDepth >= MAX_MAP_GROUP_DEPTH )
                     throw MapFileError_t{ "Group nesting limit exceeded." };
 
+                bHadSolids |= strName == "Solid";
                 Object( strName, iID, nDepth + 1, bGroup ? Group.Objects : Objects, bEntity ? &Entity : nullptr );
             }
             else
@@ -595,12 +600,19 @@ private:
 
         if ( bSolid )
         {
-            auto Solid = m_Data.Solid( Faces, std::move( Header ) );
+            auto Result = m_Data.Solid( Faces, std::move( Header ) );
 
-            if ( pOwner )
-                pOwner->Solids.push_back( std::move( Solid ) );
+            if ( auto pError = std::get_if<MapFileError_t>( &Result ) )
+            {
+                if ( !m_pRecovery )
+                    throw *pError;
+
+                m_pRecovery->OmitSolid( "SMF line " + std::to_string( iStartLine ) + m_strContext, pError->strMessage );
+            }
+            else if ( pOwner )
+                pOwner->Solids.push_back( std::get<MapSolid_t>( std::move( Result ) ) );
             else
-                Objects.push_back( { std::move( Solid ) } );
+                Objects.push_back( { std::get<MapSolid_t>( std::move( Result ) ) } );
         }
         else if ( bGroup )
         {
@@ -612,7 +624,9 @@ private:
             Entity.Header = std::move( Header );
             m_Data.EntityFields( Entity, bRoot );
 
-            if ( bEntity )
+            if ( m_pRecovery && bEntity && bHadSolids && Entity.Solids.empty() )
+                m_pRecovery->OmitEntity( "SMF line " + std::to_string( iStartLine ) + m_strContext, Entity.strClassName );
+            else if ( bEntity )
                 Objects.push_back( { std::move( Entity ) } );
         }
 
@@ -624,6 +638,7 @@ private:
     std::size_t m_iColumn = 1;
     std::string m_strContext;
     MapImport_t m_Data;
+    MapRecovery_t *m_pRecovery{};
     std::set<std::int64_t> m_Objects;
     std::map<std::int64_t, int> m_VIS;
     std::set<int> m_Used;
@@ -634,9 +649,9 @@ private:
 
 }
 
-MapReadResult ReadSMF( string_view strBytes, std::vector<std::string> *pWarnings )
+MapReadResult ReadSMF( string_view strBytes, std::vector<std::string> *pWarnings, MapRecovery_t *pRecovery )
 {
-    return CSMFReader( strBytes ).Read( pWarnings );
+    return CSMFReader( strBytes ).Read( pWarnings, pRecovery );
 }
 
 }

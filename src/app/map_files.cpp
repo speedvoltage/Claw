@@ -81,7 +81,7 @@ std::optional<MapFormat> GetMapFormat( const QString &strPath )
     return {};
 }
 
-MapReadResult ReadMapFile( MapFormat Format, std::string_view strInput, std::vector<std::string> &Warnings )
+MapReadResult ReadMapFile( MapFormat Format, std::string_view strInput, std::vector<std::string> &Warnings, MapRecovery_t *pRecovery )
 {
     switch ( Format )
     {
@@ -89,13 +89,13 @@ MapReadResult ReadMapFile( MapFormat Format, std::string_view strInput, std::vec
         return ReadJMF( strInput, &Warnings );
 
     case MapFormat::SMF:
-        return ReadSMF( strInput, &Warnings );
+        return ReadSMF( strInput, &Warnings, pRecovery );
 
     case MapFormat::RMF:
         return ReadRMF( strInput );
 
     case MapFormat::Map:
-        return ReadMap( strInput );
+        return pRecovery ? ReadDecompiledMap( strInput, *pRecovery ) : ReadMap( strInput );
     }
 
     return MapFileError_t{ "Unknown map format." };
@@ -295,6 +295,42 @@ bool WriteFile( CMainWindow &Parent, const QString &strPath, const MapWriteResul
     return true;
 }
 
+bool ConfirmRecovery( QWidget &Parent, const QString &strName, const MapRecovery_t &Recovery )
+{
+    const auto nSolids = Recovery.nOmittedSolids;
+    const auto nEntities = Recovery.nOmittedEntities;
+    QString strMessage;
+
+    if ( nSolids == 1 )
+        strMessage = QObject::tr( "Claw couldn't repair 1 solid. It will be removed from the recovered copy." );
+    else if ( nSolids )
+        strMessage = QObject::tr( "Claw couldn't repair %1 solids. They will be removed from the recovered copy." ).arg( nSolids );
+    else
+        strMessage = QObject::tr( "Claw repaired the map without removing any solids." );
+
+    if ( nEntities == 1 )
+        strMessage += QObject::tr( " This also removes 1 brush entity left without solids." );
+    else if ( nEntities )
+        strMessage += QObject::tr( " This also removes %1 brush entities left without solids." ).arg( nEntities );
+
+    QStringList Details;
+
+    for ( const auto &strDetail : Recovery.Details )
+        Details << QString::fromStdString( strDetail );
+
+    QMessageBox Dialog( QMessageBox::Warning, QObject::tr( "Recover damaged map" ), {},
+                        QMessageBox::Open | QMessageBox::Cancel, &Parent );
+    Dialog.setTextFormat( Qt::PlainText );
+    Dialog.setText( QObject::tr( "Open a recovered copy of %1?" ).arg( strName ) );
+    Dialog.setInformativeText( strMessage + QObject::tr( "\n\nThe original file will stay unchanged. Save the copy under a new name." ) );
+    Dialog.setDetailedText( Details.join( '\n' ) );
+    Dialog.button( QMessageBox::Open )->setText( QObject::tr( "Open Copy" ) );
+    Dialog.setDefaultButton( QMessageBox::Cancel );
+    ApplyDialogStyle( Dialog );
+
+    return Dialog.exec() == QMessageBox::Open;
+}
+
 std::optional<bool> LimitedExport( QWidget &Parent, const QString &strTitle, const QString &strAllLabel )
 {
     QMessageBox Dialog( QMessageBox::Question, strTitle, "Choose which geometry to export.", QMessageBox::Cancel, &Parent );
@@ -475,13 +511,30 @@ void CMainWindow::OpenMapFile( const QString &strPath )
 
     const std::string_view strInput( BytesValue.constData(), static_cast<std::size_t>( BytesValue.size() ) );
     std::vector<std::string> Warnings;
-    auto Parsed = ReadMapFile( *Format, strInput, Warnings );
+    MapRecovery_t Recovery;
+    auto Parsed = ReadMapFile( *Format, strInput, Warnings, nullptr );
 
     if ( const auto pError = std::get_if<MapFileError_t>( &Parsed ) )
     {
-        FileError( *this, "Cannot open map", strFilePath, QString::fromStdString( pError->strMessage ) );
+        if ( *Format == MapFormat::JMF || *Format == MapFormat::RMF )
+        {
+            FileError( *this, "Cannot open map", strFilePath, QString::fromStdString( pError->strMessage ) );
 
-        return;
+            return;
+        }
+
+        auto Copy = ReadMapFile( *Format, strInput, Warnings, &Recovery );
+
+        if ( Recovery.Details.empty() || !std::holds_alternative<MapFile_t>( Copy ) )
+        {
+            const auto pFailure = std::get_if<MapFileError_t>( &Copy );
+            const auto &Reason = pFailure && !Recovery.Details.empty() ? *pFailure : *pError;
+            FileError( *this, "Cannot open map", strFilePath, QString::fromStdString( Reason.strMessage ) );
+
+            return;
+        }
+
+        Parsed = std::move( Copy );
     }
 
     auto pMap = std::make_shared<OpenMap_t>();
@@ -493,6 +546,22 @@ void CMainWindow::OpenMapFile( const QString &strPath )
         FileError( *this, "Cannot open map", strFilePath, "The map geometry could not be added to the document." );
 
         return;
+    }
+
+    if ( !Recovery.Details.empty() )
+    {
+        if ( Recovery.nOmittedSolids && pMap->Document.Brushes().empty() && pMap->Document.Entities().empty() )
+        {
+            FileError( *this, "Cannot open map", strFilePath, tr( "No solids or entities could be recovered." ) );
+
+            return;
+        }
+
+        if ( !ConfirmRecovery( *this, pMap->strTitle, Recovery ) )
+            return;
+
+        pMap->bSalvaged = true;
+        Warnings.insert( Warnings.end(), Recovery.Details.begin(), Recovery.Details.end() );
     }
 
     auto Visibility = MapBrushVisibility( pMap->Document );
@@ -593,7 +662,7 @@ bool CMainWindow::CanWriteMapPath( const QString &strPath, const OpenMap_t *pRep
     {
         const auto &Map = *pWindow->Map();
 
-        if ( ( ( &Map != pReplacing || ImportedFormat( GetMapFormat( Map.strFilePath ) ) ) &&
+        if ( ( ( &Map != pReplacing || Map.bSalvaged || ImportedFormat( GetMapFormat( Map.strFilePath ) ) ) &&
                SameFile( Map.strFilePath, strPath ) ) ||
              ( Map.strFilePath.isEmpty() && SameFile( Map.strRecoverySourcePath, strPath ) ) )
         {
@@ -694,7 +763,7 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
     const bool bCheckpoint = Mode == SaveMode::Incremental;
 
     const auto strSource = strPath.isEmpty() ? pMap->strRecoverySourcePath : strPath;
-    const bool bImported = ImportedFormat( GetMapFormat( strSource ) );
+    const bool bImported = ImportedFormat( GetMapFormat( strSource ) ) || pMap->bSalvaged;
 
     if ( Mode == SaveMode::SaveAs || strPath.isEmpty() || bImported )
     {
@@ -703,9 +772,16 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
 
         if ( bImported )
         {
+            // Peter: A recovered MAP can contain retained planes that RMF cannot store.
+            const bool bMapCopy = pMap->bSalvaged && GetMapFormat( strSource ) == MapFormat::Map;
+            strFilter = bMapCopy ? MAP_FILTER : RMF_FILTER;
             const QFileInfo Source( strSource );
-            strFilter = RMF_FILTER;
-            strSuggestion = Source.dir().filePath( Source.completeBaseName() + ".rmf" );
+            auto strName = Source.completeBaseName();
+
+            if ( pMap->bSalvaged )
+                strName += "-recovered";
+
+            strSuggestion = Source.dir().filePath( strName + ( bMapCopy ? ".map" : ".rmf" ) );
         }
         else if ( strPath.isEmpty() )
         {
@@ -810,6 +886,7 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
 
     LogMessage( tr( "Saved %1" ).arg( strPath ) );
     pMap->bConvertedToMap = *Format == MapFormat::Map && ( bImported || pMap->bConvertedToMap );
+    pMap->bSalvaged = false;
     pMap->strFilePath = strPath;
     RememberCamera( *pMap );
 

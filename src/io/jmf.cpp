@@ -491,7 +491,12 @@ private:
             }
 
             m_strContext = std::format( ", entity {}, brush {}", m_nEntities, i + 1 );
-            auto Solid = m_Data.Solid( Faces, std::move( HeaderValue ) );
+            auto Result = m_Data.Solid( Faces, std::move( HeaderValue ) );
+
+            if ( auto pError = std::get_if<MapFileError_t>( &Result ) )
+                throw *pError;
+
+            auto &Solid = std::get<MapSolid_t>( Result );
 
             if ( bWorld )
                 Members( iBrushGroup ).push_back( { std::move( Solid ) } );

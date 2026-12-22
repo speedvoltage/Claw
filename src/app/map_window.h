@@ -130,6 +130,7 @@ struct OpenMap_t
     bool bHistoryDisabled{};
     QString strTitle;
     QString strFilePath;
+    bool bSalvaged{};
     bool bConvertedToMap{};
     std::optional<CameraView> LastCameraView;
     QUuid RecoveryID;

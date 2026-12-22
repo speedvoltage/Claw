@@ -279,7 +279,7 @@ bool MatchesBoundary( const std::vector<Vec3> &Points, const CBrush &Brush, cons
 
 }
 
-MapSolid_t MapImport_t::Solid( std::vector<ImportFace_t> &Faces, MapObjectHeader_t Header )
+MapResult<MapSolid_t> MapImport_t::Solid( std::vector<ImportFace_t> &Faces, MapObjectHeader_t Header )
 {
     const auto nFaces = Faces.size();
 
@@ -314,13 +314,13 @@ MapSolid_t MapImport_t::Solid( std::vector<ImportFace_t> &Faces, MapObjectHeader
         auto Unit = Plane ? Plane->Unit() : std::nullopt;
 
         if ( !Unit )
-            throw MapFileError_t{ "Degenerate polygon on face " + std::to_string( Planes.size() + 1 ) };
+            return MapFileError_t{ "Degenerate polygon on face " + std::to_string( Planes.size() + 1 ) };
 
         if ( Dot( Unit->vecNormal, vecCenter ) > Unit->dblDistance )
             Unit = Plane_t{ Unit->vecNormal * -1, -Unit->dblDistance };
 
         if ( !Face.Texture.ProjectionNormal() )
-            throw MapFileError_t{ "Invalid texture axes or zero scale on face " + std::to_string( Planes.size() + 1 ) };
+            return MapFileError_t{ "Invalid texture axes or zero scale on face " + std::to_string( Planes.size() + 1 ) };
 
         Anchors.push_back( Triangle );
         Planes.push_back( { *Unit, std::move( Face.Texture ) } );
@@ -463,7 +463,7 @@ MapSolid_t MapImport_t::Solid( std::vector<ImportFace_t> &Faces, MapObjectHeader
         return Solid;
     }
 
-    throw MapFileError_t{ "Invalid convex solid or inconsistent winding near face " + std::to_string( iMismatch + 1 ) };
+    return MapFileError_t{ "Invalid convex solid or inconsistent winding near face " + std::to_string( iMismatch + 1 ) };
 }
 
 MapFile_t MapImport_t::Finish( std::vector<std::string> *pWarnings )
