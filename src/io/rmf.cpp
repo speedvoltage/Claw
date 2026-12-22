@@ -1,4 +1,5 @@
 #include "map_file.h"
+#include "map_import.h"
 #include "editor_metadata.h"
 #include "terrain_groups.h"
 #include "source_plane.h"
@@ -168,45 +169,6 @@ std::optional<CBrush> ConstructBrush( std::span<const StoredFace_t> Faces )
     }
 
     return CBrush::FromStoredHull( Hull->Vertices(), FacetsValue );
-}
-
-bool WindingMatches( std::span<const Vec3> Points, std::span<const Vec3> Vertices, const BrushFace_t &Face,
-                     double dblTolerance )
-{
-    const auto nCount = Face.Winding.size();
-
-    if ( nCount != Points.size() )
-        return false;
-
-    for ( auto Corner = Points.begin(); Corner != Points.end(); ++Corner )
-        if ( std::find( Points.begin(), Corner, *Corner ) != Corner )
-            return false;
-
-    for ( std::size_t iStart = 0; iStart < nCount; ++iStart )
-    {
-        for ( bool bReverse : { false, true } )
-        {
-            bool bMatches = true;
-
-            for ( std::size_t iLoopIndex = 0; iLoopIndex < nCount; ++iLoopIndex )
-            {
-                const auto iIndex = bReverse ? ( iStart + nCount - iLoopIndex ) % nCount : ( iStart + iLoopIndex ) % nCount;
-                const Vec3 vecActual = Vertices[Face.Winding[iIndex]];
-
-                if ( MaxComponent( vecActual - Points[iLoopIndex] ) > dblTolerance )
-                {
-                    bMatches = false;
-
-                    break;
-                }
-            }
-
-            if ( bMatches )
-                return true;
-        }
-    }
-
-    return false;
 }
 
 using CornerFaces = vector<vector<std::size_t>>;
@@ -1264,7 +1226,7 @@ private:
         {
             std::size_t iLoopIndex{};
 
-            while ( iLoopIndex < nSize && WindingMatches( Stored[iLoopIndex].PolygonValue, Vertices, Brush->Faces()[iLoopIndex], dblTolerance ) )
+            while ( iLoopIndex < nSize && MapWindingMatches( Stored[iLoopIndex].PolygonValue, Vertices, Brush->Faces()[iLoopIndex], dblTolerance ) )
                 ++iLoopIndex;
 
             return iLoopIndex;

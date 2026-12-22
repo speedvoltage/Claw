@@ -29,7 +29,9 @@ using MapResult = std::variant<Value, MapFileError_t>;
 using MapReadResult = MapResult<MapFile_t>;
 using MapWriteResult = MapResult<std::string>;
 
+MapReadResult ReadJMF( std::string_view strBytes, std::vector<std::string> *pWarnings = nullptr );
 MapReadResult ReadMap( std::string_view strBytes );
+
 enum class MapTextPurpose
 {
     GameExport,

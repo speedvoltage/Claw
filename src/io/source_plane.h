@@ -8,6 +8,9 @@
 namespace claw
 {
 
+bool MapWindingMatches( std::span<const Vec3> Points, std::span<const Vec3> Vertices, const BrushFace_t &Face,
+                        double dblTolerance );
+
 inline std::optional<Plane_t> MapFacePlane( const std::array<Vec3, 3> &Points )
 {
     const auto vecNormal = Cross( Points[2] - Points[0], Points[1] - Points[0] );

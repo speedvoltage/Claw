@@ -61,6 +61,8 @@ target_link_libraries(claw-assets PUBLIC claw-core)
 add_library(claw-map-io STATIC
     src/io/terrain_groups.cpp
     src/io/map_text.cpp
+    src/io/map_import.cpp
+    src/io/jmf.cpp
     src/io/rmf.cpp
     src/io/editor_metadata.cpp
     src/io/map_document.cpp
