@@ -413,11 +413,11 @@ public:
 
     bool Append( string strKey = {}, string strValue = {} )
     {
-        if ( m_Properties.size() >= MAX_MAP_PROPERTIES )
+        if ( m_Properties.size() >= MAX_RECORD_PROPERTIES )
             return false;
 
         if ( m_Properties.size() == m_Properties.capacity() )
-            m_Properties.reserve( std::min( MAX_MAP_PROPERTIES, std::max( std::size_t{ 1 }, m_Properties.size() * 2 ) ) );
+            m_Properties.reserve( std::min( MAX_RECORD_PROPERTIES, std::max( std::size_t{ 1 }, m_Properties.size() * 2 ) ) );
 
         const int iRow = rowCount();
         beginInsertRows( {}, iRow, iRow );
@@ -469,7 +469,7 @@ public:
                 break;
         }
 
-        if ( iLast == -1 && m_Properties.size() == MAX_MAP_PROPERTIES )
+        if ( iLast == -1 && m_Properties.size() == MAX_RECORD_PROPERTIES )
             return false;
 
         if ( m_pShared )

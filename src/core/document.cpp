@@ -715,7 +715,7 @@ bool CDocument::PrepareMetadata( const MapFile_t &SourceValue, HistoryStep_t &St
                                  std::uint64_t &iLastEntity, std::vector<EntityId> &AddedEntities,
                                  const map<ObjectID_t, ObjectID_t> &FragmentIDs ) const
 {
-    if ( SourceValue.WorldProperties.size() > MAX_MAP_PROPERTIES || SourceValue.RetainedBrushes.size() > MAX_MAP_OBJECTS )
+    if ( SourceValue.WorldProperties.size() > MAX_RECORD_PROPERTIES || SourceValue.RetainedBrushes.size() > MAX_MAP_OBJECTS )
     {
         return false;
     }
@@ -823,7 +823,7 @@ bool CDocument::PrepareMetadata( const MapFile_t &SourceValue, HistoryStep_t &St
                 if ( pEntity->strClassName.empty() || pEntity->strClassName == "worldspawn" ||
                      ( pEntity->RMFOrigin && !IsFinite( *pEntity->RMFOrigin ) ) ||
                      pEntity->RetainedBrushes.size() > MAX_MAP_OBJECTS - nObjectCount ||
-                     nEntityProperties > MAX_MAP_PROPERTIES - nPropertyCount )
+                     nEntityProperties > MAX_RECORD_PROPERTIES || nEntityProperties > MAX_MAP_PROPERTIES - nPropertyCount )
                 {
                     return false;
                 }

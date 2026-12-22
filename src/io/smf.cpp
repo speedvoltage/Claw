@@ -247,7 +247,7 @@ private:
 
         while ( m_strText.starts_with( '"' ) )
         {
-            if ( Values.size() >= MAX_MAP_PROPERTIES )
+            if ( Values.size() >= MAX_RECORD_PROPERTIES )
                 throw MapFileError_t{ "Too many fields in a block." };
 
             const auto strName = Quoted();

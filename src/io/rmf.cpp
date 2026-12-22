@@ -1023,7 +1023,7 @@ private:
 
     MapProperties Properties()
     {
-        const auto nSize = Count( 0, MAX_MAP_PROPERTIES - m_iPropertiesRead, 2, "invalid property count" );
+        const auto nSize = Count( 0, std::min( MAX_RECORD_PROPERTIES, MAX_MAP_PROPERTIES - m_iPropertiesRead ), 2, "invalid property count" );
         m_iPropertiesRead += nSize;
 
         MapProperties ResultValue;
@@ -1536,7 +1536,7 @@ private:
 
     void Properties( const MapProperties &Values )
     {
-        Count( Values.size(), MAX_MAP_PROPERTIES - m_iPropertiesWritten, "property limit exceeded" );
+        Count( Values.size(), std::min( MAX_RECORD_PROPERTIES, MAX_MAP_PROPERTIES - m_iPropertiesWritten ), "property limit exceeded" );
         m_iPropertiesWritten += Values.size();
 
         for ( const auto &[strKey, strValue] : Values )

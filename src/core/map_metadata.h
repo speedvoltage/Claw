@@ -18,7 +18,10 @@ namespace claw
 
 inline constexpr std::size_t MAX_MAP_OBJECTS = 65536;
 inline constexpr std::size_t MAX_MAP_GROUP_DEPTH = 32;
-inline constexpr std::size_t MAX_MAP_PROPERTIES = 16384;
+
+// Peter: Large maps can have many small entities. Bound individual records separately.
+inline constexpr std::size_t MAX_RECORD_PROPERTIES = 16'384;
+inline constexpr std::size_t MAX_MAP_PROPERTIES = 131'072;
 
 inline constexpr std::size_t MAX_ENTITY_COMMENT_BYTES = 250;
 

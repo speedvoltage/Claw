@@ -945,7 +945,7 @@ MapPathExportResult ExpandMapPaths( span<const MapPath_t> Paths, span<const MapE
             Entity.strClassName = Path.strClassName;
             Entity.RMFOrigin = Entry.pSource->vecPosition;
 
-            if ( Entry.pSource->Properties.size() > MAX_MAP_PROPERTIES )
+            if ( Entry.pSource->Properties.size() > MAX_RECORD_PROPERTIES )
                 return PathError( Path, "exceeds the map property limit" );
 
             const auto Count = AppendNodeProperties( Entity.Properties, Entry, Path.strClassName, strNext );

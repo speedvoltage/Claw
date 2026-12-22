@@ -565,6 +565,7 @@ private:
         CountObject();
         m_strNotes.clear();
         MapEntity_t ResultValue;
+        const auto nStart = m_iProperties;
         optional<MapDialect> DeclaredVersion;
 
         while ( !Take( '}' ) )
@@ -580,7 +581,7 @@ private:
             if ( !At( '"' ) )
                 Fail( "Expected an entity property, a brush block or '}'." );
 
-            if ( ++m_iProperties > MAX_MAP_PROPERTIES )
+            if ( ++m_iProperties > MAX_MAP_PROPERTIES || m_iProperties - nStart > MAX_RECORD_PROPERTIES )
                 Fail( "The map exceeds the entity property limit." );
 
             const auto strKey = Quoted();
@@ -882,7 +883,7 @@ private:
 
     void Property( string_view strKey, string_view strValue )
     {
-        if ( ++m_iProperties > MAX_MAP_PROPERTIES )
+        if ( ++m_iProperties > MAX_MAP_PROPERTIES || m_iProperties - m_iRecordStart > MAX_RECORD_PROPERTIES )
             throw CMapTextError( "The MAP export exceeds the entity property limit." );
 
         Quote( strKey );
@@ -894,6 +895,7 @@ private:
     void Properties( const MapProperties &Keys, string_view strClassName, optional<Vec3> Origin,
                      optional<std::int32_t> Flags )
     {
+        m_iRecordStart = m_iProperties;
         Property( "classname", strClassName );
         const bool bWorld = strClassName == WORLD_CLASS_NAME;
         optional<MapDialect> DeclaredVersion;
@@ -1095,6 +1097,7 @@ private:
 
     MapTextPurpose m_Purpose = MapTextPurpose::GameExport;
     std::size_t m_iObjects = 1;
+    std::size_t m_iRecordStart{};
     std::size_t m_iProperties{};
     std::size_t m_iPlaneWork{};
     vector<const MapSolid_t *> m_WorldSolids;

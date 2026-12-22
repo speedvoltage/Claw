@@ -179,7 +179,7 @@ private:
     {
         MapProperties Fields;
 
-        for ( auto n = Count( 8, MAX_MAP_PROPERTIES ); n; --n )
+        for ( auto n = Count( 8, MAX_RECORD_PROPERTIES ); n; --n )
         {
             m_Data.Charge( sizeof( MapProperties::value_type ) );
             auto strName = String();
@@ -391,7 +391,7 @@ private:
 
             m_Data.nProperties += Node.Properties.size();
 
-            if ( Node.Properties.size() > MAX_MAP_PROPERTIES )
+            if ( Node.Properties.size() > MAX_RECORD_PROPERTIES )
                 throw MapFileError_t{ "Too many path node properties." };
         }
     }

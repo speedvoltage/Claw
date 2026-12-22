@@ -249,7 +249,7 @@ private:
 
     void Properties( const MapProperties &Values )
     {
-        Count( Values.size(), m_iPropertiesLeft, "Property count exceeds the limit." );
+        Count( Values.size(), std::min( MAX_RECORD_PROPERTIES, m_iPropertiesLeft ), "Property count exceeds the limit." );
         m_iPropertiesLeft -= Values.size();
 
         for ( const auto &[strKey, strValue] : Values )
@@ -678,7 +678,7 @@ private:
 
     MapProperties Properties()
     {
-        const auto nSize = Count( m_iPropertiesLeft, 8, "Invalid or truncated property count." );
+        const auto nSize = Count( std::min( MAX_RECORD_PROPERTIES, m_iPropertiesLeft ), 8, "Invalid or truncated property count." );
         m_iPropertiesLeft -= nSize;
 
         return Items( nSize, [&]
