@@ -30,6 +30,7 @@ private:
         Slide,
         Swing,
         Spin,
+        Pendulum,
         Train
     };
 

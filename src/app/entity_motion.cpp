@@ -124,9 +124,10 @@ void CEntityMotionSet::Add( const MapEntity_t &Entity, const BrushEntityFrame_t 
     const bool bMomentaryDoor = strName == "momentary_door";
     const bool bMomentaryControl = strName == "momentary_rot_button";
     const bool bRotatingDoor = strName == "func_door_rotating";
+    const bool bPendulum = strName == "func_pendulum";
     const auto strTargetName = EntityProperty( Entity, "targetname" );
 
-    if ( !bFocused && !bMomentaryDoor && !bMomentaryControl && !bRotatingDoor &&
+    if ( !bFocused && !bPendulum && !bMomentaryDoor && !bMomentaryControl && !bRotatingDoor &&
          strTargetName.find_first_not_of( " \t\r\n" ) == std::string_view::npos )
         return;
 
@@ -145,7 +146,7 @@ void CEntityMotionSet::Add( const MapEntity_t &Entity, const BrushEntityFrame_t 
     {
         Mover.dblSpeed = std::abs( EntityNumber( Entity, "speed", 100 ) );
 
-        if ( Mover.dblSpeed == 0 && ( bMomentaryDoor || bMomentaryControl || bRotatingDoor ) )
+        if ( Mover.dblSpeed == 0 && ( bMomentaryDoor || bMomentaryControl || bRotatingDoor || bPendulum ) )
             Mover.dblSpeed = 100;
 
         if ( Mover.dblSpeed <= 0 )
@@ -172,6 +173,12 @@ void CEntityMotionSet::Add( const MapEntity_t &Entity, const BrushEntityFrame_t 
             Mover.vecAxis = Rotation->vecAxis;
             Mover.dblDistance = Rotation->dblSweep;
             Mover.bStartsOpen = Rotation->bStartsOpen;
+
+            if ( bPendulum )
+            {
+                Mover.KindValue = Kind::Pendulum;
+                Mover.dblDistance = EntityNumber( Entity, "distance", 0 );
+            }
 
             if ( Mover.KindValue == Kind::Spin && ( iFlags & 2 ) )
                 Mover.dblSpeed *= -1;
@@ -370,6 +377,19 @@ std::optional<BrushTransform_t> CEntityMotionSet::Pose( ObjectID_t Brush, double
 
     if ( Mover.KindValue == Kind::Spin )
         return BrushTransform_t::Rotation( Mover.vecAxis * std::fmod( dblElapsed * Mover.dblSpeed, 360.0 ), Mover.vecOrigin );
+
+    if ( Mover.KindValue == Kind::Pendulum )
+    {
+        // Peter: The SDK accelerates toward the midpoint at speed squared / (2 * distance).
+        // Preview the continuous swing without server ticks, use events or collisions.
+        // https://github.com/ValveSoftware/halflife/blob/master/dlls/bmodels.cpp
+        const double dblTravel = 2 * std::sqrt( 2.0 ) * Mover.dblTravelTime;
+        const double dblPhase = 1 - std::abs( 1 - std::fmod( dblElapsed / dblTravel, 2.0 ) );
+        const double dblEnd = 1 - dblPhase;
+        const double dblSwing = dblPhase < 0.5 ? 2 * dblPhase * dblPhase : 1 - 2 * dblEnd * dblEnd;
+
+        return BrushTransform_t::Rotation( Mover.vecAxis * ( Mover.dblDistance * dblSwing ), Mover.vecOrigin );
+    }
 
     const auto dblTravel = Mover.dblTravelTime;
     double dblFraction = std::min( dblElapsed / dblTravel, 1.0 );
