@@ -428,6 +428,7 @@ struct ViewState_t
     DisplayMode DisplayModeValue = DisplayMode::Wireframe;
     QVector3D vecCenter;
     QVector3D vecCameraPosition;
+    std::optional<MapCamera_t> CameraMarker;
     double dblYaw = 90.0;
     double dblPitch = 0.0;
     double dblOrthoHalfWidth = 256.0;

@@ -3629,6 +3629,37 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                 OutlinedGrip( Grip.vecPosition, { 1, 1, 1 }, devicePixelRatioF(), HandleVertices );
         }
 
+        if ( !bCamera && m_State.CameraMarker )
+        {
+            const auto &Camera = *m_State.CameraMarker;
+            const auto vecDirection = Camera.vecTarget - Camera.vecEye;
+            const auto Right = m_State.RightAxis();
+            const auto Up = m_State.UpAxis();
+            const Vec3 vecRight{ Right.x(), Right.y(), Right.z() };
+            const Vec3 vecUp{ Up.x(), Up.y(), Up.z() };
+            const auto vecAim = vecRight * Dot( vecRight, vecDirection ) + vecUp * Dot( vecUp, vecDirection );
+            const auto vecSide = Cross( Cross( vecRight, vecUp ), vecAim );
+            const double dblUnit = 1.0 / m_State.dblZoom;
+            constexpr Vec3 COLOR{ 0.14, 0.86, 1.0 };
+            const auto fnLine = [&]( Vec3 vecA, Vec3 vecB )
+            {
+                EditLines.push_back( Vertex( Camera.vecEye + vecA * dblUnit, {}, COLOR ) );
+                EditLines.push_back( Vertex( Camera.vecEye + vecB * dblUnit, {}, COLOR ) );
+            };
+
+            fnLine( vecRight * 4, vecUp * 4 );
+            fnLine( vecUp * 4, vecRight * -4 );
+            fnLine( vecRight * -4, vecUp * -4 );
+            fnLine( vecUp * -4, vecRight * 4 );
+
+            if ( Dot( vecAim, vecAim ) > 0.04 )
+            {
+                fnLine( {}, vecAim * 26 );
+                fnLine( vecAim * 26, vecAim * 19 + vecSide * 5 );
+                fnLine( vecAim * 26, vecAim * 19 - vecSide * 5 );
+            }
+        }
+
         if ( !bCamera )
             GeometryToolOverlay( m_State.pMapAnnotations.get(), false, EditLines, HandleVertices );
         else if ( m_State.pMapAnnotations )

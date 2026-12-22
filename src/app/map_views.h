@@ -89,6 +89,7 @@ public:
     void SetPointEntities( std::shared_ptr<const PointEntityDisplay_t> pDisplay );
     void SetAnnotations( std::shared_ptr<const GeometryOverlay_t> pOrthographic,
                          std::shared_ptr<const GeometryOverlay_t> pCordon, bool bHasLeakPoints );
+    void ShowCameraMarker( const CameraPose_t &Pose );
     void ShowSavedCamera( const MapCamera_t &Camera );
     void RestoreCameraView( const CameraView &Camera );
     void SetHiddenBrushes( const std::set<ObjectID_t> &Hidden );

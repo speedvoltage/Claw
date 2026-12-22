@@ -686,9 +686,12 @@ CMapWindow *CMainWindow::AddMapWindow( const std::shared_ptr<OpenMap_t> &pMap,
             pViews->SetPaneMode( iLoopIndex, Projection( iProjection ), DisplayMode( iMode ) );
     }
 
-    connect( pViews, &MapViews::cameraViewChanged, this, [pOwner = pMap.get()]( CameraView Camera )
+    connect( pViews, &MapViews::cameraViewChanged, this, [this, pOwner = pMap.get()]( CameraView Camera )
              {
                  pOwner->LastCameraView = Camera;
+
+                 for ( auto pPeer : Windows( pOwner ) )
+                     pPeer->Views()->ShowCameraMarker( Camera.Pose );
              } );
     connect( pViews, &MapViews::paneModeChosen, this, [this, fnPaneModeKey]( int iIndex, Projection ProjectionValue, DisplayMode Mode )
              {
@@ -914,6 +917,7 @@ CMapWindow *CMainWindow::AddMapWindow( const std::shared_ptr<OpenMap_t> &pMap,
                  }
              } );
 
+    pViews->ShowCameraMarker( pMap->LastCameraView ? pMap->LastCameraView->Pose : pViews->PaneState( 0 ).CameraPose() );
     UpdateAnnotationViews( *pMap );
 
     return pWindow;

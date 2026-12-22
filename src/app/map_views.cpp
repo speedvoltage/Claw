@@ -718,6 +718,7 @@ void MapViews::SetActiveState( const ViewState_t &State )
     Updated.EntityPlacement = Previous.EntityPlacement;
     Updated.pPreviewClock = Previous.pPreviewClock;
     Updated.pMapAnnotations = Previous.pMapAnnotations;
+    Updated.CameraMarker = Previous.CameraMarker;
     Updated.pCordonOverlay = Previous.pCordonOverlay;
     Updated.pVISGroupColors = Previous.pVISGroupColors;
     Updated.pBrushEntityColors = Previous.pBrushEntityColors;
@@ -1383,6 +1384,28 @@ void MapViews::SetAnnotations( shared_ptr<const GeometryOverlay_t> pOrthographic
     }
 }
 
+void MapViews::ShowCameraMarker( const CameraPose_t &Pose )
+{
+    ViewState_t Camera;
+    Camera.SetCameraPose( Pose );
+    const auto vecForward = Camera.CameraForward();
+    const Vec3 vecEye{ Pose.vecPosition.x(), Pose.vecPosition.y(), Pose.vecPosition.z() };
+    const MapCamera_t Marker{ vecEye, vecEye + Vec3{ vecForward.x(), vecForward.y(), vecForward.z() } };
+
+    for ( int i = 0; i < m_nCount; ++i )
+    {
+        auto &Pane = m_Panes[i];
+
+        if ( Pane.State.CameraMarker == Marker )
+            continue;
+
+        Pane.State.CameraMarker = Marker;
+
+        if ( Pane.State.ProjectionValue != Projection::Camera )
+            Pane.pViewport->RequestFrame();
+    }
+}
+
 void MapViews::ShowSavedCamera( const MapCamera_t &Camera )
 {
     const auto vecAim = Camera.vecTarget - Camera.vecEye;
@@ -1424,6 +1447,7 @@ void MapViews::ShowSavedCamera( const MapCamera_t &Camera )
 void MapViews::RestoreCameraView( const CameraView &Camera )
 {
     CancelCameraGesture();
+    ShowCameraMarker( Camera.Pose );
 
     for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
     {
