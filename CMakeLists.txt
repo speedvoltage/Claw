@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.21)
 
 project(Claw LANGUAGES CXX)
 
+set(CLAW_VERSION "0.1.0" CACHE STRING "Claw version shown in the About dialog")
+set(CLAW_BUILD_NUMBER "1" CACHE STRING "Claw build number shown in the About dialog")
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -150,6 +153,8 @@ add_library(claw-shell STATIC
     src/render/vulkan_setup.cpp
 )
 set_target_properties(claw-shell PROPERTIES AUTOMOC ON)
+set_property(SOURCE src/app/main_window.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    CLAW_VERSION="${CLAW_VERSION}" CLAW_BUILD_NUMBER="${CLAW_BUILD_NUMBER}")
 target_include_directories(claw-shell PUBLIC src src/app PRIVATE "${Vulkan_INCLUDE_DIR}")
 target_link_libraries(claw-shell PUBLIC claw-core Qt6::Widgets
     PRIVATE claw-assets claw-map-io Qt6::GuiPrivate Qt6::Network)
@@ -218,6 +223,7 @@ set(toolbar_icons
 set(toolbar_icon_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/app/icons/toolbar")
 list(TRANSFORM toolbar_icons PREPEND "${toolbar_icon_dir}/")
 qt_add_resources(claw-shell "toolbar_icons" PREFIX "/toolbar" BASE "${toolbar_icon_dir}" FILES ${toolbar_icons})
+qt_add_resources(claw-shell "about_claw" PREFIX "/claw" BASE "resources" FILES resources/about.png)
 
 qt_add_executable(claw WIN32 src/app/main.cpp)
 target_link_libraries(claw PRIVATE claw-shell)

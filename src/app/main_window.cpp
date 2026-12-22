@@ -26,6 +26,7 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDir>
+#include <QDialog>
 #include <QDialogButtonBox>
 #include <QGroupBox>
 #include <QSpinBox>
@@ -74,11 +75,12 @@
 #include <algorithm>
 #include <set>
 
-static void RegisterToolbarIcons()
+static void RegisterWindowResources()
 {
     static const bool bLoaded = []
     {
         Q_INIT_RESOURCE( toolbar_icons );
+        Q_INIT_RESOURCE( about_claw );
 
         return true;
     }();
@@ -266,6 +268,50 @@ void SetArchStretch( BrushEditing &Editing, bool bEnabled )
         Parameters.bStretchToBounds = bEnabled;
         Editing.SetArchParameters( Parameters );
     }
+}
+
+void ShowAboutDialog( QWidget &Parent )
+{
+    QDialog Dialog( &Parent );
+    Dialog.setWindowTitle( QObject::tr( "About Claw" ) );
+    ApplyDialogStyle( Dialog );
+
+    QVBoxLayout Layout( &Dialog );
+    Layout.setContentsMargins( 0, 0, 0, 0 );
+    Layout.setSpacing( 0 );
+    Layout.setSizeConstraint( QLayout::SetFixedSize );
+
+    const QPixmap Artwork( ":/claw/about.png" );
+    const int nWidth = std::min( 544, Parent.screen()->availableGeometry().width() - 40 );
+    QLabel Banner;
+    Banner.setObjectName( "AboutArtwork" );
+    Banner.setPixmap( Artwork );
+    Banner.setScaledContents( true );
+    Banner.setFixedSize( Artwork.size().scaled( nWidth, nWidth, Qt::KeepAspectRatio ) );
+    Layout.addWidget( &Banner );
+
+    auto pDetails = new QVBoxLayout;
+    pDetails->setContentsMargins( 20, 0, 20, 16 );
+    pDetails->setSpacing( 6 );
+    Layout.addLayout( pDetails );
+
+    QLabel Version( QObject::tr( "Version %1 (Build %2)" ).arg( CLAW_VERSION, CLAW_BUILD_NUMBER ) );
+    QLabel Credit( QObject::tr( "Claw is developed by Peter Brev for the GoldSrc and Xash3D mapping community." ) );
+    QLabel Copyright( QObject::tr( "Copyright © 2026 Peter Brev." ) );
+
+    for ( auto pLabel : { &Version, &Credit, &Copyright } )
+    {
+        pLabel->setWordWrap( true );
+        pLabel->setTextInteractionFlags( Qt::TextSelectableByMouse );
+        pDetails->addWidget( pLabel );
+    }
+
+    QDialogButtonBox Buttons( QDialogButtonBox::Close );
+    Buttons.button( QDialogButtonBox::Close )->setDefault( true );
+    QObject::connect( &Buttons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
+    pDetails->addSpacing( 6 );
+    pDetails->addWidget( &Buttons );
+    Dialog.exec();
 }
 
 }
@@ -1380,7 +1426,7 @@ void CMainWindow::FindAction( QAction *pFind )
 
 void CMainWindow::InitializeMenus()
 {
-    RegisterToolbarIcons();
+    RegisterWindowResources();
     auto pFile = menuBar()->addMenu( "&File" );
     auto pNewAction = pFile->addAction( "&New" );
     pNewAction->setShortcut( QKeySequence( "Ctrl+N" ) );
@@ -1913,11 +1959,9 @@ void CMainWindow::InitializeMenus()
     auto pTopics = pHelp->addAction( "Help Topics" );
     pTopics->setShortcut( QKeySequence( "F1" ) );
     connect( pTopics, &QAction::triggered, this, &CMainWindow::ShowHelp );
-    connect( pHelp->addAction( "About Claw" ), &QAction::triggered, this, [this]
+    connect( pHelp->addAction( tr( "About Claw" ) ), &QAction::triggered, this, [this]
              {
-                 QMessageBox::about( this, "About Claw",
-                                     "Claw is an independently developed brush-map editor by Peter Brev for GoldSrc and Xash3D. "
-                                     "Its multiple-document workspace uses Qt Widgets and Vulkan viewports." );
+                 ShowAboutDialog( *this );
              } );
 
     m_pGrid->setIconText( "Grid" );
