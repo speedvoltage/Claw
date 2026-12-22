@@ -1,9 +1,11 @@
 #include "map_import.h"
+#include "source_plane.h"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <set>
 
 namespace claw
@@ -11,6 +13,531 @@ namespace claw
 
 namespace
 {
+
+double Distance( Vec3 vecA, Vec3 vecB )
+{
+    const auto vecDelta = vecA - vecB;
+
+    return std::sqrt( Dot( vecDelta, vecDelta ) );
+}
+
+Vec3 FloatPoint( Vec3 vecPoint )
+{
+    return { float( vecPoint.dblX ), float( vecPoint.dblY ), float( vecPoint.dblZ ) };
+}
+
+// Peter: A real short edge must also appear on its neighbour. Only coalesce unmatched
+// adjacent samples for the fit, then check every original sample at strict precision.
+bool HasNeighbour( const std::vector<ImportFace_t> &Faces, const ImportFace_t &Owner, Vec3 vecA, Vec3 vecB )
+{
+    const double dblRadius = Distance( vecA, vecB ) * 0.5;
+
+    for ( const auto &Face : Faces )
+    {
+        if ( &Owner == &Face )
+            continue;
+
+        bool bFirst = false;
+        bool bSecond = false;
+
+        for ( auto vecPoint : Face.Points )
+        {
+            bFirst |= Distance( vecPoint, vecA ) < dblRadius;
+            bSecond |= Distance( vecPoint, vecB ) < dblRadius;
+        }
+
+        if ( bFirst && bSecond )
+            return true;
+    }
+
+    return false;
+}
+
+bool JoinSplitCorners( const std::vector<ImportFace_t> &Faces, std::vector<ImportFace_t> &Joined )
+{
+    std::size_t nPoints = 0;
+
+    for ( const auto &Face : Faces )
+        nPoints += Face.Points.size();
+
+    // Peter: Bound this retry to at most two samples per corner of a convex solid.
+    if ( nPoints > 2 * ( 6 * Faces.size() - 12 ) )
+        return false;
+
+    bool bJoined = false;
+    Joined = Faces;
+
+    for ( std::size_t i = 0; i < Faces.size(); ++i )
+    {
+        auto &Loop = Joined[i].Points;
+        const auto &Points = Faces[i].Points;
+        Loop.clear();
+
+        for ( std::size_t j = 0; j < Points.size(); ++j )
+        {
+            const auto vecA = Points[( j + Points.size() - 1 ) % Points.size()];
+            const auto vecB = Points[j];
+
+            if ( vecA == vecB )
+                return false;
+
+            if ( Distance( vecA, vecB ) <= 1.0 / 128 && !HasNeighbour( Faces, Faces[i], vecA, vecB ) )
+                bJoined = true;
+            else
+                Loop.push_back( vecB );
+        }
+
+        if ( Loop.size() < 3 )
+            return false;
+    }
+
+    return bJoined;
+}
+
+struct Joint_t
+{
+    Bounds_t Bounds;
+    std::size_t nFaces{};
+
+    Vec3 Center() const
+    {
+        return ( Bounds.vecMins + Bounds.vecMaxs ) * 0.5;
+    }
+};
+
+struct Boundary_t
+{
+    std::vector<Joint_t> Corners;
+    std::vector<std::vector<std::size_t>> Loops;
+
+    // Peter: Cap total movement at a quarter unit, tightened further by the source edges.
+    double dblLimit = 0.25;
+    Vec3 vecCenter;
+};
+
+// Peter: Each incident face saves its own copy of a corner. Only reconcile a tight cluster,
+// never two corners of one loop. Keep the error budget well below the shortest edge.
+bool ReadBoundary( const std::vector<ImportFace_t> &Faces, Boundary_t &Boundary, std::string &strReason )
+{
+    std::size_t nPoints = 0;
+
+    for ( const auto &Face : Faces )
+    {
+        const auto &Points = Face.Points;
+        nPoints += Points.size();
+
+        for ( std::size_t i = 0; i < Points.size(); ++i )
+            Boundary.dblLimit = std::min( Boundary.dblLimit, Distance( Points[i], Points[( i + 1 ) % Points.size()] ) / 8 );
+    }
+
+    // Peter: A closed convex polyhedron has at most 3F - 6 edges, each used twice.
+    if ( nPoints > 6 * Faces.size() - 12 || !Boundary.dblLimit )
+    {
+        strReason = "Zero length edge or too many corners for a closed convex boundary.";
+
+        return false;
+    }
+
+    const double dblJoin = std::min( Boundary.dblLimit, 1.0 / 16 );
+
+    for ( const auto &Face : Faces )
+    {
+        auto &Loop = Boundary.Loops.emplace_back();
+
+        for ( auto vecPoint : Face.Points )
+        {
+            std::size_t iCorner = 0;
+
+            for ( ; iCorner < Boundary.Corners.size(); ++iCorner )
+                if ( Distance( Boundary.Corners[iCorner].Center(), vecPoint ) <= dblJoin )
+                    break;
+
+            if ( iCorner == Boundary.Corners.size() )
+                Boundary.Corners.push_back( { { vecPoint, vecPoint } } );
+
+            auto &Corner = Boundary.Corners[iCorner];
+            Corner.Bounds.Include( vecPoint );
+
+            if ( Distance( Corner.Bounds.vecMins, Corner.Bounds.vecMaxs ) > dblJoin ||
+                 std::ranges::find( Loop, iCorner ) != Loop.end() )
+            {
+                strReason = std::format( "Ambiguous or repeated corner on face {}.", Boundary.Loops.size() );
+
+                return false;
+            }
+
+            ++Corner.nFaces;
+            Loop.push_back( iCorner );
+        }
+    }
+
+    for ( const auto &Corner : Boundary.Corners )
+        Boundary.vecCenter = Boundary.vecCenter + Corner.Center();
+
+    Boundary.vecCenter = Boundary.vecCenter * ( 1.0 / Boundary.Corners.size() );
+
+    for ( std::size_t i = 0; i < Faces.size(); ++i )
+        for ( auto iCorner : Boundary.Loops[i] )
+            if ( Boundary.Corners[iCorner].nFaces < 3 )
+            {
+                strReason = std::format( "Unshared corner on face {} within {:.6f} units.", i + 1, dblJoin );
+
+                return false;
+            }
+
+    return true;
+}
+
+// Peter: Anchor high-valence corners first. A tiny disagreement at a common tip can otherwise
+// create extra edges that disappear when the winding is stored as float32.
+std::array<Vec3, 3> SharedTriangle( const Boundary_t &Boundary, std::size_t iFace, bool bAlign )
+{
+    std::vector<Vec3> Points;
+    std::size_t nTips = 0;
+
+    for ( auto iCorner : Boundary.Loops[iFace] )
+    {
+        const auto &Corner = Boundary.Corners[iCorner];
+        auto vecPoint = FloatPoint( Corner.Center() );
+
+        if ( Corner.nFaces > 3 )
+        {
+            // Peter: Several shared tips on one face may round in opposite directions.
+            // Try a common binary grid one eighth of the strict boundary tolerance.
+            if ( bAlign )
+                for ( auto pAxis : { &vecPoint.dblX, &vecPoint.dblY, &vecPoint.dblZ } )
+                    *pAxis = std::round( *pAxis * 1024 ) / 1024;
+
+            Points.insert( Points.begin() + nTips, vecPoint );
+            ++nTips;
+        }
+        else
+            Points.push_back( vecPoint );
+    }
+
+    if ( nTips >= 3 )
+        Points.resize( nTips );
+
+    return FaceTriangle( Points, nTips == 2 );
+}
+
+// Peter: For a warped polygon use the whole loop's area vector and mean position.
+// Project the anchors too, so MAP and RMF can reproduce the adopted plane.
+std::array<Vec3, 3> FittedTriangle( const std::vector<Vec3> &Points, const Boundary_t &Boundary, std::size_t iFace )
+{
+    auto Triangle = SharedTriangle( Boundary, iFace, false );
+    Vec3 vecArea;
+    Vec3 vecCenter;
+
+    for ( std::size_t i = 0; i < Points.size(); ++i )
+    {
+        vecArea = vecArea + Cross( Points[i] - Points[0], Points[( i + 1 ) % Points.size()] - Points[0] );
+        vecCenter = vecCenter + Points[i];
+    }
+
+    if ( vecArea == Vec3{} )
+        return {};
+
+    vecCenter = vecCenter * ( 1.0 / Points.size() );
+
+    // Peter: Keep a common tip fixed when the plane pivots.
+    for ( auto iCorner : Boundary.Loops[iFace] )
+        if ( Boundary.Corners[iCorner].nFaces > 3 )
+        {
+            vecCenter = Triangle[0];
+
+            break;
+        }
+
+    for ( auto &vecPoint : Triangle )
+        vecPoint = FloatPoint( vecPoint + vecArea * ( Dot( vecCenter - vecPoint, vecArea ) / Dot( vecArea, vecArea ) ) );
+
+    return Triangle;
+}
+
+struct Agreement_t
+{
+    double dblDistance{};
+    double dblTexels{};
+    std::size_t iFace{};
+
+    std::size_t Sample( const CBrush &Brush, std::size_t i, Vec3 vecPoint )
+    {
+        const auto &Face = Brush.Faces()[i];
+        const auto &Vertices = Brush.Vertices();
+        const auto iVertex = *std::ranges::min_element( Face.Winding, {}, [&]( auto k )
+                                                        {
+                                                            return Distance( vecPoint, Vertices[k] );
+                                                        } );
+        const double dblShift = Distance( vecPoint, Vertices[iVertex] );
+
+        if ( dblShift > dblDistance )
+        {
+            dblDistance = dblShift;
+            iFace = i;
+        }
+
+        const auto Before = Face.Texture.Texels( vecPoint );
+        const auto After = Face.Texture.Texels( Vertices[iVertex] );
+        dblTexels = std::max( { dblTexels, std::abs( After.dblX - Before.dblX ), std::abs( After.dblY - Before.dblY ) } );
+
+        return iVertex;
+    }
+};
+
+// Peter: Match each source corner to exactly one vertex across all its incident faces.
+// The cyclic winding check then proves edge adjacency in both directions.
+bool Measure( const Boundary_t &Boundary, const std::vector<ImportFace_t> &Faces, const std::vector<ImportFace_t> &Original,
+              const CBrush &Brush, Agreement_t &Agreement, std::string &strReason )
+{
+    const auto &Vertices = Brush.Vertices();
+    std::vector<std::size_t> Matches( Boundary.Corners.size(), Vertices.size() );
+    std::vector<bool> Used( Vertices.size() );
+
+    for ( std::size_t i = 0; i < Faces.size(); ++i )
+    {
+        const auto &Face = Brush.Faces()[i];
+        const auto &Points = Faces[i].Points;
+        const auto &Loop = Boundary.Loops[i];
+
+        if ( Points.size() != Face.Winding.size() )
+        {
+            strReason = std::format( "Face {} has {} corners, rebuilt with {}.", i + 1, Points.size(), Face.Winding.size() );
+
+            return false;
+        }
+
+        double dblTurn = 0;
+
+        for ( std::size_t j = 0; j < Points.size(); ++j )
+        {
+            const auto vecA = Points[( j + Points.size() - 1 ) % Points.size()];
+            const auto vecB = Points[( j + 1 ) % Points.size()];
+            const auto dblNext = Dot( Cross( Points[j] - vecA, vecB - Points[j] ), Face.Plane.vecNormal );
+
+            if ( !dblNext || dblTurn * dblNext < 0 )
+            {
+                strReason = std::format( "Nonconvex or degenerate turn on face {} corner {}.", i + 1, j + 1 );
+
+                return false;
+            }
+
+            dblTurn = dblNext;
+
+            const auto vecPoint = Points[j];
+            const auto iCorner = Loop[j];
+            const auto iVertex = Agreement.Sample( Brush, i, vecPoint );
+            auto &iMatch = Matches[iCorner];
+
+            if ( Agreement.dblDistance > Boundary.dblLimit )
+            {
+                strReason = std::format( "Face {} corner {} differs by {:.6f} units (limit {:.6f}).", i + 1, j + 1, Agreement.dblDistance, Boundary.dblLimit );
+
+                return false;
+            }
+
+            const bool bNew = iMatch == Vertices.size();
+
+            if ( ( bNew && Used[iVertex] ) || ( !bNew && iMatch != iVertex ) )
+            {
+                strReason = std::format( "Face {} corner {} changes edge adjacency.", i + 1, j + 1 );
+
+                return false;
+            }
+
+            iMatch = iVertex;
+            Used[iVertex] = true;
+
+            const auto &Corner = Boundary.Corners[iCorner];
+            const double dblResidual = std::abs( Dot( Face.Plane.vecNormal, vecPoint ) - Face.Plane.dblDistance );
+            const double dblDisagreement = std::abs( Dot( Face.Plane.vecNormal, vecPoint - Corner.Center() ) );
+
+            // Peter: A shallow intersection amplifies tangential error. Check disagreement
+            // across the plane separately, including isolated off-plane samples.
+            if ( dblResidual > 1.0 / 16 || dblDisagreement > 1.0 / 128 )
+            {
+                strReason = std::format( "Face {} corner {} is {:.6f} units off its plane. Corner copies disagree by {:.6f} along the normal.",
+                                         i + 1, j + 1, dblResidual, dblDisagreement );
+
+                return false;
+            }
+        }
+
+        if ( &Faces != &Original )
+        {
+            if ( !MatchesBoundary( Original[i].Points, Brush, Face ) )
+            {
+                strReason = std::format( "Split corners on face {} exceed the original boundary tolerance.", i + 1 );
+
+                return false;
+            }
+
+            for ( auto vecPoint : Original[i].Points )
+                Agreement.Sample( Brush, i, vecPoint );
+        }
+
+        if ( !MapWindingMatches( Points, Vertices, Face, Boundary.dblLimit ) )
+        {
+            strReason = std::format( "Face {} changes winding order.", i + 1 );
+
+            return false;
+        }
+    }
+
+    if ( Vertices.size() != Boundary.Corners.size() )
+    {
+        strReason = std::format( "Expected {} shared corners, rebuilt with {}.", Boundary.Corners.size(), Vertices.size() );
+
+        return false;
+    }
+
+    return true;
+}
+
+enum class Source
+{
+    Vertices,
+    Shared,
+    Aligned,
+    Fitted,
+    Stored,
+    Mixed
+};
+
+std::optional<CBrush> BuildCandidate( MapImport_t &Data, const Boundary_t &Boundary,
+                                      const std::vector<ImportFace_t> &Faces, Source Candidate,
+                                      std::vector<std::array<Vec3, 3>> &Anchors )
+{
+    std::vector<FacePlane_t> Planes;
+
+    for ( std::size_t i = 0; i < Faces.size(); ++i )
+    {
+        const auto &Face = Faces[i];
+        std::array<Vec3, 3> Triangle;
+
+        if ( Candidate == Source::Shared || Candidate == Source::Aligned )
+            Triangle = SharedTriangle( Boundary, i, Candidate == Source::Aligned );
+        else if ( Candidate == Source::Fitted )
+            Triangle = FittedTriangle( Face.Points, Boundary, i );
+        else
+            Triangle = FaceTriangle( Face.Points );
+
+        auto Plane = MapFacePlane( Triangle );
+
+        if ( !Plane || !Face.Texture.ProjectionNormal() )
+            return {};
+
+        if ( Candidate == Source::Stored || Candidate == Source::Mixed )
+        {
+            const auto Stored = Face.Plane->Unit();
+
+            // Peter: The mixed candidate uses cached planes only where all saved
+            // vertices lie close to them. Always verify the resulting hull.
+            if ( Candidate == Source::Stored )
+                Plane = Stored;
+            else if ( Stored && std::ranges::all_of( Face.Points, [&]( Vec3 vecPoint )
+                                                     {
+                                                         return std::abs( Dot( Stored->vecNormal, vecPoint ) - Stored->dblDistance ) <= 1.0 / 128;
+                                                     } ) )
+                Plane = Stored;
+
+            if ( !Plane )
+                return {};
+        }
+        else
+            Anchors.push_back( Triangle );
+
+        if ( Dot( Plane->vecNormal, Boundary.vecCenter ) > Plane->dblDistance )
+            Plane = Plane_t{ Plane->vecNormal * -1, -Plane->dblDistance };
+
+        Planes.push_back( { *Plane, Face.Texture } );
+    }
+
+    return Data.BuildBrush( Planes );
+}
+
+MapResult<MapSolid_t> ResolveBrush( MapImport_t &Data, const std::vector<ImportFace_t> &Original,
+                                    const MapObjectHeader_t &Header, std::string &strAdjustment )
+{
+    auto Result = Data.Solid( Original, Header );
+    const auto pSolid = std::get_if<MapSolid_t>( &Result );
+    const bool bStrict = pSolid != nullptr;
+
+    // Peter: Keep a strict match. If it introduced short edges at shared corners,
+    // prefer an equally close brush with the original edge graph.
+    if ( pSolid )
+    {
+        const auto &Brush = std::get<CBrush>( pSolid->Geometry );
+        bool bSplit = false;
+
+        for ( std::size_t i = 0; i < Original.size(); ++i )
+            bSplit |= Original[i].Points.size() != Brush.Faces()[i].Winding.size();
+
+        if ( !bSplit )
+            return Result;
+    }
+
+    Boundary_t Boundary;
+    std::string strReason;
+    std::vector<ImportFace_t> Joined;
+
+    if ( !ReadBoundary( Original, Boundary, strReason ) )
+    {
+        Boundary = {};
+
+        if ( !JoinSplitCorners( Original, Joined ) || !ReadBoundary( Joined, Boundary, strReason ) )
+        {
+            if ( auto pError = std::get_if<MapFileError_t>( &Result ) )
+                pError->strMessage += " " + strReason;
+
+            return Result;
+        }
+    }
+
+    const auto &Faces = Joined.empty() ? Original : Joined;
+    double dblBest = std::numeric_limits<double>::infinity();
+    std::string strFailure;
+
+    for ( auto Candidate : { Source::Vertices, Source::Shared, Source::Aligned, Source::Fitted, Source::Stored, Source::Mixed } )
+    {
+        std::vector<std::array<Vec3, 3>> Anchors;
+        auto Brush = BuildCandidate( Data, Boundary, Faces, Candidate, Anchors );
+
+        if ( !Brush || Brush->Faces().size() != Faces.size() )
+            continue;
+
+        constexpr const char *NAMES[] = { "vertex", "shared corner", "aligned corner", "polygon fit", "stored", "mixed" };
+        const auto pszName = NAMES[static_cast<int>( Candidate )];
+        Agreement_t Agreement;
+
+        if ( !Measure( Boundary, Faces, Original, *Brush, Agreement, strReason ) )
+        {
+            if ( strFailure.empty() )
+                strFailure = std::format( " The {} candidate failed. {}", pszName, strReason );
+
+            continue;
+        }
+
+        if ( Agreement.dblDistance >= dblBest || ( bStrict && Agreement.dblDistance > 1.0 / 128 ) )
+            continue;
+
+        dblBest = Agreement.dblDistance;
+        strAdjustment = std::format( "{} planes, max corner shift {:.6f} units on face {}, max UV shift {:.6f} texels.",
+                                     pszName, dblBest, Agreement.iFace + 1, Agreement.dblTexels );
+
+        if ( !Joined.empty() )
+            strAdjustment += " Reconciled split corner samples.";
+
+        MapSolid_t Solid{ std::move( *Brush ), Header, {} };
+        Solid.SourcePlanePoints = std::move( Anchors );
+        Result = std::move( Solid );
+    }
+
+    if ( auto pError = std::get_if<MapFileError_t>( &Result ) )
+        pError->strMessage += strFailure;
+
+    return Result;
+}
 
 // Peter: The on-disk magic is JHMF. Version 122 adds three background records before the group table.
 // https://github.com/pwitvoet/mess/blob/master/MESS/Formats/JMF/JmfFormat.cs
@@ -80,6 +607,12 @@ public:
             for ( auto &[iID, Group] : m_Groups )
                 if ( !Group.iParent )
                     m_Data.Map.Objects.push_back( { Assemble( iID ) } );
+
+            if ( pWarnings && !m_Adjustments.empty() )
+            {
+                pWarnings->push_back( std::format( "Reconstructed {} JMF solids from their face boundaries. See Messages for details.", m_Adjustments.size() ) );
+                pWarnings->insert( pWarnings->end(), m_Adjustments.begin(), m_Adjustments.end() );
+            }
 
             return m_Data.Finish( pWarnings );
         }
@@ -467,6 +1000,7 @@ private:
 
         for ( std::size_t i = 0; i < nBrushes; ++i )
         {
+            const auto iBrushStart = m_iOffset;
             m_strContext = std::format( ", entity {}, brush {}", m_nEntities, i + 1 );
             m_Data.CountObject();
             const int iKind = Integer();
@@ -491,10 +1025,18 @@ private:
             }
 
             m_strContext = std::format( ", entity {}, brush {}", m_nEntities, i + 1 );
-            auto Result = m_Data.Solid( Faces, std::move( HeaderValue ) );
+            std::string strAdjustment;
+            auto Result = ResolveBrush( m_Data, Faces, HeaderValue, strAdjustment );
 
             if ( auto pError = std::get_if<MapFileError_t>( &Result ) )
-                throw *pError;
+                throw MapFileError_t{ std::format( "Record starts at byte {}. {}", iBrushStart, pError->strMessage ) };
+
+            if ( !strAdjustment.empty() )
+            {
+                auto strDetail = std::format( "JMF byte {}{}. {}", iBrushStart, m_strContext, strAdjustment );
+                m_Data.Charge( sizeof( std::string ) + strDetail.size() );
+                m_Adjustments.push_back( std::move( strDetail ) );
+            }
 
             auto &Solid = std::get<MapSolid_t>( Result );
 
@@ -520,6 +1062,7 @@ private:
     std::size_t m_nEntities{};
     std::string m_strContext;
     MapImport_t m_Data;
+    std::vector<std::string> m_Adjustments;
     std::map<int, Group_t> m_Groups;
     std::set<int> m_VIS;
     int m_iHidden{};

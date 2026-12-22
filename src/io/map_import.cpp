@@ -186,24 +186,38 @@ void MapImport_t::EntityFields( MapEntity_t &Entity, bool bWorldspawn )
         throw MapFileError_t{ "Unexpected nested worldspawn." };
 }
 
-namespace
+std::optional<CBrush> MapImport_t::BuildBrush( std::span<const FacePlane_t> Planes )
 {
+    const auto nWork = Planes.size() * Planes.size() * Planes.size();
+
+    if ( nWork > MAX_MAP_PLANE_WORK - nPlaneWork )
+        throw MapFileError_t{ "Brush construction budget exceeded." };
+
+    nPlaneWork += nWork;
+
+    return CBrush::FromPlanes( Planes );
+}
 
 // Peter: Use a long baseline and the point furthest from it. Three consecutive vertices can be almost collinear.
-std::array<Vec3, 3> FaceTriangle( const std::vector<Vec3> &Points )
+std::array<Vec3, 3> FaceTriangle( const std::vector<Vec3> &Points, bool bKeepEdge )
 {
     std::array<Vec3, 3> Result{ Points.front(), Points.front(), Points.front() };
     double dblBest = 0;
 
-    for ( auto vecPoint : Points )
+    if ( bKeepEdge )
+        Result[1] = Points[1];
+    else
     {
-        const auto vecDelta = vecPoint - Result[0];
-        const double dblLength = Dot( vecDelta, vecDelta );
-
-        if ( dblLength > dblBest )
+        for ( auto vecPoint : Points )
         {
-            Result[1] = vecPoint;
-            dblBest = dblLength;
+            const auto vecDelta = vecPoint - Result[0];
+            const double dblLength = Dot( vecDelta, vecDelta );
+
+            if ( dblLength > dblBest )
+            {
+                Result[1] = vecPoint;
+                dblBest = dblLength;
+            }
         }
     }
 
@@ -277,16 +291,13 @@ bool MatchesBoundary( const std::vector<Vec3> &Points, const CBrush &Brush, cons
     return false;
 }
 
-}
-
-MapResult<MapSolid_t> MapImport_t::Solid( std::vector<ImportFace_t> &Faces, MapObjectHeader_t Header )
+MapResult<MapSolid_t> MapImport_t::Solid( const std::vector<ImportFace_t> &Faces, MapObjectHeader_t Header )
 {
     const auto nFaces = Faces.size();
 
     if ( nFaces < 4 || nFaces > CBrush::MAX_FACES )
         throw MapFileError_t{ "Invalid number of brush faces." };
 
-    const auto nWork = nFaces * nFaces * nFaces;
     Vec3 vecCenter;
     std::size_t nPoints = 0;
 
@@ -307,7 +318,7 @@ MapResult<MapSolid_t> MapImport_t::Solid( std::vector<ImportFace_t> &Faces, MapO
     std::vector<std::array<Vec3, 3>> Anchors;
     bool bStored = false;
 
-    for ( auto &Face : Faces )
+    for ( const auto &Face : Faces )
     {
         const auto Triangle = FaceTriangle( Face.Points );
         const auto Plane = MapFacePlane( Triangle );
@@ -323,7 +334,7 @@ MapResult<MapSolid_t> MapImport_t::Solid( std::vector<ImportFace_t> &Faces, MapO
             return MapFileError_t{ "Invalid texture axes or zero scale on face " + std::to_string( Planes.size() + 1 ) };
 
         Anchors.push_back( Triangle );
-        Planes.push_back( { *Unit, std::move( Face.Texture ) } );
+        Planes.push_back( { *Unit, Face.Texture } );
 
         if ( Face.Plane )
         {
@@ -360,7 +371,7 @@ MapResult<MapSolid_t> MapImport_t::Solid( std::vector<ImportFace_t> &Faces, MapO
     const auto Original = Anchors;
     std::optional<MapSolid_t> Split;
     std::size_t nSplit = 0;
-    std::size_t iMismatch = 0;
+    std::optional<std::size_t> Mismatch;
 
     for ( auto Source : { PlaneSource::FloatVertices, PlaneSource::NearIntegers, PlaneSource::Stored, PlaneSource::OriginalVertices } )
     {
@@ -420,18 +431,16 @@ MapResult<MapSolid_t> MapImport_t::Solid( std::vector<ImportFace_t> &Faces, MapO
                 continue;
         }
 
-        if ( nWork > MAX_MAP_PLANE_WORK - nPlaneWork )
-            throw MapFileError_t{ "Brush construction budget exceeded." };
-
-        nPlaneWork += nWork;
-        auto Brush = CBrush::FromPlanes( Planes );
+        auto Brush = BuildBrush( Planes );
 
         if ( !Brush || Brush->Faces().size() != nFaces )
             continue;
 
         std::size_t nDifference = 0;
 
-        for ( iMismatch = 0; iMismatch < nFaces; ++iMismatch )
+        std::size_t iMismatch = 0;
+
+        for ( ; iMismatch < nFaces; ++iMismatch )
         {
             const auto &Points = Faces[iMismatch].Points;
             const auto &Face = Brush->Faces()[iMismatch];
@@ -443,7 +452,11 @@ MapResult<MapSolid_t> MapImport_t::Solid( std::vector<ImportFace_t> &Faces, MapO
         }
 
         if ( iMismatch != nFaces )
+        {
+            Mismatch = iMismatch;
+
             continue;
+        }
 
         MapSolid_t Solid{ std::move( *Brush ), Header, {} };
 
@@ -463,7 +476,10 @@ MapResult<MapSolid_t> MapImport_t::Solid( std::vector<ImportFace_t> &Faces, MapO
         return Solid;
     }
 
-    return MapFileError_t{ "Invalid convex solid or inconsistent winding near face " + std::to_string( iMismatch + 1 ) };
+    if ( !Mismatch )
+        return MapFileError_t{ "Could not construct a closed convex solid from the face planes." };
+
+    return MapFileError_t{ "Reconstructed boundary disagrees with the winding on face " + std::to_string( *Mismatch + 1 ) + "." };
 }
 
 MapFile_t MapImport_t::Finish( std::vector<std::string> *pWarnings )

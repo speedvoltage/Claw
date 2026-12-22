@@ -16,6 +16,9 @@ struct ImportFace_t
     TextureProjection_t Texture;
 };
 
+std::array<Vec3, 3> FaceTriangle( const std::vector<Vec3> &Points, bool bKeepEdge = false );
+bool MatchesBoundary( const std::vector<Vec3> &Points, const CBrush &Brush, const BrushFace_t &Face );
+
 struct MapImport_t
 {
     MapFile_t Map;
@@ -29,11 +32,12 @@ struct MapImport_t
 
     void Charge( std::size_t nBytes );
     void CountObject();
+    std::optional<CBrush> BuildBrush( std::span<const FacePlane_t> Planes );
     void EntityFields( MapEntity_t &Entity, bool bWorldspawn );
 
     // Peter: Only errors returned after a complete solid record allow recovery.
     // Invalid record lengths and exhausted budgets still abort the read.
-    MapResult<MapSolid_t> Solid( std::vector<ImportFace_t> &Faces, MapObjectHeader_t Header );
+    MapResult<MapSolid_t> Solid( const std::vector<ImportFace_t> &Faces, MapObjectHeader_t Header );
     MapFile_t Finish( std::vector<std::string> *pWarnings );
 };
 
