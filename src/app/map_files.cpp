@@ -57,7 +57,9 @@ MapWriteResult WriteCompileMap( const OpenMap_t &Map, bool bVisibleOnly )
 enum class MapFormat
 {
     RMF,
-    Map
+    Map,
+    JMF,
+    SMF
 };
 
 std::optional<MapFormat> GetMapFormat( const QString &strPath )
@@ -70,7 +72,48 @@ std::optional<MapFormat> GetMapFormat( const QString &strPath )
     if ( strSuffix == "map" )
         return MapFormat::Map;
 
+    if ( strSuffix == "jmf" )
+        return MapFormat::JMF;
+
+    if ( strSuffix == "smf" )
+        return MapFormat::SMF;
+
     return {};
+}
+
+MapReadResult ReadMapFile( MapFormat Format, std::string_view strInput, std::vector<std::string> &Warnings )
+{
+    switch ( Format )
+    {
+    case MapFormat::JMF:
+        return ReadJMF( strInput, &Warnings );
+
+    case MapFormat::SMF:
+        return ReadSMF( strInput, &Warnings );
+
+    case MapFormat::RMF:
+        return ReadRMF( strInput );
+
+    case MapFormat::Map:
+        return ReadMap( strInput );
+    }
+
+    return MapFileError_t{ "Unknown map format." };
+}
+
+bool ImportedFormat( std::optional<MapFormat> Format )
+{
+    return Format == MapFormat::JMF || Format == MapFormat::SMF;
+}
+
+bool SameFile( const QString &strFirst, const QString &strSecond )
+{
+    if ( strFirst.isEmpty() || strSecond.isEmpty() )
+        return false;
+
+    std::error_code Error;
+
+    return strFirst == strSecond || std::filesystem::equivalent( QFileInfo( strFirst ).filesystemFilePath(), QFileInfo( strSecond ).filesystemFilePath(), Error );
 }
 
 QStringList DroppedMaps( const QMimeData &Data )
@@ -310,7 +353,7 @@ void CMainWindow::InitializeFileCommands( QMenu *pMenu )
                  if ( !QFileInfo( strDirectory ).isDir() )
                      strDirectory = QDir::homePath();
 
-                 OpenMapFile( QFileDialog::getOpenFileName( this, "Open Map", strDirectory, "Maps (*.rmf *.map)" ) );
+                 OpenMapFile( QFileDialog::getOpenFileName( this, "Open Map", strDirectory, "Maps (*.rmf *.map *.jmf *.smf *.RMF *.MAP *.JMF *.SMF)" ) );
              } );
 
     MapAction( pMenu, "&Save", QKeySequence::Save, [this]( CMapWindow &Window )
@@ -383,7 +426,7 @@ void CMainWindow::OpenMapFile( const QString &strPath )
 
     for ( auto pWindow : Windows() )
     {
-        if ( pWindow->Map()->strFilePath == strFilePath )
+        if ( SameFile( pWindow->Map()->strFilePath, strFilePath ) )
         {
             if ( pWindow->isMinimized() )
                 pWindow->showNormal();
@@ -399,7 +442,7 @@ void CMainWindow::OpenMapFile( const QString &strPath )
 
     if ( !Format )
     {
-        FileError( *this, "Cannot open map", strFilePath, "Choose an RMF or MAP file." );
+        FileError( *this, "Cannot open map", strFilePath, "Choose an RMF, MAP, JMF or SMF file." );
 
         return;
     }
@@ -420,7 +463,8 @@ void CMainWindow::OpenMapFile( const QString &strPath )
         return;
     }
 
-    const auto BytesValue = File.read( static_cast<qint64>( MAX_MAP_FILE_BYTES + 1 ) );
+    const auto nLimit = *Format == MapFormat::SMF ? MAX_SMF_FILE_BYTES : MAX_MAP_FILE_BYTES;
+    const auto BytesValue = File.read( static_cast<qint64>( nLimit + 1 ) );
 
     if ( File.error() != QFileDevice::NoError )
     {
@@ -430,9 +474,10 @@ void CMainWindow::OpenMapFile( const QString &strPath )
     }
 
     const std::string_view strInput( BytesValue.constData(), static_cast<std::size_t>( BytesValue.size() ) );
-    auto Parsed = *Format == MapFormat::RMF ? ReadRMF( strInput ) : ReadMap( strInput );
+    std::vector<std::string> Warnings;
+    auto Parsed = ReadMapFile( *Format, strInput, Warnings );
 
-    if ( const auto *pError = std::get_if<MapFileError_t>( &Parsed ) )
+    if ( const auto pError = std::get_if<MapFileError_t>( &Parsed ) )
     {
         FileError( *this, "Cannot open map", strFilePath, QString::fromStdString( pError->strMessage ) );
 
@@ -477,6 +522,9 @@ void CMainWindow::OpenMapFile( const QString &strPath )
     CenterOpenedMap( *pMap );
     RememberOpenedMap( strFilePath );
     QStringList Notices;
+    for ( const auto &strWarning : Warnings )
+        Notices << QString::fromStdString( strWarning );
+
     const auto SourceBrushes = RetainedMapBrushes( pMap->Document.Metadata() );
 
     if ( SourceBrushes.size() == 1 )
@@ -545,7 +593,9 @@ bool CMainWindow::CanWriteMapPath( const QString &strPath, const OpenMap_t *pRep
     {
         const auto &Map = *pWindow->Map();
 
-        if ( &Map != pReplacing && Map.strFilePath == strPath )
+        if ( ( ( &Map != pReplacing || ImportedFormat( GetMapFormat( Map.strFilePath ) ) ) &&
+               SameFile( Map.strFilePath, strPath ) ) ||
+             ( Map.strFilePath.isEmpty() && SameFile( Map.strRecoverySourcePath, strPath ) ) )
         {
             FileError( *this, "Cannot write map file", strPath, "This file is open as an editable map. Choose another destination." );
 
@@ -643,12 +693,21 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
 
     const bool bCheckpoint = Mode == SaveMode::Incremental;
 
-    if ( Mode == SaveMode::SaveAs || strPath.isEmpty() )
+    const auto strSource = strPath.isEmpty() ? pMap->strRecoverySourcePath : strPath;
+    const bool bImported = ImportedFormat( GetMapFormat( strSource ) );
+
+    if ( Mode == SaveMode::SaveAs || strPath.isEmpty() || bImported )
     {
         auto strFilter = QString( GetMapFormat( strPath ) == MapFormat::Map ? MAP_FILTER : RMF_FILTER );
         auto strSuggestion = strPath.isEmpty() ? SuggestedPath( *pMap, ".rmf" ) : strPath;
 
-        if ( strPath.isEmpty() )
+        if ( bImported )
+        {
+            const QFileInfo Source( strSource );
+            strFilter = RMF_FILTER;
+            strSuggestion = Source.dir().filePath( Source.completeBaseName() + ".rmf" );
+        }
+        else if ( strPath.isEmpty() )
         {
             const auto strDirectory = PreferredMapDirectory( m_GameProfiles.Find( pMap->strProfileID ) );
 
@@ -669,15 +728,27 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
         if ( strPath.isEmpty() )
             return false;
 
+        if ( ImportedFormat( GetMapFormat( strPath ) ) )
+        {
+            FileError( *this, "Cannot save map", strPath, tr( "JMF and SMF are import only. Choose .rmf or .map." ) );
+            return false;
+        }
+
         strPath = AbsoluteMapPath( strPath );
     }
 
     const auto Format = GetMapFormat( strPath );
 
-    if ( !Format )
+    if ( Format != MapFormat::Map && Format != MapFormat::RMF )
     {
         FileError( *this, "Cannot save map", strPath, "Use the .rmf or .map extension." );
 
+        return false;
+    }
+
+    if ( bImported && SameFile( strPath, strSource ) )
+    {
+        FileError( *this, "Cannot save map", strPath, tr( "Choose a new file to preserve the import source." ) );
         return false;
     }
 
@@ -707,9 +778,17 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
                                                                                                                         } ) );
                                                  } ) )
         {
-            FileError( *this, "Cannot save map", strPath, "Save as RMF to retain editor data. Use Export MAP to write the game geometry." );
+            if ( !bImported && !pMap->bConvertedToMap )
+            {
+                FileError( *this, "Cannot save map", strPath, "Save as RMF to retain editor data. Use Export MAP to write the game geometry." );
+                return false;
+            }
 
-            return false;
+            if ( ( !pMap->bConvertedToMap || bCheckpoint ) &&
+                 QMessageBox::warning( this, tr( "Save as MAP" ),
+                                       tr( "MAP flattens groups and paths and loses camera, color and visibility data. Continue?" ),
+                                       QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel ) != QMessageBox::Yes )
+                return false;
         }
     }
 
@@ -730,6 +809,7 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
         RememberCamera( *pMap );
 
     LogMessage( tr( "Saved %1" ).arg( strPath ) );
+    pMap->bConvertedToMap = *Format == MapFormat::Map && ( bImported || pMap->bConvertedToMap );
     pMap->strFilePath = strPath;
     RememberCamera( *pMap );
 
