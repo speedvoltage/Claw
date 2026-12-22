@@ -89,6 +89,18 @@ bool MapWindingMatches( std::span<const Vec3> Points, std::span<const Vec3> Vert
     return false;
 }
 
+void MapRecovery_t::OmitSolid( const std::string &strWhere, const std::string &strReason )
+{
+    ++nOmittedSolids;
+    Details.push_back( strWhere + ". Omitted solid. " + strReason );
+}
+
+void MapRecovery_t::OmitEntity( const std::string &strWhere, const std::string &strClass )
+{
+    ++nOmittedEntities;
+    Details.push_back( strWhere + ". Omitted empty brush entity " + strClass );
+}
+
 void MapImport_t::Charge( std::size_t nBytes )
 {
     constexpr std::size_t MAX_DECODED_BYTES = 512 * 1024 * 1024;

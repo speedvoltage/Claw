@@ -141,8 +141,8 @@ const char *WorldVersionError( optional<MapDialect> Version, optional<MapDialect
 class CMapReader
 {
 public:
-    explicit CMapReader( string_view strInput )
-        : m_strInput( strInput )
+    explicit CMapReader( string_view strInput, MapRecovery_t *pRepairs = nullptr )
+        : m_strInput( strInput ), m_pRepairs( pRepairs )
     {
     }
 
@@ -174,7 +174,11 @@ public:
 
         while ( !m_strInput.empty() )
         {
-            Map.Objects.push_back( { Entity( false ) } );
+            auto Object = Entity( false );
+
+            if ( !m_bLostAllSolids )
+                Map.Objects.push_back( { std::move( Object ) } );
+
             SkipTrivia();
         }
 
@@ -372,12 +376,38 @@ private:
         return vecAxis;
     }
 
+    void Repair( std::size_t iLine, string_view strReason )
+    {
+        m_pRepairs->Details.push_back( "MAP line " + std::to_string( iLine ) + ". " + std::string( strReason ) );
+    }
+
     void SelectDialect( MapDialect Dialect )
     {
         if ( m_Dialect && *m_Dialect != Dialect )
-            Fail( "The map contains conflicting axial and Valve 220 syntax." );
+        {
+            if ( !m_pRepairs )
+                Fail( "The map contains conflicting axial and Valve 220 syntax." );
+
+            Repair( m_iLine, "Mixed MAP dialects. Used the explicit syntax of each face." );
+        }
 
         m_Dialect = Dialect;
+    }
+
+    double Scale( bool &bInvalid )
+    {
+        SkipTrivia();
+        const auto strToken = Word();
+
+        if ( const auto Value = ParseFiniteNumber<double>( strToken ) )
+            return *Value;
+
+        if ( !m_pRepairs || ( strToken != "1.#INF00" && strToken != "-1.#INF00" ) )
+            Fail( "Expected a finite decimal number in the brush face." );
+
+        bInvalid = true;
+
+        return 1;
     }
 
     FacePlane_t Face( std::array<Vec3, 3> &Points )
@@ -385,7 +415,7 @@ private:
         Points = { Point(), Point(), Point() };
         const auto Plane = MapFacePlane( Points );
 
-        if ( !Plane )
+        if ( !Plane && !m_pRepairs )
             Fail( "Face points do not describe a finite, noncollinear plane." );
 
         TextureProjection_t Texture;
@@ -401,7 +431,9 @@ private:
         else
         {
             SelectDialect( MapDialect::Axial );
-            Texture = TextureProjection_t::ForNormal( Plane->vecNormal );
+            if ( Plane )
+                Texture = TextureProjection_t::ForNormal( Plane->vecNormal );
+
             Texture.vecOffset = { Number(), Number() };
             Texture.dblRotation = Number();
             const auto Rotation = BrushTransform_t::Rotation( Cross( Texture.vecVAxis, Texture.vecUAxis ) * Texture.dblRotation );
@@ -410,12 +442,25 @@ private:
         }
 
         Texture.strName = strName;
-        Texture.vecScale = { Number(), Number() };
+        bool bInvalidScale = false;
+        Texture.vecScale = { Scale( bInvalidScale ), Scale( bInvalidScale ) };
 
         if ( Texture.vecScale.dblX == 0 || Texture.vecScale.dblY == 0 )
-            Fail( "A brush face uses a zero texture scale." );
+        {
+            if ( !m_pRepairs )
+                Fail( "A brush face uses a zero texture scale." );
 
-        return { *Plane, std::move( Texture ) };
+            bInvalidScale = true;
+        }
+
+        if ( m_pRepairs && Plane && ( bInvalidScale || !Texture.ProjectionNormal() ) )
+        {
+            Repair( m_iLine, "Rebuilt invalid texture projection for " + strName );
+            Texture = TextureProjection_t::ForNormal( Plane->vecNormal );
+            Texture.strName = strName;
+        }
+
+        return { Plane.value_or( Plane_t{} ), std::move( Texture ) };
     }
 
     void CountObject()
@@ -455,6 +500,15 @@ private:
         m_iPlaneWork += iWork;
         HalfSpaceIntersection_t Intersection;
         auto Brush = CBrush::FromHalfSpaces( Planes, Intersection );
+
+        // Peter: A collapsed decompiler brush has no safe replacement. Only the explicit salvage
+        // path may omit it, with its source line shown before opening a separate copy.
+        if ( m_pRepairs && !Brush && !Intersection.bBoundedWithoutVolume && iFaces <= CBrush::MAX_FACES )
+        {
+            m_pRepairs->OmitSolid( "MAP line " + std::to_string( iStart ), "Its planes do not bound a convex solid." );
+
+            return {};
+        }
 
         if ( !Brush )
         {
@@ -566,12 +620,15 @@ private:
         m_strNotes.clear();
         MapEntity_t ResultValue;
         const auto nStart = m_iProperties;
+        bool bHadSolids = false;
         optional<MapDialect> DeclaredVersion;
 
         while ( !Take( '}' ) )
         {
             if ( At( '{' ) )
             {
+                bHadSolids = true;
+
                 if ( auto Brush = Solid( ResultValue.RetainedBrushes ) )
                     ResultValue.Solids.push_back( std::move( *Brush ) );
 
@@ -585,6 +642,34 @@ private:
                 Fail( "The map exceeds the entity property limit." );
 
             const auto strKey = Quoted();
+
+            if ( m_pRepairs && bWorld && strKey == "wad" && At( '"' ) )
+            {
+                const auto iEnd = m_strInput.find( '"', 1 );
+                const auto iBreak = m_strInput.find_first_of( "\r\n" );
+
+                if ( iBreak < iEnd && iEnd != string_view::npos && m_strInput.substr( iBreak, iEnd - iBreak ).ends_with( ".wad;" ) )
+                {
+                    Repair( m_iLine, "Removed a broken line break in the WAD list." );
+                    std::string strList;
+
+                    for ( auto ch : m_strInput.substr( 1, iEnd - 1 ) )
+                    {
+                        if ( ch == '\n' )
+                            ++m_iLine;
+
+                        if ( !Control( ch ) )
+                            strList += ch;
+                    }
+
+                    Advance();
+                    m_strInput.remove_prefix( iEnd );
+                    m_iColumn = iEnd - iBreak + 1;
+                    ResultValue.Properties.emplace_back( strKey, std::move( strList ) );
+                    continue;
+                }
+            }
+
             const auto strValue = Quoted();
 
             if ( strKey == "classname" )
@@ -640,10 +725,17 @@ private:
             ResultValue.strEditorComments = std::move( m_strNotes );
         }
 
+        m_bLostAllSolids = !bWorld && bHadSolids && ResultValue.IsPoint();
+
+        if ( m_bLostAllSolids )
+            m_pRepairs->OmitEntity( "MAP line " + std::to_string( m_iLine ), ResultValue.strClassName );
+
         return ResultValue;
     }
 
     string_view m_strInput;
+    MapRecovery_t *m_pRepairs{};
+    bool m_bLostAllSolids{};
     std::string m_strNotes;
     TerrainGroupRanges m_TerrainRanges;
     bool m_bInsideSolid{};
@@ -1112,6 +1204,18 @@ MapReadResult ReadMap( string_view strBytes )
     try
     {
         return CMapReader( strBytes ).Read();
+    }
+    catch ( const CMapTextError &Error )
+    {
+        return MapFileError_t{ Error.what() };
+    }
+}
+
+MapReadResult ReadDecompiledMap( string_view strBytes, MapRecovery_t &Recovery )
+{
+    try
+    {
+        return CMapReader( strBytes, &Recovery ).Read();
     }
     catch ( const CMapTextError &Error )
     {
