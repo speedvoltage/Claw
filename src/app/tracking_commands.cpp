@@ -541,6 +541,7 @@ void CMainWindow::InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMen
     };
 
     m_pShowConnections = fnToggle( "Show Connections", &MapAnnotations_t::bConnectionsVisible );
+    m_pManagerConnections = fnToggle( "Show multi_manager Connections", &MapAnnotations_t::bManagerConnectionsVisible );
     m_pHideItems = fnToggle( "Hide Items", &MapAnnotations_t::bPointsVisible );
     m_pHidePaths = fnToggle( "Hide Paths", &MapAnnotations_t::bPathsVisible );
 }
@@ -553,6 +554,7 @@ void CMainWindow::UpdateAnnotationActions( const OpenMap_t &Map )
     m_pHideItems->setChecked( !Annotations.bPointsVisible );
     m_pHidePaths->setChecked( !Annotations.bPathsVisible );
     m_pShowConnections->setChecked( Annotations.bConnectionsVisible );
+    m_pManagerConnections->setChecked( Annotations.bManagerConnectionsVisible );
 }
 
 void CMainWindow::OpenPointfile( CMapWindow &Window )

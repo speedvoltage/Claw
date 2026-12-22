@@ -210,7 +210,7 @@ qt_add_resources(claw-shell "viewport_shaders" PREFIX "/claw/shaders" FILES ${vi
 
 set(toolbar_icons
     edit-pivot.png run-map.png entity-preview.png show-sprites.png show-beams.png models-2d.png entity-motion.png
-    connections.png transparent-tools.png brush-entity-opacity.png hint-skip.png trigger-brushes.png clip-brushes.png null-faces.png
+    connections.png multi-manager.png transparent-tools.png brush-entity-opacity.png hint-skip.png trigger-brushes.png clip-brushes.png null-faces.png
     sky-preview.png animate-textures.png selection-outline.png
     cut.png copy.png paste.png undo.png redo.png hide.png handles.png auto-select.png
     texture-lock.png uv-lock.png snap-to-vertex.png world-align.png face-align.png

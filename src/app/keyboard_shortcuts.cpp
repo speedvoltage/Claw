@@ -801,6 +801,7 @@ void RegisterEditorShortcuts( QWidget &Editor, const ShortcutBindings &Overrides
         { "Go to Brush Number", "map.brush" },
         { "Check for Problems", "map.check" },
         { "Transparent NULL Faces", "view.transparentNullFaces" },
+        { "Show multi_manager Connections", "view.managerConnections" },
         { "Pick Workplane for 2D Views", "view.workplane" },
         { "Maximize/Restore View", "view.maximize" },
         { "Autosize 4 Views", "view.autosize" },

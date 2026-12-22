@@ -144,7 +144,7 @@ std::vector<EntityBeam_t> EntityBeams( const EntityTargets_t &Targets, const std
                                        const CEntityMotionSet *pMotion = nullptr );
 void AppendEntityLinks( std::vector<EntityGuideLine_t> &Lines, const EntityTargets_t &Targets,
                         const std::map<const MapEntity_t *, Vec3> &Positions, bool bShowPaths, bool bShowConnections,
-                        const MapEntity_t *pExtendedPath = nullptr, Vec3 vecExtension = {} );
+                        const MapEntity_t *pExtendedPath = nullptr, Vec3 vecExtension = {}, bool bShowManagers = true );
 BrushTransform_t DirectionFrame( Vec3 vecDirection );
 
 }

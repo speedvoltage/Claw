@@ -577,7 +577,7 @@ void AppendLinkArrow( vector<EntityGuideLine_t> &Lines, Vec3 vecFrom, Vec3 vecTo
 
 void AppendEntityLinks( vector<EntityGuideLine_t> &Lines, const EntityTargets_t &Targets,
                         const std::map<const MapEntity_t *, Vec3> &Positions, bool bShowPaths, bool bShowConnections,
-                        const MapEntity_t *pExtendedPath, Vec3 vecExtension )
+                        const MapEntity_t *pExtendedPath, Vec3 vecExtension, bool bShowManagers )
 {
     constexpr Vec3 PATH_COLOR{ 1, 0.69, 0.22 };
 
@@ -593,7 +593,7 @@ void AppendEntityLinks( vector<EntityGuideLine_t> &Lines, const EntityTargets_t 
         const bool bPath = Link.KindValue == EntityTargets_t::LinkKind::Path;
         const bool bKill = Link.KindValue == EntityTargets_t::LinkKind::KillTarget;
 
-        if ( bPath ? !bShowPaths : !bShowConnections )
+        if ( bPath ? !bShowPaths : ( !bShowConnections && !bShowManagers ) )
             continue;
 
         const auto From = Positions.find( Link.pSource );
@@ -617,6 +617,15 @@ void AppendEntityLinks( vector<EntityGuideLine_t> &Lines, const EntityTargets_t 
         {
             if ( pEntity == Link.pSource )
                 continue;
+
+            if ( !bPath && bShowConnections != bShowManagers )
+            {
+                const bool bManager = FoldedEntityName( Link.pSource->strClassName ) == "multi_manager" ||
+                                      FoldedEntityName( pEntity->strClassName ) == "multi_manager";
+
+                if ( bManager ? !bShowManagers : !bShowConnections )
+                    continue;
+            }
 
             const auto vecSource = bPath && Link.pSource == pExtendedPath ? vecExtension : From->second;
             const Vec3 vecColor = bKill ? Vec3{ 1, 0.34, 0.25 } : bPath ? PATH_COLOR

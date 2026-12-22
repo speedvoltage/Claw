@@ -999,7 +999,7 @@ void CMainWindow::UpdatePointEntities( OpenMap_t &Map )
     }
 
     AppendEntityLinks( pDisplay->Guides, Targets, Positions, Map.Annotations.bPathsVisible, Map.Annotations.bConnectionsVisible,
-                       pExtendedPath, vecExtension );
+                       pExtendedPath, vecExtension, Map.Annotations.bManagerConnectionsVisible );
 
     if ( const auto Cordon = Map.Annotations.ActiveCordon() )
         std::erase_if( pDisplay->Guides, [&]( const EntityGuideLine_t &Line )

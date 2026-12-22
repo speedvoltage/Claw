@@ -2010,6 +2010,8 @@ void CMainWindow::InitializeMenus()
     pPreviewBar->addAction( m_pPreviewMotion );
     SetToolbarIcon( m_pShowConnections, "connections" );
     pPreviewBar->addAction( m_pShowConnections );
+    SetToolbarIcon( m_pManagerConnections, "multi-manager" );
+    pPreviewBar->addAction( m_pManagerConnections );
 
     for ( auto pBar : { pPreviewBar, pMaterialBar } )
     {
@@ -3415,7 +3417,7 @@ void CMainWindow::RefreshDocument( CDocument &Document, const EditResult &Edit )
             UpdatePointEntities( *pChangedMap );
     }
 
-    if ( pChangedMap && ( Edit.bMetadataChanged || pChangedMap->Annotations.bConnectionsVisible ) )
+    if ( pChangedMap && ( Edit.bMetadataChanged || pChangedMap->Annotations.bConnectionsVisible || pChangedMap->Annotations.bManagerConnectionsVisible ) )
         UpdateAnnotationViews( *pChangedMap );
 
     if ( pChangedMap && !Document.IsModified() && !pChangedMap->RecoveryID.isNull() )

@@ -40,6 +40,7 @@ struct MapAnnotations_t
     bool bPointsVisible = true;
     bool bPathsVisible = true;
     bool bConnectionsVisible = true;
+    bool bManagerConnectionsVisible = true;
     bool bPreviewMotion = false;
     double dblMotionStartSeconds{};
     bool bCordonEnabled = false;
