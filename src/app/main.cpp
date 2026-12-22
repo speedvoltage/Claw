@@ -4,6 +4,7 @@
 
 #include "application_identity.h"
 #include <QApplication>
+#include <QIcon>
 #include <QMessageBox>
 
 #include <string_view>
@@ -14,6 +15,11 @@ int main( int nArgc, char *Argv[] )
         return claw::RunCompileTerminal( nArgc, Argv );
 
     QApplication Application( nArgc, Argv );
+
+#ifndef Q_OS_WIN
+    Application.setWindowIcon( QIcon( ":/claw/claw.ico" ) );
+#endif
+
     claw::CSecondaryWindowIcons SecondaryIcons( Application );
     const auto strSettingsError = claw::InitializeApplicationIdentity( Application );
 

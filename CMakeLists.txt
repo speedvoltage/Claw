@@ -230,7 +230,11 @@ target_link_libraries(claw PRIVATE claw-shell)
 
 if(WIN32)
     set_target_properties(claw PROPERTIES OUTPUT_NAME Claw)
+    target_include_directories(claw PRIVATE resources)
     target_sources(claw PRIVATE resources/windows/application.rc)
+    set_property(SOURCE resources/windows/application.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/claw.ico")
+else()
+    qt_add_resources(claw "application_icon" PREFIX "/claw" BASE "resources" FILES resources/claw.ico)
 endif()
 
 option(BUILD_TESTING "Build the local Claw regression suite" OFF)
