@@ -181,6 +181,7 @@ private:
         std::optional<QPointF> Cursor;
         std::optional<QVector3D> WorldGridCenter;
         QElapsedTimer FrameClock;
+        quint64 iFirstSubmission{};
         double dblFramesPerSecond{};
     };
 

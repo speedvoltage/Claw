@@ -632,16 +632,35 @@ void MapViews::CreatePane( int iIndex, QSplitter *pRow )
              {
                  auto &Current = m_Panes[iIndex];
 
-                 if ( Current.FrameClock.isValid() )
+                 if ( Current.pDiagnostics->isHidden() )
                  {
-                     const auto nNanoseconds = Current.FrameClock.nsecsElapsed();
-                     Current.dblFramesPerSecond = nNanoseconds > 0 ? 1e9 / double( nNanoseconds ) : 0.0;
+                     Current.FrameClock.invalidate();
+
+                     return;
                  }
 
-                 Current.FrameClock.start();
+                 // Peter: Qt can present the same viewport image again while repainting
+                 // a label or another pane. Count only new camera submissions.
+                 const auto iSubmitted = Current.pViewport->SubmittedDraws();
 
-                 if ( !Current.pDiagnostics->isHidden() )
-                     UpdateDiagnostics( iIndex );
+                 if ( !Current.FrameClock.isValid() )
+                 {
+                     Current.iFirstSubmission = iSubmitted;
+                     Current.FrameClock.start();
+
+                     return;
+                 }
+
+                 constexpr qint64 SAMPLE_MS = 400;
+
+                 if ( Current.FrameClock.elapsed() < SAMPLE_MS || iSubmitted == Current.iFirstSubmission )
+                     return;
+
+                 const auto nFrames = iSubmitted - Current.iFirstSubmission;
+                 Current.dblFramesPerSecond = double( nFrames ) * 1e9 / double( Current.FrameClock.nsecsElapsed() );
+                 Current.iFirstSubmission = iSubmitted;
+                 Current.FrameClock.restart();
+                 UpdateDiagnostics( iIndex );
              } );
 
     Pane.pHorizontal = new QScrollBar( Qt::Horizontal, Pane.pPanel );
