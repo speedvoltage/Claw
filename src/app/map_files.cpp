@@ -92,7 +92,7 @@ MapReadResult ReadMapFile( MapFormat Format, std::string_view strInput, std::vec
         return ReadSMF( strInput, &Warnings, pRecovery );
 
     case MapFormat::RMF:
-        return ReadRMF( strInput );
+        return pRecovery ? ReadRecoveredRMF( strInput, *pRecovery ) : ReadRMF( strInput );
 
     case MapFormat::Map:
         return pRecovery ? ReadDecompiledMap( strInput, *pRecovery ) : ReadMap( strInput );
@@ -516,7 +516,7 @@ void CMainWindow::OpenMapFile( const QString &strPath )
 
     if ( const auto pError = std::get_if<MapFileError_t>( &Parsed ) )
     {
-        if ( *Format == MapFormat::JMF || *Format == MapFormat::RMF )
+        if ( *Format == MapFormat::JMF )
         {
             FileError( *this, "Cannot open map", strFilePath, QString::fromStdString( pError->strMessage ) );
 

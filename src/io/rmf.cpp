@@ -833,8 +833,8 @@ std::optional<CBrush> RefitHammerWindings( vector<StoredFace_t> &Stored )
 class CRMFReader
 {
 public:
-    explicit CRMFReader( string_view strBytes )
-        : m_strBytes( strBytes )
+    CRMFReader( string_view strBytes, MapRecovery_t *pRecovery )
+        : m_strBytes( strBytes ), m_pRecovery( pRecovery )
     {
     }
 
@@ -1071,11 +1071,13 @@ private:
 
             if ( strTag == "CMapSolid" )
             {
-                ResultValue.push_back( { Solid() } );
+                if ( auto Brush = Solid() )
+                    ResultValue.push_back( { std::move( *Brush ) } );
             }
             else if ( strTag == "CMapEntity" )
             {
-                ResultValue.push_back( { Entity() } );
+                if ( auto Owner = Entity() )
+                    ResultValue.push_back( { std::move( *Owner ) } );
             }
             else if ( strTag == "CMapGroup" )
             {
@@ -1093,8 +1095,9 @@ private:
         return ResultValue;
     }
 
-    MapEntity_t Entity()
+    std::optional<MapEntity_t> Entity()
     {
+        const auto iStart = m_iOffset;
         MapEntity_t ResultValue;
         ResultValue.Header = Header();
         const auto nSize = Count( 0, MAX_MAP_OBJECTS - m_iObjectsRead, 25 + 4 * MinimumFaceSize(),
@@ -1104,7 +1107,9 @@ private:
         {
             ExpectString( "CMapSolid" );
             RecordObject();
-            ResultValue.Solids.push_back( Solid() );
+
+            if ( auto Brush = Solid() )
+                ResultValue.Solids.push_back( std::move( *Brush ) );
         }
 
         ResultValue.strClassName = Prefixed();
@@ -1129,6 +1134,14 @@ private:
 
         ResultValue.RMFOrigin = Point();
         ResultValue.RMFTrailingFields = Raw<4>();
+
+        // Peter: An empty brush entity would become a point entity on import.
+        if ( m_pRecovery && nSize && ResultValue.Solids.empty() )
+        {
+            m_pRecovery->OmitEntity( "RMF byte " + std::to_string( iStart ), ResultValue.strClassName );
+
+            return {};
+        }
 
         return ResultValue;
     }
@@ -1200,7 +1213,7 @@ private:
         return ResultValue;
     }
 
-    MapSolid_t Solid()
+    std::optional<MapSolid_t> Solid()
     {
         const auto iStart = m_iOffset;
         const auto ObjectHeader = Header();
@@ -1253,6 +1266,55 @@ private:
 
             if ( m_flVersion == RMF_VERSION && ReserveBudget( m_iPlaneWork, nSize * nSize * nSize, MAX_MAP_PLANE_WORK ) )
                 Refit = RefitHammerWindings( Stored );
+
+            // Peter: Some RMFs store snapped anchors alongside fractional polygons. Only use the
+            // polygons in a recovery copy, and verify all boundaries against the rebuilt solid.
+            if ( !Refit && m_pRecovery )
+            {
+                vector<ImportFace_t> Faces;
+
+                for ( const auto &Face : Stored )
+                    Faces.push_back( { Face.PolygonValue, {}, Face.Texture } );
+
+                MapImport_t Import;
+                Import.nPlaneWork = m_iPlaneWork;
+                const auto strWhere = "RMF byte " + std::to_string( iStart );
+
+                MapResult<MapSolid_t> Rebuilt = MapFileError_t{};
+
+                try
+                {
+                    Rebuilt = Import.Solid( Faces, ObjectHeader );
+                }
+                catch ( const MapFileError_t &Error )
+                {
+                    FailAt( iStart, Error.strMessage );
+                }
+
+                m_iPlaneWork = Import.nPlaneWork;
+
+                if ( auto pSolid = std::get_if<MapSolid_t>( &Rebuilt ) )
+                {
+                    for ( const auto &Face : Stored )
+                        pSolid->FaceFields.push_back( Face.Fields );
+
+                    m_pRecovery->Details.push_back( strWhere + ". Reconstructed solid from verified face polygons." );
+
+                    return std::move( *pSolid );
+                }
+
+                // Peter: The complete record has been consumed. Never skip past structural errors
+                // or a work limit, since neither establishes that this solid is damaged.
+                if ( !Brush || Brush->Faces().size() != nSize || !SurfacesAgree( Stored, *Brush, 1.0 ) )
+                {
+                    m_pRecovery->OmitSolid( strWhere, std::get<MapFileError_t>( Rebuilt ).strMessage );
+
+                    return {};
+                }
+
+                m_pRecovery->Details.push_back( strWhere + ". Inconsistent cached vertices. Used the complete convex solid defined by the face planes." );
+                Refit = std::move( Brush );
+            }
 
             if ( !Refit )
             {
@@ -1315,6 +1377,7 @@ private:
     }
 
     string_view m_strBytes;
+    MapRecovery_t *m_pRecovery;
     float m_flVersion{};
     std::size_t m_iOffset{};
     std::size_t m_iObjectsRead{};
@@ -1960,12 +2023,13 @@ private:
 
 }
 
-MapReadResult ReadRMF( string_view strBytes )
+static MapReadResult ReadRMFData( string_view strBytes, MapRecovery_t *pRecovery )
 {
     try
     {
-        auto Map = CRMFReader( strBytes ).Read();
+        auto Map = CRMFReader( strBytes, pRecovery ).Read();
         ReadTerrainWorldProperties( Map );
+
         DecodeEditorMetadata( Map );
 
         return Map;
@@ -1974,6 +2038,16 @@ MapReadResult ReadRMF( string_view strBytes )
     {
         return std::move( Failure.Error );
     }
+}
+
+MapReadResult ReadRMF( string_view strBytes )
+{
+    return ReadRMFData( strBytes, nullptr );
+}
+
+MapReadResult ReadRecoveredRMF( string_view strBytes, MapRecovery_t &Recovery )
+{
+    return ReadRMFData( strBytes, &Recovery );
 }
 
 MapWriteResult WriteRMF( const MapFile_t &Map )

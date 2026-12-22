@@ -57,6 +57,7 @@ MapWriteResult WriteMap( const MapFile_t &Map, MapTextPurpose Purpose = MapTextP
 MapResult<std::optional<ObjectID_t>> MapBrushSourceAt( const MapFile_t &Map, std::size_t nEntityNumber,
                                                        std::size_t nBrushNumber );
 MapReadResult ReadRMF( std::string_view strBytes );
+MapReadResult ReadRecoveredRMF( std::string_view strBytes, MapRecovery_t &Recovery );
 MapWriteResult WriteRMF( const MapFile_t &Map );
 
 }
