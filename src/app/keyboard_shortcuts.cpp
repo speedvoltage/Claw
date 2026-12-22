@@ -806,6 +806,7 @@ void RegisterEditorShortcuts( QWidget &Editor, const ShortcutBindings &Overrides
         { "Maximize/Restore View", "view.maximize" },
         { "Autosize 4 Views", "view.autosize" },
         { "Center Views on Selection", "view.center" },
+        { "Center 3D Camera on Selection", "view.centerCamera" },
         { "Quick Hide", "view.hide" },
         { "QuickHide Unselect", "view.hideOthers" },
         { "Restore Hidden", "view.restore" },

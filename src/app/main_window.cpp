@@ -1823,6 +1823,11 @@ void CMainWindow::InitializeMenus()
                                CenterMapSelection( W );
                            } );
 
+    m_pCenterCamera = MapAction( pView, tr( "Center 3D Camera on Selection" ), QKeySequence( "Ctrl+Shift+E" ), [this]( CMapWindow &Window )
+                                 {
+                                     CenterCameraSelection( *Window.Map() );
+                                 } );
+
     pView->addSeparator();
     InitializeAnnotationCommands( pMap, pView, pMapOptions );
     pView->addSeparator();
@@ -2970,6 +2975,7 @@ void CMainWindow::UpdateActions()
     m_pSnapIndividually->setEnabled( bSelect && M.Editing.HasObjectSelection() );
     m_pTransform->setEnabled( bSelected || !M.PointSelection.empty() );
     m_pCenter->setEnabled( bSelected || bPointSelected );
+    m_pCenterCamera->setEnabled( bSelected || bPointSelected );
     m_pClearSelection->setEnabled( M.Tool == ViewTool::Face ? !M.FaceSelection.Faces().empty() : bSelected || M.SelectedEntity.has_value() );
 
     m_pObjectProperties->setEnabled( !M.PointSelection.empty() || bSelected );

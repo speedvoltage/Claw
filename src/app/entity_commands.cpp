@@ -1321,19 +1321,7 @@ void CMainWindow::ShowEntityProperties( std::shared_ptr<OpenMap_t> pMap, const s
                                              if ( bCenter )
                                              {
                                                  CenterMapSelection( *pWindow );
-
-                                                 if ( const auto Bounds = TransformSelectionBounds( *pMap ) )
-                                                 {
-                                                     const auto vecMidpoint = ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5;
-                                                     const auto vecDelta = Bounds->vecMaxs - Bounds->vecMins;
-
-                                                     for ( auto pView : Open )
-                                                     {
-                                                         const auto vecDirection = pView->Views()->ActiveState().CameraForward();
-                                                         const auto vecBack = Vec3{ vecDirection.x(), vecDirection.y(), vecDirection.z() } * std::max( 64.0, std::hypot( vecDelta.dblX, vecDelta.dblY, vecDelta.dblZ ) );
-                                                         pView->Views()->ShowSavedCamera( { vecMidpoint - vecBack, vecMidpoint } );
-                                                     }
-                                                 }
+                                                 CenterCameraSelection( *pMap );
                                              }
                                          },
                                          [this, pMap]( QWidget &SourceValue, std::function<void( EntityId )> fnPicked )
@@ -1362,6 +1350,29 @@ void CMainWindow::ShowEntityProperties( std::shared_ptr<OpenMap_t> pMap, const s
                                          m_Options.bModernEntityProperties };
 
     EditMapEntityProperties( InspectorOwner( bActivate ), Target, pMap->pClassCatalog, m_GameProfiles.Find( pMap->strProfileID ), pBrush );
+}
+
+void CMainWindow::CenterCameraSelection( const OpenMap_t &Map )
+{
+    const auto Bounds = TransformSelectionBounds( Map );
+
+    if ( !Bounds )
+        return;
+
+    const auto vecMidpoint = ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5;
+    const auto vecDelta = Bounds->vecMaxs - Bounds->vecMins;
+    const double dblDistance = std::max( 64.0, std::hypot( vecDelta.dblX, vecDelta.dblY, vecDelta.dblZ ) );
+
+    ViewState_t Camera;
+
+    if ( Map.LastCameraView )
+        Camera.SetCameraPose( Map.LastCameraView->Pose );
+
+    const auto vecDirection = Camera.CameraForward();
+    const auto vecBack = Vec3{ vecDirection.x(), vecDirection.y(), vecDirection.z() } * dblDistance;
+
+    for ( auto pWindow : Windows( &Map ) )
+        pWindow->Views()->ShowSavedCamera( { vecMidpoint - vecBack, vecMidpoint } );
 }
 
 void CMainWindow::TieSelectedBrushes( CMapWindow &Window )

@@ -149,6 +149,7 @@ private:
     void PlacePrefab( CMapWindow &Window, bool bFitDraft, const QString &strSelectedName = {} );
     void SetMapSelection( OpenMap_t &Map, std::set<ObjectID_t> Brushes, std::set<EntityId> Points, bool bIncludeHidden = false );
     void CenterMapSelection( CMapWindow &Window );
+    void CenterCameraSelection( const OpenMap_t &Map );
     void SyncOrdinarySelection( OpenMap_t &Map, bool bForce = false );
     void SelectPointInMap( OpenMap_t &Map, EntityId ID, bool bAdditive );
     void ApplyOrdinaryGrouping( CMapWindow &Window, bool bUngroup );
@@ -327,6 +328,7 @@ private:
     QAction *m_pReturnToWorld{};
     QAction *m_pClearSelection{};
     QAction *m_pCenter{};
+    QAction *m_pCenterCamera{};
     QAction *m_pHideSelected{};
     QAction *m_pIgnoreGroups{};
     QAction *m_pGroupObjects{};
