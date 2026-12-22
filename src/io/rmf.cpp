@@ -2028,7 +2028,12 @@ static MapReadResult ReadRMFData( string_view strBytes, MapRecovery_t *pRecovery
     try
     {
         auto Map = CRMFReader( strBytes, pRecovery ).Read();
-        ReadTerrainWorldProperties( Map );
+        const auto nProperties = Map.WorldProperties.size();
+        const bool bOmitted = pRecovery && pRecovery->nOmittedSolids;
+        ReadTerrainWorldProperties( Map, !bOmitted );
+
+        if ( bOmitted && Map.WorldProperties.size() != nProperties )
+            pRecovery->Details.push_back( "Terrain kept as ordinary solids because brush indices changed." );
 
         DecodeEditorMetadata( Map );
 

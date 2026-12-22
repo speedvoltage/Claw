@@ -334,7 +334,7 @@ MapProperties TerrainWorldProperties( const MapFile_t &Map )
     return Properties;
 }
 
-void ReadTerrainWorldProperties( MapFile_t &Map )
+void ReadTerrainWorldProperties( MapFile_t &Map, bool bRestore )
 {
     struct Marker_t
     {
@@ -417,33 +417,45 @@ void ReadTerrainWorldProperties( MapFile_t &Map )
         return;
 
     std::vector<bool> Used( Map.WorldProperties.size() );
-    std::size_t iNext{};
-    VisitGroups( Map.Objects, iNext, [&]( MapGroup_t &Group, std::size_t iFirst, std::size_t nCount )
-                 {
-                     const auto Found = Markers.find( iFirst );
 
-                     if ( Found != Markers.end() && !Found->second.Range.bEntity && Found->second.Range.nCount == nCount )
-                     {
-                         Group.iTerrainCells = Found->second.Range.iCells;
-                         Group.TerrainLayout = Found->second.Range.Layout;
-                         Group.TerrainSurface = Found->second.Range.Surface;
-                         Group.TerrainBorders = Found->second.Range.Borders;
-
-                         for ( auto iIndex : Found->second.Properties )
-                             Used[iIndex] = true;
-                     }
-                 } );
-
-    TerrainGroupRanges EntityRanges;
-
-    for ( auto &[iFirst, Marker] : Markers )
-        if ( Marker.Range.bEntity )
-            EntityRanges.emplace( iFirst, std::move( Marker.Range ) );
-
-    if ( !EntityRanges.empty() )
-        for ( auto iFirst : RestoreEntityPatches( Map, iNext, EntityRanges, false ) )
-            for ( auto iIndex : Markers.at( iFirst ).Properties )
+    // Peter: An omission shifts the brush indices. Consume the validated markers without
+    // applying them to unrelated brushes now or after saving the recovered copy.
+    if ( !bRestore )
+    {
+        for ( const auto &[iFirst, Marker] : Markers )
+            for ( auto iIndex : Marker.Properties )
                 Used[iIndex] = true;
+    }
+    else
+    {
+        std::size_t iNext{};
+        VisitGroups( Map.Objects, iNext, [&]( MapGroup_t &Group, std::size_t iFirst, std::size_t nCount )
+                     {
+                         const auto Found = Markers.find( iFirst );
+
+                         if ( Found != Markers.end() && !Found->second.Range.bEntity && Found->second.Range.nCount == nCount )
+                         {
+                             Group.iTerrainCells = Found->second.Range.iCells;
+                             Group.TerrainLayout = Found->second.Range.Layout;
+                             Group.TerrainSurface = Found->second.Range.Surface;
+                             Group.TerrainBorders = Found->second.Range.Borders;
+
+                             for ( auto iIndex : Found->second.Properties )
+                                 Used[iIndex] = true;
+                         }
+                     } );
+
+        TerrainGroupRanges EntityRanges;
+
+        for ( auto &[iFirst, Marker] : Markers )
+            if ( Marker.Range.bEntity )
+                EntityRanges.emplace( iFirst, std::move( Marker.Range ) );
+
+        if ( !EntityRanges.empty() )
+            for ( auto iFirst : RestoreEntityPatches( Map, iNext, EntityRanges, false ) )
+                for ( auto iIndex : Markers.at( iFirst ).Properties )
+                    Used[iIndex] = true;
+    }
 
     std::size_t iLoopIndex{};
     std::erase_if( Map.WorldProperties, [&]( const auto & )

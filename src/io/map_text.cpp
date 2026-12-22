@@ -182,7 +182,12 @@ public:
             SkipTrivia();
         }
 
-        GroupTerrainMapSolids( Map, m_TerrainRanges );
+        // Peter: The terrain ranges index the original brush order. After a deletion they
+        // could turn unrelated solids into a terrain patch.
+        if ( m_pRepairs && m_pRepairs->nOmittedSolids && !m_TerrainRanges.empty() )
+            m_pRepairs->Details.push_back( "Terrain kept as ordinary solids because brush indices changed." );
+        else
+            GroupTerrainMapSolids( Map, m_TerrainRanges );
 
         return Map;
     }
