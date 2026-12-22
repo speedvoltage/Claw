@@ -60,6 +60,7 @@ public:
     CMainWindow();
     ~CMainWindow() override;
 
+    void OpenMapFile( const QString &strPath );
     CDocument *ActiveDocument() const;
     MapViews *ActiveViews() const;
     void RefreshDocument( CDocument &Document, const EditResult &Edit );
@@ -99,7 +100,6 @@ private:
     void OpenRecoveryDrafts( bool bStartup );
     void FinishRecovery( OpenMap_t &Map, bool bRetainHistory = false );
     void RunMap( CMapWindow &Window );
-    void OpenMapFile( const QString &strPath );
     void CenterOpenedMap( OpenMap_t &Map );
     void RememberCamera( const OpenMap_t &Map );
     void RestoreCamera( OpenMap_t &Map );

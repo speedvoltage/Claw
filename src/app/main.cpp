@@ -33,5 +33,9 @@ int main( int nArgc, char *Argv[] )
     claw::CMainWindow Window;
     Window.show();
 
+    for ( const auto &strPath : Application.arguments().mid( 1 ) )
+        if ( !strPath.startsWith( '-' ) )
+            Window.OpenMapFile( strPath );
+
     return Application.exec();
 }
