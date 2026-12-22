@@ -576,14 +576,9 @@ Vec3 OrthographicBrushColor( const CDocument &Document, const ViewState_t &State
     return fnRGB( Document.BrushOutlineColor( ID ) );
 }
 
-void PrepareEdges( QRhi &Device, QRhiResourceUpdateBatch &Updates, BrushMesh_t &Mesh, const CBrush &Brush,
-                   Vec3 vecColor, std::optional<Vec3> VertexColor, bool bCenterMark, const ViewPreferences_t &Prefs )
+void AppendEdges( const CBrush &Brush, Vec3 vecColor, std::optional<Vec3> VertexColor, bool bCenterMark,
+                  const ViewPreferences_t &Prefs, vector<Vertex_t> &Edges )
 {
-    if ( Mesh.Edges.nCount && Mesh.vecLineColor == vecColor && Mesh.VertexColor == VertexColor &&
-         Mesh.bCenterMark == bCenterMark && Mesh.bShowNullEdges == Prefs.bShowNullFaces && Mesh.bShowSolidHintEdges == Prefs.bShowHintSkip )
-        return;
-
-    vector<Vertex_t> Edges;
     std::set<std::pair<std::size_t, std::size_t>> VisibleEdges;
     const bool bAllFaces = Prefs.bShowNullFaces && Prefs.bShowHintSkip;
 
@@ -624,7 +619,17 @@ void PrepareEdges( QRhi &Device, QRhiResourceUpdateBatch &Updates, BrushMesh_t &
         for ( const auto vecOffset : { Vec2_t{ -3, -3 }, Vec2_t{ 3, 3 }, Vec2_t{ -3, 3 }, Vec2_t{ 3, -3 } } )
             Edges.push_back( Vertex( vecCenter, vecOffset, vecGray ) );
     }
+}
 
+void PrepareEdges( QRhi &Device, QRhiResourceUpdateBatch &Updates, BrushMesh_t &Mesh, const CBrush &Brush,
+                   Vec3 vecColor, std::optional<Vec3> VertexColor, bool bCenterMark, const ViewPreferences_t &Prefs )
+{
+    if ( Mesh.Edges.nCount && Mesh.vecLineColor == vecColor && Mesh.VertexColor == VertexColor &&
+         Mesh.bCenterMark == bCenterMark && Mesh.bShowNullEdges == Prefs.bShowNullFaces && Mesh.bShowSolidHintEdges == Prefs.bShowHintSkip )
+        return;
+
+    vector<Vertex_t> Edges;
+    AppendEdges( Brush, vecColor, VertexColor, bCenterMark, Prefs, Edges );
     Upload( Device, Updates, Mesh.Edges, Edges );
     Mesh.vecLineColor = vecColor;
     Mesh.bShowNullEdges = Prefs.bShowNullFaces;
@@ -632,6 +637,83 @@ void PrepareEdges( QRhi &Device, QRhiResourceUpdateBatch &Updates, BrushMesh_t &
     Mesh.VertexColor = VertexColor;
     Mesh.bCenterMark = bCenterMark;
 }
+
+// Peter: A camera marker or animated model can repaint all three 2D panes. Keep
+// unchanged world-space lines in batches and draw selected brushes separately.
+struct OrthoBrushLayer_t
+{
+    static constexpr std::size_t BRUSHES_PER_BATCH = 128;
+
+    std::map<std::uint64_t, Stream_t> Batches;
+    std::set<ObjectID_t> Selection;
+    std::set<ObjectID_t> Hidden;
+    std::set<ObjectID_t> VISGroupMembers;
+    std::shared_ptr<const std::map<ObjectID_t, Vec3>> pVISGroupColors;
+    std::shared_ptr<const BrushEntityColors> pEntityColors;
+    array<bool, 3> Options{};
+
+    void Invalidate( ObjectID_t ID )
+    {
+        Batches.erase( ID.nNumber / BRUSHES_PER_BATCH );
+    }
+
+    void Update( QRhi &Device, QRhiResourceUpdateBatch &Updates, const CDocument &Document, const ViewState_t &State,
+                 std::optional<Vec3> VertexColor )
+    {
+        const auto &Prefs = State.Preferences;
+        const array Current{ Prefs.bDrawVertices, Prefs.bWhiteOnBlack, Prefs.bVISGroupColors };
+
+        if ( Options != Current || pVISGroupColors != State.pVISGroupColors || pEntityColors != State.pBrushEntityColors ||
+             VISGroupMembers != State.VISGroupMembers || Hidden != State.HiddenBrushes )
+        {
+            Batches.clear();
+            Options = Current;
+            pVISGroupColors = State.pVISGroupColors;
+            pEntityColors = State.pBrushEntityColors;
+            VISGroupMembers = State.VISGroupMembers;
+            Hidden = State.HiddenBrushes;
+        }
+
+        if ( Selection != State.SelectionValue )
+        {
+            for ( auto ID : Selection )
+                Invalidate( ID );
+
+            for ( auto ID : State.SelectionValue )
+                Invalidate( ID );
+
+            Selection = State.SelectionValue;
+        }
+
+        const auto &Brushes = Document.Brushes();
+        vector<Vertex_t> Lines;
+
+        for ( auto It = Brushes.begin(); It != Brushes.end(); )
+        {
+            const auto ID = It->first;
+            const auto iBatch = ID.nNumber / BRUSHES_PER_BATCH;
+            auto [Batch, bAdded] = Batches.try_emplace( iBatch );
+            const auto End = Brushes.upper_bound( { ID.iDocumentID, iBatch * BRUSHES_PER_BATCH + ( BRUSHES_PER_BATCH - 1 ) } );
+
+            if ( bAdded )
+            {
+                Lines.clear();
+
+                for ( auto Item = It; Item != End; ++Item )
+                {
+                    const auto &[BrushID, Brush] = *Item;
+
+                    if ( !Selection.contains( BrushID ) && VisibleViewportBrush( State, BrushID, Brush ) )
+                        AppendEdges( Brush, OrthographicBrushColor( Document, State, BrushID ), VertexColor, true, Prefs, Lines );
+                }
+
+                Upload( Device, Updates, Batch->second, Lines );
+            }
+
+            It = End;
+        }
+    }
+};
 
 QImage MissingMaterial()
 {
@@ -1801,6 +1883,27 @@ void ScreenSprite( const ViewState_t &State, QSize Size, const QImage &Image, QR
 
 struct OrthoEntityLabels_t
 {
+    struct Layout_t
+    {
+        DocumentVersion_t Version;
+        std::shared_ptr<const PointEntityDisplay_t> pDisplay;
+        Projection View;
+        QVector3D vecCenter;
+        double dblZoom;
+        std::optional<BrushTransform_t> Workplane;
+        QSize Size;
+        QFont Font;
+        bool bDark;
+        bool bOriginTool;
+
+        bool operator==( const Layout_t & ) const = default;
+    };
+
+    std::optional<Layout_t> Layout;
+    std::set<ObjectID_t> Hidden;
+    vector<Vertex_t> CachedLines;
+    vector<SpriteVertex_t> CachedVertices;
+    vector<SpriteBatchEntry_t> CachedSprites;
     std::map<QString, QImage> ImagesValue;
     qreal dblScale{};
 
@@ -1809,15 +1912,44 @@ struct OrthoEntityLabels_t
     {
         if ( dblRatio != dblScale )
         {
+            Layout.reset();
             ImagesValue.clear();
             dblScale = dblRatio;
         }
 
+        QFont Font;
+        Font.setPixelSize( qRound( 11 * dblRatio ) );
+
+        // Peter: Labels depend on the 2D view and the displayed entities. Camera
+        // movement and animation alone do not change their placement.
+        const Layout_t Current{ Document.Version(), State.pPointEntities, State.ProjectionValue, State.vecCenter, State.dblZoom,
+                                State.OrthoWorkplane, Size, Font, State.Preferences.bWhiteOnBlack, State.Tool == ViewTool::Selection };
+        const bool bCache = State.pPointEntities && !State.BrushOriginPreview && !State.Overlay.bDragging;
+
+        if ( bCache && Layout == Current && Hidden == State.HiddenBrushes )
+        {
+            Lines.insert( Lines.end(), CachedLines.begin(), CachedLines.end() );
+
+            for ( auto Sprite : CachedSprites )
+            {
+                Sprite.iFirst += quint32( Vertices.size() );
+                Sprites.push_back( Sprite );
+            }
+
+            Vertices.insert( Vertices.end(), CachedVertices.begin(), CachedVertices.end() );
+
+            return;
+        }
+
+        Layout.reset();
+        CachedSprites.clear();
+        const auto iFirstLine = Lines.size();
+        const auto iFirst = Vertices.size();
+        const auto iSprite = Sprites.size();
+
         std::set<QString> Used;
         QRegion Occupied;
         const QRectF Screen( QPointF{}, Size );
-        QFont Font;
-        Font.setPixelSize( qRound( 11 * dblRatio ) );
         const QFontMetrics Metrics( Font );
         const auto fnLabel = [&]( const QString &strName, QPointF Pos, Vec3 vecColor, bool bPriority )
         {
@@ -1991,6 +2123,18 @@ struct OrthoEntityLabels_t
                        {
                            return !Used.contains( Pair.first );
                        } );
+
+        if ( bCache )
+        {
+            Layout = Current;
+            Hidden = State.HiddenBrushes;
+            CachedLines.assign( Lines.begin() + iFirstLine, Lines.end() );
+            CachedVertices.assign( Vertices.begin() + iFirst, Vertices.end() );
+            CachedSprites.assign( Sprites.begin() + iSprite, Sprites.end() );
+
+            for ( auto &Sprite : CachedSprites )
+                Sprite.iFirst -= quint32( iFirst );
+        }
     }
 };
 
@@ -2359,6 +2503,8 @@ struct CBrushViewport::Resources_t
     vector<Vertex_t> LastHandles;
     vector<Vertex_t> LastPointLines;
     vector<SpriteVertex_t> LastSpriteTriangles;
+    OrthoBrushLayer_t OrthoBrushes;
+    array<bool, 4> MaterialFilter{};
     std::map<ObjectID_t, BrushMesh_t> Brushes;
     std::map<ObjectID_t, BrushMesh_t> CopyMeshes;
     vector<BrushMesh_t> TerrainMeshes;
@@ -2719,7 +2865,13 @@ void CBrushViewport::ApplyEdit( const EditResult &ResultValue )
          ResultValue.Version.iRevision - m_pResources->Version->iRevision == 1 )
     {
         for ( const auto &Change : ResultValue.Changes )
+        {
             m_pResources->Brushes.erase( Change.ID );
+            m_pResources->OrthoBrushes.Invalidate( Change.ID );
+        }
+
+        if ( ResultValue.bMetadataChanged )
+            m_pResources->OrthoBrushes.Batches.clear();
 
         m_pResources->Appearances.clear();
         m_pResources->Version = ResultValue.Version;
@@ -2860,6 +3012,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         if ( Res.Version != m_Document.Version() )
         {
             Res.Brushes.clear();
+            Res.OrthoBrushes.Batches.clear();
             Res.Appearances.clear();
             Res.Version = m_Document.Version();
         }
@@ -2904,6 +3057,15 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         const auto ViewProjection = m_State.ViewProjection( size() );
         const auto ProjectionValue = Res.pDevice->clipSpaceCorrMatrix() * ViewProjection;
         const auto &Prefs = m_State.Preferences;
+
+        const array MaterialFilter{ Prefs.bShowHintSkip, Prefs.bShowTriggers, Prefs.bShowClip, Prefs.bShowNullFaces };
+
+        if ( Res.MaterialFilter != MaterialFilter )
+        {
+            Res.MaterialFilter = MaterialFilter;
+            Res.OrthoBrushes.Batches.clear();
+            Res.EntityLabels.Layout.reset();
+        }
 
         const bool bCamera = m_State.ProjectionValue == Projection::Camera;
         const double dblAnimationInterval = bCamera ? 1.0 / 60 : 1.0 / 30;
@@ -3426,22 +3588,46 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         if ( !m_State.Overlay.bDuplicate )
             Res.CopyMeshes.clear();
 
-        for ( const auto &[ID, Brush] : m_Document.Brushes() )
+        const bool bBatchEdges = !bCamera && !pGenerated && !m_State.Overlay.bDuplicate &&
+                                 ( m_State.Tool != ViewTool::Extrude || !m_State.pGeometryOverlay || m_State.pGeometryOverlay->VertexPreviews.empty() );
+
+        if ( bBatchEdges )
         {
-            if ( pGenerated && pTerrain->Members.contains( ID ) )
-                continue;
+            Res.OrthoBrushes.Update( *Res.pDevice, *pUpdates, m_Document, m_State, VertexColor );
 
-            if ( bCullCommitted && !IntersectsFrustum( Brush.Bounds(), ViewProjection ) )
-                continue;
+            for ( const auto &[iBatch, Stream] : Res.OrthoBrushes.Batches )
+                if ( Stream.nCount )
+                    Edges.push_back( { &Stream, Res.pOverlayBindings.get(), 0, Stream.nCount } );
 
-            if ( !VisibleViewportBrush( m_State, ID, Brush ) )
-                continue;
+            for ( auto ID : m_State.SelectionValue )
+            {
+                const auto pBrush = m_Document.FindBrush( ID );
 
-            const bool bCopy = m_State.Overlay.bDuplicate && m_State.SelectionValue.contains( ID );
-            fnDrawBrush( ID, Brush, Res.Brushes[ID], false, bCopy );
+                if ( pBrush && VisibleViewportBrush( m_State, ID, *pBrush ) )
+                    fnDrawBrush( ID, *pBrush, Res.Brushes[ID], false );
+            }
+        }
+        else
+        {
+            for ( const auto &[ID, Brush] : m_Document.Brushes() )
+            {
+                if ( ( pGenerated && pTerrain->Members.contains( ID ) ) || m_State.HiddenBrushes.contains( ID ) )
+                    continue;
 
-            if ( bCopy )
-                fnDrawBrush( ID, Brush, Res.CopyMeshes[ID], false );
+                if ( bCullCommitted && !IntersectsFrustum( Brush.Bounds(), ViewProjection ) )
+                    continue;
+
+                auto &Mesh = Res.Brushes[ID];
+
+                if ( !VisibleMaterialBrush( Brush, Prefs ) )
+                    continue;
+
+                const bool bCopy = m_State.Overlay.bDuplicate && m_State.SelectionValue.contains( ID );
+                fnDrawBrush( ID, Brush, Mesh, false, bCopy );
+
+                if ( bCopy )
+                    fnDrawBrush( ID, Brush, Res.CopyMeshes[ID], false );
+            }
         }
 
         if ( Res.pTerrainGeometry != pGenerated )
