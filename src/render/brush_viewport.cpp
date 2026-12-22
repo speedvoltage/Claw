@@ -147,6 +147,7 @@ constexpr Vec3 SELECTED_ORTHO_EDGES{ 1, 0, 0 };
 
 struct BrushMesh_t
 {
+    std::optional<bool> MaterialVisible;
     Stream_t Triangles;
     Stream_t Edges;
     vector<FaceDraw_t> Faces;
@@ -2465,6 +2466,7 @@ struct CBrushViewport::Resources_t
     unique_ptr<QRhiGraphicsPipeline> pWorkplaneGridPipeline;
     array<unique_ptr<QRhiGraphicsPipeline>, 3> SpritePipelines;
     array<unique_ptr<QRhiGraphicsPipeline>, 3> SolidPointPipelines;
+    std::size_t nLastFaceDraws{};
     Stream_t GridMesh;
     Stream_t OriginAxes;
     vector<Vertex_t> LastGrid;
@@ -3065,6 +3067,9 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
             Res.MaterialFilter = MaterialFilter;
             Res.OrthoBrushes.Batches.clear();
             Res.EntityLabels.Layout.reset();
+
+            for ( auto &[ID, Mesh] : Res.Brushes )
+                Mesh.MaterialVisible.reset();
         }
 
         const bool bCamera = m_State.ProjectionValue == Projection::Camera;
@@ -3320,6 +3325,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         vector<Draw_t> Blended;
         vector<Draw_t> SelectedSurfaces;
         vector<Draw_t> SelectedEdges;
+        Faces.reserve( Res.nLastFaceDraws );
         const auto iFilter = Prefs.bFilterTextures ? 1 : 0;
         const Vec3 vecSelectionEdges = bObjectSelection ? ( bCamera ? SELECTED_CAMERA_EDGES : SELECTED_ORTHO_EDGES )
                                                         : Vec3{ 1.0, 0.24, 0.12 };
@@ -3472,9 +3478,14 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                             }
                         }
 
-                        const QImage *pImage = fnMaterialImage( strName );
+                        const auto Ready = pFilteredMaterials ? Res.Materials.end() : Res.Materials.find( strName );
+                        const auto *pImage = Ready == Res.Materials.end() ? fnMaterialImage( strName ) : nullptr;
 
-                        if ( pImage && !pImage->isNull() )
+                        if ( Ready != Res.Materials.end() )
+                        {
+                            pMaterial = &Ready->second;
+                        }
+                        else if ( pImage && !pImage->isNull() )
                         {
                             auto Filtered = Res.LitMaterials.end();
 
@@ -3619,7 +3630,10 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
 
                 auto &Mesh = Res.Brushes[ID];
 
-                if ( !VisibleMaterialBrush( Brush, Prefs ) )
+                if ( !Mesh.MaterialVisible )
+                    Mesh.MaterialVisible = VisibleMaterialBrush( Brush, Prefs );
+
+                if ( !*Mesh.MaterialVisible )
                     continue;
 
                 const bool bCopy = m_State.Overlay.bDuplicate && m_State.SelectionValue.contains( ID );
@@ -4007,6 +4021,8 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
 
         if ( bPointMeshChanged )
         {
+            PointVertices.reserve( Res.PointTriangles.nCount );
+            StudioEdges.reserve( Res.StudioEdges.nCount );
             Res.bPointEffects = false;
             Res.pPointDisplay = pDisplay;
             Res.PointTransform = Transform;
@@ -4337,6 +4353,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
             fnDrawList( Res.pEdges.get(), SelectedEdges );
         }
 
+        Res.nLastFaceDraws = Faces.size();
         fnDrawList( pSurfacePipeline, Faces );
 
         if ( bWorkplaneGrid )
