@@ -29,7 +29,10 @@ using MapResult = std::variant<Value, MapFileError_t>;
 using MapReadResult = MapResult<MapFile_t>;
 using MapWriteResult = MapResult<std::string>;
 
+inline constexpr std::size_t MAX_SMF_FILE_BYTES = 256 * 1024 * 1024;
+
 MapReadResult ReadJMF( std::string_view strBytes, std::vector<std::string> *pWarnings = nullptr );
+MapReadResult ReadSMF( std::string_view strBytes, std::vector<std::string> *pWarnings = nullptr );
 MapReadResult ReadMap( std::string_view strBytes );
 
 enum class MapTextPurpose
