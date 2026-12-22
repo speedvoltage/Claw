@@ -634,6 +634,7 @@ PointSpriteView_t MakePointSpriteView( std::shared_ptr<const SpritePreview_t> pP
         const auto Size = View.pPreview->FramesValue.front().Image.size();
         View.dblScale = 32.0 / std::max( Size.width(), Size.height() );
         View.dblFrameRate = 0;
+        View.bIcon = true;
 
         if ( Asset.LightIconColor )
         {

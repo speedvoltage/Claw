@@ -60,6 +60,7 @@ struct PointSpriteView_t
     std::size_t iInitialFrame{};
     std::optional<SpriteBlend> Blend;
     bool bLightIcon{};
+    bool bIcon{};
 
     SpriteBlend DrawBlend() const
     {

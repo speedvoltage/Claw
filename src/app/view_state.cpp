@@ -411,6 +411,10 @@ optional<double> SpriteDepth( const SpriteViewportFrame_t &Frame, const PointSpr
     if ( !( dblU >= 0 && dblU <= 1 && dblV >= 0 && dblV <= 1 ) )
         return {};
 
+    // Peter: The entire editor icon is a click target, including gaps in its artwork.
+    if ( Sprite.bIcon )
+        return dblDepth;
+
     if ( Sprite.pPreview->Format == SpriteTextureFormat::AlphaTest && ImageAlpha( *Frame.pImage, dblU, dblV, bFilter ) < 127.5 )
         return {};
 
@@ -1471,7 +1475,12 @@ optional<EntityId> ViewState_t::PickPointEntity( const CDocument &Document, QPoi
             else if ( Point.Sprite && Preferences.bShowEntitySprites )
             {
                 if ( const auto Frame = SpriteViewportFrame( Point, *this, dblSpriteSeconds ) )
+                {
                     Candidate = SpriteDepth( *Frame, *Point.Sprite, Ray, Preferences.bFilterTextures );
+
+                    if ( !Candidate && Point.Sprite->bIcon )
+                        Candidate = BoundsDepth( Point.Bounds, Ray, FilledCamera() );
+                }
             }
             else if ( Point.Studio && FilledCamera() && ModelInRange( Point.vecOrigin ) )
                 Candidate = StudioDepth( Point, Ray, TexturedCamera(), Preferences.bFilterTextures, pPreviewClock->ModelSeconds( dblSpriteSeconds ), true );
