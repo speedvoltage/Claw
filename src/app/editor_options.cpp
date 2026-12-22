@@ -126,7 +126,6 @@ struct Switch_t
 constexpr Switch_t OPTIONS_2_D[] = {
     { "centerHandlesOnly", "Selection box selects by center handles only", &ViewPreferences_t::bCenterHandlesOnly },
     { "automaticSelection", "Automatic infinite selection in 2D windows", &ViewPreferences_t::bAutomaticSelection },
-    { "snapRotation", "Default to 15-degree rotations", &ViewPreferences_t::bSnapRotation },
     { "arrowNudge", "Arrow keys nudge selected objects", &ViewPreferences_t::bArrowNudge },
     { "nudgeInHoveredView", "Use hovered 2D view for nudging", &ViewPreferences_t::bNudgeInHoveredView },
     { "keepGroupWhenCloning", "Keep group when clone-dragging", &ViewPreferences_t::bKeepGroupWhenCloning },
@@ -138,6 +137,7 @@ constexpr Switch_t OPTIONS_2_D[] = {
     { "whiteOnBlack", "White on black", &ViewPreferences_t::bWhiteOnBlack },
     { "visGroupColors", "Use VisGroup colors", &ViewPreferences_t::bVISGroupColors },
     { "centerOnCamera", "Center 2D views on camera", &ViewPreferences_t::bCenterOnCamera },
+    { "snapRotation", "Snap rotations by default", &ViewPreferences_t::bSnapRotation },
     { "hideSmallGrid", "Hide grid smaller than 4 pixels", &ViewPreferences_t::bHideSmallGrid, Section::Grid },
     { "highlight64", "Highlight every 64 units", &ViewPreferences_t::bHighlight64, Section::Grid },
     { "highlightGridLines", "Highlight grid intervals", &ViewPreferences_t::bHighlightGridLines, Section::Grid },
@@ -174,7 +174,8 @@ struct DecimalOption_t
     int iStepsPerUnit = 1;
 };
 
-constexpr DecimalOption_t CAMERA_OPTIONS[] = {
+constexpr DecimalOption_t DECIMAL_OPTIONS[] = {
+    { "rotationStep", "Rotation step (degrees)", &ViewPreferences_t::dblRotationStep, 0.01, 180 },
     { "modelDistance", "Model distance (0 = far clip)", &ViewPreferences_t::dblModelDistance, 0, 65536 },
     { "farClip", "Back clipping plane (units)", &ViewPreferences_t::dblFarClip, 128, 65536 },
     { "horizontalFov", "Horizontal FOV (degrees)", &ViewPreferences_t::dblHorizontalFov, 30, 150 },
@@ -446,7 +447,7 @@ void EditorOptions_t::Load( QSettings &Settings )
         Views.*Option.pMember = std::clamp( Settings.value( Option.pszKey, Views.*Option.pMember ).toInt(),
                                             Option.iMinimum, Option.iMaximum );
 
-    for ( const auto Option : CAMERA_OPTIONS )
+    for ( const auto Option : DECIMAL_OPTIONS )
     {
         bool bValid = false;
         const auto dblValue = Settings.value( Option.pszKey, Views.*Option.pMember ).toDouble( &bValid );
@@ -529,7 +530,7 @@ void EditorOptions_t::Save( QSettings &Settings ) const
     for ( const auto Option : GRID_OPTIONS )
         Settings.setValue( Option.pszKey, Views.*Option.pMember );
 
-    for ( const auto Option : CAMERA_OPTIONS )
+    for ( const auto Option : DECIMAL_OPTIONS )
         Settings.setValue( Option.pszKey, Views.*Option.pMember );
 
     Settings.endGroup();
@@ -834,7 +835,7 @@ void EditorOptions_t::AddPages( QTabWidget &Tabs, const std::function<void( QCol
     int nLabelWidth = 0;
     int nValueWidth = 0;
 
-    for ( const auto Option : CAMERA_OPTIONS )
+    for ( const auto Option : DECIMAL_OPTIONS )
     {
         auto pControl = new DecimalField;
         pControl->setObjectName( Option.pszKey );
@@ -845,6 +846,14 @@ void EditorOptions_t::AddPages( QTabWidget &Tabs, const std::function<void( QCol
                           {
                               Views.*Option.pMember = dblValue;
                           } );
+
+        if ( Option.pMember == &ViewPreferences_t::dblRotationStep )
+        {
+            pControl->setToolTip( "Applies to rotation handles in both 2D and 3D views." );
+            pEditing->addRow( Option.pszLabel, pControl );
+
+            continue;
+        }
 
         auto pSlider = new QSlider( Qt::Horizontal );
         pSlider->setAccessibleName( Option.pszLabel );

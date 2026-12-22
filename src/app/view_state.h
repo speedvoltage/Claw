@@ -382,6 +382,7 @@ struct ViewPreferences_t
     bool bScaleTextureLock = false;
     int iGridIntensity = 30;
     int iHighlightEvery = 8;
+    double dblRotationStep = 15.0;
     double dblFarClip = 5000.0;
     double dblHorizontalFov = 90.0;
     double dblMouseSensitivity = 1.0;

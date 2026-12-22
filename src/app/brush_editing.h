@@ -231,6 +231,11 @@ public:
         return m_Gesture && m_Gesture->ActionValue == Action::CameraBox;
     }
 
+    bool Rotating() const
+    {
+        return m_Gesture && m_Gesture->ActionValue == Action::Rotate;
+    }
+
     bool PreservingSelection() const;
     bool Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
     bool SelectionHasPriorityAt( const ViewState_t &View, QSize Size, QPointF Pixel ) const;
@@ -448,8 +453,8 @@ private:
 
     void UpdateExtrusion( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
     void FinishExtrusion( const ViewState_t &View, QSize Size, QPointF Pixel );
-    void UpdateRingRotation( const ViewState_t &View, QSize Size, QPointF Pixel, Vec3 vecHit, bool bSnap );
-    void PreviewRotation( bool bSnap );
+    void UpdateRingRotation( const ViewState_t &View, QSize Size, QPointF Pixel, Vec3 vecHit, Qt::KeyboardModifiers Modifiers );
+    void PreviewRotation( const ViewState_t &View, Qt::KeyboardModifiers Modifiers );
     void PreviewGizmoTransform( const BrushTransform_t &Transform, bool bScaling, std::optional<HandleMode> PointHandle );
     void UpdateGizmoScale( const ViewState_t &View, QPointF Pixel, Vec3 vecHit, Qt::KeyboardModifiers Modifiers );
     bool CanScalePoint( const MapEntity_t &Entity ) const;

@@ -49,6 +49,21 @@ Axes_t Axes( Projection ProjectionValue )
     }
 }
 
+double RotationAngle( const ViewState_t &View, double dblAngle, Qt::KeyboardModifiers Modifiers )
+{
+    if ( GestureActive( "drag.snap", Modifiers ) || View.Preferences.bSnapRotation == GestureActive( "drag.rotate", Modifiers ) )
+        return dblAngle;
+
+    // Peter: Remove projection roundoff at exact steps before truncating toward zero.
+    const double dblStep = View.Preferences.dblRotationStep;
+    const double dblNearest = std::round( dblAngle / dblStep ) * dblStep;
+
+    if ( std::abs( dblAngle - dblNearest ) < 0.0001 )
+        return dblNearest;
+
+    return std::trunc( dblAngle / dblStep ) * dblStep;
+}
+
 Vec3 PointAt( const ViewState_t &View, QSize Size, QPointF Pixel )
 {
     const auto vecWorld = View.WorldAt( Pixel, Size );
@@ -2454,7 +2469,7 @@ void BrushEditing::ReanchorGizmo( const ViewState_t &View, QSize Size, QPointF P
     if ( Gesture.ActionValue == Action::Rotate )
     {
         Gesture.PreviousRadius.reset();
-        UpdateRingRotation( View, Size, Pixel, *Hit, false );
+        UpdateRingRotation( View, Size, Pixel, *Hit, {} );
     }
     else
     {
@@ -2540,7 +2555,7 @@ void BrushEditing::PreviewGizmoTransform( const BrushTransform_t &Transform, boo
     emit changed();
 }
 
-void BrushEditing::UpdateRingRotation( const ViewState_t &View, QSize Size, QPointF Pixel, Vec3 vecHit, bool bSnap )
+void BrushEditing::UpdateRingRotation( const ViewState_t &View, QSize Size, QPointF Pixel, Vec3 vecHit, Qt::KeyboardModifiers Modifiers )
 {
     auto &Gesture = *m_Gesture;
     const auto vecNormal = Gesture.DragPlane.vecNormal;
@@ -2571,10 +2586,10 @@ void BrushEditing::UpdateRingRotation( const ViewState_t &View, QSize Size, QPoi
     Gesture.PreviousRadius = vecRadius;
     Gesture.dblTotalAngle += std::atan2( dblSine, dblCosine ) * 180.0 / std::numbers::pi;
 
-    PreviewRotation( bSnap );
+    PreviewRotation( View, Modifiers );
 }
 
-void BrushEditing::PreviewRotation( bool bSnap )
+void BrushEditing::PreviewRotation( const ViewState_t &View, Qt::KeyboardModifiers Modifiers )
 {
     auto &Gesture = *m_Gesture;
 
@@ -2585,15 +2600,7 @@ void BrushEditing::PreviewRotation( bool bSnap )
         return;
     }
 
-    double dblAngle = Gesture.dblTotalAngle;
-
-    // Peter: Remove projection roundoff at exact steps before applying the editor's truncation rule.
-    const double dblNearest = std::round( dblAngle / 15.0 ) * 15.0;
-
-    if ( std::abs( dblAngle - dblNearest ) < 0.0001 )
-        dblAngle = dblNearest;
-    else if ( bSnap )
-        dblAngle = std::trunc( dblAngle / 15.0 ) * 15.0;
+    const double dblAngle = RotationAngle( View, Gesture.dblTotalAngle, Modifiers );
 
     if ( Gesture.dblEffectiveAngle == dblAngle )
         return;
@@ -3054,7 +3061,7 @@ void BrushEditing::Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt:
             {
                 Gesture.dblTotalAngle += QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.RotationPerPixel );
                 Gesture.PressPixel = Pixel;
-                PreviewRotation( View.Preferences.bSnapRotation != GestureActive( "drag.rotate", Modifiers ) );
+                PreviewRotation( View, Modifiers );
 
                 return;
             }
@@ -3068,7 +3075,7 @@ void BrushEditing::Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt:
 
             if ( Gesture.ActionValue == Action::Rotate )
             {
-                UpdateRingRotation( View, Size, Pixel, *GizmoHit, View.Preferences.bSnapRotation != GestureActive( "drag.rotate", Modifiers ) );
+                UpdateRingRotation( View, Size, Pixel, *GizmoHit, Modifiers );
 
                 return;
             }
@@ -3273,8 +3280,7 @@ void BrushEditing::Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt:
                                       vecA.*Frame.pRight * vecB.*Frame.pRight + vecA.*Frame.pUp * vecB.*Frame.pUp ) *
                           180.0 / std::numbers::pi;
 
-        if ( View.Preferences.bSnapRotation != GestureActive( "drag.rotate", Modifiers ) )
-            dblAngle = std::trunc( dblAngle / 15.0 ) * 15.0;
+        dblAngle = RotationAngle( View, dblAngle, Modifiers );
 
         Vec3 angRotation{};
         angRotation.*Frame.pDepth = View.ProjectionValue == Projection::Side ? -dblAngle : dblAngle;

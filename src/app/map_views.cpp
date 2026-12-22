@@ -3339,9 +3339,11 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, bool bDefer
                                     Pane.State.ProjectionValue == Projection::Camera && Pane.Cursor && ( m_iHovered == iIndex || m_iGesturePane == iIndex ) &&
                                     ( Pane.State.Preferences.bSnapToVertex || Pane.State.Preferences.bSnapToEdge );
 
-        if ( bBlockModifier )
+        const bool bRotationModifier = Modifier != Qt::NoModifier && m_iGesturePane == iIndex && Pane.Cursor && m_Editing.Rotating();
+
+        if ( bBlockModifier || bRotationModifier )
         {
-            // Peter: Keep a standalone Alt release from transferring focus to the menu during a footprint drag.
+            // Peter: Refresh the preview without a mouse move and keep Alt from activating the menu.
             pKey->accept();
 
             if ( Type == QEvent::ShortcutOverride )
@@ -3350,7 +3352,7 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, bool bDefer
             m_CursorModifiers = pKey->modifiers();
             m_CursorModifiers.setFlag( Modifier, Type == QEvent::KeyPress );
 
-            if ( m_iGesturePane == iIndex && m_Editing.DrawingCameraBlock() && m_Editing.PointerDown() )
+            if ( bRotationModifier || ( m_iGesturePane == iIndex && m_Editing.DrawingCameraBlock() && m_Editing.PointerDown() ) )
                 m_Editing.Move( Pane.State, Pane.pViewport->size(), *Pane.Cursor, m_CursorModifiers );
             else if ( m_iHovered == iIndex )
                 UpdateCameraHover( iIndex, Pane.Cursor );
