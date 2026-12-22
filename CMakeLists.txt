@@ -225,7 +225,7 @@ set(toolbar_icons
 set(toolbar_icon_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/app/icons/toolbar")
 list(TRANSFORM toolbar_icons PREPEND "${toolbar_icon_dir}/")
 qt_add_resources(claw-shell "toolbar_icons" PREFIX "/toolbar" BASE "${toolbar_icon_dir}" FILES ${toolbar_icons})
-qt_add_resources(claw-shell "about_claw" PREFIX "/claw" BASE "resources" FILES resources/about.png)
+qt_add_resources(claw-shell "about_claw" PREFIX "/claw" BASE "resources" FILES resources/about.png resources/sprites.pak)
 
 qt_add_executable(claw WIN32 src/app/main.cpp)
 target_link_libraries(claw PRIVATE claw-shell)

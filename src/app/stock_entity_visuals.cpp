@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSettings>
+#include <QSet>
 #include <QtEndian>
 #include <algorithm>
 #include <cmath>
@@ -401,6 +402,30 @@ PointEntityAsset_t ResolvePointEntityAsset( const MapEntity_t &Entity, const FGD
         if ( Asset.strPath.compare( fnIconPath( pIcon->pszSprite ), Qt::CaseInsensitive ) == 0 ||
              ( pIcon->pszClassic && Asset.strPath.compare( fnIconPath( pIcon->pszClassic ), Qt::CaseInsensitive ) == 0 ) )
             Asset.strStockIcon = fnIconPath( pIcon->pszSprite );
+    }
+
+    static const auto Icons = []
+    {
+        QSet<QString> Names;
+        QFile Pack( ":/claw/sprites.pak" );
+        VisitPackEntries( Pack, [&]( const QString &strName, PackEntry_t )
+                          {
+                              Names.insert( strName.toLower() );
+                              return true;
+                          } );
+
+        return Names;
+    }();
+
+    const auto strIcon = QStringLiteral( "sprites/" ) + QString::fromLatin1( Classname ) + ".spr";
+
+    if ( Icons.contains( strIcon ) && ( Asset.bIcon || ( Asset.strPath.isEmpty() && !Asset.bExpectsSprite && !StockModel( Entity ) ) ) )
+    {
+        if ( Asset.strPath.isEmpty() )
+            Asset.strPath = strIcon;
+
+        Asset.bIcon = true;
+        Asset.strStockIcon = strIcon;
     }
 
     if ( Asset.bIcon )
@@ -798,7 +823,14 @@ QString ResolveEntityAssetFile( const GameProfile_t &Profile, const PointEntityA
 #endif
 
     if ( !Asset.strStockIcon.isEmpty() )
+    {
+        QFile Pack( ":/claw/sprites.pak" );
+
+        if ( SpritePackEntry( Pack, Asset.strStockIcon ) )
+            return Pack.fileName() + "!/" + Asset.strStockIcon;
+
         Names.prepend( Asset.strStockIcon );
+    }
 
     Names.removeDuplicates();
     Editors.removeDuplicates();
