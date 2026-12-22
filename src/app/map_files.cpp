@@ -8,6 +8,9 @@
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QMimeData>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -68,6 +71,17 @@ std::optional<MapFormat> GetMapFormat( const QString &strPath )
         return MapFormat::Map;
 
     return {};
+}
+
+QStringList DroppedMaps( const QMimeData &Data )
+{
+    QStringList Paths;
+
+    for ( const auto &Url : Data.urls() )
+        if ( Url.isLocalFile() && GetMapFormat( Url.toLocalFile() ) )
+            Paths << Url.toLocalFile();
+
+    return Paths;
 }
 
 QString AbsoluteMapPath( const QString &strPath )
@@ -281,6 +295,7 @@ QString CMainWindow::WithExtension( QWidget &Parent, QString strPath, const char
 
 void CMainWindow::InitializeFileCommands( QMenu *pMenu )
 {
+    setAcceptDrops( true );
     auto pOpen = pMenu->addAction( "&Open..." );
     pOpen->setShortcuts( QKeySequence::Open );
     connect( pOpen, &QAction::triggered, this, [this]
@@ -333,6 +348,29 @@ void CMainWindow::InitializeFileCommands( QMenu *pMenu )
                } );
 
     pMenu->addSeparator();
+}
+
+void CMainWindow::dragEnterEvent( QDragEnterEvent *pEvent )
+{
+    if ( pEvent->possibleActions().testFlag( Qt::CopyAction ) && !DroppedMaps( *pEvent->mimeData() ).isEmpty() )
+    {
+        pEvent->setDropAction( Qt::CopyAction );
+        pEvent->accept();
+    }
+}
+
+void CMainWindow::dropEvent( QDropEvent *pEvent )
+{
+    const auto Paths = DroppedMaps( *pEvent->mimeData() );
+
+    if ( Paths.isEmpty() || !pEvent->possibleActions().testFlag( Qt::CopyAction ) )
+        return;
+
+    pEvent->setDropAction( Qt::CopyAction );
+    pEvent->accept();
+
+    for ( const auto &strPath : Paths )
+        OpenMapFile( strPath );
 }
 
 void CMainWindow::OpenMapFile( const QString &strPath )

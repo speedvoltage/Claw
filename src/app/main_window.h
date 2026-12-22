@@ -65,6 +65,8 @@ public:
     void RefreshDocument( CDocument &Document, const EditResult &Edit );
 
 protected:
+    void dragEnterEvent( QDragEnterEvent *pEvent ) override;
+    void dropEvent( QDropEvent *pEvent ) override;
     void showEvent( QShowEvent *pEvent ) override;
     void closeEvent( QCloseEvent *pEvent ) override;
     bool eventFilter( QObject *pObject, QEvent *pEvent ) override;
