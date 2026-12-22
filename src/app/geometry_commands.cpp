@@ -20,6 +20,7 @@
 #include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QMetaProperty>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -91,7 +92,8 @@ QDialogButtonBox *AddDialogButtons( QDialog &Dialog, QVBoxLayout &Layout )
 class CPrimitivePanel final : public QScrollArea
 {
 public:
-    CPrimitivePanel()
+    explicit CPrimitivePanel( QSettings &Settings )
+        : m_Settings( Settings )
     {
         setObjectName( "PrimitiveSettings" );
         setWidgetResizable( true );
@@ -133,12 +135,14 @@ public:
 
         delete m_pPage;
         m_pPage = nullptr;
+        m_bPendingSave = false;
         m_pEditing = pEditing;
         m_Shape = Shape;
 
         if ( !pEditing )
             return;
 
+        QScopedValueRollback Binding( m_bBinding, true );
         m_pPage = new QWidget;
         m_pLayout->addWidget( m_pPage );
         auto pForm = new QFormLayout( m_pPage );
@@ -173,6 +177,9 @@ public:
             const bool bOutline = m_pEditing->DrawingPolygon();
             pCreate->setEnabled( m_pEditing->CanCreatePrimitive() );
             pCancel->setEnabled( m_pEditing->HasDraft() || bOutline );
+
+            if ( m_bPendingSave && m_pEditing->GetBlockShape() == m_Shape && m_pEditing->CanCreatePrimitive() )
+                SaveFields();
         };
 
         connect( pEditing, &BrushEditing::changed, m_pPage, fnRefresh );
@@ -252,6 +259,46 @@ private:
         fnRefresh();
     }
 
+    QString SettingsKey() const
+    {
+        return QStringLiteral( "Primitives/%1" ).arg( int( m_Shape ) );
+    }
+
+    void RestoreFields()
+    {
+        const auto Record = m_Settings.value( SettingsKey() ).toMap();
+
+        for ( auto pField : m_pPage->findChildren<QWidget *>( QString(), Qt::FindDirectChildrenOnly ) )
+            if ( Record.contains( pField->objectName() ) )
+                pField->setProperty( pField->metaObject()->userProperty().name(), Record.value( pField->objectName() ) );
+    }
+
+    void SaveFields()
+    {
+        if ( m_bBinding )
+            return;
+
+        m_bPendingSave = m_pEditing->HasDraft() && !m_pEditing->CanCreatePrimitive();
+
+        if ( m_bPendingSave )
+            return;
+
+        QVariantMap Record;
+
+        for ( auto pField : m_pPage->findChildren<QWidget *>( QString(), Qt::FindDirectChildrenOnly ) )
+        {
+            if ( pField->objectName().isEmpty() || pField->objectName().startsWith( "Primitive" ) )
+                continue;
+
+            const auto Property = pField->metaObject()->userProperty();
+
+            if ( Property.isValid() )
+                Record.insert( pField->objectName(), Property.read( pField ) );
+        }
+
+        m_Settings.setValue( SettingsKey(), Record );
+    }
+
     void keyPressEvent( QKeyEvent *pEvent ) override
     {
         if ( m_pEditing && ShortcutMatches( "viewport.cancel", *pEvent ) && ( m_pEditing->HasDraft() || m_pEditing->DrawingPolygon() ) )
@@ -288,10 +335,16 @@ private:
         for ( auto pField : { pWidth, pStart, pTurn } )
             Form.setRowVisible( pField, bCurved );
 
-        const auto fnUpdate = [=, &Editing]
+        RestoreFields();
+        const auto fnUpdate = [=, this, &Editing]
         {
             pThickness->setEnabled( pOpen->isChecked() );
             Editing.SetStairParameters( { pCount->value(), pWidth->value(), pStart->value(), pTurn->value(), pThickness->value(), pOpen->isChecked(), pReverse->isChecked() } );
+
+            const double dblTurn = std::abs( pTurn->value() );
+
+            if ( !bCurved || ( dblTurn >= 1 && dblTurn < 180 * pCount->value() && ( dblTurn <= 360 || pOpen->isChecked() ) ) )
+                SaveFields();
         };
 
         fnUpdate();
@@ -318,10 +371,14 @@ private:
         pStretch->setChecked( S.bStretchToBounds );
         Form.addRow( pStretch );
 
-        const auto fnChanged = [=, &Editing]
+        RestoreFields();
+        const auto fnChanged = [=, this, &Editing]
         {
             Editing.SetArchParameters( { std::size_t( pSegments->value() ), pWall->value(), pStart->value(), pSweep->value(),
                                          pRise->value(), pStretch->isChecked() } );
+
+            if ( pSweep->value() != 0 && std::abs( pSweep->value() ) < 180 * pSegments->value() && pWall->value() != 0 )
+                SaveFields();
         };
 
         fnChanged();
@@ -362,12 +419,16 @@ private:
         pTriangulate->setToolTip( tr( "Add editable diagonals to each brush face. The brush count stays the same." ) );
         Form.addRow( pTriangulate );
 
-        const auto fnChanged = [=, &Editing]
+        RestoreFields();
+        const auto fnChanged = [=, this, &Editing]
         {
             pWall->setEnabled( pHollow->isChecked() );
             Editing.SetTorusParameters( { std::size_t( pSegments->value() ), std::size_t( pSides->value() ),
                                           pWidth->value(), pHollow->isChecked(), pWall->value(), pSweep->value(),
                                           pTriangulate->isChecked() } );
+
+            if ( pSweep->value() != 0 && std::abs( pSweep->value() ) < 180 * pSegments->value() && pWall->value() != 0 )
+                SaveFields();
         };
 
         fnChanged();
@@ -380,11 +441,14 @@ private:
         connect( pTriangulate, &QCheckBox::toggled, &Editing, fnChanged );
     }
 
+    QSettings &m_Settings;
     QVBoxLayout *m_pLayout{};
     QFormLayout *m_pForm{};
     QWidget *m_pPage{};
     QPointer<BrushEditing> m_pEditing;
     BlockShape m_Shape{};
+    bool m_bBinding{};
+    bool m_bPendingSave{};
 };
 
 namespace
@@ -626,7 +690,7 @@ void CMainWindow::InitializeGeometryCommands( QMenu *pMenu, QMenu *pAdditional )
 void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
 {
     m_pObjectForm = pForm;
-    m_pPrimitivePanel = new CPrimitivePanel();
+    m_pPrimitivePanel = new CPrimitivePanel( m_Settings );
     pForm->addRow( m_pPrimitivePanel );
     auto &Fields = m_pPrimitivePanel->Form();
 
@@ -713,6 +777,18 @@ void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
                          auto &Editing = Map.Editing;
                          const auto Kind = static_cast<BlockShape>( Shape.toInt() );
                          Editing.SetBlockShape( Kind );
+
+                         if ( Kind == BlockShape::Cylinder || Kind == BlockShape::Spike || Kind == BlockShape::Rock )
+                             Editing.SetPrimitiveSides( m_Settings.value( QStringLiteral( "Primitives/%1/sides" ).arg( int( Kind ) ), 8 ).toUInt() );
+                         else if ( Kind == BlockShape::Sphere )
+                         {
+                             Editing.SetSphereSides( m_Settings.value( "Primitives/sphere/sides", 8 ).toUInt() );
+                             Editing.SetSphereSubdivisions( m_Settings.value( "Primitives/sphere/subdivisions", 2 ).toUInt() );
+                             Editing.SetSphereDetail( SphereDetail( std::clamp( m_Settings.value( "Primitives/sphere/detail", 0 ).toInt(), 0, 2 ) ) );
+
+                             if ( m_Settings.contains( "Primitives/sphere/faces" ) )
+                                 Editing.SetSphereFaceCount( m_Settings.value( "Primitives/sphere/faces" ).toUInt() );
+                         }
                      }
 
                      UpdatePrimitiveControls( &Map );
@@ -723,6 +799,7 @@ void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
                  if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Block &&
                                                          pActive->Map()->Editing.GetBlockShape() == BlockShape::Sphere )
                  {
+                     m_Settings.setValue( "Primitives/sphere/detail", iChoice );
                      pActive->Map()->Editing.SetSphereDetail( static_cast<SphereDetail>( m_pSphereCountMode->itemData( iChoice ).toInt() ) );
                      UpdatePrimitiveControls( pActive->Map().get() );
                  }
@@ -741,6 +818,16 @@ void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
                          Editing.SetSphereSubdivisions( std::size_t( nSides ) );
                      else
                          Editing.SetPrimitiveSides( std::size_t( nSides ) );
+
+                     if ( Editing.GetBlockShape() == BlockShape::Sphere )
+                     {
+                         const auto Detail = Editing.GetSphereDetail();
+                         const auto Key = Detail == SphereDetail::Sides ? "sides" : Detail == SphereDetail::FaceCount ? "faces"
+                                                                                                                      : "subdivisions";
+                         m_Settings.setValue( QStringLiteral( "Primitives/sphere/" ) + Key, nSides );
+                     }
+                     else
+                         m_Settings.setValue( QStringLiteral( "Primitives/%1/sides" ).arg( int( Editing.GetBlockShape() ) ), nSides );
                  }
              } );
 }
