@@ -2117,6 +2117,7 @@ private:
         connect( m_pSmart, &QAbstractButton::toggled, this, [this]( bool bTyped )
                  {
                      m_pPropertyPages->setCurrentIndex( bTyped ? 0 : 1 );
+                     RememberField();
                      m_Audition.Stop();
                      m_pSoundStatus->clear();
 
@@ -2128,6 +2129,7 @@ private:
 
         const auto fnFieldChanged = [this]
         {
+            RememberField();
             RefreshSoundControls();
             RefreshDefinedField();
         };
@@ -2210,6 +2212,11 @@ private:
                      for ( const auto &Row : Rows )
                          m_pModel->Remove( Row.row() );
                  } );
+        connect( m_pKeys->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this]
+                 {
+                     if ( !m_pSmart->isChecked() )
+                         RememberField();
+                 } );
         connect( m_pKeys->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this, pRemove]
                  {
                      pRemove->setEnabled( m_pKeys->selectionModel()->hasSelection() );
@@ -2218,6 +2225,24 @@ private:
                      if ( !m_pSmart->isChecked() )
                          RefreshSoundControls();
                  } );
+    }
+
+    void RememberField()
+    {
+        auto pHost = dynamic_cast<CObjectInspectorHost *>( parentWidget() );
+
+        if ( !pHost )
+            return;
+
+        pHost->m_strFieldClass = m_pClass->text();
+        pHost->m_bRawField = !m_pSmart->isChecked();
+
+        if ( pHost->m_bRawField )
+            pHost->m_strFieldKey = m_pKeys->currentIndex().siblingAtColumn( 0 ).data().toString();
+        else if ( const auto *pField = SelectedField() )
+            pHost->m_strFieldKey = Text( pField->strKey );
+        else
+            pHost->m_strFieldKey.clear();
     }
 
     void AddFlagsTab()
@@ -2862,10 +2887,36 @@ private:
             m_pSmart->setChecked( bCanEdit );
             m_pPropertyPages->setCurrentIndex( bCanEdit ? 0 : 1 );
 
+            int iRow = 0;
+
+            if ( auto pHost = dynamic_cast<CObjectInspectorHost *>( parentWidget() );
+                 pHost && pHost->m_strFieldClass == m_pClass->text() && !pHost->m_strFieldKey.isEmpty() )
+            {
+                if ( pHost->m_bRawField )
+                {
+                    for ( int i = 0; i < m_pModel->rowCount(); ++i )
+                    {
+                        if ( m_pModel->index( i, 0 ).data().toString() != pHost->m_strFieldKey )
+                            continue;
+
+                        m_pSmart->setChecked( false );
+                        m_pPropertyPages->setCurrentIndex( 1 );
+                        m_pKeys->setCurrentIndex( m_pModel->index( i, 1 ) );
+                        break;
+                    }
+                }
+                else
+                {
+                    for ( int i = 0; i < int( m_Defined.size() ); ++i )
+                        if ( Text( m_Defined[i]->strKey ) == pHost->m_strFieldKey )
+                            iRow = i;
+                }
+            }
+
             if ( m_bModern )
-                m_pFieldTable->setCurrentItem( m_pFieldTable->topLevelItem( 0 ) );
+                m_pFieldTable->setCurrentItem( m_pFieldTable->topLevelItem( iRow ) );
             else
-                m_pFields->setCurrentRow( 0 );
+                m_pFields->setCurrentRow( iRow );
 
             m_Audition.Stop();
             m_pSoundStatus->clear();

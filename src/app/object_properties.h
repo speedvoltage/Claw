@@ -190,6 +190,9 @@ public:
     }
 
     bool m_bActivatePage = true;
+    QString m_strFieldClass;
+    QString m_strFieldKey;
+    bool m_bRawField{};
 
 private:
     QPointer<CObjectPropertiesInspector> m_pCurrent;
