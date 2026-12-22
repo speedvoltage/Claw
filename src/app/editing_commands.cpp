@@ -27,6 +27,7 @@
 #include <QStandardItemModel>
 #include <QMimeData>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QVBoxLayout>
@@ -827,27 +828,47 @@ void CMainWindow::NumericTransform( CMapWindow &Window )
     QDialog Dialog( this );
     Dialog.setWindowTitle( "Transform" );
     QVBoxLayout Layout( &Dialog );
-    auto pForm = new QFormLayout;
-    Layout.addLayout( pForm );
+    auto pGrid = new QGridLayout;
+    Layout.addLayout( pGrid );
+    pGrid->addWidget( new QLabel( tr( "Mode:" ) ), 0, 0 );
+    pGrid->addWidget( new QLabel( tr( "Values:" ) ), 0, 1, 1, 2 );
+    pGrid->setColumnStretch( 2, 1 );
 
-    auto pMode = new QComboBox;
-    pMode->setObjectName( "TransformMode" );
-    pMode->addItems( { "Move", "Rotate", "Scale" } );
-    pForm->addRow( "Transformation", pMode );
+    auto pRotate = new QRadioButton( tr( "Rotate" ) );
+    auto pScale = new QRadioButton( tr( "Scale" ) );
+    auto pMove = new QRadioButton( tr( "Move" ) );
+    pRotate->setObjectName( "TransformRotate" );
+    pScale->setObjectName( "TransformScale" );
+    pMove->setObjectName( "TransformMove" );
+    pGrid->addWidget( pRotate, 1, 0 );
+    pGrid->addWidget( pScale, 2, 0 );
+    pGrid->addWidget( pMove, 3, 0 );
+    pMove->setChecked( true );
+
     std::array<QDoubleSpinBox *, 3> Values{};
 
     for ( int iLoopIndex = 0; iLoopIndex < 3; ++iLoopIndex )
     {
         const auto strAxis = QString( QChar( "XYZ"[iLoopIndex] ) );
         Values[iLoopIndex] = AxisValue( "Transform" + strAxis );
-        pForm->addRow( strAxis, Values[iLoopIndex] );
+        auto pLabel = new QLabel( strAxis + ":" );
+        pLabel->setBuddy( Values[iLoopIndex] );
+        pGrid->addWidget( pLabel, iLoopIndex + 1, 1 );
+        pGrid->addWidget( Values[iLoopIndex], iLoopIndex + 1, 2 );
     }
 
-    connect( pMode, &QComboBox::currentIndexChanged, &Dialog, [Values]( int iIndex )
-             {
-                 for ( auto pValue : Values )
-                     pValue->setValue( iIndex == 2 ? 1 : 0 );
-             } );
+    for ( auto pMode : { pRotate, pScale, pMove } )
+    {
+        const double dblDefault = pMode == pScale ? 1.0 : 0.0;
+        connect( pMode, &QRadioButton::toggled, &Dialog, [Values, dblDefault]( bool bChecked )
+                 {
+                     if ( !bChecked )
+                         return;
+
+                     for ( auto pValue : Values )
+                         pValue->setValue( dblDefault );
+                 } );
+    }
 
     AddButtons( Dialog, Layout );
 
@@ -855,19 +876,25 @@ void CMainWindow::NumericTransform( CMapWindow &Window )
          Brushes != Editing.GetSelection() || Points != pMap->PointSelection || Revision != pMap->Document.Version() )
         return;
 
-    const auto iOperation = pMode->currentIndex();
+    const bool bMove = pMove->isChecked();
     Vec3 vecV{ Values[0]->value(), Values[1]->value(), Values[2]->value() };
+    BrushTransform_t Transform;
 
-    if ( iOperation == 2 )
+    if ( bMove )
+    {
+        Transform = BrushTransform_t::Translation( vecV );
+    }
+    else if ( pRotate->isChecked() )
+    {
+        Transform = Window.Views()->ActiveState().SelectionRotation( vecV, vecPivot, *Bounds, !Brushes.empty() && !Editing.CustomPivot() );
+    }
+    else
     {
         vecV.dblX = vecV.dblX == 0 ? 1 : vecV.dblX;
         vecV.dblY = vecV.dblY == 0 ? 1 : vecV.dblY;
         vecV.dblZ = vecV.dblZ == 0 ? 1 : vecV.dblZ;
+        Transform = BrushTransform_t::Scaling( vecV, vecPivot );
     }
-
-    const auto Transform = iOperation == 0   ? BrushTransform_t::Translation( vecV )
-                           : iOperation == 1 ? Window.Views()->ActiveState().SelectionRotation( vecV, vecPivot, *Bounds, !Brushes.empty() && !Editing.CustomPivot() )
-                                             : BrushTransform_t::Scaling( vecV, vecPivot );
 
     if ( Transform == BrushTransform_t{} )
         return;
@@ -877,7 +904,7 @@ void CMainWindow::NumericTransform( CMapWindow &Window )
                                                      const auto *pEntity = pMap->Document.FindEntity( ID );
                                                      const auto Origin = pEntity ? EntityOrigin( *pEntity ) : std::nullopt;
 
-                                                     return Origin && ( ( iOperation != 0 && *Origin == vecPivot ) || Transform.Apply( *Origin ) == *Origin );
+                                                     return Origin && ( ( !bMove && *Origin == vecPivot ) || Transform.Apply( *Origin ) == *Origin );
                                                  } ) )
         return;
 
