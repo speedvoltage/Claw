@@ -825,6 +825,7 @@ void RegisterEditorShortcuts( QWidget &Editor, const ShortcutBindings &Overrides
         { "Texture Application", "tools.face" },
         { "Texture Lock", "tools.textureLock" },
         { "Snap Selected to Grid", "tools.snapSelected" },
+        { "Snap Individually", "tools.snapIndividually" },
         { "Transform", "tools.transform" },
         { "Flip Horizontally", "tools.flipH" },
         { "Flip Vertically", "tools.flipV" },
