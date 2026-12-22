@@ -77,6 +77,7 @@ using PrimitiveEdges = std::vector<std::array<Vec3, 2>>;
 inline constexpr std::size_t MAX_EXACT_SPHERE_FACES = 128;
 std::optional<CBrush> MakeSphereWithSides( Bounds_t Bounds, std::size_t nSides, std::string_view strMaterial = {} );
 
+std::optional<CBrush> MakePrism( BuildAxis Axis, std::span<const Vec2_t> Points, double dblLower, double dblUpper, std::string_view strMaterial );
 std::optional<CBrush> MakePrimitive( Bounds_t Bounds, PrimitiveKind KindValue, std::size_t nSides, BuildAxis AxisValue,
                                      std::string_view strMaterial = {} );
 std::optional<CBrush> MakeRock( Bounds_t Bounds, std::size_t nFaces, std::uint32_t nSeed, std::string_view strMaterial = {} );

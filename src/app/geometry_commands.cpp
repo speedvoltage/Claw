@@ -12,6 +12,9 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QFontDialog>
+#include <QFontInfo>
+#include <QLineEdit>
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
@@ -148,7 +151,9 @@ public:
         auto pForm = new QFormLayout( m_pPage );
         Compact( *pForm );
 
-        if ( Shape == BlockShape::Arch )
+        if ( Shape == BlockShape::Text )
+            AddTextFields( *pForm, *pEditing );
+        else if ( Shape == BlockShape::Arch )
             AddArchFields( *pForm, *pEditing );
         else if ( Shape == BlockShape::Torus )
             AddTorusFields( *pForm, *pEditing );
@@ -162,7 +167,7 @@ public:
             pForm->addRow( pHint );
         }
 
-        if ( Shape != BlockShape::Polygon && Shape != BlockShape::Torus && Shape != BlockShape::CurvedRamp && Shape != BlockShape::CurvedStairs )
+        if ( Shape != BlockShape::Text && Shape != BlockShape::Polygon && Shape != BlockShape::Torus && Shape != BlockShape::CurvedRamp && Shape != BlockShape::CurvedStairs )
             AddDimensions( *pForm, *pEditing );
 
         for ( auto pField : m_pPage->findChildren<QAbstractSpinBox *>() )
@@ -287,7 +292,10 @@ private:
 
         for ( auto pField : m_pPage->findChildren<QWidget *>( QString(), Qt::FindDirectChildrenOnly ) )
         {
-            if ( pField->objectName().isEmpty() || pField->objectName().startsWith( "Primitive" ) )
+            if ( pField->objectName() == "TextFont" )
+                Record.insert( "typeface", pField->property( "typeface" ) );
+
+            if ( pField->objectName().isEmpty() || ( m_Shape != BlockShape::Text && pField->objectName().startsWith( "Primitive" ) ) )
                 continue;
 
             const auto Property = pField->metaObject()->userProperty();
@@ -297,6 +305,100 @@ private:
         }
 
         m_Settings.setValue( SettingsKey(), Record );
+    }
+
+    void AddTextFields( QFormLayout &Form, BrushEditing &Editing )
+    {
+        const TextParameters_t Defaults;
+        const auto Record = m_Settings.value( SettingsKey() ).toMap();
+        auto pText = new QLineEdit( Defaults.strText );
+        pText->setObjectName( "PrimitiveText" );
+        pText->installEventFilter( this );
+        Form.addRow( tr( "Text" ), pText );
+
+        auto pFont = new QPushButton;
+        pFont->setObjectName( "TextFont" );
+        Form.addRow( tr( "Font" ), pFont );
+        auto pMode = new QComboBox;
+        pMode->setObjectName( "TextSizing" );
+        pMode->addItems( { tr( "Fit to Box" ), tr( "Fixed Height" ) } );
+        Form.addRow( tr( "Sizing" ), pMode );
+
+        auto pKeep = new QCheckBox( tr( "Keep proportions" ) );
+        pKeep->setObjectName( "TextProportions" );
+        pKeep->setChecked( Defaults.bKeepProportions );
+        Form.addRow( pKeep );
+        auto pHeight = GetDecimalField( Form, tr( "Height" ), "TextHeight", Defaults.dblHeight, 0.01, DISTANCE_LIMIT );
+        pHeight->setToolTip( tr( "Capital letter height in Hammer units." ) );
+        auto pDepth = GetDecimalField( Form, tr( "Depth" ), "TextDepth", Defaults.dblDepth, 0.01, DISTANCE_LIMIT );
+        pDepth->setToolTip( tr( "Distance perpendicular to the drawing plane in Hammer units." ) );
+        auto pSpacing = GetDecimalField( Form, tr( "Spacing" ), "TextSpacing", Defaults.dblSpacing, 0, DISTANCE_LIMIT );
+        pSpacing->setToolTip( tr( "Additional letter spacing in Hammer units." ) );
+        auto pQuality = new QComboBox;
+        pQuality->setObjectName( "TextCurves" );
+        pQuality->addItems( { tr( "Coarse" ), tr( "Medium" ), tr( "Fine" ) } );
+        pQuality->setCurrentIndex( int( Defaults.Quality ) );
+        Form.addRow( tr( "Curves" ), pQuality );
+
+        QWidget *Fields[] = { pText, pFont, pMode, pQuality };
+
+        for ( auto pField : Fields )
+        {
+            pField->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Fixed );
+            pField->setMinimumHeight( EditorButtonHeight( *this ) );
+        }
+
+        RestoreFields();
+        const auto fnFont = [pFont]( const QFont &Font )
+        {
+            const QFontInfo Info( Font );
+            const auto strStyle = Info.styleName().isEmpty() && Info.bold() ? tr( "Bold" ) : Info.styleName();
+            const auto strName = ( Info.family() + " " + strStyle ).trimmed();
+            pFont->setProperty( "typeface", Font );
+            pFont->setToolTip( strName );
+            pFont->setText( pFont->fontMetrics().elidedText( strName, Qt::ElideRight, pFont->fontMetrics().horizontalAdvance( "Arial Bold..." ) ) );
+        };
+
+        fnFont( Record.value( "typeface", Defaults.Font ).value<QFont>() );
+        const auto fnUpdate = [=, this, &Editing, &Form]
+        {
+            TextParameters_t Settings;
+            Settings.strText = pText->text();
+            Settings.Font = pFont->property( "typeface" ).value<QFont>();
+            Settings.bFixedHeight = pMode->currentIndex() == 1;
+            Settings.bKeepProportions = pKeep->isChecked();
+            Settings.dblHeight = pHeight->value();
+            Settings.dblDepth = pDepth->value();
+            Settings.dblSpacing = pSpacing->value();
+            Settings.Quality = TextQuality( pQuality->currentIndex() );
+            Form.setRowVisible( pKeep, !Settings.bFixedHeight );
+            Form.setRowVisible( pHeight, Settings.bFixedHeight );
+            Editing.SetTextParameters( Settings );
+
+            if ( !Settings.strText.trimmed().isEmpty() && Settings.strText.size() <= MAX_TEXT_LENGTH )
+                SaveFields();
+        };
+
+        fnUpdate();
+        connect( pText, &QLineEdit::textChanged, m_pPage, fnUpdate );
+        connect( pFont, &QPushButton::clicked, m_pPage, [=, this]
+                 {
+                     bool bChosen = false;
+                     const QPointer<QWidget> Page = m_pPage;
+                     const auto Font = QFontDialog::getFont( &bChosen, pFont->property( "typeface" ).value<QFont>(), this, tr( "Text font" ), QFontDialog::ScalableFonts );
+
+                     if ( bChosen && Page )
+                     {
+                         fnFont( Font );
+                         fnUpdate();
+                     }
+                 } );
+        connect( pKeep, &QCheckBox::toggled, m_pPage, fnUpdate );
+        connect( pMode, &QComboBox::currentIndexChanged, m_pPage, fnUpdate );
+        connect( pQuality, &QComboBox::currentIndexChanged, m_pPage, fnUpdate );
+
+        for ( auto pField : { pHeight, pDepth, pSpacing } )
+            connect( pField, &QDoubleSpinBox::valueChanged, m_pPage, fnUpdate );
     }
 
     void keyPressEvent( QKeyEvent *pEvent ) override
@@ -310,6 +412,18 @@ private:
         }
 
         QScrollArea::keyPressEvent( pEvent );
+    }
+
+    bool eventFilter( QObject *pObject, QEvent *pEvent ) override
+    {
+        if ( pEvent->type() == QEvent::ShortcutOverride && qobject_cast<QLineEdit *>( pObject ) )
+        {
+            pEvent->accept();
+
+            return true;
+        }
+
+        return QScrollArea::eventFilter( pObject, pEvent );
     }
 
     void AddStairFields( QFormLayout &Form, BrushEditing &Editing )

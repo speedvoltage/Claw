@@ -348,12 +348,12 @@ void BrushEditing::SetPrimitiveReorientation( bool bEnabled )
 
 optional<vector<CBrush>> BrushEditing::PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges, PolygonFit *pFit )
 {
-    const auto ProjectionValue = m_bReorientPrimitives || m_BlockShape == BlockShape::Polygon ? m_PrimitiveProjection : Projection::Top;
+    const auto ProjectionValue = m_bReorientPrimitives || m_BlockShape == BlockShape::Polygon || m_BlockShape == BlockShape::Text ? m_PrimitiveProjection : Projection::Top;
     auto Bounds = m_Overlay.GridBounds ? *m_Overlay.GridBounds : *m_Overlay.Bounds;
     auto Frame = m_Overlay.DraftFrame;
 
     // Peter: Build asymmetric shapes from the base toward the cap, including negative heights.
-    if ( DrawingCameraBlock() && m_BlockShape != BlockShape::Block && Frame && Bounds.vecMins.dblZ < 0 )
+    if ( DrawingCameraBlock() && m_BlockShape != BlockShape::Block && m_BlockShape != BlockShape::Text && Frame && Bounds.vecMins.dblZ < 0 )
     {
         Bounds.vecMaxs.dblZ = -Bounds.vecMins.dblZ;
         Bounds.vecMins.dblZ = 0;
@@ -368,7 +368,9 @@ optional<vector<CBrush>> BrushEditing::PrimitiveBrushes( PrimitiveEdges *pSurfac
     {
         optional<vector<CBrush>> Parts;
 
-        if ( m_BlockShape >= BlockShape::Stairs )
+        if ( m_BlockShape == BlockShape::Text )
+            Parts = TextBrushes( AxisValue );
+        else if ( m_BlockShape >= BlockShape::Stairs )
         {
             const bool bCurved = m_BlockShape == BlockShape::CurvedStairs || m_BlockShape == BlockShape::CurvedRamp;
             const bool bRamp = m_BlockShape == BlockShape::Ramp || m_BlockShape == BlockShape::CurvedRamp;
@@ -825,6 +827,9 @@ QString BrushEditing::GeometryStatus() const
 
         return Label;
     }
+
+    if ( m_Tool == ViewTool::Block && m_BlockShape == BlockShape::Text && !m_strGeometryDetail.isEmpty() )
+        return m_strGeometryDetail;
 
     if ( m_Overlay.BlockSnap && !DrawingCameraBlock() )
         return m_Overlay.BlockSnap->bCenter ? tr( "Block - Center" ) : m_Overlay.BlockSnap->bEdge ? tr( "Block - Edge" )
@@ -2923,7 +2928,31 @@ void BrushEditing::RebuildGeometryOverlay( bool bGeometryOverlayChanged )
         {
             m_nPrimitiveBrushes = Brushes->size();
 
-            if ( Fit == PolygonFit::ConvexHull )
+            if ( m_BlockShape == BlockShape::Text )
+            {
+                const auto Size = m_TextGeometry->Size;
+                m_strGeometryDetail = tr( "Text | %1 x %2 x %3 HU | %4 brushes" )
+                                          .arg( Size.width(), 0, 'g', 6 )
+                                          .arg( Size.height(), 0, 'g', 6 )
+                                          .arg( m_Text.dblDepth )
+                                          .arg( m_nPrimitiveBrushes );
+
+                if ( m_nPrimitiveBrushes > PREVIEW_BRUSH_LIMIT )
+                    m_strGeometryDetail += tr( " - High brush count. Consider coarser curves." );
+
+                for ( const auto &Brush : *Brushes )
+                {
+                    for ( const auto &Face : Brush.Faces() )
+                    {
+                        const auto &Loop = Face.Winding;
+
+                        for ( std::size_t i = 2; i < Loop.size(); ++i )
+                            for ( auto j : { Loop[0], Loop[i - 1], Loop[i] } )
+                                pOverlay->PrimitiveTriangles.push_back( Brush.Vertices()[j] );
+                    }
+                }
+            }
+            else if ( Fit == PolygonFit::ConvexHull )
                 m_strGeometryDetail = tr( "Polygon - using the convex hull of the outer corners." );
             else if ( Fit == PolygonFit::Box )
                 m_strGeometryDetail = tr( "Polygon - the outline could not form a solid. Using a block fitted to its bounds." );
@@ -2943,6 +2972,9 @@ void BrushEditing::RebuildGeometryOverlay( bool bGeometryOverlayChanged )
         {
             if ( m_BlockShape == BlockShape::Polygon )
                 m_strGeometryDetail = tr( "Polygon - cannot build a solid at this size. Resize it or press %1 to edit the corners." ).arg( ShortcutLabel( "block.undoCorner" ) );
+            else if ( m_BlockShape == BlockShape::Text )
+                m_strGeometryDetail = m_TextGeometry && !m_TextGeometry->strIssue.isEmpty() ? m_TextGeometry->strIssue
+                                                                                            : tr( "Text cannot form valid solids here. Increase the size, move the draft or reduce curve quality." );
             else if ( m_BlockShape == BlockShape::Rock )
                 m_strGeometryDetail = tr( "Increase the rock dimensions or reduce the face count." );
             else

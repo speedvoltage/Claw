@@ -998,7 +998,16 @@ void EditingGeometry( const CDocument &Document, const ViewState_t &State, QSize
         };
 
         const bool bFootprint = Edit.bCameraBlock && bLocal && Edit.GridBounds->vecMins.dblZ == Edit.GridBounds->vecMaxs.dblZ;
-        if ( Edit.bCameraBlock && bLocal && bCamera )
+        if ( State.pGeometryOverlay && !State.pGeometryOverlay->PrimitiveTriangles.empty() )
+        {
+            for ( auto Point : State.pGeometryOverlay->PrimitiveTriangles )
+            {
+                auto V = Vertex( Point, {}, { 50.0 / 255, 185.0 / 255, 235.0 / 255 } );
+                V.flOpacity = 0.35f;
+                Draft.push_back( V );
+            }
+        }
+        else if ( Edit.bCameraBlock && bLocal && bCamera )
         {
             constexpr Vec3 FILL{ 50.0 / 255, 185.0 / 255, 235.0 / 255 };
             constexpr int FACES[][4] = { { 0, 1, 3, 2 }, { 4, 5, 7, 6 }, { 0, 1, 5, 4 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 3, 7, 5 } };

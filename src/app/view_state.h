@@ -216,6 +216,7 @@ struct ClipDimensions_t
 
 struct GeometryOverlay_t
 {
+    std::vector<Vec3> PrimitiveTriangles;
     std::vector<GeometryLine_t> Lines;
     std::vector<GeometryHandle_t> Handles;
     std::map<ObjectID_t, CBrush> VertexPreviews;

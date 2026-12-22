@@ -258,6 +258,16 @@ vector<Vec2_t> FittedCircle( std::size_t nCount, double dblStart = 0 )
 
 }
 
+optional<CBrush> MakePrism( BuildAxis Axis, std::span<const Vec2_t> Points, double dblLower, double dblUpper, string_view strMaterial )
+{
+    const auto Frame = CreationFrame( Axis );
+
+    if ( !Frame || Points.size() < 3 || Points.size() > CBrush::MAX_FACES - 2 )
+        return {};
+
+    return Prism( *Frame, Points, dblLower, dblUpper, strMaterial );
+}
+
 optional<CBrush> MakePrimitive( Bounds_t Bounds, PrimitiveKind KindValue, std::size_t nSides, BuildAxis AxisValue,
                                 string_view strMaterial )
 {

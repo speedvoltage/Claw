@@ -487,6 +487,7 @@ void CMainWindow::UpdateObjectTypes( OpenMap_t *pMap )
         m_pObjectTypes->addItem( "ramp", int( BlockShape::Ramp ) );
         m_pObjectTypes->addItem( "curved / spiral stairs", int( BlockShape::CurvedStairs ) );
         m_pObjectTypes->addItem( "curved / spiral ramp", int( BlockShape::CurvedRamp ) );
+        m_pObjectTypes->addItem( "text", int( BlockShape::Text ) );
         m_pObjectTypes->setCurrentIndex( m_pObjectTypes->findData( int( pMap->Editing.GetBlockShape() ) ) );
 
         return;

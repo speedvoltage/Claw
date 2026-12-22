@@ -1485,7 +1485,8 @@ void MapViews::SyncEditing()
             Overlay.bCameraBlock = false;
 
         // Peter: The generated outlines describe the actual solid. A filled bounding box would hide the steps or curves.
-        if ( Pane.State.ProjectionValue == Projection::Camera && Overlay.bCameraBlock && m_Editing.GetBlockShape() != BlockShape::Block && Overlay.GridBounds &&
+        if ( Pane.State.ProjectionValue == Projection::Camera && Overlay.bCameraBlock && m_Editing.GetBlockShape() != BlockShape::Block &&
+             m_Editing.GetBlockShape() != BlockShape::Text && Overlay.GridBounds &&
              Overlay.GridBounds->vecMins.dblZ != Overlay.GridBounds->vecMaxs.dblZ && m_Editing.GeometryOverlay() )
             Overlay.KindValue = OverlayKind::None;
 

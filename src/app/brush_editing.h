@@ -5,6 +5,7 @@
 #include "brush_geometry_edit.h"
 #include "brush_vertices.h"
 #include "primitives.h"
+#include "text_primitive.h"
 #include "map_organization.h"
 #include "core/entity_links.h"
 
@@ -33,7 +34,8 @@ enum class BlockShape
     Stairs,
     Ramp,
     CurvedStairs,
-    CurvedRamp
+    CurvedRamp,
+    Text
 };
 enum class SphereDetail
 {
@@ -205,6 +207,7 @@ public:
         return m_BlockShape != BlockShape::Prefab && m_BlockShape != BlockShape::Polygon;
     }
 
+    void SetTextParameters( const TextParameters_t &Settings );
     bool SetDimensions( Vec3 vecBase, Vec3 vecSize );
     bool ResizeDraft( Vec3 vecSize );
     bool CanCreatePrimitive() const;
@@ -631,6 +634,7 @@ private:
     bool PrepareGeometryTextures( std::vector<BrushGeometryReplacement_t> &Replacements ) const;
     bool ApplyGeometry( std::vector<BrushGeometryReplacement_t> Replacements, bool bSelectAdded );
     bool BuildHullParts( std::vector<BrushGeometryReplacement_t> &Replacements ) const;
+    std::optional<std::vector<CBrush>> TextBrushes( BuildAxis Axis );
     void RebuildGeometryOverlay( bool bGeometryOverlayChanged );
     std::optional<std::vector<CBrush>> PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges = nullptr, PolygonFit *pFit = nullptr );
     std::optional<std::vector<BrushGeometryReplacement_t>> ClipReplacements() const;
@@ -708,6 +712,9 @@ private:
     std::optional<Vec3> m_CustomPivot;
     bool m_bSelectionWasAdditive{};
     BlockShape m_BlockShape = BlockShape::Block;
+    TextParameters_t m_Text;
+    std::optional<TextGeometry_t> m_TextGeometry;
+    QSizeF m_TextBox;
     Vec3 m_vecDraftDirection;
     std::size_t m_nPrimitiveBrushes{};
     std::size_t m_nPrimitiveSides = 8;

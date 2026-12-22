@@ -1639,6 +1639,92 @@ void BrushEditing::SetBlockHover( optional<BlockSnap_t> Snap, optional<FaceID_t>
     emit changed( false );
 }
 
+void BrushEditing::SetTextParameters( const TextParameters_t &Settings )
+{
+    if ( m_Text.strText != Settings.strText || m_Text.Font != Settings.Font || m_Text.Quality != Settings.Quality ||
+         m_Text.bFixedHeight != Settings.bFixedHeight || m_Text.bKeepProportions != Settings.bKeepProportions ||
+         m_Text.dblHeight != Settings.dblHeight || m_Text.dblSpacing != Settings.dblSpacing )
+        m_TextGeometry.reset();
+
+    m_Text = Settings;
+
+    emit changed();
+}
+
+optional<std::vector<CBrush>> BrushEditing::TextBrushes( BuildAxis Axis )
+{
+    const auto Frame = Axes( m_PrimitiveProjection );
+    auto Bounds = m_Overlay.GridBounds.value_or( *m_Overlay.Bounds );
+    const auto Extent = Bounds.vecMaxs - Bounds.vecMins;
+    const QSizeF Box( Extent.*Frame.pRight, Extent.*Frame.pUp );
+
+    if ( Box.isEmpty() || !std::isfinite( m_Text.dblDepth ) || m_Text.dblDepth <= 0 )
+        return {};
+
+    if ( !m_TextGeometry || ( !m_Text.bFixedHeight && Box != m_TextBox ) )
+    {
+        m_TextGeometry = BuildTextGeometry( m_Text, Box );
+        m_TextBox = Box;
+    }
+
+    const auto &Text = *m_TextGeometry;
+
+    if ( Text.Parts.empty() )
+        return {};
+
+    if ( m_Text.bFixedHeight )
+    {
+        const auto fnAnchor = [&]( double Vec3::*pAxis, double dblSize )
+        {
+            if ( m_vecDraftDirection.*pAxis < 0 )
+                Bounds.vecMins.*pAxis = Bounds.vecMaxs.*pAxis - dblSize;
+            else
+                Bounds.vecMaxs.*pAxis = Bounds.vecMins.*pAxis + dblSize;
+        };
+
+        fnAnchor( Frame.pRight, Text.Size.width() );
+        fnAnchor( Frame.pUp, Text.Size.height() );
+    }
+
+    if ( DrawingCameraBlock() )
+        Bounds.vecMins.*Frame.pDepth = 0;
+
+    Bounds.vecMaxs.*Frame.pDepth = Bounds.vecMins.*Frame.pDepth + m_Text.dblDepth;
+    const auto World = m_Overlay.DraftFrame ? TransformBounds( Bounds, *m_Overlay.DraftFrame ) : Bounds;
+
+    if ( !ConstructionPointValid( World.vecMins, m_dblWorldLimit ) || !ConstructionPointValid( World.vecMaxs, m_dblWorldLimit ) ||
+         ( DrawingCameraBlock() && !FitsConstructionFace( Bounds, *m_Overlay.DraftFrame ) ) )
+        return {};
+
+    if ( m_Overlay.GridBounds )
+        m_Overlay.GridBounds = Bounds;
+
+    m_Overlay.Bounds = World;
+    const auto Size = Bounds.vecMaxs - Bounds.vecMins;
+    const double dblLeft = Bounds.vecMins.*Frame.pRight + ( Size.*Frame.pRight - Text.Size.width() ) * 0.5;
+    const double dblBottom = Bounds.vecMins.*Frame.pUp + ( Size.*Frame.pUp - Text.Size.height() ) * 0.5;
+    std::vector<CBrush> Brushes;
+    Brushes.reserve( Text.Parts.size() );
+
+    for ( auto Points : Text.Parts )
+    {
+        for ( auto &Point : Points )
+        {
+            Point.dblX += dblLeft;
+            Point.dblY += dblBottom;
+        }
+
+        auto Brush = MakePrism( Axis, Points, Bounds.vecMins.*Frame.pDepth, Bounds.vecMaxs.*Frame.pDepth, m_strCurrentTexture );
+
+        if ( !Brush || Brush->Faces().size() != Points.size() + 2 )
+            return {};
+
+        Brushes.push_back( std::move( *Brush ) );
+    }
+
+    return Brushes;
+}
+
 bool BrushEditing::SetDimensions( Vec3 vecBase, Vec3 vecSize )
 {
     if ( !DrawingCameraBlock() || PointerDown() || !m_Overlay.DraftFrame || !m_Overlay.GridBounds ||
@@ -2028,6 +2114,9 @@ void BrushEditing::UpdateCameraBlock( const ViewState_t &View, QSize Size, QPoin
     else
     {
         m_Overlay.BlockSnap.reset();
+        if ( m_BlockShape == BlockShape::Text )
+            return;
+
         const double dblHeight = BlockHeight( View, Size, Pixel, Modifiers );
         bValid = std::isfinite( dblHeight );
         Local.vecMins.dblZ = std::min( 0.0, dblHeight );
@@ -3711,7 +3800,7 @@ bool BrushEditing::AcceptDraft( const ViewState_t &View, bool bContained )
         }
 
         auto Edit = m_Document.BeginEdit();
-        const auto Batch = Brushes->size() > 1 ? optional<std::size_t>{ 0 } : std::nullopt;
+        const auto Batch = Brushes->size() > 1 || m_BlockShape == BlockShape::Text ? optional<std::size_t>{ 0 } : std::nullopt;
 
         for ( auto &Brush : *Brushes )
             Edit.Add( std::move( Brush ), Batch );

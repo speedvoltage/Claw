@@ -72,6 +72,9 @@ void Dimensions( QDialog &Dialog, BrushEditing &Editing )
     auto pForm = new QFormLayout( &Dialog );
     const auto Origin = AddVector( *pForm, "Base X / Y / Z", Draft.DraftFrame->Apply( Bounds.vecMins ) );
     const auto Dimensions = AddVector( *pForm, "Width / length / depth", vecSize );
+    if ( Editing.GetBlockShape() == BlockShape::Text )
+        Dimensions[2]->setEnabled( false );
+
     auto pMessage = new QLabel;
     pMessage->setWordWrap( true );
     pForm->addRow( pMessage );

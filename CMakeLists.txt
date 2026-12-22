@@ -107,6 +107,7 @@ add_library(claw-shell STATIC
     src/app/game_profiles.cpp
     src/app/map_diagnostics.cpp
     src/app/geometry_commands.cpp
+    src/app/text_primitive.cpp
     src/app/construction_controls.cpp
     src/app/geometry_tools.cpp
     src/app/workplane.cpp
