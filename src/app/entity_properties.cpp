@@ -805,6 +805,12 @@ public:
         pActions->addWidget( pButtons );
         pLayout->addLayout( pActions );
 
+        for ( auto pButton : pButtons->findChildren<QPushButton *>() )
+        {
+            pButton->setAutoDefault( false );
+            pButton->setDefault( false );
+        }
+
         auto pApply = pButtons->button( QDialogButtonBox::Apply );
         pApply->setAutoDefault( false );
         m_pClass->installEventFilter( this );
@@ -878,6 +884,18 @@ public:
         }
 
         return CObjectPropertiesInspector::eventFilter( pWatched, pEvent );
+    }
+
+    void keyPressEvent( QKeyEvent *pEvent ) override
+    {
+        if ( pEvent->key() == Qt::Key_Return || pEvent->key() == Qt::Key_Enter )
+        {
+            pEvent->accept();
+
+            return;
+        }
+
+        CObjectPropertiesInspector::keyPressEvent( pEvent );
     }
 
     void accept() override
