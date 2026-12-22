@@ -3549,7 +3549,9 @@ private:
         Entity.Properties = m_pModel->Properties();
         const auto *pDefinition = m_pCatalog ? m_pCatalog->Find( Entity.strClassName ) : nullptr;
         const auto Asset = ResolvePointEntityAsset( Entity, pDefinition );
-        const bool bModel = Asset.strPath.endsWith( ".mdl", Qt::CaseInsensitive );
+        const auto strClass = FoldedEntityName( Entity.strClassName );
+        const bool bSpawn = strClass == "info_player_start" || strClass == "info_player_deathmatch" || strClass == "info_player_coop";
+        const bool bModel = !bSpawn && Asset.strPath.endsWith( ".mdl", Qt::CaseInsensitive );
         const bool bSprite = !Asset.bIcon && Asset.strPath.endsWith( ".spr", Qt::CaseInsensitive );
 
         if ( !bModel && !bSprite )
