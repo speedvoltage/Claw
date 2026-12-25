@@ -33,6 +33,7 @@ struct GameProfile_t
     GameEngine Engine{};
     QString strGameDirectory;
     QString strModDirectory;
+    QString strResourceDirectories;
     QString strExecutable;
     QString strMapDirectory;
     QString strDefaultPointClass;

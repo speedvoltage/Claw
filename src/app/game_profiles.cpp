@@ -127,6 +127,17 @@ QStringList GameProfile_t::ResourceRoots() const
     if ( !strModDirectory.isEmpty() )
         Roots.push_back( QDir( QDir( strBase ).absoluteFilePath( strModDirectory ) ).absolutePath() );
 
+    for ( const auto &strDirectory : strResourceDirectories.split( ';', Qt::SkipEmptyParts ) )
+    {
+        if ( strDirectory.trimmed().isEmpty() )
+            continue;
+
+        const auto strRoot = QDir( QDir( strBase ).absoluteFilePath( strDirectory.trimmed() ) ).absolutePath();
+
+        if ( !Roots.contains( strRoot ) )
+            Roots.push_back( strRoot );
+    }
+
     if ( !strBaseGameDirectory.isEmpty() )
     {
         const auto strGame = QDir( QDir( strBase ).absoluteFilePath( strBaseGameDirectory ) ).absolutePath();
@@ -328,6 +339,7 @@ constexpr TextField_t TEXT_FIELDS[] = {
     { "name", &GameProfile_t::strName },
     { "gameDirectory", &GameProfile_t::strGameDirectory },
     { "modDirectory", &GameProfile_t::strModDirectory },
+    { "resourceDirectories", &GameProfile_t::strResourceDirectories },
     { "executable", &GameProfile_t::strExecutable },
     { "mapDirectory", &GameProfile_t::strMapDirectory },
     { "rmfDirectory", &GameProfile_t::strRMFDirectory },
@@ -1105,6 +1117,7 @@ public:
                      &GameProfile_t::strModDirectory );
         fnDirectory( tr( "Game Directory (ex: C:\\Half-Life\\valve)" ), "GameProfileBaseGameDirectory",
                      &GameProfile_t::strBaseGameDirectory );
+        fnDirectory( tr( "Additional resource folders (separate with ;)" ), "GameProfileResources", &GameProfile_t::strResourceDirectories );
         fnDirectory( tr( "RMF Directory:" ), "GameProfileRmfDirectory", &GameProfile_t::strRMFDirectory );
         auto pFiles = m_pFGD->model();
         connect( pFiles, &QAbstractItemModel::rowsInserted, this, &CGameProfileDialog::InvalidateClasses );

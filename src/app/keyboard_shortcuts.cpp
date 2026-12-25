@@ -800,6 +800,7 @@ void RegisterEditorShortcuts( QWidget &Editor, const ShortcutBindings &Overrides
         { "Smaller Grid", "map.smaller" },
         { "Larger Grid", "map.larger" },
         { "Go to Brush Number", "map.brush" },
+        { "Refresh Resources", "map.refreshResources" },
         { "Check for Problems", "map.check" },
         { "Transparent NULL Faces", "view.transparentNullFaces" },
         { "Show multi_manager Connections", "view.managerConnections" },

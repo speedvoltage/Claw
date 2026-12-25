@@ -1,3 +1,4 @@
+#include "pack_directory.h"
 #include "main_window.h"
 
 #include "assets/fgd.h"
@@ -94,6 +95,22 @@ void CMainWindow::InitializeGameCommands( QMenu *pMenu )
 {
     pMenu->addSeparator();
     pMenu->addAction( "Game Profiles...", this, &CMainWindow::EditProfiles );
+    MapAction( pMenu, "Refresh Resources", {}, [this]( CMapWindow &Window )
+               {
+                   RefreshArchives();
+                   auto &Map = *Window.Map();
+
+                   if ( const auto pProfile = m_GameProfiles.Find( Map.strProfileID ) )
+                   {
+                       const auto Problems = Map.TextureCatalog.ReloadWads( Map.TextureCatalog.LocalArchivePaths() );
+                       Map.SkyRoots.clear();
+                       ActivateMapProfile( Map, *pProfile );
+
+                       for ( const auto &strError : Problems )
+                           LogMessage( strError, QtWarningMsg );
+                   }
+               } );
+
     MapAction( pMenu, "Map Profile...", {}, [this]( CMapWindow &Window )
                {
                    ChooseMapProfile( Window );
