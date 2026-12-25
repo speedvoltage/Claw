@@ -49,6 +49,11 @@ public:
         resize( 820, 530 );
     }
 
+    CObjectPropertiesInspector *CurrentPage() const
+    {
+        return m_pCurrent;
+    }
+
     void ShowPage( CObjectPropertiesInspector *pPage )
     {
         if ( m_pCurrent != pPage )

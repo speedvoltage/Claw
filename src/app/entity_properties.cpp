@@ -915,6 +915,35 @@ public:
         m_Audition.m_fnStatusChanged = {};
     }
 
+    bool FollowEntity( const EntityPropertyTarget_t &Target, const MapEntity_t &Entity, const FGDCatalog_t *pCatalog,
+                       const GameProfile_t *pProfile )
+    {
+        // Peter: Keep an unfinished page with its original entity. A clean page can follow the next light
+        // or path node without rebuilding the class list, tabs and editors on every click.
+        if ( &Target.Document != &m_InspectedDocument || m_bWorld || m_Shared || m_Brush || m_bCommittingLive ||
+             m_bModern != Target.bModern || m_pCatalog.get() != pCatalog || m_Profile.has_value() != bool( pProfile ) ||
+             ( pProfile && *m_Profile != *pProfile ) || Entity.IsPoint() != m_Original.IsPoint() ||
+             m_pScheduleTable->findChild<QLineEdit *>() || QApplication::activeModalWidget() || HasDraft() )
+            return false;
+
+        const QScopedValueRollback Updating( m_bCommittingLive, true );
+        m_Audition.Stop();
+        m_pSoundStatus->clear();
+        m_Target.Entities = Target.Entities;
+        m_Target.PropertyRow = Target.PropertyRow;
+        m_Target.strMapFilePath = Target.strMapFilePath;
+        m_InspectedMembers = { Entity.ID };
+        m_pGroupPage->SetMembers( m_InspectedMembers );
+
+        if ( !m_pSmart->isChecked() || Entity.strClassName != m_Original.strClassName )
+            m_bClassInitialized = false;
+
+        const QSignalBlocker QuietClass( m_pClass );
+        ReloadFromDocument( false );
+
+        return true;
+    }
+
     void InspectRow( optional<std::size_t> Row )
     {
         if ( Row && *Row < m_pModel->Properties().size() )
@@ -3840,6 +3869,17 @@ void EditMapEntityProperties( QWidget &Parent, const EntityPropertyTarget_t &Tar
 
         if ( Entities.size() == 1 )
         {
+            auto pHost = dynamic_cast<CObjectInspectorHost *>( &Parent );
+            auto pPage = pHost ? dynamic_cast<CEntityPropertiesDialog *>( pHost->CurrentPage() ) : nullptr;
+
+            if ( !pBrush && pPage && pPage->FollowEntity( Target, *Entities.front(), pCatalog.get(), pProfile ) )
+            {
+                pPage->InspectRow( Target.PropertyRow );
+                pPage->Present();
+
+                return;
+            }
+
             SourceValue = *Entities.front();
         }
         else
