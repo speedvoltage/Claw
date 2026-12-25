@@ -35,6 +35,7 @@ struct GameProfile_t
     QString strModDirectory;
     QString strResourceDirectories;
     QString strExecutable;
+    QString strModelViewer;
     QString strMapDirectory;
     QString strDefaultPointClass;
     QString strDefaultBrushClass;

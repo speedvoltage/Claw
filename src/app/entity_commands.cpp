@@ -422,6 +422,19 @@ void CMainWindow::UseSelectedModel( OpenMap_t &Map, bool bReload )
 
     if ( !bReload )
     {
+        const QFileInfo Viewer( pProfile->ResourcePath( pProfile->strModelViewer ) );
+        QString strNotice;
+
+        if ( pProfile->strModelViewer.isEmpty() )
+            strNotice = tr( "Choose an external model viewer in Options > Build Programs." );
+        else if ( !QFileInfo( strModel ).isFile() )
+            strNotice = tr( "This model is in an archive. An external viewer needs a loose file." );
+        else if ( !Viewer.isFile() || !Viewer.isExecutable() ||
+                  !QProcess::startDetached( Viewer.absoluteFilePath(), { strModel }, Viewer.absolutePath() ) )
+            strNotice = tr( "Could not start %1. Check Options > Build Programs." ).arg( Viewer.fileName() );
+        else
+            return;
+
         auto pDialog = new QDialog( this );
         pDialog->setAttribute( Qt::WA_DeleteOnClose );
         pDialog->setWindowTitle( tr( "View Model - %1" ).arg( Asset.strPath ) );
@@ -429,6 +442,10 @@ void CMainWindow::UseSelectedModel( OpenMap_t &Map, bool bReload )
         auto pPreview = new CAssetPreview( pDialog );
         pPreview->ShowModel( strModel, Map.Document.FindEntity( *Map.PointSelection.begin() ), &Asset, pProfile );
         pLayout->addWidget( pPreview, 1 );
+        auto pNotice = new QLabel( strNotice );
+        pNotice->setTextFormat( Qt::PlainText );
+        pNotice->setWordWrap( true );
+        pLayout->addWidget( pNotice );
         pDialog->resize( 580, 520 );
         pDialog->show();
 

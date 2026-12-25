@@ -341,6 +341,7 @@ constexpr TextField_t TEXT_FIELDS[] = {
     { "modDirectory", &GameProfile_t::strModDirectory },
     { "resourceDirectories", &GameProfile_t::strResourceDirectories },
     { "executable", &GameProfile_t::strExecutable },
+    { "modelViewer", &GameProfile_t::strModelViewer },
     { "mapDirectory", &GameProfile_t::strMapDirectory },
     { "rmfDirectory", &GameProfile_t::strRMFDirectory },
     { "baseGameDirectory", &GameProfile_t::strBaseGameDirectory },
@@ -1136,6 +1137,7 @@ public:
         pCompilerForm->addRow( tr( "Configuration" ), m_pBuildConfiguration );
         AddPath( *pCompilerForm, tr( "Game executable" ), "GameProfileExecutable", &GameProfile_t::strExecutable, false );
 
+        AddPath( *pCompilerForm, tr( "Model viewer" ), "GameProfileModelViewer", &GameProfile_t::strModelViewer, false );
         auto pChooseFolder = new QPushButton( tr( "Choose Folder..." ) );
         pChooseFolder->setObjectName( "GameProfileCompilerFolder" );
         pChooseFolder->setToolTip( tr( "Fill the four compiler paths from an installed SDHLT, ReSDHLT, VHLT or Valve SDK suite." ) );
