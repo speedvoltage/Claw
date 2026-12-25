@@ -68,6 +68,7 @@ private:
     void Add( const QByteArray &Bytes, const QString &strSource, bool bWAD, bool bSearch );
     void FindWADs();
     void Refresh();
+    void Extract( bool bAll );
     void ShowErrors();
 
     QLineEdit m_Filter;
@@ -116,7 +117,11 @@ CTextureRecovery::CTextureRecovery( QWidget &Parent, const GameProfile_t *pProfi
     pLayout->addLayout( pControls );
     auto pAll = new QPushButton( tr( "Select All" ) );
     auto pMissing = new QPushButton( tr( "Select Missing" ) );
-    for ( auto pButton : { pAll, pMissing } )
+    auto pExtract = new QPushButton( tr( "Extract Selected..." ) );
+    auto pExtractAll = new QPushButton( tr( "Extract All..." ) );
+    pExtractAll->setObjectName( "ExtractAllTextures" );
+
+    for ( auto pButton : { pAll, pMissing, pExtract, pExtractAll } )
         pControls->addWidget( pButton );
 
     pLayout->addWidget( &m_Status );
@@ -197,6 +202,14 @@ CTextureRecovery::CTextureRecovery( QWidget &Parent, const GameProfile_t *pProfi
                  }
              } );
     connect( pFind, &QPushButton::clicked, this, &CTextureRecovery::FindWADs );
+    connect( pExtract, &QPushButton::clicked, this, [this]
+             {
+                 Extract( false );
+             } );
+    connect( pExtractAll, &QPushButton::clicked, this, [this]
+             {
+                 Extract( true );
+             } );
     connect( pButtons, &QDialogButtonBox::accepted, this, &QDialog::accept );
     connect( pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject );
     Refresh();
@@ -494,6 +507,101 @@ void CTextureRecovery::Refresh()
     }
 
     m_Status.setText( tr( "%1 textures, %2 missing. Review conflicting WADs before mounting." ).arg( m_Sources.size() ).arg( nMissing ) );
+}
+
+void CTextureRecovery::Extract( bool bAll )
+{
+    const auto Paths = SelectedWADs();
+    QMap<QString, QByteArray> Records;
+    int nSkipped{};
+
+    for ( int i = 0; i < m_Sources.size(); ++i )
+    {
+        const auto &Source = m_Sources[i];
+
+        if ( !bAll && !m_Textures.topLevelItem( i )->isSelected() )
+            continue;
+
+        const auto strKey = Source.strName.toLower();
+        auto Mip = Source.Mip;
+        bool bConflict = false;
+
+        if ( Mip.isEmpty() )
+        {
+            for ( const auto &Match : m_Matches[strKey] )
+            {
+                if ( !Paths.contains( Match.strSource ) )
+                    continue;
+
+                bConflict |= ( !Mip.isEmpty() && Mip != Match.Mip ) || ( Source.Size.isValid() && Source.Size != Match.Size );
+                Mip = Match.Mip;
+            }
+        }
+
+        if ( Mip.isEmpty() )
+        {
+            ++nSkipped;
+            continue;
+        }
+
+        if ( bConflict || ( Records.contains( strKey ) && Records[strKey] != Mip ) )
+        {
+            QMessageBox::warning( this, windowTitle(), tr( "Conflicting definitions of %1. Select one compatible source." ).arg( Source.strName ) );
+
+            return;
+        }
+
+        Records.insert( strKey, Mip );
+    }
+
+    if ( Records.isEmpty() )
+    {
+        m_Status.setText( tr( "No texture data selected. Find missing WADs or select embedded textures." ) );
+
+        return;
+    }
+
+    if ( nSkipped && QMessageBox::question( this, windowTitle(), tr( "%1 references have no selected WAD. Extract the remaining %2 textures?" ).arg( nSkipped ).arg( Records.size() ) ) != QMessageBox::Yes )
+        return;
+
+    std::vector<std::string_view> Mips;
+
+    for ( const auto &Bytes : std::as_const( Records ) )
+        Mips.emplace_back( Bytes.constData(), Bytes.size() );
+
+    const auto Result = WriteWAD3( Mips );
+
+    if ( const auto pError = std::get_if<WADError_t>( &Result ) )
+    {
+        QMessageBox::warning( this, windowTitle(), QString::fromStdString( pError->strMessage ) );
+
+        return;
+    }
+
+    QFileDialog Save( this, tr( "Extract textures" ), {}, tr( "Half-Life WAD (*.wad)" ) );
+    Save.setDefaultSuffix( "wad" );
+    Save.setAcceptMode( QFileDialog::AcceptSave );
+
+    if ( Save.exec() != QDialog::Accepted )
+        return;
+
+    const auto strPath = Save.selectedFiles().first();
+
+    if ( !strPath.endsWith( ".wad", Qt::CaseInsensitive ) || m_WADs.contains( strPath, Qt::CaseInsensitive ) ||
+         m_InputFiles.contains( QFileInfo( strPath ).canonicalFilePath() ) )
+    {
+        QMessageBox::warning( this, windowTitle(), tr( "Choose a separate .wad output." ) );
+
+        return;
+    }
+
+    QSaveFile File( strPath );
+    const auto &Bytes = std::get<std::string>( Result );
+
+    if ( !File.open( QIODevice::WriteOnly ) || File.write( Bytes.data(), Bytes.size() ) != qint64( Bytes.size() ) || !File.commit() )
+        QMessageBox::warning( this, windowTitle(), File.errorString() );
+    else
+        m_Status.setText( tr( "Extracted %1 textures to %2" ).arg( Mips.size() ).arg( strPath ) );
 }
 
 }
