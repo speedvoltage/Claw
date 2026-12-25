@@ -465,6 +465,131 @@ void CheckAnimation( MapCheckResults_t &Results, const CTextureCatalog &Textures
     }
 }
 
+void CheckResource( MapCheckResults_t &Results, const GameProfile_t &Profile, const MapEntity_t &Entity, std::size_t i,
+                    QMap<QString, std::pair<int, int>> &Models )
+{
+    const auto &[strKey, strValue] = Entity.Properties[i];
+    auto strPath = Text( strValue ).replace( '\\', '/' );
+    const auto strSuffix = QFileInfo( strPath ).suffix().toLower();
+    const bool bModel = strSuffix == "mdl";
+    const bool bSound = strSuffix == "wav" || strSuffix == "mp3" || strSuffix == "ogg";
+
+    if ( !IsLiteralEntityName( strValue ) || ( !bModel && !bSound && strSuffix != "spr" ) )
+        return;
+
+    if ( bSound && !strPath.startsWith( "sound/", Qt::CaseInsensitive ) )
+        strPath.prepend( "sound/" );
+
+    PointEntityAsset_t Asset;
+    Asset.strPath = strPath;
+
+    if ( ResolveEntityAssetFile( Profile, Asset ).isEmpty() )
+    {
+        AddIssue( Results, MapIssueKind::MissingResource, QObject::tr( "Cannot resolve %1 in the active game profile." ).arg( strPath ), Entity.ID, i );
+
+        return;
+    }
+
+    if ( !bModel || FoldedMapName( strKey ) != "model" )
+        return;
+
+    auto Found = Models.constFind( strPath );
+
+    if ( Found == Models.cend() )
+    {
+        const auto Preview = ReadEntityStudioPreview( Profile, Asset );
+
+        if ( !Preview )
+        {
+            AddIssue( Results, MapIssueKind::InvalidModel, QObject::tr( "Cannot read %1 or its companions." ).arg( strPath ), Entity.ID, i );
+
+            return;
+        }
+
+        Found = Models.insert( strPath, { int( Preview->Sequences.size() ), int( Preview->Skins.size() ) } );
+    }
+
+    for ( const auto &[Key, nCount] : { std::pair{ "sequence", Found->first }, std::pair{ "skin", Found->second } } )
+    {
+        const auto Index = PropertyIndex( Entity, Key );
+
+        if ( !Index )
+            continue;
+
+        bool bNumeric = false;
+        const int iValue = Text( Entity.Properties[*Index].second ).toInt( &bNumeric );
+
+        if ( bNumeric && ( iValue < 0 || iValue >= std::max( 1, nCount ) ) )
+            AddIssue( Results, MapIssueKind::InvalidModel, QObject::tr( "Model %1 has no %2 %3." ).arg( strPath, Key ).arg( iValue ), Entity.ID, Index );
+    }
+}
+
+void CheckLinks( MapCheckResults_t &Results, const MapEntity_t &Entity, const FGDClass_t *pClass, const QSet<QByteArray> &Names,
+                 const QMap<QByteArray, QSet<QByteArray>> &Classes )
+{
+    const auto Source = FoldedMapName( Entity.strClassName );
+    const bool bPath = Source == "path_track" || Source == "path_corner";
+
+    if ( Source == "trigger_changelevel" )
+    {
+        const auto Landmark = FoldedMapName( PropertyValue( Entity, "landmark" ) );
+
+        if ( Landmark.isEmpty() || !Classes.value( Landmark ).contains( "info_landmark" ) )
+            AddIssue( Results, MapIssueKind::BrokenConnection, QObject::tr( "Set landmark to the name of an info_landmark in this map." ), Entity.ID, PropertyIndex( Entity, "landmark" ) );
+    }
+
+    for ( std::size_t i = 0; i < Entity.Properties.size(); ++i )
+    {
+        const auto &[strKey, strValue] = Entity.Properties[i];
+        const auto Key = FoldedMapName( strKey );
+        const auto Manager = ManagerTargetName( Entity, strKey, pClass );
+        const auto strDestination = Manager.value_or( strValue );
+
+        if ( !IsLiteralEntityName( strDestination ) || strDestination.find_first_of( "*?" ) != string_view::npos )
+            continue;
+
+        if ( !Manager && Key == "target" && ( Source == "trigger_changelevel" || Source == "info_landmark" ) )
+            continue;
+
+        auto Role = GetEntityLinkRole( Entity, strKey );
+
+        if ( pClass )
+        {
+            for ( const auto &Field : pClass->Properties )
+            {
+                if ( FoldedMapName( Field.strKey ) != Key )
+                    continue;
+
+                const auto Type = FoldedMapName( Field.strType );
+
+                if ( Type == "target_generic" )
+                    Role = EntityLinkRole::None;
+                else if ( Type == "target_destination" )
+                    Role = EntityLinkRole::Target;
+
+                break;
+            }
+        }
+
+        if ( !Manager && Role != EntityLinkRole::Target )
+            continue;
+
+        const auto Destination = FoldedMapName( strDestination );
+
+        if ( !Names.contains( Destination ) )
+        {
+            if ( !Manager && Key == "target" )
+                AddIssue( Results, MapIssueKind::UnmatchedTarget, QObject::tr( "Unmatched 'target' field (%1)" ).arg( Text( strValue ) ), Entity.ID, i );
+            else
+                AddIssue( Results, MapIssueKind::BrokenConnection, QObject::tr( "%1 references missing target '%2'." ).arg( Text( strKey ), Text( strDestination ) ), Entity.ID, i );
+        }
+        else if ( bPath && ( Key == "target" || Key == "altpath" ) && Classes.contains( Destination ) && !Classes.value( Destination ).contains( Source ) )
+        {
+            AddIssue( Results, MapIssueKind::BrokenConnection, QObject::tr( "%1 does not point to another %2." ).arg( Text( strKey ), Text( Entity.strClassName ) ), Entity.ID, i );
+        }
+    }
+}
+
 struct CompilerOrder_t
 {
     const CDocument &Document;
@@ -697,6 +822,7 @@ MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClas
 
     auto Names = MapTargetNames( Document );
     QMap<QByteArray, QSet<QByteArray>> NamedClasses;
+    QMap<QString, std::pair<int, int>> Models;
     int nEntities = 1;
     int nModels = 1;
 
@@ -772,6 +898,13 @@ MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClas
                       QObject::tr( "%1 has invalid or conflicting origin coordinates." ).arg( Text( pEntity->strClassName ) ), ID, Problem->Property );
 
         const auto pClass = pClasses ? pClasses->Find( pEntity->strClassName ) : nullptr;
+        CheckProperties( Results, pEntity->Properties, ID, FoldedMapName( pEntity->strClassName ) == "multi_manager" );
+        CheckLinks( Results, *pEntity, pClass, Names, NamedClasses );
+
+        if ( pProfile )
+            for ( std::size_t i = 0; i < pEntity->Properties.size(); ++i )
+                CheckResource( Results, *pProfile, *pEntity, i, Models );
+
         if ( !pClasses || pClasses->Classes.empty() )
             continue;
 
