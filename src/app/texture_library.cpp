@@ -27,6 +27,10 @@
 #include <QSettings>
 #include <QSet>
 #include <QShortcut>
+#include <QInputDialog>
+#include <QMouseEvent>
+#include <QScrollBar>
+#include <QTabBar>
 #include <QSignalBlocker>
 #include <QStyledItemDelegate>
 #include <QToolButton>
@@ -104,7 +108,7 @@ public:
             m_Used.insert( strName.toCaseFolded() );
     }
 
-    void Filter( const QString &strArchive, const QString &strTerm, bool bUsedOnly, int iThumbnailEdge )
+    void Filter( const QString &strArchive, const QString &strTerm, bool bUsedOnly, int iThumbnailEdge, const QSet<QString> *pFavorites )
     {
         beginResetModel();
         m_Rows.clear();
@@ -114,6 +118,7 @@ public:
         for ( auto Item = Textures.cbegin(); Item != Textures.cend(); ++Item )
         {
             if ( ( strArchive.isEmpty() || Item->strArchivePath == strArchive ) &&
+                 ( !pFavorites || pFavorites->contains( Item->strName.toCaseFolded() ) ) &&
                  Item->strName.contains( strTerm, Qt::CaseInsensitive ) &&
                  ( !bUsedOnly || m_Used.contains( Item->strName.toCaseFolded() ) ) )
                 m_Rows.append( Item.key() );
@@ -287,7 +292,7 @@ class CTextureLibraryDialog final : public QDialog
 {
 public:
     CTextureLibraryDialog( QWidget &Parent, QSettings &Settings, CTextureCatalog &Catalog, const QString &strCurrent,
-                           const QStringList &Used, const QStringList &Recent, const QString &strGroup, bool bChooseOnly )
+                           const QStringList &Used, const QStringList &Recent, const QString &strGroup, bool bChooseOnly, const QString &strProfile, const QString &strMap )
         : QDialog( &Parent ), m_Settings( Settings ), m_Catalog( Catalog ), m_RecentNames( Recent ), m_bChooseOnly( bChooseOnly )
     {
         setObjectName( "TextureLibrary" );
@@ -321,8 +326,14 @@ public:
         m_pModel = new CTextureListModel( m_Catalog, Used, m_pList );
         m_pList->setModel( m_pModel );
         m_pList->setItemDelegate( new CTextureTile( m_pList ) );
-        pLayout->addWidget( m_pList, 1 );
 
+        if ( !m_bChooseOnly )
+        {
+            m_strKey = "TextureLibrary/" + QString::fromLatin1( strProfile.toUtf8().toHex() ) + "/";
+            InitializeTabs( *pLayout );
+        }
+
+        pLayout->addWidget( m_pList, 1 );
         m_pErrors = new QPlainTextEdit;
         m_pErrors->setObjectName( "TextureLibraryError" );
         m_pErrors->setReadOnly( true );
@@ -515,14 +526,23 @@ public:
 
         connect( pCancel, &QPushButton::clicked, this, &QDialog::reject );
         RefreshCatalog( strCurrent, strGroup );
+
+        if ( m_pTabs )
+            RestoreTabs( strGroup, strMap );
+
         m_pName->setFocus();
         m_pName->selectAll();
     }
 
     ~CTextureLibraryDialog() override
     {
-        if ( !m_bChooseOnly && m_EditedFilter )
+        if ( !m_pTabs )
+            return;
+
+        if ( m_EditedFilter )
             m_Settings.setValue( "TextureLibrary/nameFilter", *m_EditedFilter );
+
+        m_Settings.setValue( m_strKey + "favorites", QStringList( m_Favorites.values() ) );
     }
 
     const std::optional<TextureLibraryResult_t> &Choice() const
@@ -531,6 +551,197 @@ public:
     }
 
 private:
+    bool eventFilter( QObject *pObject, QEvent *pEvent ) override
+    {
+        if ( pObject == m_pTabs && pEvent->type() == QEvent::MouseButtonPress )
+        {
+            const auto pMouse = static_cast<QMouseEvent *>( pEvent );
+
+            if ( pMouse->button() == Qt::MiddleButton )
+            {
+                CloseTab( m_pTabs->tabAt( pMouse->position().toPoint() ) );
+
+                return true;
+            }
+        }
+
+        return QDialog::eventFilter( pObject, pEvent );
+    }
+
+    void InitializeTabs( QVBoxLayout &Layout )
+    {
+        const auto Names = m_Settings.value( m_strKey + "favorites" ).toStringList();
+        m_Favorites = QSet<QString>( Names.cbegin(), Names.cend() );
+
+        auto pRow = new QHBoxLayout;
+        Layout.addLayout( pRow );
+        m_pTabs = new QTabBar;
+        m_pTabs->setObjectName( "TextureTabs" );
+        m_pTabs->setExpanding( false );
+        m_pTabs->setMovable( true );
+        m_pTabs->setTabsClosable( true );
+        m_pTabs->installEventFilter( this );
+        pRow->addWidget( m_pTabs, 1 );
+
+        auto pMore = new QToolButton;
+        auto pMenu = new QMenu( pMore );
+        pMore->setText( tr( "Tabs" ) );
+        pMore->setMenu( pMenu );
+        pMore->setPopupMode( QToolButton::InstantPopup );
+        pRow->addWidget( pMore );
+
+        const auto fnAction = [&]( const QString &strID, const QString &strLabel, auto fnCommand )
+        {
+            auto pAction = pMenu->addAction( strLabel, this, fnCommand );
+            pAction->setObjectName( strID );
+            BindShortcut( strID, *pAction );
+            addAction( pAction );
+        };
+
+        fnAction( "textures.newTab", tr( "New Tab" ), [this]
+                  {
+                      NewTab( false );
+                  } );
+        fnAction( "textures.duplicateTab", tr( "Duplicate Tab" ), [this]
+                  {
+                      NewTab( true );
+                  } );
+        fnAction( "textures.renameTab", tr( "Rename Tab" ), [this]
+                  {
+                      RenameTab( m_iTab );
+                  } );
+        fnAction( "textures.closeTab", tr( "Close Tab" ), [this]
+                  {
+                      CloseTab( m_iTab );
+                  } );
+        fnAction( "textures.nextTab", tr( "Next Tab" ), [this]
+                  {
+                      m_pTabs->setCurrentIndex( ( m_iTab + 1 ) % m_pTabs->count() );
+                  } );
+        fnAction( "textures.previousTab", tr( "Previous Tab" ), [this]
+                  {
+                      m_pTabs->setCurrentIndex( ( m_iTab + m_pTabs->count() - 1 ) % m_pTabs->count() );
+                  } );
+
+        auto pNew = new QToolButton;
+        pNew->setText( "+" );
+        pNew->setToolTip( tr( "New Tab" ) );
+        pRow->addWidget( pNew );
+        connect( pNew, &QToolButton::clicked, this, [this]
+                 {
+                     NewTab( false );
+                 } );
+
+        m_pFavorite = new QToolButton;
+        m_pFavorite->setObjectName( "TextureFavorite" );
+        m_pFavorite->setCheckable( true );
+        m_pFavorite->setText( tr( "Favorite" ) );
+        pRow->addWidget( m_pFavorite );
+        m_pFavoritesOnly = new QCheckBox( tr( "Favorites" ) );
+        m_pFavoritesOnly->setObjectName( "TextureFavoritesOnly" );
+        pRow->addWidget( m_pFavoritesOnly );
+
+        connect( m_pFavorite, &QToolButton::clicked, this, [this]( bool bChecked )
+                 {
+                     const auto strName = SelectedMaterial().toCaseFolded();
+
+                     if ( bChecked )
+                         m_Favorites.insert( strName );
+                     else
+                         m_Favorites.remove( strName );
+
+                     if ( m_pFavoritesOnly->isChecked() )
+                         UpdateList( strName );
+                 } );
+        connect( m_pFavoritesOnly, &QCheckBox::toggled, this, [this]
+                 {
+                     UpdateList( SelectedMaterial() );
+                 } );
+        connect( m_pTabs, &QTabBar::tabCloseRequested, this, &CTextureLibraryDialog::CloseTab );
+        connect( m_pTabs, &QTabBar::tabBarDoubleClicked, this, &CTextureLibraryDialog::RenameTab );
+        connect( m_pTabs, &QTabBar::tabMoved, this, [this]
+                 {
+                     m_iTab = m_pTabs->currentIndex();
+                 } );
+    }
+
+    void StoreTab()
+    {
+        if ( m_iTab < 0 )
+            return;
+
+        m_pTabs->setTabData( m_iTab, QVariantMap{
+                                         { "archive", m_pArchive->currentData() }, { "size", m_pThumbnail->currentData() }, { "filter", m_pName->text() }, { "used", m_pUsed->isChecked() }, { "favorites", m_pFavoritesOnly->isChecked() }, { "material", SelectedMaterial() }, { "scroll", m_pList->verticalScrollBar()->value() } } );
+    }
+
+    void ShowTab( int iTab )
+    {
+        const auto Tab = m_pTabs->tabData( iTab ).toMap();
+        m_iTab = iTab;
+        const QSignalBlocker Archive( m_pArchive ), Size( m_pThumbnail ), Name( m_pName ), Used( m_pUsed ), Favorites( m_pFavoritesOnly );
+        m_pName->setText( Tab.value( "filter" ).toString() );
+        m_pUsed->setChecked( Tab.value( "used" ).toBool() );
+        m_pFavoritesOnly->setChecked( Tab.value( "favorites" ).toBool() );
+        m_pArchive->setCurrentIndex( std::max( 0, m_pArchive->findData( Tab.value( "archive" ) ) ) );
+        m_pThumbnail->setCurrentIndex( std::max( 0, m_pThumbnail->findData( Tab.value( "size", 128 ) ) ) );
+        UpdateList( Tab.value( "material" ).toString() );
+        const auto nScroll = Tab.value( "scroll" ).toInt();
+
+        if ( nScroll > 0 )
+        {
+            m_pList->doItemsLayout();
+            m_pList->verticalScrollBar()->setValue( nScroll );
+        }
+        else
+            m_pList->scrollToTop();
+    }
+
+    void RestoreTabs( const QString &strGroup, const QString &strMap )
+    {
+        m_iTab = m_pTabs->addTab( tr( "Textures" ) );
+        connect( m_pTabs, &QTabBar::currentChanged, this, [this]( int iTab )
+                 {
+                     if ( iTab >= 0 && iTab != m_iTab )
+                     {
+                         StoreTab();
+                         ShowTab( iTab );
+                     }
+                 } );
+    }
+
+    void NewTab( bool bDuplicate )
+    {
+        StoreTab();
+        const auto i = m_pTabs->addTab( bDuplicate ? m_pTabs->tabText( m_iTab ) : tr( "Textures" ) );
+
+        if ( bDuplicate )
+            m_pTabs->setTabData( i, m_pTabs->tabData( m_iTab ) );
+
+        m_pTabs->setCurrentIndex( i );
+    }
+
+    void CloseTab( int i )
+    {
+        if ( i < 0 || m_pTabs->count() == 1 )
+            return;
+
+        StoreTab();
+        const QSignalBlocker Quiet( m_pTabs );
+        m_pTabs->removeTab( i );
+        ShowTab( m_pTabs->currentIndex() );
+    }
+
+    void RenameTab( int i )
+    {
+        if ( i < 0 )
+            return;
+
+        const auto strTitle = QInputDialog::getText( this, tr( "Rename Tab" ), tr( "Name" ), QLineEdit::Normal, m_pTabs->tabText( i ) ).trimmed();
+
+        if ( !strTitle.isEmpty() )
+            m_pTabs->setTabText( i, strTitle );
+    }
+
     QString SelectedMaterial() const
     {
         const auto *pTexture = m_pModel->Texture( m_pList->currentIndex() );
@@ -547,7 +758,7 @@ private:
         m_pRemove->setToolTip( strArchive.isEmpty() || bLocal ? QString{} : tr( "Manage configured WADs in Options > Textures." ) );
         m_pArchive->setToolTip( QDir::toNativeSeparators( strArchive ) );
         m_pList->setUniformItemSizes( iEdge != 0 );
-        m_pModel->Filter( strArchive, m_pName->text(), m_pUsed->isChecked(), iEdge );
+        m_pModel->Filter( strArchive, m_pName->text(), m_pUsed->isChecked(), iEdge, m_pFavoritesOnly && m_pFavoritesOnly->isChecked() ? &m_Favorites : nullptr );
         const auto Match = m_pModel->IndexFor( strMaterial );
         m_pList->setCurrentIndex( Match.isValid() ? Match : m_pModel->index( 0 ) );
         UpdatePreview();
@@ -557,6 +768,13 @@ private:
     {
         const auto *pTexture = m_pModel->Texture( m_pList->currentIndex() );
         const bool bAvailable = pTexture != nullptr;
+
+        if ( m_pFavorite )
+        {
+            m_pFavorite->setEnabled( bAvailable );
+            m_pFavorite->setChecked( bAvailable && m_Favorites.contains( pTexture->strName.toCaseFolded() ) );
+        }
+
         m_pChoose->setEnabled( bAvailable );
         m_pMark->setEnabled( bAvailable && !m_bChooseOnly );
         m_pReplace->setEnabled( bAvailable && !m_bChooseOnly );
@@ -608,6 +826,10 @@ private:
             m_pArchive->setCurrentIndex( 0 );
             m_pName->clear();
             m_pUsed->setChecked( false );
+
+            if ( m_pFavoritesOnly )
+                m_pFavoritesOnly->setChecked( false );
+
             UpdateList( strMaterial );
             m_pList->scrollTo( m_pList->currentIndex() );
         }
@@ -663,6 +885,12 @@ private:
         }
     }
 
+    QTabBar *m_pTabs{};
+    int m_iTab = -1;
+    QString m_strKey;
+    QSet<QString> m_Favorites;
+    QToolButton *m_pFavorite{};
+    QCheckBox *m_pFavoritesOnly{};
     QSettings &m_Settings;
     std::optional<QString> m_EditedFilter;
     CTextureCatalog &m_Catalog;
@@ -714,9 +942,9 @@ void PopulateTextureGroups( QComboBox &Combo, const QStringList &Paths, const QS
 }
 
 std::optional<TextureLibraryResult_t> BrowseTextures( QWidget &Parent, QSettings &Settings, CTextureCatalog &Catalog,
-                                                      const QString &strCurrent, const QStringList &Used, const QStringList &Recent, const QString &strGroup, bool bChooseOnly )
+                                                      const QString &strCurrent, const QStringList &Used, const QStringList &Recent, const QString &strGroup, bool bChooseOnly, const QString &strProfile, const QString &strMap )
 {
-    CTextureLibraryDialog Dialog( Parent, Settings, Catalog, strCurrent, Used, Recent, strGroup, bChooseOnly );
+    CTextureLibraryDialog Dialog( Parent, Settings, Catalog, strCurrent, Used, Recent, strGroup, bChooseOnly, strProfile, strMap );
     ApplyDialogStyle( Dialog );
 
     return Dialog.exec() == QDialog::Accepted ? Dialog.Choice() : std::nullopt;

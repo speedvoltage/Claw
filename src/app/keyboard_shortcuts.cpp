@@ -101,6 +101,12 @@ Commands MakeCommands()
     fnKey( "face.alignView", "Align to View", "Face", "Shift+F9" );
     fnKey( "dialog.entityHelp", "Entity definition help", "Object Properties", "F1" );
     fnKey( "dialog.class", "Accept entity class", "Class search", "Return; Enter" );
+    fnKey( "textures.newTab", "New Tab", "Textures", "Ctrl+T" );
+    fnKey( "textures.closeTab", "Close Tab", "Textures", "Ctrl+W" );
+    fnKey( "textures.nextTab", "Next Tab", "Textures", "Ctrl+Tab" );
+    fnKey( "textures.previousTab", "Previous Tab", "Textures", "Ctrl+Shift+Tab" );
+    fnKey( "textures.duplicateTab", "Duplicate Tab", "Textures", "" );
+    fnKey( "textures.renameTab", "Rename Tab", "Textures", "F2" );
     fnKey( "dialog.choose", "Choose texture", "Textures", "Return; Enter" );
     fnKey( "dialog.scale", "Finish vertex scaling", "Scale Vertices", "Return; Enter" );
     fnKey( "dialog.rename", "Rename game profile", "Profiles", "F2" );

@@ -498,7 +498,7 @@ void CMainWindow::BrowseMapTextures( CMapWindow &Window, TextureBrowseTarget Tar
     const bool bCurrentWasLoaded = pMap->TextureCatalog.Find( pMap->strCurrentTexture ) != nullptr;
     const auto strCurrent = Target == TextureBrowseTarget::Faces ? pMap->FaceMaterial() : pMap->strCurrentTexture;
     auto pParent = Target == TextureBrowseTarget::Faces && m_pFaceSheet->isVisible() ? static_cast<QWidget *>( m_pFaceSheet ) : this;
-    const auto Choice = BrowseTextures( *pParent, m_Settings, pMap->TextureCatalog, strCurrent, Used, pMap->RecentTextures, pMap->strTextureGroup );
+    const auto Choice = BrowseTextures( *pParent, m_Settings, pMap->TextureCatalog, strCurrent, Used, pMap->RecentTextures, pMap->strTextureGroup, false, pMap->strProfileID, pMap->strFilePath );
 
     if ( Choice )
         pMap->strTextureGroup = Choice->strGroup;
