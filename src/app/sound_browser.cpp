@@ -75,46 +75,14 @@ public:
                 }
             }
 
-            auto IndexValue = m_Packed.find( strRoot );
+            const auto strPacked = MountedArchiveFiles( strRoot ).value( "sound/" + strKey.toCaseFolded() );
 
-            if ( IndexValue == m_Packed.end() )
-            {
-                IndexValue = m_Packed.insert( strRoot, {} );
-                auto Packs = QDir( strRoot ).entryInfoList( { "pak*.pak" }, QDir::Files, QDir::Name | QDir::Reversed );
-                const auto fnNumber = []( const QFileInfo &Pack )
-                {
-                    bool bOk;
-                    const int iValue = Pack.baseName().sliced( 3 ).toInt( &bOk );
-
-                    return bOk ? iValue : -1;
-                };
-
-                std::stable_sort( Packs.begin(), Packs.end(), [&]( const auto &A, const auto &B )
-                                  {
-                                      return fnNumber( A ) > fnNumber( B );
-                                  } );
-
-                for ( const auto &Pack : Packs )
-                {
-                    QFile Archive( Pack.absoluteFilePath() );
-                    VisitPackEntries( Archive, [&]( const QString &strName, PackEntry_t )
-                                      {
-                                          if ( strName.startsWith( "sound/", Qt::CaseInsensitive ) )
-                                              IndexValue->tryEmplace( strName.sliced( 6 ).toCaseFolded(), Pack.absoluteFilePath() );
-
-                                          return true;
-                                      } );
-                }
-            }
-
-            const auto strPack = IndexValue->value( strKey.toCaseFolded() );
-
-            if ( !strPack.isEmpty() )
+            if ( !strPacked.isEmpty() )
             {
                 if ( pOwner )
                     *pOwner = strRoot;
 
-                return strPack + "!/sound/" + strKey;
+                return strPacked;
             }
         }
 
@@ -123,20 +91,16 @@ public:
 
 private:
     QStringList m_Roots;
-    QHash<QString, QHash<QString, QString>> m_Packed;
 };
 
 QString LocalSoundFile( const QString &strPath, std::unique_ptr<QTemporaryDir> &pTemporary, qint64 nSizeLimit = 256 * 1024 * 1024 )
 {
-    const auto iMarker = strPath.lastIndexOf( ".pak!/", -1, Qt::CaseInsensitive );
-
-    if ( iMarker < 0 )
+    if ( !IsArchiveResource( strPath ) )
         return strPath;
 
-    QFile Archive( strPath.first( iMarker + 4 ) );
-    const auto Entry = FindPackEntry( Archive, strPath.sliced( iMarker + 6 ) );
+    auto Bytes = ReadAssetBytes( strPath, nSizeLimit );
 
-    if ( !Entry || Entry->nSize > nSizeLimit || !Archive.seek( Entry->iOffset ) )
+    if ( Bytes.isEmpty() )
         return {};
 
     pTemporary = std::make_unique<QTemporaryDir>( QDir::temp().filePath( "claw-sound-XXXXXX" ) );
@@ -149,17 +113,7 @@ QString LocalSoundFile( const QString &strPath, std::unique_ptr<QTemporaryDir> &
     if ( !Staged.open( QIODevice::WriteOnly | QIODevice::NewOnly ) )
         return {};
 
-    for ( qint64 iLeft = Entry->nSize; iLeft > 0; )
-    {
-        const auto Block = Archive.read( std::min<qint64>( iLeft, 65536 ) );
-
-        if ( Block.isEmpty() || Staged.write( Block ) != Block.size() )
-            return {};
-
-        iLeft -= Block.size();
-    }
-
-    if ( !Staged.flush() )
+    if ( Staged.write( Bytes ) != Bytes.size() || !Staged.flush() )
         return {};
 
     return Staged.fileName();

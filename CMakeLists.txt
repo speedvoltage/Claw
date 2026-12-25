@@ -19,7 +19,7 @@ else()
     add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-find_package(Qt6 6.10.2 EXACT REQUIRED COMPONENTS Widgets GuiPrivate Network)
+find_package(Qt6 6.10.2 EXACT REQUIRED COMPONENTS Widgets GuiPrivate Network NetworkPrivate)
 find_path(Vulkan_INCLUDE_DIR NAMES vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/include" REQUIRED)
 # Keep existing build directories usable when qsb is outside PATH.
 if(DEFINED PBLE_QSB AND NOT DEFINED CLAW_QSB)
@@ -98,6 +98,7 @@ add_library(claw-shell STATIC
     src/app/entity_helpers.cpp
     src/app/entity_motion.cpp
     src/app/asset_browser.cpp
+    src/app/pack_directory.cpp
     src/app/asset_gallery.cpp
     src/app/asset_preview.cpp
     src/app/asset_thumbnail.cpp
@@ -161,7 +162,7 @@ set_property(SOURCE src/app/main_window.cpp APPEND PROPERTY COMPILE_DEFINITIONS
     CLAW_VERSION="${CLAW_VERSION}" CLAW_BUILD_NUMBER="${CLAW_BUILD_NUMBER}")
 target_include_directories(claw-shell PUBLIC src src/app PRIVATE "${Vulkan_INCLUDE_DIR}")
 target_link_libraries(claw-shell PUBLIC claw-core Qt6::Widgets
-    PRIVATE claw-assets claw-map-io Qt6::GuiPrivate Qt6::Network)
+    PRIVATE claw-assets claw-map-io Qt6::GuiPrivate Qt6::Network Qt6::NetworkPrivate)
 
 if(WIN32)
     target_link_libraries(claw-shell PRIVATE windowsapp mfplat mfreadwrite mfuuid ole32)

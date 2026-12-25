@@ -1,3 +1,4 @@
+#include "pack_directory.h"
 #include "entity_class_search.h"
 #include "keyboard_shortcuts.h"
 #include "game_profiles.h"
@@ -153,6 +154,14 @@ QString GameProfile_t::ResourcePath( const QString &strFile ) const
 
         if ( QFileInfo( strCandidate ).isFile() )
             return strCandidate;
+
+        if ( strFile.endsWith( ".wad", Qt::CaseInsensitive ) )
+        {
+            const auto strPacked = MountedArchiveFiles( strRoot ).value( QDir::fromNativeSeparators( strFile ).toCaseFolded() );
+
+            if ( !strPacked.isEmpty() )
+                return strPacked;
+        }
     }
 
     return QDir( Roots.value( 0 ) ).absoluteFilePath( strFile );

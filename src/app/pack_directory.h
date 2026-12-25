@@ -1,12 +1,18 @@
 #pragma once
 
 #include <QFile>
+#include <QMap>
 #include <QtEndian>
 #include <algorithm>
 #include <optional>
 
 namespace claw
 {
+
+QMap<QString, QString> MountedArchiveFiles( const QString &strRoot );
+void RefreshArchives();
+bool IsArchiveResource( const QString &strPath );
+QByteArray ReadAssetBytes( const QString &strPath, qint64 nLimit );
 
 struct PackEntry_t
 {

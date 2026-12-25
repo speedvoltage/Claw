@@ -1,3 +1,4 @@
+#include "pack_directory.h"
 #include "skybox_preview.h"
 
 #include <QDir>
@@ -21,8 +22,6 @@ constexpr std::array FACES{ "rt", "lf", "ft", "bk", "up", "dn" };
 struct ImageLocation_t
 {
     QString strFile;
-    qint64 iOffset{};
-    qint64 nLength{};
 };
 
 using SkyFiles = std::array<std::optional<ImageLocation_t>, FACES.size()>;
@@ -58,48 +57,12 @@ std::map<QString, SkyFiles> GetSkyFiles( const QStringList &Roots )
 
         for ( const auto &strSuffix : { QStringLiteral( "*.tga" ), QStringLiteral( "*.bmp" ) } )
             for ( const auto &File : Env.entryInfoList( { strSuffix }, QDir::Files, QDir::Name ) )
-                fnAdd( File.fileName().toCaseFolded(), { File.absoluteFilePath(), 0, File.size() } );
+                fnAdd( File.fileName().toCaseFolded(), { File.absoluteFilePath() } );
 
-        const auto Archives = QDir( strRoot ).entryInfoList( { "pak*.pak" }, QDir::Files, QDir::Name | QDir::Reversed );
+        const auto Files = MountedArchiveFiles( strRoot );
 
-        for ( const auto &Archive : Archives )
-        {
-            QFile Pack( Archive.absoluteFilePath() );
-
-            if ( !Pack.open( QIODevice::ReadOnly ) )
-                continue;
-
-            const auto Header = Pack.read( 12 );
-
-            if ( Header.size() != 12 || !Header.startsWith( "PACK" ) )
-                continue;
-
-            const auto iOffset = qFromLittleEndian<qint32>( Header.constData() + 4 );
-            const auto nLength = qFromLittleEndian<qint32>( Header.constData() + 8 );
-
-            if ( iOffset < 12 || nLength < 0 || nLength % 64 || nLength > 65536 * 64 ||
-                 iOffset > Pack.size() - nLength || !Pack.seek( iOffset ) )
-                continue;
-
-            const auto Directory = Pack.read( nLength );
-
-            for ( qsizetype iLoopIndex = 0; iLoopIndex + 64 <= Directory.size(); iLoopIndex += 64 )
-            {
-                const auto *pszEntry = Directory.constData() + iLoopIndex;
-                const auto strPath = QString::fromLatin1( pszEntry, std::find( pszEntry, pszEntry + 56, '\0' ) - pszEntry )
-                                         .replace( '\\', '/' )
-                                         .toCaseFolded();
-
-                if ( !strPath.startsWith( "gfx/env/" ) )
-                    continue;
-
-                const auto iStart = qFromLittleEndian<qint32>( pszEntry + 56 );
-                const auto nBytes = qFromLittleEndian<qint32>( pszEntry + 60 );
-
-                if ( iStart >= 12 && nBytes > 0 && iStart <= Pack.size() - nBytes )
-                    fnAdd( strPath.mid( 8 ), { Archive.absoluteFilePath(), iStart, nBytes } );
-            }
-        }
+        for ( auto i = Files.lowerBound( "gfx/env/" ); i != Files.end() && i.key().startsWith( "gfx/env/" ); ++i )
+            fnAdd( i.key().mid( 8 ), { i.value() } );
     }
 
     std::erase_if( ResultValue, []( const auto &Item )
@@ -112,13 +75,7 @@ std::map<QString, SkyFiles> GetSkyFiles( const QStringList &Roots )
 
 QImage DecodeSkyFace( const ImageLocation_t &Location )
 {
-    QFile File( Location.strFile );
-
-    if ( Location.nLength <= 0 || Location.nLength > 64 * 1024 * 1024 ||
-         !File.open( QIODevice::ReadOnly ) || !File.seek( Location.iOffset ) )
-        return {};
-
-    const auto BytesValue = File.read( Location.nLength );
+    const auto BytesValue = ReadAssetBytes( Location.strFile, 64 * 1024 * 1024 );
 
     if ( BytesValue.startsWith( "BM" ) )
         return QImage::fromData( BytesValue, "BMP" );

@@ -736,13 +736,7 @@ QString FindHelper( const QString &strRoot, const QString &strRelative )
     if ( auto strLoose = MountedFile( strRoot, strRelative ); !strLoose.isEmpty() )
         return strLoose;
 
-    const auto strPack = MountedFile( strRoot, QStringLiteral( "sprites.pak" ) );
-    QFile File( strPack );
-
-    if ( !strPack.isEmpty() && SpritePackEntry( File, strRelative ) )
-        return strPack + "!/" + strRelative;
-
-    return {};
+    return MountedArchiveFiles( strRoot ).value( strRelative.toCaseFolded() );
 }
 
 }
@@ -764,7 +758,7 @@ QString ResolveEntityAssetFile( const GameProfile_t &Profile, const PointEntityA
 
     for ( const auto &strRoot : Roots )
         for ( const auto &strName : Names )
-            if ( auto strFile = MountedFile( strRoot, strName ); !strFile.isEmpty() )
+            if ( auto strFile = FindHelper( strRoot, strName ); !strFile.isEmpty() )
                 return strFile;
 
     if ( !Asset.strHelperSource.isEmpty() )
@@ -962,23 +956,7 @@ PointStudioView_t SpotLightStudio( const SpotLightGuide_t &Light )
 
 std::shared_ptr<const SpritePreview_t> ReadSpritePreviewFile( const QString &strPath, QString *pError, bool bGrayscale )
 {
-    QByteArray BytesValue;
-    const auto iDelimiter = strPath.lastIndexOf( ".pak!/", -1, Qt::CaseInsensitive );
-
-    if ( iDelimiter >= 0 )
-    {
-        QFile Pack( strPath.first( iDelimiter + 4 ) );
-
-        if ( const auto Entry = SpritePackEntry( Pack, strPath.sliced( iDelimiter + 6 ) ); Entry && Pack.seek( Entry->iOffset ) )
-            BytesValue = Pack.read( Entry->nSize );
-    }
-    else if ( !strPath.isEmpty() )
-    {
-        QFile File( strPath );
-
-        if ( File.open( QIODevice::ReadOnly ) && File.size() <= qint64( MAX_SPRITE_BYTES ) )
-            BytesValue = File.read( qint64( MAX_SPRITE_BYTES ) );
-    }
+    const auto BytesValue = ReadAssetBytes( strPath, MAX_SPRITE_BYTES );
 
     auto ResultValue = ReadGoldSrcSprite( { BytesValue.constData(), std::size_t( BytesValue.size() ) } );
 

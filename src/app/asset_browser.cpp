@@ -1,3 +1,4 @@
+#include "pack_directory.h"
 #include "application_identity.h"
 #include "asset_browser.h"
 
@@ -132,37 +133,60 @@ QList<Entry_t> Scan( const GameProfile_t &Profile, AssetKind KindValue, const So
     {
         const auto strRoot = QFileInfo( QDir( strSource ).filePath( strFolder ) ).canonicalFilePath();
 
-        if ( strRoot.isEmpty() )
-            continue;
+        if ( !strRoot.isEmpty() )
+        {
+            const QDir Base( strRoot );
 
-        const QDir Base( strRoot );
+            for ( const auto &File : QDirListing( strRoot, Extensions, QDirListing::IteratorFlag::FilesOnly | QDirListing::IteratorFlag::Recursive ) )
+            {
+                if ( pCancelled && pCancelled->load( std::memory_order_relaxed ) )
+                    return {};
 
-        for ( const auto &File : QDirListing( strRoot, Extensions, QDirListing::IteratorFlag::FilesOnly | QDirListing::IteratorFlag::Recursive ) )
+                const auto strFull = File.fileInfo().canonicalFilePath();
+                const auto strRelative = Base.relativeFilePath( strFull );
+
+                if ( strFull.isEmpty() || !QDir::isRelativePath( strRelative ) || strRelative == ".." || strRelative.startsWith( "../" ) )
+                    continue;
+
+                const auto strFolded = strRelative.toCaseFolded();
+
+                if ( Keys.contains( strFolded ) )
+                    continue;
+
+                Keys.insert( strFolded );
+
+                if ( KindValue == AssetKind::Model && !StudioBody( strFull ) )
+                    continue;
+
+                const auto strDir = QFileInfo( strRelative ).path();
+                ResultValue.append( { KindValue == AssetKind::Sound ? strRelative : strFolder + "/" + strRelative,
+                                      strDir == "." ? QString{} : strDir,
+                                      strSource,
+                                      strFull,
+                                      {},
+                                      {} } );
+            }
+        }
+
+        const auto Files = MountedArchiveFiles( strSource );
+        const auto strPrefix = strFolder.toCaseFolded() + "/";
+
+        for ( auto i = Files.lowerBound( strPrefix ); i != Files.end() && i.key().startsWith( strPrefix ); ++i )
         {
             if ( pCancelled && pCancelled->load( std::memory_order_relaxed ) )
                 return {};
 
-            const auto strFull = File.fileInfo().canonicalFilePath();
-            const auto strRelative = Base.relativeFilePath( strFull );
+            const auto strRelative = i.key().sliced( strPrefix.size() );
 
-            if ( strFull.isEmpty() || !QDir::isRelativePath( strRelative ) || strRelative == ".." || strRelative.startsWith( "../" ) )
+            if ( Keys.contains( strRelative ) || !QDir::match( Extensions, strRelative ) )
                 continue;
 
-            const auto strFolded = strRelative.toCaseFolded();
-
-            if ( Keys.contains( strFolded ) )
-                continue;
-
-            Keys.insert( strFolded );
-
-            if ( KindValue == AssetKind::Model && !StudioBody( strFull ) )
-                continue;
-
+            Keys.insert( strRelative );
             const auto strDir = QFileInfo( strRelative ).path();
-            ResultValue.append( { KindValue == AssetKind::Sound ? strRelative : strFolder + "/" + strRelative,
+            ResultValue.append( { KindValue == AssetKind::Sound ? strRelative : i.key(),
                                   strDir == "." ? QString{} : strDir,
-                                  strSource,
-                                  strFull,
+                                  i.value().section( "!/", 0, 0 ),
+                                  i.value(),
                                   {},
                                   {} } );
         }
@@ -246,6 +270,7 @@ public:
             pRoots->addWidget( m_pRescan );
             connect( m_pRescan, &QPushButton::clicked, this, [this]
                      {
+                         RefreshArchives();
                          RescanFiles();
                      } );
         }
@@ -274,7 +299,7 @@ public:
         m_pFiles->setRootIsDecorated( false );
         m_pFiles->setUniformRowHeights( true );
         m_pFiles->setAlternatingRowColors( true );
-        m_pFiles->setHeaderLabels( { tr( "Asset" ), tr( "Mod" ) } );
+        m_pFiles->setHeaderLabels( { tr( "Asset" ), tr( "Source" ) } );
 
         if ( KindValue != AssetKind::Sound )
             m_pFiles->header()->setStretchLastSection( false );
@@ -444,6 +469,22 @@ public:
     }
 
 private:
+    void AddArchiveSources()
+    {
+        QSet<QString> Added;
+
+        for ( const auto &Entry : m_Entries )
+        {
+            if ( IsArchiveResource( Entry.strFullPath ) && !Added.contains( Entry.strSource ) )
+            {
+                Added.insert( Entry.strSource );
+
+                if ( m_pSources->findData( Entry.strSource ) < 0 )
+                    m_pSources->addItem( QDir::toNativeSeparators( Entry.strSource ), Entry.strSource );
+            }
+        }
+    }
+
     void UpdateSources()
     {
         const auto strPrevious = m_pSources->currentData().toString();
@@ -460,6 +501,7 @@ private:
             }
         }
 
+        AddArchiveSources();
         m_pSources->setCurrentIndex( std::max( 0, m_pSources->findData( strPrevious ) ) );
     }
 
@@ -472,6 +514,7 @@ private:
         m_pFolders->clear();
         m_pFiles->clear();
         m_Entries = std::move( Entries );
+        AddArchiveSources();
         auto pRoot = AddFolder( {} );
         m_pFolders->setCurrentItem( pRoot );
         QTreeWidgetItem *pCurrent{};

@@ -1,3 +1,4 @@
+#include "pack_directory.h"
 #include "main_window.h"
 
 #include "map_views.h"
@@ -440,9 +441,20 @@ QStringList CMainWindow::LoadReferencedWads( OpenMap_t &Map, const std::optional
         const bool bRelative = QDir::isRelativePath( strReference ) && !strReference.startsWith( "../" ) && !strReference.contains( ':' );
         const auto strBesideMap = Root.filePath( Info.fileName() );
         const auto strSubdirectory = bRelative ? Root.filePath( strReference ) : QString();
-        const auto &strLocalPath = QFileInfo( strSubdirectory ).isFile() ? strSubdirectory : strBesideMap;
+        auto strLocalPath = QFileInfo( strSubdirectory ).isFile() ? strSubdirectory : strBesideMap;
 
-        if ( pMissing && !QFileInfo::exists( strLocalPath ) )
+        if ( !QFileInfo::exists( strLocalPath ) )
+        {
+            if ( const auto pProfile = m_GameProfiles.Find( Map.strProfileID ) )
+            {
+                const auto strMounted = pProfile->ResourcePath( Info.fileName() );
+
+                if ( IsArchiveResource( strMounted ) )
+                    strLocalPath = strMounted;
+            }
+        }
+
+        if ( pMissing && !IsArchiveResource( strLocalPath ) && !QFileInfo::exists( strLocalPath ) )
         {
             pMissing->append( Info.fileName() );
             continue;

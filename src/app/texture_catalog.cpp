@@ -1,3 +1,4 @@
+#include "pack_directory.h"
 #include "texture_catalog.h"
 
 #include "assets/wad3.h"
@@ -14,9 +15,9 @@ namespace claw
 QString CTextureCatalog::AddWAD( const QString &strPath, WADSource SourceValue )
 {
     const QFileInfo Info( strPath );
-    const auto strCanonical = Info.canonicalFilePath();
+    const auto strCanonical = IsArchiveResource( strPath ) ? strPath : Info.canonicalFilePath();
 
-    if ( strCanonical.isEmpty() || !Info.isFile() )
+    if ( strCanonical.isEmpty() || ( !IsArchiveResource( strPath ) && !Info.isFile() ) )
         return "Choose an existing WAD3 archive.";
 
     auto &Paths = SourceValue == WADSource::Map ? m_LocalPaths : m_ConfiguredPaths;
@@ -70,17 +71,11 @@ QString CTextureCatalog::LoadArchive( const QString &strCanonical )
     if ( m_Archives.size() == 32 )
         return "The map can load up to 32 texture archives.";
 
-    QFile File( strCanonical );
+    const auto BytesValue = ReadAssetBytes( strCanonical, MAX_WAD_BYTES );
 
-    if ( !OpenResourceForReading( File ) )
-        return QStringLiteral( "Could not open texture archive %1 for reading." ).arg( strCanonical );
+    if ( BytesValue.isEmpty() )
+        return QStringLiteral( "Cannot read texture archive %1 or it exceeds the WAD size limit." ).arg( strCanonical );
 
-    const auto BytesValue = File.read( static_cast<qint64>( MAX_WAD_BYTES + 1 ) );
-
-    if ( File.error() != QFileDevice::NoError )
-        return File.errorString();
-
-    File.close();
     auto Parsed = ReadWAD3( { BytesValue.constData(), static_cast<std::size_t>( BytesValue.size() ) } );
 
     if ( const auto *pError = std::get_if<WADError_t>( &Parsed ) )

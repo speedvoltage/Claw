@@ -1,3 +1,4 @@
+#include "pack_directory.h"
 #include "studio_preview.h"
 
 #include <QDir>
@@ -485,17 +486,9 @@ std::shared_ptr<const StudioPreview_t> ReadStudioPreviewFile( const QString &str
 {
     const QFileInfo Model( strAbsoluteFile );
 
-    if ( !Model.isFile() )
-        return {};
-
     const auto fnRead = []( const QString &strPath )
     {
-        QFile Input( strPath );
-
-        if ( !Input.open( QIODevice::ReadOnly ) || Input.size() > MAX_STUDIO_FILE_BYTES )
-            return QByteArray{};
-
-        return Input.read( MAX_STUDIO_FILE_BYTES );
+        return ReadAssetBytes( strPath, MAX_STUDIO_FILE_BYTES );
     };
 
     const auto BytesValue = fnRead( strAbsoluteFile );
@@ -515,6 +508,13 @@ std::shared_ptr<const StudioPreview_t> ReadStudioPreviewFile( const QString &str
             const auto strPath = fnFindCompanion( strName );
 
             return strPath.isEmpty() ? QByteArray{} : fnRead( strPath );
+        }
+
+        if ( IsArchiveResource( strAbsoluteFile ) )
+        {
+            const auto strArchive = strAbsoluteFile.first( strAbsoluteFile.lastIndexOf( "!/" ) + 2 );
+
+            return fnRead( strName.startsWith( "models/", Qt::CaseInsensitive ) ? strArchive + strName : Model.path() + "/" + strName );
         }
 
         auto Directory = Model.dir();

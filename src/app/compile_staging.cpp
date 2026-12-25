@@ -1,3 +1,4 @@
+#include "pack_directory.h"
 #include "compile_staging.h"
 #include "map_window.h"
 #include "io/map_document.h"
@@ -89,6 +90,17 @@ bool UsesSolidHint( const std::vector<MapObject_t> &Objects )
 QString CheckDuplicateWAD( const QDir &Staging, const QString &strFirstSource, const QString &strOtherSource )
 {
     QFile First( Staging.filePath( QFileInfo( strFirstSource ).fileName() ) );
+
+    if ( IsArchiveResource( strOtherSource ) )
+    {
+        const auto Bytes = ReadAssetBytes( strOtherSource, 256 * 1024 * 1024 );
+
+        if ( !Bytes.isEmpty() && First.open( QIODevice::ReadOnly ) && First.size() == Bytes.size() && First.read( Bytes.size() ) == Bytes )
+            return {};
+
+        return QStringLiteral( "Conflicting or unreadable WADs with the same filename. %1 and %2" ).arg( strFirstSource, strOtherSource );
+    }
+
     QFile Other( strOtherSource );
 
     if ( First.open( QIODevice::ReadOnly ) && OpenResourceForReading( Other ) )
@@ -216,7 +228,18 @@ QString StageCompileWads( MapFile_t &Snapshot, const QDir &Staging, const QStrin
 
         QByteArray Digest;
 
-        if ( !CopyResourceFile( strSource, Staging.filePath( strFilename ), pCopied ? &Digest : nullptr ) )
+        if ( IsArchiveResource( strSource ) )
+        {
+            const auto Bytes = ReadAssetBytes( strSource, 256 * 1024 * 1024 );
+            QFile Output( Staging.filePath( strFilename ) );
+
+            if ( Bytes.isEmpty() || !Output.open( QIODevice::WriteOnly | QIODevice::NewOnly ) || Output.write( Bytes ) != Bytes.size() || !Output.flush() )
+                return QStringLiteral( "Cannot stage the packed WAD %1." ).arg( strSource );
+
+            if ( pCopied )
+                Digest = QCryptographicHash::hash( Bytes, QCryptographicHash::Sha256 );
+        }
+        else if ( !CopyResourceFile( strSource, Staging.filePath( strFilename ), pCopied ? &Digest : nullptr ) )
             return QStringLiteral( "Could not stage %1 in the build directory." ).arg( strSource );
 
         if ( pCopied )
