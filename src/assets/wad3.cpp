@@ -59,16 +59,7 @@ WADError_t EntryError( std::size_t iIndex, string_view strMessage )
     return { "WAD3 entry " + std::to_string( iIndex + 1 ) + " " + std::string( strMessage ) + "." };
 }
 
-struct IndexedTexture_t
-{
-    string_view strName;
-    std::uint32_t nWidth;
-    std::uint32_t nHeight;
-    string_view strPixels;
-    string_view strPalette;
-};
-
-std::variant<IndexedTexture_t, string_view> ReadMipTexture( string_view strLump, string_view strName )
+std::variant<MipTexture_t, string_view> ReadMipTexture( string_view strLump, string_view strName )
 {
     if ( strLump.size() < MIP_HEADER_BYTES )
         return "has a truncated mip texture header";
@@ -111,19 +102,19 @@ std::variant<IndexedTexture_t, string_view> ReadMipTexture( string_view strLump,
     if ( !Contains( strLump, iPaletteOffset, PALETTE_BYTES ) )
         return "has a truncated RGB palette";
 
-    return IndexedTexture_t{ strName, nWidth, nHeight,
-                             strLump.substr( Uint32At( strLump, 24 ), std::size_t{ nWidth } * nHeight ),
-                             strLump.substr( iPaletteOffset, PALETTE_BYTES ) };
+    return MipTexture_t{ strName, nWidth, nHeight, strLump.substr( 0, iPaletteOffset + PALETTE_BYTES ),
+                         strLump.substr( Uint32At( strLump, 24 ), std::size_t{ nWidth } * nHeight ),
+                         strLump.substr( iPaletteOffset, PALETTE_BYTES ) };
 }
 
-bool UsesDecalInk( const IndexedTexture_t &Texture )
+bool UsesDecalInk( const MipTexture_t &Texture )
 {
     const auto strInk = Texture.strPalette.substr( 255 * 3 );
 
     return Texture.strName.front() == '{' && ( ByteAt( strInk, 0 ) != 0 || ByteAt( strInk, 1 ) != 0 || ByteAt( strInk, 2 ) != 255 );
 }
 
-WADTexture_t Expand( const IndexedTexture_t &Indexed )
+WADTexture_t Expand( const MipTexture_t &Indexed )
 {
     WADTexture_t Texture{ std::string( Indexed.strName ), Indexed.nWidth, Indexed.nHeight,
                           std::vector<std::uint8_t>( Indexed.strPixels.size() * RGBA_BYTES_PER_PIXEL ) };
@@ -156,7 +147,7 @@ WADTexture_t Expand( const IndexedTexture_t &Indexed )
 
 }
 
-WADReadResult ReadWAD3( string_view strBytes )
+TextureIndexResult ReadWADIndex( string_view strBytes )
 {
     if ( strBytes.size() > MAX_WAD_BYTES )
         return WADError_t{ "WAD3 archive exceeds the file size limit." };
@@ -177,7 +168,7 @@ WADReadResult ReadWAD3( string_view strBytes )
 
     const auto iDirectoryEnd = iDirectory + nDirectorySize;
 
-    std::vector<IndexedTexture_t> Indexed;
+    std::vector<MipTexture_t> Indexed;
     Indexed.reserve( nCount );
     std::size_t iSkipped{};
     std::size_t nDecodedBytes{};
@@ -189,7 +180,7 @@ WADReadResult ReadWAD3( string_view strBytes )
         const auto nDiskSize = Uint32At( strEntry, 4 );
         const auto nLogicalSize = Uint32At( strEntry, 8 );
 
-        if ( nLogicalSize > std::numeric_limits<std::int32_t>::max() || !Contains( strBytes, iOffset, nDiskSize ) )
+        if ( nLogicalSize > std::uint32_t{ std::numeric_limits<std::int32_t>::max() } || !Contains( strBytes, iOffset, nDiskSize ) )
             return EntryError( iLoopIndex, "has an invalid data offset or length" );
 
         if ( nDiskSize != 0 && ( iOffset < WAD_HEADER_BYTES || ( iOffset < iDirectoryEnd && iDirectory < iOffset + nDiskSize ) ) )
@@ -215,7 +206,7 @@ WADReadResult ReadWAD3( string_view strBytes )
         if ( const auto *pError = std::get_if<string_view>( &Mip ) )
             return EntryError( iLoopIndex, *pError );
 
-        const auto &Texture = std::get<IndexedTexture_t>( Mip );
+        const auto &Texture = std::get<MipTexture_t>( Mip );
         const auto nRGBABytes = Texture.strPixels.size() * RGBA_BYTES_PER_PIXEL * ( UsesDecalInk( Texture ) ? 2 : 1 );
 
         if ( nRGBABytes > MAX_WAD_DECODED_BYTES - nDecodedBytes )
@@ -225,7 +216,142 @@ WADReadResult ReadWAD3( string_view strBytes )
         Indexed.push_back( Texture );
     }
 
-    WADArchive_t Archive{ {}, iSkipped };
+    return TextureIndex_t{ std::move( Indexed ), iSkipped };
+}
+
+TextureIndexResult ReadBSPTextures( string_view strBytes )
+{
+    // Peter: BSP30 lump 2 contains offsets relative to the texture directory.
+    // https://github.com/ValveSoftware/halflife/blob/master/utils/common/bspfile.h
+    constexpr std::size_t HEADER_SIZE = 4 + 15 * 8;
+
+    if ( strBytes.size() < HEADER_SIZE || Uint32At( strBytes, 0 ) != 30 )
+        return WADError_t{ "Expected a GoldSrc version 30 BSP." };
+
+    const auto iStart = Uint32At( strBytes, 20 );
+    const auto nSize = Uint32At( strBytes, 24 );
+
+    if ( iStart < HEADER_SIZE || nSize < 4 || nSize > MAX_WAD_BYTES || !Contains( strBytes, iStart, nSize ) )
+        return WADError_t{ "Invalid BSP texture lump." };
+
+    const auto strTextures = strBytes.substr( iStart, nSize );
+    const auto nCount = Uint32At( strTextures, 0 );
+
+    if ( nCount > MAX_WAD_TEXTURES || !Contains( strTextures, 4, nCount * 4 ) )
+        return WADError_t{ "Invalid BSP texture count." };
+
+    TextureIndex_t Result;
+    std::vector<std::uint32_t> Offsets;
+
+    for ( std::size_t i = 0; i < nCount; ++i )
+    {
+        const auto iOffset = Uint32At( strTextures, 4 + i * 4 );
+
+        if ( iOffset == 0xffffffff )
+        {
+            ++Result.nSkipped;
+            continue;
+        }
+
+        if ( iOffset < 4 + nCount * 4 || !Contains( strTextures, iOffset, MIP_HEADER_BYTES ) )
+            return WADError_t{ "Invalid BSP mip texture offset." };
+
+        Offsets.push_back( iOffset );
+    }
+
+    std::ranges::sort( Offsets );
+    Offsets.push_back( nSize );
+
+    for ( std::size_t i = 1; i < Offsets.size(); ++i )
+    {
+        const auto strMip = strTextures.substr( Offsets[i - 1], Offsets[i] - Offsets[i - 1] );
+
+        if ( strMip.size() < MIP_HEADER_BYTES )
+            return WADError_t{ "Overlapping BSP mip texture headers." };
+
+        const auto strName = TextureName( strMip.substr( 0, 16 ) );
+        const auto nWidth = Uint32At( strMip, 16 );
+        const auto nHeight = Uint32At( strMip, 20 );
+
+        if ( strName.empty() || !nWidth || !nHeight || nWidth > MAX_WAD_TEXTURE_DIMENSION || nHeight > MAX_WAD_TEXTURE_DIMENSION || nWidth % 16 || nHeight % 16 )
+            return WADError_t{ "Invalid BSP texture name or dimensions." };
+
+        if ( strMip.substr( 24, 16 ).find_first_not_of( '\0' ) == string_view::npos )
+        {
+            Result.Textures.push_back( { strName, nWidth, nHeight, {}, {}, {} } );
+            continue;
+        }
+
+        const auto Mip = ReadMipTexture( strMip, strName );
+
+        if ( const auto pError = std::get_if<string_view>( &Mip ) )
+            return WADError_t{ "BSP texture " + std::string( strName ) + " " + std::string( *pError ) + "." };
+
+        Result.Textures.push_back( std::get<MipTexture_t>( Mip ) );
+    }
+
+    return Result;
+}
+
+std::variant<std::string, WADError_t> WriteWAD3( std::span<const string_view> Mips )
+{
+    if ( Mips.empty() || Mips.size() > MAX_WAD_TEXTURES )
+        return WADError_t{ "Select between 1 and " + std::to_string( MAX_WAD_TEXTURES ) + " textures." };
+
+    std::string strBytes( WAD_HEADER_BYTES, '\0' );
+    std::string strTable( Mips.size() * DIRECTORY_ENTRY_BYTES, '\0' );
+    strBytes.replace( 0, 4, "WAD3" );
+
+    const auto fnStore = []( std::string &strData, std::size_t iOffset, std::size_t nValue )
+    {
+        for ( int i = 0; i < 4; ++i )
+            strData[iOffset + i] = static_cast<char>( ( nValue >> ( 8 * i ) ) & 255 );
+    };
+
+    fnStore( strBytes, 4, Mips.size() );
+    std::size_t nDecoded{};
+
+    for ( std::size_t i = 0; i < Mips.size(); ++i )
+    {
+        const auto strName = TextureName( Mips[i].substr( 0, 16 ) );
+        const auto Parsed = ReadMipTexture( Mips[i], strName );
+
+        if ( const auto pError = std::get_if<string_view>( &Parsed ) )
+            return EntryError( i, *pError );
+
+        const auto &Texture = std::get<MipTexture_t>( Parsed );
+        const auto nSize = ( Texture.strMip.size() + 3 ) & ~std::size_t{ 3 };
+        nDecoded += Texture.strPixels.size() * RGBA_BYTES_PER_PIXEL * ( UsesDecalInk( Texture ) ? 2 : 1 );
+
+        if ( nDecoded > MAX_WAD_DECODED_BYTES || nSize > MAX_WAD_BYTES - strTable.size() - strBytes.size() )
+            return EntryError( i, "exceeds the archive size budget" );
+
+        const auto iEntry = i * DIRECTORY_ENTRY_BYTES;
+        fnStore( strTable, iEntry, strBytes.size() );
+        fnStore( strTable, iEntry + 4, nSize );
+        fnStore( strTable, iEntry + 8, nSize );
+        strTable[iEntry + 12] = MIP_TEXTURE_TYPE;
+        strTable.replace( iEntry + 16, strName.size(), strName );
+        strBytes.append( Texture.strMip );
+        strBytes.append( nSize - Texture.strMip.size(), '\0' );
+    }
+
+    fnStore( strBytes, 8, strBytes.size() );
+    strBytes += strTable;
+
+    return strBytes;
+}
+
+WADReadResult ReadWAD3( string_view strBytes )
+{
+    const auto Index = ReadWADIndex( strBytes );
+
+    if ( const auto pError = std::get_if<WADError_t>( &Index ) )
+        return *pError;
+
+    const auto &Data = std::get<TextureIndex_t>( Index );
+    const auto &Indexed = Data.Textures;
+    WADArchive_t Archive{ {}, Data.nSkipped };
     Archive.Textures.reserve( Indexed.size() );
 
     for ( const auto &Texture : Indexed )

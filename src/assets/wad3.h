@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -37,6 +38,28 @@ struct WADError_t
 
 using WADReadResult = std::variant<WADArchive_t, WADError_t>;
 
+// Peter: Views borrow the input bytes. An empty mip is an external BSP reference.
+struct MipTexture_t
+{
+    std::string_view strName;
+    std::uint32_t nWidth;
+    std::uint32_t nHeight;
+    std::string_view strMip;
+    std::string_view strPixels;
+    std::string_view strPalette;
+};
+
+struct TextureIndex_t
+{
+    std::vector<MipTexture_t> Textures;
+    std::size_t nSkipped{};
+};
+
+using TextureIndexResult = std::variant<TextureIndex_t, WADError_t>;
+
+TextureIndexResult ReadWADIndex( std::string_view strBytes );
+TextureIndexResult ReadBSPTextures( std::string_view strBytes );
+std::variant<std::string, WADError_t> WriteWAD3( std::span<const std::string_view> Mips );
 WADReadResult ReadWAD3( std::string_view strBytes );
 
 }
