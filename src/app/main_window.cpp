@@ -1281,6 +1281,10 @@ void CMainWindow::ShowSelectionContext( CMapWindow &Window, QPoint Position )
     if ( m_pBevelPath->isEnabled() )
         pMenu->addAction( m_pBevelPath );
 
+    for ( auto pAction : m_PathActions )
+        if ( pAction->isEnabled() )
+            pMenu->addAction( pAction );
+
     if ( m_pTrackCamera->isEnabled() )
         pMenu->addAction( m_pTrackCamera );
 
@@ -2977,6 +2981,17 @@ void CMainWindow::UpdateActions()
     const auto pPathPoint = M.PointSelection.size() == 1 ? M.Document.FindEntity( *M.PointSelection.begin() ) : nullptr;
     m_pBevelPath->setEnabled( pPathPoint && M.Editing.GetSelection().empty() &&
                               ( pPathPoint->strClassName == "path_track" || pPathPoint->strClassName == "path_corner" ) );
+
+    const bool bPathNodes = M.Editing.GetSelection().empty() && !M.PointSelection.empty() &&
+                            std::ranges::all_of( M.PointSelection, [&]( EntityId ID )
+                                                 {
+                                                     const auto pNode = M.Document.FindEntity( ID );
+
+                                                     return pNode && ( pNode->strClassName == "path_track" || pNode->strClassName == "path_corner" );
+                                                 } );
+
+    for ( auto pAction : m_PathActions )
+        pAction->setEnabled( bPathNodes && pAction->data().toInt() == int( M.PointSelection.size() ) );
 
     m_pTrackCamera->setEnabled( pPathPoint && M.Editing.GetSelection().empty() && pPathPoint->strClassName == "path_track" );
 

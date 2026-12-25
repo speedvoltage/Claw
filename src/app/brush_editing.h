@@ -125,6 +125,12 @@ public:
         SetObjectSelection( m_Selection, Points );
     }
 
+    void SelectPointsWithHistory( std::set<EntityId> Points )
+    {
+        RecordBoxSelection( {}, Points, {} );
+        SetSelection( {}, false, std::move( Points ) );
+    }
+
     bool CanRestoreBoxSelection( bool bRedo ) const;
     bool RestoreBoxSelection( bool bRedo );
     void ClearBoxHistory();

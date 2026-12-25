@@ -15,6 +15,10 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QKeyEvent>
+#include <QMessageBox>
+#include <QInputDialog>
+#include "core/entity_editing.h"
+#include "core/entity_links.h"
 #include <QLabel>
 #include <QPushButton>
 #include <QStatusBar>
@@ -507,6 +511,77 @@ private:
     int m_iDragPane = -1;
 };
 
+}
+
+void EditPathChain( CMainWindow &Editor, CMapWindow &Window, PathCommand Command )
+{
+    auto &Map = *Window.Map();
+    auto &Doc = Map.Document;
+    const auto Version = Doc.Version();
+    PathChange_t Change;
+    const auto strIssue = PlanPathChange( Map, Command, Change );
+
+    if ( !strIssue.isEmpty() )
+    {
+        Editor.statusBar()->showMessage( strIssue, 10000 );
+
+        return;
+    }
+
+    if ( Command == PathCommand::Select )
+    {
+        Map.Editing.SelectPointsWithHistory( std::move( Change.Nodes ) );
+
+        return;
+    }
+
+    if ( Command == PathCommand::Split &&
+         QMessageBox::question( &Editor, "Split Path", "Remove this link?\n" + Change.strLink, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel ) != QMessageBox::Yes )
+        return;
+
+    if ( Command == PathCommand::Merge )
+    {
+        QStringList Choices{ Change.strLink };
+
+        if ( !Change.strOtherDirection.isEmpty() )
+            Choices.append( Change.strOtherDirection );
+
+        const auto strLink = QInputDialog::getItem( &Editor, "Merge Paths", "Connect", Choices, 0, false );
+
+        if ( strLink.isEmpty() || Version != Doc.Version() )
+            return;
+
+        if ( strLink == Change.strOtherDirection )
+            Change.Targets = { { *Change.Nodes.rbegin(), std::string( EntityProperty( *Doc.FindEntity( *Change.Nodes.begin() ), "targetname" ) ) } };
+    }
+
+    if ( Version != Doc.Version() )
+        return;
+
+    auto Metadata = Doc.Metadata();
+    VisitMapEntities( Metadata.Objects, [&]( MapEntity_t &Entity )
+                      {
+                          if ( const auto It = Change.Targets.find( Entity.ID ); It != Change.Targets.end() )
+                          {
+                              if ( It->second.empty() )
+                                  std::erase_if( Entity.Properties, []( const auto &Field )
+                                                 {
+                                                     return FoldedEntityName( Field.first ) == "target";
+                                                 } );
+                              else
+                                  AssignEntityProperty( Entity, "target", It->second );
+                          }
+
+                          return true;
+                      } );
+
+    auto Edit = Doc.BeginEdit();
+    Edit.SetMetadata( std::move( Metadata ) );
+
+    if ( const auto Result = Doc.Commit( Edit ) )
+        Editor.RefreshDocument( Doc, *Result );
+    else
+        Editor.statusBar()->showMessage( "No path connections could be changed.", 6000 );
 }
 
 void ShowPathDialog( CMapWindow &Window, QDialog *pDialog )

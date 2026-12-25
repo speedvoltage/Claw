@@ -352,6 +352,7 @@ private:
     QAction *m_pHideItems{};
     QAction *m_pHideUnknown{};
     QAction *m_pHidePaths{};
+    QList<QAction *> m_PathActions;
     QAction *m_pBevelPath{};
     QAction *m_pTrackCamera{};
     void PreviewTrain( CMapWindow &Window, bool bCamera = false );

@@ -8,6 +8,7 @@
 #include "io/cordon.h"
 #include "io/pointfile.h"
 #include "map_views.h"
+#include "path_editing.h"
 #include "map_window.h"
 
 #include <QAction>
@@ -323,6 +324,21 @@ void AddCordonBox( GeometryOverlay_t &Overlay, Bounds_t Box, Vec3 vecColor, bool
 void CMainWindow::InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMenu, QMenu *pAdditional )
 {
     auto pPaths = pAdditional->addMenu( "Paths" );
+    const auto fnPath = [&]( const QString &strName, PathCommand Command, const QString &strTip )
+    {
+        auto pAction = MapAction( pPaths, strName, {}, [this, Command]( CMapWindow &Window )
+                                  {
+                                      EditPathChain( *this, Window, Command );
+                                  } );
+        pAction->setData( Command == PathCommand::Merge ? 2 : 1 );
+        pAction->setStatusTip( strTip );
+        m_PathActions.append( pAction );
+    };
+    fnPath( tr( "Select Path" ), PathCommand::Select, tr( "Select all visible nodes connected to this node." ) );
+    fnPath( tr( "Reverse Path" ), PathCommand::Reverse, tr( "Reverse the target links along this path. Nodes stay in place." ) );
+    fnPath( tr( "Split Path..." ), PathCommand::Split, tr( "Disconnect the selected node from the next node." ) );
+    fnPath( tr( "Merge Paths..." ), PathCommand::Merge, tr( "Link two free endpoints without removing either node." ) );
+    pPaths->addSeparator();
     m_pBevelPath = MapAction( pPaths, "Bevel Path Corner...", {}, [this]( CMapWindow &Window )
                               {
                                   EditPathCorner( Window );

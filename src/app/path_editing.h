@@ -10,6 +10,27 @@ namespace claw
 
 struct OpenMap_t;
 class CMapWindow;
+class CMainWindow;
+
+enum class PathCommand
+{
+    Select,
+    Reverse,
+    Split,
+    Merge
+};
+
+struct PathChange_t
+{
+    std::set<EntityId> Nodes;
+    std::map<EntityId, std::string> Targets;
+    QString strLink;
+    QString strOtherDirection;
+};
+
+QString PlanPathChange( OpenMap_t &Map, PathCommand Command, PathChange_t &Change );
+void EditPathChain( CMainWindow &Editor, CMapWindow &Window, PathCommand Command );
+
 void ShowPathDialog( CMapWindow &Window, QDialog *pDialog );
 void ShowTrainPlayback( CMapWindow &Window, std::vector<MapEntity_t> Path, int iCameraPane = -1 );
 

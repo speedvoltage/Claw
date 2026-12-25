@@ -89,6 +89,191 @@ bool InsertPath( vector<MapObject_t> &Objects, EntityId Middle, vector<MapObject
 
 }
 
+QString PlanPathChange( OpenMap_t &Map, PathCommand Command, PathChange_t &Change )
+{
+    Change = {};
+    const auto &Selected = Map.PointSelection;
+    const auto &Doc = Map.Document;
+    const bool bMerge = Command == PathCommand::Merge;
+
+    if ( !Map.Editing.GetSelection().empty() || Selected.size() != ( bMerge ? 2u : 1u ) )
+        return bMerge ? "Select two endpoints." : "Select one path node.";
+
+    const auto pStart = Doc.FindEntity( *Selected.begin() );
+
+    if ( !pStart || ( pStart->strClassName != "path_corner" && pStart->strClassName != "path_track" ) )
+        return "Select a path_corner or path_track.";
+
+    const auto &Index = Map.CurrentEntityTargets();
+    std::map<EntityId, vector<EntityId>> Neighbors;
+    std::map<EntityId, EntityId> Next;
+    std::map<EntityId, EntityId> Previous;
+    std::set<EntityId> Unsafe;
+
+    for ( const auto &[ID, pNode] : Doc.Entities() )
+    {
+        if ( !pNode || pNode->strClassName != pStart->strClassName )
+            continue;
+
+        for ( const auto &[Key, Value] : pNode->Properties )
+        {
+            const auto Field = FoldedEntityName( Key );
+
+            if ( Value.empty() || ( Field != "target" && Field != "altpath" ) )
+                continue;
+
+            const auto Found = Index.Named.find( FoldedEntityName( Value ) );
+
+            if ( Found == Index.Named.end() || Found->second.size() != 1 )
+            {
+                Unsafe.insert( ID );
+                continue;
+            }
+
+            const auto pOther = Found->second.front();
+
+            if ( !pOther || pOther == pNode || pOther->strClassName != pNode->strClassName || Doc.FindEntity( pOther->ID ) != pOther )
+            {
+                Unsafe.insert( ID );
+                continue;
+            }
+
+            Neighbors[ID].push_back( pOther->ID );
+            Neighbors[pOther->ID].push_back( ID );
+
+            if ( Field != "target" || !Next.emplace( ID, pOther->ID ).second || !Previous.emplace( pOther->ID, ID ).second )
+                Unsafe.insert( ID );
+        }
+    }
+
+    const auto fnCollect = [&]( EntityId Start )
+    {
+        vector<EntityId> Pending{ Start };
+
+        while ( !Pending.empty() )
+        {
+            const auto ID = Pending.back();
+            Pending.pop_back();
+
+            if ( !Change.Nodes.insert( ID ).second )
+                continue;
+
+            const auto &Links = Neighbors[ID];
+            Pending.insert( Pending.end(), Links.begin(), Links.end() );
+        }
+    };
+
+    fnCollect( pStart->ID );
+
+    if ( Command == PathCommand::Select )
+    {
+        std::erase_if( Change.Nodes, [&]( EntityId ID )
+                       {
+                           return Map.HiddenPoints.contains( ID );
+                       } );
+
+        return {};
+    }
+
+    if ( bMerge )
+    {
+        if ( Change.Nodes.contains( *Selected.rbegin() ) )
+            return "These nodes already belong to the same path.";
+
+        fnCollect( *Selected.rbegin() );
+    }
+
+    std::set<string> Names;
+
+    for ( auto ID : Change.Nodes )
+    {
+        const auto pNode = Doc.FindEntity( ID );
+
+        if ( !pNode || !pNode->IsPoint() || pNode->strClassName != pStart->strClassName || Map.HiddenPoints.contains( ID ) )
+            return "The entire path must consist of visible points of the same class.";
+
+        const auto strName = FoldedEntityName( EntityProperty( *pNode, "targetname" ) );
+        const auto Found = Index.Named.find( strName );
+
+        if ( !IsLiteralEntityName( strName ) || Found == Index.Named.end() || Found->second.size() != 1 )
+            return "Every path node needs a unique literal targetname.";
+
+        Names.insert( strName );
+
+        if ( Unsafe.contains( ID ) )
+            return "This path has a branch, alternate track, missing target or ambiguous link.";
+
+        if ( pNode->RMFSpawnFlags.value_or( 0 ) )
+            return "This path uses gameplay flags.";
+
+        std::set<string> Keys;
+
+        for ( const auto &[Key, Value] : pNode->Properties )
+            if ( !Keys.insert( FoldedEntityName( Key ) ).second || !NeutralField( Map, *pNode, Key, Value ) )
+                return QString( "Check '%1' on %2 before changing the path." ).arg( QString::fromStdString( Key ), QString::fromStdString( strName ) );
+    }
+
+    for ( const auto &Link : Index.Links )
+    {
+        if ( Names.contains( Link.strDestination ) &&
+             ( !Link.pSource || !Change.Nodes.contains( Link.pSource->ID ) || Link.KindValue != EntityTargets_t::LinkKind::Path ) )
+            return "An external entity references this path. Check its connections first.";
+    }
+
+    for ( const auto &[ID, pEntity] : Doc.Entities() )
+        if ( pEntity && !PathLinkKey( *pEntity ).empty() && Names.contains( FoldedEntityName( EntityProperty( *pEntity, "message" ) ) ) )
+            return "A pass event targets this path.";
+
+    for ( const auto &[Key, Value] : Doc.Metadata().WorldProperties )
+        if ( Names.contains( FoldedEntityName( Value ) ) )
+            return "Worldspawn references this path.";
+
+    const auto fnName = [&]( EntityId ID )
+    {
+        return string( EntityProperty( *Doc.FindEntity( ID ), "targetname" ) );
+    };
+    const auto fnLink = [&]( EntityId From, EntityId To )
+    {
+        return QString::fromStdString( fnName( From ) + " -> " + fnName( To ) );
+    };
+
+    if ( Command == PathCommand::Reverse )
+    {
+        if ( Change.Nodes.size() < 2 )
+            return "This node has no links.";
+
+        for ( auto ID : Change.Nodes )
+            Change.Targets[ID] = Previous.contains( ID ) ? fnName( Previous.at( ID ) ) : string{};
+    }
+    else if ( Command == PathCommand::Split )
+    {
+        if ( !Next.contains( pStart->ID ) )
+            return "Select the node just before the connection to remove.";
+
+        Change.strLink = fnLink( pStart->ID, Next.at( pStart->ID ) );
+        Change.Targets[pStart->ID] = {};
+    }
+    else
+    {
+        auto From = pStart->ID;
+        auto To = *Selected.rbegin();
+
+        if ( Next.contains( From ) || Previous.contains( To ) )
+            std::swap( From, To );
+
+        if ( Next.contains( From ) || Previous.contains( To ) )
+            return "Select the free end of one path and the start of another.";
+
+        Change.strLink = fnLink( From, To );
+        Change.Targets[From] = fnName( To );
+
+        if ( !Next.contains( To ) && !Previous.contains( From ) )
+            Change.strOtherDirection = fnLink( To, From );
+    }
+
+    return {};
+}
+
 QString ResolvePathCorner( OpenMap_t &Map, PathCorner_t &Corner )
 {
     if ( !Map.Editing.GetSelection().empty() || Map.PointSelection.size() != 1 )
