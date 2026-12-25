@@ -853,6 +853,12 @@ public:
         ApplyDialogStyle( *this );
     }
 
+    void hideEvent( QHideEvent *pEvent ) override
+    {
+        m_Audition.Stop();
+        CObjectPropertiesInspector::hideEvent( pEvent );
+    }
+
     void ApplyClassFromEditor()
     {
         if ( ApplyChanges() )
@@ -2191,7 +2197,15 @@ private:
                      const auto Value = m_pChoices->itemData( iIndex );
 
                      if ( const auto *pField = SelectedField(); pField && Value.isValid() )
+                     {
+                         if ( SoundBinding( *pField ).KindValue == SoundKind::CDTrack )
+                         {
+                             m_Audition.Stop();
+                             m_pSoundStatus->clear();
+                         }
+
                          Write( pField->strKey, Value.toByteArray().toStdString() );
+                     }
                  } );
         connect( m_pBrowse, &QPushButton::clicked, this, [this]
                  {
@@ -3347,7 +3361,8 @@ private:
         const auto strAsset = DisplayedFieldValue( *pField );
         const auto BindingValue = SoundBinding( *pField );
         const auto KindValue = BindingValue.KindValue != SoundKind::Files ? AssetKind::Sound : GetAssetKind( *pField, m_pDefinition, strAsset );
-        m_pBrowse->setVisible( bEditable && KindValue != AssetKind::None && !( BindingValue.KindValue == SoundKind::Presets && !pField->Choices.empty() ) );
+        m_pBrowse->setVisible( bEditable && KindValue != AssetKind::None && BindingValue.KindValue != SoundKind::CDTrack &&
+                               !( BindingValue.KindValue == SoundKind::Presets && !pField->Choices.empty() ) );
         m_pBrowse->setEnabled( m_Profile && !m_Profile->ResourceRoots().isEmpty() );
 
         if ( m_pSkyChoices && pField->strKey == "skyname" )
@@ -3573,6 +3588,12 @@ private:
             const auto strKey = Rows.front().siblingAtColumn( 0 ).data().toString().toStdString();
             const auto It = std::ranges::find( m_Defined, strKey, &FGDProperty_t::strKey );
             pField = It != m_Defined.end() ? *It : nullptr;
+
+            // Peter: A raw CD track can still be auditioned without a working FGD.
+            static const FGDProperty_t Track{ "health", "choices", "Track #", {}, {}, {}, {} };
+
+            if ( !pField && strKey == Track.strKey && SoundBinding( Track ).KindValue == SoundKind::CDTrack )
+                pField = &Track;
         }
 
         if ( !pField || ( SoundBinding( *pField ).KindValue == SoundKind::Files &&

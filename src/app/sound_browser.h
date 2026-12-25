@@ -16,7 +16,8 @@ enum class SoundKind
     Files,
     Sentences,
     Soundscapes,
-    Presets
+    Presets,
+    CDTrack
 };
 
 struct SoundBinding_t

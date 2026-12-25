@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <optional>
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -386,10 +387,14 @@ SoundBinding_t BindSoundField( const QString &strClassname, const FGDProperty_t 
     const auto &strName = BindingValue.strClassname;
     const auto &strKey = BindingValue.strKey;
 
-    if ( ( ( strName == "speaker" || strName == "player_hevsentence" ) && strKey == "message" ) ||
-         strKey == "sentence" || strKey == "usesentence" || strKey == "unusesentence" || strKey == "refusalsentence" ||
-         ( Field.strType == "string" && ( strKey.endsWith( "_sentence" ) || strKey.endsWith( "_sentence_override" ) ) ) ||
-         Field.strType == "sentence" )
+    if ( ( strName == "trigger_cdaudio" || strName == "target_cdaudio" ) && strKey == "health" )
+    {
+        BindingValue.KindValue = SoundKind::CDTrack;
+    }
+    else if ( ( ( strName == "speaker" || strName == "player_hevsentence" ) && strKey == "message" ) ||
+              strKey == "sentence" || strKey == "usesentence" || strKey == "unusesentence" || strKey == "refusalsentence" ||
+              ( Field.strType == "string" && ( strKey.endsWith( "_sentence" ) || strKey.endsWith( "_sentence_override" ) ) ) ||
+              Field.strType == "sentence" )
     {
         BindingValue.KindValue = SoundKind::Sentences;
     }
@@ -490,8 +495,26 @@ static QString PresetSound( const SoundBinding_t &BindingValue, const QString &s
     return QStringLiteral( "buttons/button%1.wav" ).arg( iPreset <= 11 ? iPreset : 9 );
 }
 
+static QString CDTrackName( const QString &strValue )
+{
+    // Peter: The old CD numbers don't follow the order of the filenames.
+    // https://the303.org/tutorials/gold_audio.htm
+    static const QStringList Tracks{
+        "Half-Life01", "Prospero01", "Half-Life12", "Half-Life07", "Half-Life10", "Suspense01", "Suspense03",
+        "Half-Life09", "Half-Life02", "Half-Life13", "Half-Life04", "Half-Life15", "Half-Life14", "Half-Life16",
+        "Suspense02", "Half-Life03", "Half-Life08", "Prospero02", "Half-Life05", "Prospero04", "Half-Life11",
+        "Half-Life06", "Prospero03", "Half-Life17", "Prospero05", "Suspense05", "Suspense07", "gamestartup" };
+
+    const int iTrack = strValue.toInt();
+
+    return iTrack >= 2 ? Tracks.value( iTrack - 2 ) : QString{};
+}
+
 bool HasAuditionValue( const SoundBinding_t &BindingValue, const QString &strValue )
 {
+    if ( BindingValue.KindValue == SoundKind::CDTrack )
+        return !CDTrackName( strValue ).isEmpty();
+
     return BindingValue.KindValue == SoundKind::Presets ? !PresetSound( BindingValue, strValue ).isEmpty() : !strValue.trimmed().isEmpty();
 }
 
@@ -537,6 +560,18 @@ QList<BrowserSound_t> DefinedBrowserSounds( const GameProfile_t &Profile, const 
 
 QStringList SoundFilesForKey( const GameProfile_t &Profile, const QString &strValue, const SoundBinding_t &BindingValue )
 {
+    if ( BindingValue.KindValue == SoundKind::CDTrack )
+    {
+        const auto strTrack = CDTrackName( strValue );
+
+        if ( strTrack.isEmpty() )
+            return {};
+
+        const auto strFile = Profile.ResourcePath( "media/" + strTrack + ".mp3" );
+
+        return QFileInfo( strFile ).isFile() ? QStringList{ strFile } : QStringList{};
+    }
+
     if ( BindingValue.KindValue == SoundKind::Files || BindingValue.KindValue == SoundKind::Presets )
     {
         const auto strKey = BindingValue.KindValue == SoundKind::Presets ? PresetSound( BindingValue, strValue ) : strValue;
@@ -919,7 +954,10 @@ struct CSoundAudition::Player_t
 
         bool bStarted = false;
 #ifdef Q_OS_WIN
-        if ( Runtime.m_bActive )
+        if ( !Runtime )
+            Runtime.emplace();
+
+        if ( Runtime->m_bActive )
         {
             try
             {
@@ -973,7 +1011,7 @@ struct CSoundAudition::Player_t
     int iVolume{ 85 };
     bool bActive{};
 #ifdef Q_OS_WIN
-    CMediaRuntime Runtime;
+    std::optional<CMediaRuntime> Runtime;
     NativePlayer Native{ nullptr };
     std::shared_ptr<std::atomic<AudioState>> pRecording;
     QTimer Poll;
