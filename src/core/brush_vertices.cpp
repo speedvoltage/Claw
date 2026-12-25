@@ -940,6 +940,71 @@ optional<CBrush> SnapPrimitiveVertices( const CBrush &Brush )
     return std::move( Hull->Brush );
 }
 
+namespace
+{
+
+optional<BrushFragment_t> MergeWithoutEdgePoints( span<const CBrush *const> Brushes, vector<MappedVertex_t> &Points, double dblTolerance )
+{
+    // Peter: A cut can leave a corner in the middle of a longer hull edge.
+    // Rounding at that corner can make one face keep it and the other skip it.
+    vector<Vec3> Interior;
+
+    for ( const auto pBrush : Brushes )
+    {
+        const auto &Vertices = pBrush->Vertices();
+
+        for ( const auto &Face : pBrush->Faces() )
+        {
+            auto vecA = Vertices[Face.Winding.back()];
+
+            for ( auto i : Face.Winding )
+            {
+                const auto vecB = Vertices[i];
+                const auto vecEdge = vecB - vecA;
+
+                for ( const auto &Point : Points )
+                {
+                    const auto vecBeyond = Point.vecPosition - vecB;
+
+                    if ( Dot( vecEdge, vecBeyond ) <= 0 || LargestComponent( vecBeyond ) <= dblTolerance )
+                        continue;
+
+                    if ( Length( Cross( vecEdge, vecBeyond ) ) <= dblTolerance * Length( Point.vecPosition - vecA ) )
+                    {
+                        Interior.push_back( vecB );
+
+                        break;
+                    }
+                }
+
+                vecA = vecB;
+            }
+        }
+    }
+
+    if ( Interior.empty() )
+        return {};
+
+    std::erase_if( Points, [&]( const auto &Point )
+                   {
+                       return std::ranges::find( Interior, Point.vecPosition ) != Interior.end();
+                   } );
+    auto Hull = ConvexHull( Brushes.front(), Points );
+
+    if ( !Hull )
+        return {};
+
+    for ( const auto pBrush : Brushes )
+        for ( const auto vecPoint : pBrush->Vertices() )
+            for ( const auto &Face : Hull->Brush.Faces() )
+                if ( PlaneError( Face.Plane, vecPoint ) > dblTolerance )
+                    return {};
+
+    return Hull;
+}
+
+}
+
 optional<BrushFragment_t> MergeBrushes( span<const CBrush *const> Brushes )
 {
     if ( Brushes.size() < 2 )
@@ -985,6 +1050,9 @@ optional<BrushFragment_t> MergeBrushes( span<const CBrush *const> Brushes )
         }
 
         Hull = ConvexHull( Brushes.front(), Points );
+
+        if ( !Hull )
+            Hull = MergeWithoutEdgePoints( Brushes, Points, dblTolerance );
 
         if ( !Hull )
             return {};
