@@ -258,6 +258,95 @@ Vec3 FaceCenter( const CBrush &Brush, const BrushFace_t &Face )
     return vecCenter * ( 1.0 / Face.Winding.size() );
 }
 
+optional<Pieces> PyramidCut( const BrushFragment_t &Source, const CBrush &Cutter, std::string_view strMaterial )
+{
+    const auto &Faces = Cutter.Faces();
+    const auto &Vertices = Cutter.Vertices();
+
+    if ( Vertices.size() < 4 || Faces.size() != Vertices.size() )
+        return {};
+
+    const auto Base = std::ranges::find_if( Faces, [&]( const BrushFace_t &Face )
+                                            {
+                                                return Face.Winding.size() + 1 == Vertices.size();
+                                            } );
+
+    if ( Base == Faces.end() )
+        return {};
+
+    const auto &Rim = Base->Winding;
+    std::size_t iApex = 0;
+
+    while ( std::ranges::find( Rim, iApex ) != Rim.end() )
+        ++iApex;
+
+    const auto vecCenter = FaceCenter( Cutter, *Base );
+    const auto vecAxis = Vertices[iApex] - vecCenter;
+    vector<Plane_t> Seams;
+
+    // Peter: Share each seam between the two adjacent sides of the spike.
+    // The seams run along its axis, so they line up at both ends of a through cut.
+    for ( std::size_t i = 0; i < Rim.size(); ++i )
+    {
+        const auto vecRay = Vertices[Rim[i]] - vecCenter;
+        auto vecN = Cross( vecAxis, vecRay );
+
+        if ( Dot( vecN, Vertices[Rim[( i + 1 ) % Rim.size()]] - vecCenter ) > 0 )
+            vecN = vecN * -1;
+
+        const auto Plane = Plane_t{ vecN, Dot( vecN, vecCenter ) }.Unit();
+
+        if ( !Plane )
+            return {};
+
+        Seams.push_back( *Plane );
+    }
+
+    Pieces Outside;
+    optional<BrushFragment_t> Core{ Source };
+
+    if ( !Trim( Core, std::array{ Base->Plane }, &Outside, strMaterial ) || !Core )
+        return {};
+
+    double dblCovered = 0;
+    bool bChanged = false;
+
+    for ( std::size_t i = 0; i < Rim.size(); ++i )
+    {
+        const auto j = ( i + 1 ) % Rim.size();
+        const auto Side = std::ranges::find_if( Faces, [&]( const BrushFace_t &Face )
+                                                {
+                                                    const auto &Loop = Face.Winding;
+
+                                                    return Loop.size() == 3 && std::ranges::find( Loop, iApex ) != Loop.end() &&
+                                                           std::ranges::find( Loop, Rim[i] ) != Loop.end() && std::ranges::find( Loop, Rim[j] ) != Loop.end();
+                                                } );
+        auto Sector = Core;
+
+        if ( Side == Faces.end() || !Trim( Sector, std::array{ Seams[i], Flipped( Seams[j] ) }, nullptr, strMaterial ) )
+            return {};
+
+        if ( !Sector )
+            continue;
+
+        dblCovered += Sector->Brush.Volume();
+        auto Split = partition::SplitFragment( *Sector, Side->Plane, strMaterial );
+
+        if ( !Split )
+            return {};
+
+        bChanged |= Split->Behind.has_value();
+
+        if ( Split->Beyond )
+            Outside.push_back( std::move( *Split->Beyond ) );
+    }
+
+    if ( !bChanged || std::abs( dblCovered - Core->Brush.Volume() ) > 1e-8 * Core->Brush.Volume() )
+        return {};
+
+    return Outside;
+}
+
 bool MeetsPlane( const CBrush &Brush, const BrushFace_t &Face, Plane_t Plane, double dblRoundoff )
 {
     const auto [iLow, iHigh] = std::ranges::minmax( Face.Winding, {}, [&]( std::size_t iLoopIndex )
@@ -1337,6 +1426,23 @@ optional<vector<BrushFragment_t>> CarveBrush( const CBrush &SourceValue, Cutters
 
         if ( auto ResultValue = RadialCut( Original, *Ring, strMaterial, nFragmentLimit ) )
             return ResultValue;
+    }
+
+    if ( Nearby.size() == 1 )
+    {
+        const auto &Cutter = *Nearby.front();
+        auto Parts = PyramidCut( Original, Cutter, strMaterial );
+
+        if ( !Parts )
+            Parts = LocalizedCut( Original, Cutter, strMaterial );
+
+        if ( !Parts && partition::Separated( SourceValue, Cutter ) )
+            return Pieces{ std::move( Original ) };
+
+        if ( !Parts || Parts->size() > nFragmentLimit )
+            return {};
+
+        return Parts;
     }
 
     Pieces PiecesValue{ std::move( Original ) };

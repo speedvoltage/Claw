@@ -1930,7 +1930,8 @@ struct DimensionLabel_t
 
     void SetDistance( double dblDistance, qreal dblRatio )
     {
-        const auto strValue = QString::number( dblDistance, 'f', 1 );
+        const auto strValue = dblDistance > 0 && dblDistance < 0.05 ? QString::number( dblDistance, 'g', 3 )
+                                                                    : QString::number( dblDistance, 'f', 1 );
 
         if ( strValue == strText && dblScale == dblRatio )
             return;
