@@ -1330,41 +1330,151 @@ optional<Pieces> WholeTiers( const BrushFragment_t &Core, const Ring_t &Ring,
     return Tiers;
 }
 
-void SeparateBevels( optional<BrushFragment_t> Wedge, const RadialProfile_t &Profile, Vec3 vecAxis,
-                     std::string_view strMaterial, Pieces &Rim )
+struct Cylinder_t
 {
-    // Peter: The wedge is already clipped by the first inner face.
-    const auto Remaining = span( Profile.Planes ).subspan( 1 );
-    const auto Outer = Remaining.last( Profile.nOuterPlanes );
-    const auto Inner = Remaining.first( Remaining.size() - Outer.size() );
+    const CBrush *pBrush;
+    std::array<Plane_t, 2> Caps;
+    vector<Plane_t> Sides;
+    vector<const BrushFace_t *> Walls;
+    optional<Vec3> StraightCenter;
+};
 
-    if ( !Trim( Wedge, Inner, nullptr, strMaterial ) || !Wedge )
-        return;
+optional<Cylinder_t> CylinderProfile( const CBrush &Cutter )
+{
+    const auto &Faces = Cutter.Faces();
+    const auto nVertices = Cutter.Vertices().size();
+    const BrushFace_t *pBase = nullptr;
+    const BrushFace_t *pEnd = nullptr;
 
-    Pieces Bevels;
-
-    // Peter: Extending the first slope through the slab buries part of it under
-    // the next one. Divide their overlap where the two faces are equally far
-    // along the ring axis. On the same side of the tube this gives a vertical
-    // seam through their shared edge, even when the ring is tilted.
-    for ( const auto &Face : Outer )
+    // Peter: The two parallel rims must account for every vertex. On a
+    // triangular or square taper a wall can have as many corners as a rim.
+    for ( const auto &Base : Faces )
     {
-        const double dblWeight = std::abs( Dot( Face.vecNormal, vecAxis ) );
+        if ( Base.Winding.size() * 2 < nVertices )
+            continue;
+
+        const auto End = std::ranges::find_if( Faces, [&]( const BrushFace_t &Face )
+                                               {
+                                                   return Face.Winding.size() + Base.Winding.size() == nVertices &&
+                                                          Length( Face.Plane.vecNormal + Base.Plane.vecNormal ) < 1e-5;
+                                               } );
+
+        if ( End != Faces.end() )
+        {
+            pBase = &Base;
+            pEnd = &*End;
+
+            break;
+        }
+    }
+
+    if ( !pBase )
+        return {};
+
+    const auto vecAxis = pBase->Plane.vecNormal;
+    Cylinder_t Profile{ &Cutter, { pBase->Plane, pEnd->Plane }, {}, {}, {} };
+    double dblMinSlope = 1;
+    double dblMaxSlope = -1;
+
+    for ( const auto &Face : Faces )
+    {
+        if ( &Face == pBase || &Face == pEnd )
+            continue;
+
+        const double dblSlope = Dot( vecAxis, Face.Plane.vecNormal );
+        dblMinSlope = std::min( dblMinSlope, dblSlope );
+        dblMaxSlope = std::max( dblMaxSlope, dblSlope );
+        Profile.Sides.push_back( Face.Plane );
+        Profile.Walls.push_back( &Face );
+    }
+
+    // Peter: Leave boxes, wedges and sheared blocks on the usual cut path.
+    if ( pBase->Winding.size() <= 4 && dblMinSlope <= 1e-5 && dblMaxSlope >= -1e-5 )
+        return {};
+
+    if ( dblMinSlope >= -1e-5 && dblMaxSlope <= 1e-5 )
+        Profile.StraightCenter = ( FaceCenter( Cutter, *pBase ) + FaceCenter( Cutter, *pEnd ) ) * 0.5;
+
+    return Profile;
+}
+
+Plane_t AnchorSeam( Plane_t Seam, const Cylinder_t &Cylinder, std::size_t i, std::size_t j )
+{
+    // Peter: Visit the shared corners in the same order on both sides of the seam.
+    const auto &A = *Cylinder.Walls[std::min( i, j )];
+    const auto &B = *Cylinder.Walls[std::max( i, j )];
+    const auto vecAxis = Cylinder.Caps.front().vecNormal;
+
+    if ( Dot( vecAxis, A.Plane.vecNormal ) * Dot( vecAxis, B.Plane.vecNormal ) <= 0 )
+        return Seam;
+
+    // Peter: Snapping one rim can split a wall into nearly coplanar triangles.
+    // Use their actual edge to avoid leaving a thin extra face at the joint.
+    optional<Vec3> First;
+
+    for ( const auto iVertex : A.Winding )
+    {
+        if ( std::ranges::find( B.Winding, iVertex ) == B.Winding.end() )
+            continue;
+
+        const auto vecPoint = Cylinder.pBrush->Vertices()[iVertex];
+
+        if ( !First )
+        {
+            First = vecPoint;
+            Seam.dblDistance = Dot( Seam.vecNormal, vecPoint );
+
+            continue;
+        }
+
+        auto vecNormal = Cross( vecPoint - *First, vecAxis );
+
+        if ( Dot( vecNormal, Seam.vecNormal ) < 0 )
+            vecNormal = vecNormal * -1;
+
+        return Plane_t{ vecNormal, Dot( vecNormal, vecPoint ) }.Unit().value_or( Seam );
+    }
+
+    return Seam;
+}
+
+optional<Pieces> PartitionSides( const BrushFragment_t &Core, span<const Plane_t> Sides,
+                                 std::string_view strMaterial, Vec3 vecAxis, const Cylinder_t *pCylinder = nullptr )
+{
+    Pieces Parts;
+    vector<double> Weights;
+
+    for ( const auto &Face : Sides )
+    {
+        if ( pCylinder && pCylinder->StraightCenter )
+            Weights.push_back( Face.dblDistance - Dot( *pCylinder->StraightCenter, Face.vecNormal ) );
+        else
+            Weights.push_back( std::abs( Dot( Face.vecNormal, vecAxis ) ) );
+    }
+
+    // Peter: Give each outside point to the face it is farthest beyond.
+    // Comparing the weighted distances in pairs puts each seam through
+    // the actual edge shared by the faces.
+    for ( std::size_t i = 0; i < Sides.size(); ++i )
+    {
+        const auto &Face = Sides[i];
+        const double dblWeight = Weights[i];
         vector<Plane_t> Planes{ Flipped( Face ) };
 
-        for ( const auto &Other : Outer )
+        for ( std::size_t j = 0; j < Sides.size(); ++j )
         {
-            if ( &Face == &Other )
+            if ( i == j )
                 continue;
 
-            const double dblOther = std::abs( Dot( Other.vecNormal, vecAxis ) );
+            const auto &Other = Sides[j];
+            const double dblOther = Weights[j];
 
             // Peter: An upright wall already is the seam. Reuse its exact
             // plane so a rounded RMF normal cannot create a second tiny face.
             if ( dblOther <= 1e-5 )
             {
                 if ( dblWeight <= 1e-5 )
-                    return;
+                    return {};
 
                 Planes.push_back( Other );
 
@@ -1378,26 +1488,44 @@ void SeparateBevels( optional<BrushFragment_t> Wedge, const RadialProfile_t &Pro
             const auto Seam = Plane_t{ vecNormal, Other.dblDistance * dblWeight - Face.dblDistance * dblOther }.Unit();
 
             if ( !Seam )
-                return;
+                return {};
 
-            Planes.push_back( *Seam );
+            if ( pCylinder && !pCylinder->StraightCenter )
+                Planes.push_back( AnchorSeam( *Seam, *pCylinder, i, j ) );
+            else
+                Planes.push_back( *Seam );
         }
 
-        auto Part = Wedge;
+        optional<BrushFragment_t> Part{ Core };
 
         if ( !Trim( Part, Planes, nullptr, strMaterial ) )
-            return;
+            return {};
 
         if ( Part )
-            Bevels.push_back( std::move( *Part ) );
+            Parts.push_back( std::move( *Part ) );
     }
 
-    const double dblVolume = TotalVolume( Rim );
+    return Parts;
+}
 
-    if ( Bevels.empty() || Bevels.size() > Rim.size() || std::abs( TotalVolume( Bevels ) - dblVolume ) > 1e-8 * dblVolume )
+void SeparateBevels( optional<BrushFragment_t> Wedge, const RadialProfile_t &Profile, Vec3 vecAxis,
+                     std::string_view strMaterial, Pieces &Rim )
+{
+    // Peter: The wedge is already clipped by the first inner face.
+    const auto Remaining = span( Profile.Planes ).subspan( 1 );
+    const auto Outer = Remaining.last( Profile.nOuterPlanes );
+    const auto Inner = Remaining.first( Remaining.size() - Outer.size() );
+
+    if ( !Trim( Wedge, Inner, nullptr, strMaterial ) || !Wedge )
         return;
 
-    Rim = std::move( Bevels );
+    auto Bevels = PartitionSides( *Wedge, Outer, strMaterial, vecAxis );
+    const double dblVolume = TotalVolume( Rim );
+
+    if ( !Bevels || Bevels->empty() || Bevels->size() > Rim.size() || std::abs( TotalVolume( *Bevels ) - dblVolume ) > 1e-8 * dblVolume )
+        return;
+
+    Rim = std::move( *Bevels );
 }
 
 optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_t &Ring, std::string_view strMaterial,
@@ -1502,6 +1630,38 @@ optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_t &Ri
     return PiecesValue;
 }
 
+optional<Pieces> CylinderCut( const BrushFragment_t &Source, const Cylinder_t &Cylinder, std::string_view strMaterial )
+{
+    if ( !Overlaps( Source.Brush.Bounds(), Cylinder.pBrush->Bounds() ) )
+        return Pieces{ Source };
+
+    Pieces Outside;
+    optional<BrushFragment_t> Core{ Source };
+
+    if ( !Trim( Core, Cylinder.Caps, &Outside, strMaterial ) || !Core )
+        return {};
+
+    auto Removed = Core;
+
+    if ( !Trim( Removed, Cylinder.Sides, nullptr, strMaterial ) )
+        return {};
+
+    if ( !Removed )
+        return Pieces{ Source };
+
+    // Peter: Measuring along the cylinder axis keeps both rims lined up,
+    // including the extra facets from snapping a resized end to the grid.
+    auto Walls = PartitionSides( *Core, Cylinder.Sides, strMaterial, Cylinder.Caps.front().vecNormal, &Cylinder );
+    const double dblVolume = Core->Brush.Volume();
+
+    if ( !Walls || std::abs( TotalVolume( *Walls ) + Removed->Brush.Volume() - dblVolume ) > 1e-8 * dblVolume )
+        return {};
+
+    std::ranges::move( *Walls, std::back_inserter( Outside ) );
+
+    return Outside;
+}
+
 double MinimumSpan( const Pieces &Parts )
 {
     double dblSmallest = std::numeric_limits<double>::max();
@@ -1518,11 +1678,73 @@ double MinimumSpan( const Pieces &Parts )
     return dblSmallest;
 }
 
-optional<Pieces> CutSelection( const BrushFragment_t &Original, Cutters Nearby, std::string_view strMaterial,
+Pieces CylinderRegions( const BrushFragment_t &Source, Cutters Nearby, std::string_view strMaterial )
+{
+    auto Bounds = Nearby.front()->Bounds();
+
+    for ( const auto *pCutter : Nearby )
+    {
+        if ( !CylinderProfile( *pCutter ) || partition::Separated( Source.Brush, *pCutter ) )
+            return { Source };
+
+        Bounds.Include( pCutter->Bounds() );
+    }
+
+    if ( Nearby.size() == 2 && Nearby.front()->Bounds() == Nearby.back()->Bounds() )
+        return { Source };
+
+    // Peter: Keep a small cluster's seams inside one common box. Leave wide
+    // cuts alone where boxing them would just add narrow strips at the edges.
+    const auto &Host = Source.Brush.Bounds();
+    const auto vecRoom = Host.vecMaxs - Host.vecMins;
+    const auto vecSize = Bounds.vecMaxs - Bounds.vecMins;
+    const auto nNarrow = std::ranges::count_if( COMPONENTS, [&]( auto C )
+                                                {
+                                                    return 2 * ( vecSize.*C ) <= vecRoom.*C;
+                                                } );
+
+    optional<BrushFragment_t> Core{ Source };
+    Pieces Outside;
+
+    if ( nNarrow >= 2 && ( !Trim( Core, BoxPlanes( Bounds ), &Outside, strMaterial ) || !Core || MinimumSpan( Outside ) < 1 ) )
+        return { Source };
+
+    // Peter: Where there's a gap, give each hole its own side of the block.
+    // Otherwise one cylinder's seams can run straight through the other.
+    if ( Nearby.size() == 2 )
+    {
+        const auto &A = Nearby.front()->Bounds();
+        const auto &B = Nearby.back()->Bounds();
+
+        for ( std::size_t i = 0; i < AXES.size(); ++i )
+        {
+            const auto C = COMPONENTS[i];
+            const double dblLow = std::min( A.vecMaxs.*C, B.vecMaxs.*C );
+            const double dblHigh = std::max( A.vecMins.*C, B.vecMins.*C );
+
+            if ( dblLow >= dblHigh )
+                continue;
+
+            auto Split = partition::SplitFragment( *Core, { AXES[i], std::midpoint( dblLow, dblHigh ) }, strMaterial );
+
+            if ( Split && Split->Behind && Split->Beyond )
+            {
+                Outside.push_back( std::move( *Split->Behind ) );
+                Outside.push_back( std::move( *Split->Beyond ) );
+
+                return Outside;
+            }
+        }
+    }
+
+    Outside.push_back( std::move( *Core ) );
+
+    return Outside;
+}
+
+optional<Pieces> CutSelection( Pieces Parts, Cutters Nearby, std::string_view strMaterial,
                                std::size_t nLimit, bool bEndsFirst )
 {
-    Pieces Parts{ Original };
-
     for ( const auto pCutter : Nearby )
     {
         vector<Plane_t> Planes;
@@ -1540,11 +1762,18 @@ optional<Pieces> CutSelection( const BrushFragment_t &Original, Cutters Nearby, 
                                       } );
         }
 
+        const auto Cylinder = CylinderProfile( *pCutter );
         Pieces Updated;
 
         for ( const auto &Piece : Parts )
         {
-            auto Carved = partition::SubtractConvex( Piece, *pCutter, Planes, strMaterial );
+            optional<Pieces> Carved;
+
+            if ( Cylinder )
+                Carved = CylinderCut( Piece, *Cylinder, strMaterial );
+
+            if ( !Carved )
+                Carved = partition::SubtractConvex( Piece, *pCutter, Planes, strMaterial );
 
             if ( !Carved && partition::Separated( Piece.Brush, *pCutter ) )
                 Carved = Pieces{ Piece };
@@ -1610,6 +1839,14 @@ optional<vector<BrushFragment_t>> CarveBrush( const CBrush &SourceValue, Cutters
         auto Parts = PyramidCut( Original, Cutter, strMaterial );
 
         if ( !Parts )
+        {
+            const auto Cylinder = CylinderProfile( Cutter );
+
+            if ( Cylinder && !Cylinder->StraightCenter )
+                Parts = CylinderCut( Original, *Cylinder, strMaterial );
+        }
+
+        if ( !Parts )
             Parts = LocalizedCut( Original, Cutter, strMaterial );
 
         if ( !Parts && partition::Separated( SourceValue, Cutter ) )
@@ -1629,6 +1866,9 @@ optional<vector<BrushFragment_t>> CarveBrush( const CBrush &SourceValue, Cutters
 
                                   return std::tuple{ A.dblX, A.dblY, A.dblZ, B.dblX, B.dblY, B.dblZ };
                               } );
+
+    const auto Regions = CylinderRegions( Original, Nearby, strMaterial );
+
     // Peter: Try the cut from both ends. If a nearly flush joint leaves a
     // shaving, try the end planes first too. Prefer fewer solids once each is
     // at least one unit thick. A real narrow gap must survive every ordering.
@@ -1642,7 +1882,10 @@ optional<vector<BrushFragment_t>> CarveBrush( const CBrush &SourceValue, Cutters
 
         for ( const bool bEndsFirst : { false, true } )
         {
-            auto Parts = CutSelection( Original, Nearby, strMaterial, nFragmentLimit, bEndsFirst );
+            auto Parts = CutSelection( Regions, Nearby, strMaterial, nFragmentLimit, bEndsFirst );
+
+            if ( !Parts && Regions.size() > 1 )
+                Parts = CutSelection( { Original }, Nearby, strMaterial, nFragmentLimit, bEndsFirst );
 
             if ( !Parts )
                 continue;
