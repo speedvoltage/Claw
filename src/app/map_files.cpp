@@ -421,6 +421,11 @@ void CMainWindow::InitializeFileCommands( QMenu *pMenu )
                                     {
                                         ExportMapFile( Window.Map(), true );
                                     } );
+    MapAction( pMenu, "Export JMF...", {}, [this]( CMapWindow &Window )
+               {
+                   ExportJMFFile( Window.Map() );
+               } );
+
     MapAction( pMenu, "Export DXF...", QKeySequence( "Ctrl+Shift+D" ), [this]( CMapWindow &Window )
                {
                    ExportDxfFile( Window.Map() );
@@ -972,6 +977,97 @@ void CMainWindow::ExportMapFile( std::shared_ptr<OpenMap_t> pMap, bool bRepeat )
         RememberMapProfile( *pMap, strPath );
         statusBar()->showMessage( QString( "Exported %1" ).arg( QFileInfo( strPath ).fileName() ), 5000 );
     }
+}
+
+void CMainWindow::ExportJMFFile( std::shared_ptr<OpenMap_t> pMap )
+{
+    const auto strPath = WithExtension( *this, QFileDialog::getSaveFileName( this, "Export JMF", SuggestedPath( *pMap, "-export.jmf" ), "J.A.C.K. maps (*.jmf *.JMF)" ), ".jmf" );
+
+    if ( strPath.isEmpty() || !CanWriteMapPath( strPath, nullptr ) )
+        return;
+
+    const QFileInfo File( strPath );
+
+    if ( File.suffix().compare( "jmf", Qt::CaseInsensitive ) != 0 || File.exists() || File.isSymLink() )
+    {
+        FileError( *this, "Cannot export JMF", strPath, "Choose a new .jmf filename to protect existing sources." );
+
+        return;
+    }
+
+    auto Snapshot = SnapshotMap( pMap->Document );
+
+    if ( !Snapshot.RMF )
+        Snapshot.RMF.emplace();
+
+    std::vector<std::string> Warnings;
+    auto &Data = *Snapshot.RMF;
+    Data.Cordon = pMap->Annotations.Cordon;
+
+    if ( pMap->Annotations.bCordonEnabled )
+        Warnings.emplace_back( "The cordon bounds are saved. The active clipping switch is local to Claw." );
+
+    if ( !pMap->QuickHidden.empty() || !pMap->QuickHiddenPoints.empty() || !pMap->HiddenAutoGroups.empty() || !pMap->Annotations.bUnknownVisible || !pMap->RevealedVISGroups.empty() )
+        Warnings.emplace_back( "Temporary visibility filters are local to Claw. All objects and stored VisGroups will be exported." );
+
+    for ( int i = 0; i < 3; ++i )
+    {
+        const auto &pImage = pMap->Annotations.Backgrounds[i];
+        auto &Record = Data.Backgrounds[i];
+
+        if ( !pImage )
+        {
+            Record = {};
+            continue;
+        }
+
+        if ( pImage->Image.isNull() && Record.strPath == pImage->strPath.toStdString() )
+            continue;
+
+        if ( pImage->dblRotation != 0 || pImage->dblScaleX != pImage->dblScaleY || pImage->iOpacity != 100 ||
+             pImage->dblX != std::round( pImage->dblX ) || pImage->dblY != std::round( pImage->dblY ) || !pImage->bShow || pImage->iBrightness > 255 )
+            Warnings.emplace_back( "A background will use horizontal scale, integer offsets and up to 255 brightness. Rotation, opacity and visibility cannot be stored." );
+
+        Record.strPath = File.absoluteDir().relativeFilePath( pImage->strPath ).toStdString();
+        Record.dblScale = pImage->dblScaleX;
+        Record.iX = qRound( pImage->dblX );
+        Record.iY = qRound( pImage->dblY );
+        Record.iBrightness = std::min( 255, pImage->iBrightness );
+        Record.iFilter = pImage->bFilter;
+        Record.iInvert = pImage->bInvert;
+    }
+
+    auto Result = WriteJMF( Snapshot, Warnings );
+
+    if ( std::holds_alternative<MapFileError_t>( Result ) )
+    {
+        WriteFile( *this, strPath, Result );
+
+        return;
+    }
+
+    if ( !Warnings.empty() )
+    {
+        QStringList Lines;
+
+        for ( const auto &strWarning : Warnings )
+            Lines.append( QString::fromStdString( strWarning ) );
+
+        Lines.removeDuplicates();
+        QMessageBox Confirm( QMessageBox::Warning, tr( "Export JMF" ), tr( "Review these JMF 122 conversion limits before exporting." ), QMessageBox::Save | QMessageBox::Cancel, this );
+        Confirm.setInformativeText( Lines.mid( 0, 5 ).join( '\n' ) );
+
+        if ( Lines.size() > 5 )
+            Confirm.setDetailedText( Lines.join( '\n' ) );
+
+        Confirm.setDefaultButton( QMessageBox::Cancel );
+
+        if ( Confirm.exec() != QMessageBox::Save )
+            return;
+    }
+
+    if ( WriteFile( *this, strPath, Result ) )
+        statusBar()->showMessage( tr( "Exported %1" ).arg( File.fileName() ), 5000 );
 }
 
 void CMainWindow::ExportDxfFile( std::shared_ptr<OpenMap_t> pMap )

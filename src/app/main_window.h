@@ -124,6 +124,7 @@ private:
     bool SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode );
     bool WriteCheckpoint( const QString &strBasePath, const MapWriteResult &Result );
     void ExportMapFile( std::shared_ptr<OpenMap_t> pMap, bool bRepeat );
+    void ExportJMFFile( std::shared_ptr<OpenMap_t> pMap );
     void ExportDxfFile( std::shared_ptr<OpenMap_t> pMap );
     bool CanWriteMapPath( const QString &strPath, const OpenMap_t *pReplacing );
     void RememberOpenedMap( const QString &strPath );

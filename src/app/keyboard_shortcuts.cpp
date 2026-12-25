@@ -786,6 +786,7 @@ void RegisterEditorShortcuts( QWidget &Editor, const ShortcutBindings &Overrides
         { "Save", "file.save" },
         { "Save As", "file.saveAs" },
         { "Repeat MAP Export", "file.repeatExport" },
+        { "Export JMF", "file.jmf" },
         { "Export DXF", "file.dxf" },
         { "Run Map", "file.run" },
         { "Close", "file.close" },
