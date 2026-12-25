@@ -199,6 +199,7 @@ struct GeometryLine_t
     Vec3 vecColor;
     std::optional<Vec3> EndColor{};
     bool bShowInCamera{};
+    bool bClipPlane{};
 };
 
 inline constexpr double VERTEX_GRIP_DIAMETER = 9;
@@ -208,6 +209,7 @@ struct GeometryHandle_t
     Vec3 vecPosition;
     Vec3 vecColor;
     bool bEdge{};
+    bool bVertex{};
 };
 
 struct ClipDimensions_t
@@ -323,8 +325,50 @@ private:
     bool m_bPlaying = true;
 };
 
+struct ViewColors_t
+{
+    enum Index
+    {
+        Background,
+        MinorGrid,
+        MajorGrid,
+        World,
+        Selection,
+        Connection,
+        CameraMarker,
+        Vertex,
+        Clip,
+        Pointfile,
+        Portal,
+        Hull0,
+        Hull1,
+        Hull2,
+        Hull3,
+        Count
+    };
+
+    std::array<QColor, Count> Values{};
+
+    ViewColors_t()
+    {
+        Values[Portal] = QColor( 80, 255, 160 );
+        Values[Hull0] = QColor( 0, 224, 255 );
+        Values[Hull1] = QColor( 255, 170, 35 );
+        Values[Hull2] = QColor( 220, 100, 255 );
+        Values[Hull3] = QColor( 110, 255, 120 );
+    }
+
+    Vec3 RGB( Index i, Vec3 vecDefault ) const
+    {
+        const auto &Color = Values[i];
+
+        return Color.isValid() ? Vec3{ Color.redF(), Color.greenF(), Color.blueF() } : vecDefault;
+    }
+};
+
 struct ViewPreferences_t
 {
+    ViewColors_t Colors;
     bool bCrosshair = false;
     bool bScrollbars = true;
     bool bDrawVertices = true;

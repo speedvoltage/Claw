@@ -1781,6 +1781,24 @@ void CMainWindow::InitializeMenus()
 
     m_pPreviewScript->setObjectName( "PreviewScriptedSentence" );
 
+    pView->addAction( tr( "Viewport Colours..." ), this, [this]
+                      {
+                          if ( !m_Options.EditViewColors( this, m_Settings ) )
+                              return;
+
+                          m_Options.Save( m_Settings );
+                          SetPreferences();
+                          std::set<OpenMap_t *> Updated;
+
+                          for ( auto pWindow : Windows() )
+                          {
+                              auto &Map = *pWindow->Map();
+
+                              if ( !Map.Annotations.LeakPoints.empty() && Updated.insert( &Map ).second )
+                                  UpdateAnnotationViews( Map );
+                          }
+                      } );
+
     auto pBrushVisibility = pView->addMenu( tr( "Brush Visibility" ) );
     auto pMaterials = pView->addMenu( tr( "Materials" ) );
     auto pMaterialBar = addToolBar( tr( "Camera Materials" ) );

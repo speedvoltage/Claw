@@ -9,6 +9,13 @@ layout( std140, binding = 0 ) uniform Camera
     vec4 grid;
     vec4 style;
     vec4 gridTransform;
+    vec4 eyeTime;
+    vec4 lightTransfer;
+    vec4 materialFilter;
+    vec4 orthoRay;
+    vec4 background;
+    vec4 minorGrid;
+    vec4 majorGrid;
 };
 
 void main()

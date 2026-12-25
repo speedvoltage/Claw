@@ -1239,14 +1239,15 @@ void CMainWindow::UpdateAnnotationViews( OpenMap_t &Map )
     for ( std::size_t iLoopIndex = 1; iLoopIndex < Route.size(); ++iLoopIndex )
         dblTotal += fnLength( iLoopIndex );
 
-    Vec3 vecColor{ 0, 0, 1 };
+    const auto &Colors = m_Options.Views.Colors;
+    auto vecColor = Colors.RGB( ViewColors_t::Pointfile, { 0, 0, 1 } );
     double dblDistance = 0;
 
     for ( std::size_t iLoopIndex = 1; iLoopIndex < Route.size(); ++iLoopIndex )
     {
         dblDistance += fnLength( iLoopIndex );
         const double dblFraction = dblDistance / dblTotal;
-        const Vec3 vecNext{ dblFraction, 0, 1 - dblFraction };
+        const auto vecNext = Colors.RGB( ViewColors_t::Pointfile, { dblFraction, 0, 1 - dblFraction } );
         pGraph->Lines.push_back( { Route[iLoopIndex - 1], Route[iLoopIndex], vecColor, vecNext, true } );
         vecColor = vecNext;
     }

@@ -116,6 +116,9 @@ struct CameraUniform_t
     array<float, 4> LightTransfer;
     array<float, 4> MaterialFilter;
     array<float, 4> OrthoRay;
+    array<float, 4> Background;
+    array<float, 4> MinorGrid;
+    array<float, 4> MajorGrid;
 };
 
 struct Stream_t
@@ -226,6 +229,7 @@ QShader Shader( const QString &strName )
 
 void ConnectionVertices( const EntityGuideLine_t &Guide, const ViewState_t &View, vector<Vertex_t> &Vertices )
 {
+    const auto vecColor = View.Preferences.Colors.RGB( ViewColors_t::Connection, Guide.vecColor );
     const auto vecDelta = Guide.vecEnd - Guide.vecStart;
     const double dblDistance = std::sqrt( Dot( vecDelta, vecDelta ) );
 
@@ -234,8 +238,8 @@ void ConnectionVertices( const EntityGuideLine_t &Guide, const ViewState_t &View
 
     const auto fnLine = [&]( Vec3 vecFrom, Vec3 vecTo )
     {
-        Vertices.push_back( Vertex( vecFrom, {}, Guide.vecColor ) );
-        Vertices.push_back( Vertex( vecTo, {}, Guide.vecColor ) );
+        Vertices.push_back( Vertex( vecFrom, {}, vecColor ) );
+        Vertices.push_back( Vertex( vecTo, {}, vecColor ) );
     };
 
     fnLine( Guide.vecStart, Guide.vecEnd );
@@ -558,6 +562,9 @@ Vec3 OrthographicBrushColor( const CDocument &Document, const ViewState_t &State
         return fnRGB( { 220, 30, 220 } );
     }
 
+    if ( State.Preferences.Colors.Values[ViewColors_t::World].isValid() && !State.VISGroupMembers.contains( ID ) )
+        return State.Preferences.Colors.RGB( ViewColors_t::World, {} );
+
     if ( !State.Preferences.bVISGroupColors )
         return State.Preferences.bWhiteOnBlack ? Vec3{ 1, 1, 1 } : Vec3{ 0, 0, 0 };
 
@@ -652,6 +659,7 @@ struct OrthoBrushLayer_t
     std::shared_ptr<const std::map<ObjectID_t, Vec3>> pVISGroupColors;
     std::shared_ptr<const BrushEntityColors> pEntityColors;
     array<bool, 3> Options{};
+    QColor WorldColor;
 
     void Invalidate( ObjectID_t ID )
     {
@@ -664,11 +672,12 @@ struct OrthoBrushLayer_t
         const auto &Prefs = State.Preferences;
         const array Current{ Prefs.bDrawVertices, Prefs.bWhiteOnBlack, Prefs.bVISGroupColors };
 
-        if ( Options != Current || pVISGroupColors != State.pVISGroupColors || pEntityColors != State.pBrushEntityColors ||
+        if ( Options != Current || WorldColor != Prefs.Colors.Values[ViewColors_t::World] || pVISGroupColors != State.pVISGroupColors || pEntityColors != State.pBrushEntityColors ||
              VISGroupMembers != State.VISGroupMembers || Hidden != State.HiddenBrushes )
         {
             Batches.clear();
             Options = Current;
+            WorldColor = Prefs.Colors.Values[ViewColors_t::World];
             pVISGroupColors = State.pVISGroupColors;
             pEntityColors = State.pBrushEntityColors;
             VISGroupMembers = State.VISGroupMembers;
@@ -1262,7 +1271,7 @@ void ClipNumber( Vec3 vecPoint, int nPoint, double dblScale, bool bYUp, vector<V
 }
 
 void GeometryToolOverlay( const GeometryOverlay_t *pOverlay, bool bCamera, vector<Vertex_t> &Lines,
-                          vector<Vertex_t> &Handles, qreal dblVertexGripScale = 0 )
+                          vector<Vertex_t> &Handles, const ViewColors_t &Colors, qreal dblVertexGripScale = 0 )
 {
     if ( !pOverlay )
         return;
@@ -1271,8 +1280,9 @@ void GeometryToolOverlay( const GeometryOverlay_t *pOverlay, bool bCamera, vecto
     {
         for ( const auto &Line : pOverlay->Lines )
         {
-            Lines.push_back( Vertex( Line.vecStart, {}, Line.vecColor ) );
-            Lines.push_back( Vertex( Line.vecEnd, {}, Line.EndColor.value_or( Line.vecColor ) ) );
+            const auto vecColor = Line.bClipPlane ? Colors.RGB( ViewColors_t::Clip, Line.vecColor ) : Line.vecColor;
+            Lines.push_back( Vertex( Line.vecStart, {}, vecColor ) );
+            Lines.push_back( Vertex( Line.vecEnd, {}, Line.EndColor.value_or( vecColor ) ) );
         }
     }
 
@@ -1281,9 +1291,11 @@ void GeometryToolOverlay( const GeometryOverlay_t *pOverlay, bool bCamera, vecto
 
     for ( const auto &Handle : pOverlay->Handles )
     {
+        const auto vecColor = Handle.bVertex ? Colors.RGB( ViewColors_t::Vertex, Handle.vecColor ) : Handle.vecColor;
+
         if ( dblVertexGripScale > 0 )
         {
-            OutlinedGrip( Handle.vecPosition, Handle.vecColor, dblVertexGripScale, Handles );
+            OutlinedGrip( Handle.vecPosition, vecColor, dblVertexGripScale, Handles );
 
             continue;
         }
@@ -1292,7 +1304,7 @@ void GeometryToolOverlay( const GeometryOverlay_t *pOverlay, bool bCamera, vecto
                                                       : array<Vec2_t, 4>{ { { -3, -3 }, { 3, -3 }, { 3, 3 }, { -3, 3 } } };
 
         for ( auto iCorner : { 0, 1, 2, 0, 2, 3 } )
-            Handles.push_back( Vertex( Handle.vecPosition, Corners[iCorner], Handle.vecColor ) );
+            Handles.push_back( Vertex( Handle.vecPosition, Corners[iCorner], vecColor ) );
     }
 }
 
@@ -2502,6 +2514,7 @@ struct CBrushViewport::Resources_t
     vector<Vertex_t> LastEditLines;
     std::shared_ptr<const PointEntityDisplay_t> pConnectionDisplay;
     QMatrix4x4 ConnectionProjection;
+    QColor ConnectionColor;
     vector<Vertex_t> LastHandles;
     vector<Vertex_t> LastPointLines;
     vector<SpriteVertex_t> LastSpriteTriangles;
@@ -3241,6 +3254,15 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         const bool bWorkplaneGrid = bCamera && m_State.Preferences.bWorldBuilding && m_State.bWorkplaneGridVisible;
         const float flBackground = bCamera || Prefs.bWhiteOnBlack ? 0.0f : 1.0f;
         CameraUniform_t Uniform{};
+        const auto fnColor = [&]( ViewColors_t::Index i ) -> array<float, 4>
+        {
+            const auto &Color = Prefs.Colors.Values[i];
+
+            return { Color.redF(), Color.greenF(), Color.blueF(), Color.isValid() ? 1.0f : 0.0f };
+        };
+        Uniform.Background = fnColor( ViewColors_t::Background );
+        Uniform.MinorGrid = fnColor( ViewColors_t::MinorGrid );
+        Uniform.MajorGrid = fnColor( ViewColors_t::MajorGrid );
         Uniform.LightTransfer = { pLighting ? float( pLighting->dblTextureGamma ) : 1.0f,
                                   pLighting ? float( pLighting->dblOverbright ) : 1.0f,
                                   m_State.pTextureLights && m_State.pTextureLights->Gamma.Engine == GameEngine::Xash3D ? 1.0f : 0.0f,
@@ -3327,7 +3349,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         vector<Draw_t> SelectedEdges;
         Faces.reserve( Res.nLastFaceDraws );
         const auto iFilter = Prefs.bFilterTextures ? 1 : 0;
-        const Vec3 vecSelectionEdges = bObjectSelection ? ( bCamera ? SELECTED_CAMERA_EDGES : SELECTED_ORTHO_EDGES )
+        const Vec3 vecSelectionEdges = bObjectSelection ? Prefs.Colors.RGB( ViewColors_t::Selection, bCamera ? SELECTED_CAMERA_EDGES : SELECTED_ORTHO_EDGES )
                                                         : Vec3{ 1.0, 0.24, 0.12 };
         const bool bDarkLines = !bCamera && !Prefs.bWhiteOnBlack;
         std::optional<Vec3> VertexColor;
@@ -3723,7 +3745,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         }
 
         GeometryToolOverlay( m_State.pGeometryOverlay.get(), bCamera && m_State.Tool != ViewTool::Block && !bCameraClip, EditLines, HandleVertices,
-                             m_State.Tool == ViewTool::Vertex ? devicePixelRatioF() : 0 );
+                             Prefs.Colors, m_State.Tool == ViewTool::Vertex ? devicePixelRatioF() : 0 );
 
         if ( bCameraClip )
         {
@@ -3749,7 +3771,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                     OutlinedGrip( Grip.vecPosition, Grip.vecColor, devicePixelRatioF(), HandleVertices, Grip.bEdge );
             }
             else
-                GeometryToolOverlay( &Preview, false, EditLines, HandleVertices );
+                GeometryToolOverlay( &Preview, false, EditLines, HandleVertices, Prefs.Colors );
         }
 
         if ( Res.pTerrainGrid != m_State.pTerrainGrid )
@@ -3845,19 +3867,19 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         if ( !bCamera && m_State.CameraMarker )
         {
             const auto &Camera = *m_State.CameraMarker;
-            const auto vecDirection = Camera.vecTarget - Camera.vecEye;
+            const auto vecMarkerDirection = Camera.vecTarget - Camera.vecEye;
             const auto Right = m_State.RightAxis();
             const auto Up = m_State.UpAxis();
             const Vec3 vecRight{ Right.x(), Right.y(), Right.z() };
             const Vec3 vecUp{ Up.x(), Up.y(), Up.z() };
-            const auto vecAim = vecRight * Dot( vecRight, vecDirection ) + vecUp * Dot( vecUp, vecDirection );
+            const auto vecAim = vecRight * Dot( vecRight, vecMarkerDirection ) + vecUp * Dot( vecUp, vecMarkerDirection );
             const auto vecSide = Cross( Cross( vecRight, vecUp ), vecAim );
             const double dblUnit = 1.0 / m_State.dblZoom;
-            constexpr Vec3 COLOR{ 0.14, 0.86, 1.0 };
+            const auto vecColor = Prefs.Colors.RGB( ViewColors_t::CameraMarker, { 0.14, 0.86, 1.0 } );
             const auto fnLine = [&]( Vec3 vecA, Vec3 vecB )
             {
-                EditLines.push_back( Vertex( Camera.vecEye + vecA * dblUnit, {}, COLOR ) );
-                EditLines.push_back( Vertex( Camera.vecEye + vecB * dblUnit, {}, COLOR ) );
+                EditLines.push_back( Vertex( Camera.vecEye + vecA * dblUnit, {}, vecColor ) );
+                EditLines.push_back( Vertex( Camera.vecEye + vecB * dblUnit, {}, vecColor ) );
             };
 
             fnLine( vecRight * 4, vecUp * 4 );
@@ -3874,7 +3896,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         }
 
         if ( !bCamera )
-            GeometryToolOverlay( m_State.pMapAnnotations.get(), false, EditLines, HandleVertices );
+            GeometryToolOverlay( m_State.pMapAnnotations.get(), false, EditLines, HandleVertices, Prefs.Colors );
         else if ( m_State.pMapAnnotations )
             for ( const auto &Line : m_State.pMapAnnotations->Lines )
             {
@@ -3885,7 +3907,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                 EditLines.push_back( Vertex( Line.vecEnd, {}, Line.EndColor.value_or( Line.vecColor ) ) );
             }
 
-        const bool bUpdateConnections = Res.pConnectionDisplay != m_State.pPointEntities || Res.ConnectionProjection != ViewProjection;
+        const bool bUpdateConnections = Res.pConnectionDisplay != m_State.pPointEntities || Res.ConnectionProjection != ViewProjection || Res.ConnectionColor != Prefs.Colors.Values[ViewColors_t::Connection];
         vector<Vertex_t> Connections;
 
         if ( m_State.pPointEntities )
@@ -3914,6 +3936,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         {
             Upload( *Res.pDevice, *pUpdates, Res.Connections, Connections );
             Res.ConnectionProjection = ViewProjection;
+            Res.ConnectionColor = Prefs.Colors.Values[ViewColors_t::Connection];
             Res.pConnectionDisplay = m_State.pPointEntities;
         }
 
@@ -4325,7 +4348,9 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
             pCommands->endPass();
         }
 
-        pCommands->beginPass( renderTarget(), bCamera ? m_State.CameraBackground : QColor::fromRgbF( flBackground, flBackground, flBackground ), { 1.0f, 0 }, pUpdates );
+        const auto &Background = Prefs.Colors.Values[ViewColors_t::Background];
+        const auto Clear = Background.isValid() ? Background : QColor::fromRgbF( flBackground, flBackground, flBackground );
+        pCommands->beginPass( renderTarget(), bCamera ? m_State.CameraBackground : Clear, { 1.0f, 0 }, pUpdates );
         Release.dismiss();
 
         const auto fnDrawGrid = [&]( QRhiGraphicsPipeline *pPipeline )

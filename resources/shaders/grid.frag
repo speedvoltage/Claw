@@ -9,6 +9,13 @@ layout( std140, binding = 0 ) uniform Camera
     vec4 grid;
     vec4 style;
     vec4 gridTransform;
+    vec4 eyeTime;
+    vec4 lightTransfer;
+    vec4 materialFilter;
+    vec4 orthoRay;
+    vec4 background;
+    vec4 minorGrid;
+    vec4 majorGrid;
 };
 
 float coverage( vec2 lineAt, vec2 pixelAt, bool dotted )
@@ -46,8 +53,15 @@ void main()
     float level64 = gridLevel( grid.z, world, pixelAt, pixelsPerUnit, dotted );
     float ordinaryGray = min( 255.0, floor( 270.0 * style.y + 0.001 ) ) / 255.0;
     float highlightGray = min( 255.0, floor( 400.0 * style.y + 0.001 ) ) / 255.0;
-    float value = max( ordinary * ordinaryGray, max( highlighted, level64 ) * highlightGray );
+    vec3 base = mix( vec3( style.x ), background.rgb, background.a );
+    vec3 minorLine = mix( vec3( mix( style.x, 1.0 - style.x, ordinaryGray ) ), minorGrid.rgb, minorGrid.a );
+    vec3 majorLine = mix( vec3( mix( style.x, 1.0 - style.x, highlightGray ) ), majorGrid.rgb, majorGrid.a );
     float axis = coverage( gridToPixel( vec2( 0.0 ) ), pixelAt, false );
-    vec3 neutral = vec3( mix( style.x, 1.0 - style.x, value ) );
+
+    // Peter: Leave the clear colour or reference image visible between grid lines.
+    if ( max( max( ordinary, highlighted ), max( level64, axis ) ) == 0.0 )
+        discard;
+
+    vec3 neutral = mix( mix( base, minorLine, ordinary ), majorLine, max( highlighted, level64 ) );
     pixel = vec4( mix( neutral, vec3( 0.0, 100.0 / 255.0, 100.0 / 255.0 ), axis ), 1.0 );
 }

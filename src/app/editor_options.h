@@ -45,6 +45,7 @@ struct EditorOptions_t
 
     void Load( QSettings &Settings );
     void Save( QSettings &Settings ) const;
+    bool EditViewColors( QWidget *pParent, QSettings &Settings );
     void ApplyAppearance() const;
     void AddPages( QTabWidget &Tabs, const std::function<void( QColor )> &fnBackground = {} );
 };

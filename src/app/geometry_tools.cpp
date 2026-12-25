@@ -2996,14 +2996,14 @@ void BrushEditing::RebuildGeometryOverlay( bool bGeometryOverlayChanged )
         if ( bHasSecond || !CameraVersion )
         {
             pOverlay->Handles.push_back( { vecSecond, fnColor( ClipHandle::Second ) } );
-            pOverlay->Lines.push_back( { vecFirst, vecSecond, OUTLINE } );
+            pOverlay->Lines.push_back( { vecFirst, vecSecond, OUTLINE, {}, false, true } );
         }
 
         if ( Third )
         {
             pOverlay->Handles.push_back( { *Third, fnColor( ClipHandle::Third ) } );
-            pOverlay->Lines.push_back( { vecFirst, *Third, OUTLINE } );
-            pOverlay->Lines.push_back( { vecSecond, *Third, OUTLINE } );
+            pOverlay->Lines.push_back( { vecFirst, *Third, OUTLINE, {}, false, true } );
+            pOverlay->Lines.push_back( { vecSecond, *Third, OUTLINE, {}, false, true } );
         }
 
         const auto Plane = NeedsThirdClipPoint() ? std::nullopt : ClipPlane( vecDepth, vecFirst, vecSecond, Third );
@@ -3144,7 +3144,7 @@ void BrushEditing::RebuildGeometryOverlay( bool bGeometryOverlayChanged )
             if ( SelectionValue.contains( Handle ) )
                 SelectedHandles.push_back( { Replacements ? vecCenter : Transform.Apply( vecCenter ), SELECTED_HANDLE, bEdge } );
             else
-                pOverlay->Handles.push_back( { vecCenter, bEdge ? EDGE_HANDLE : VERTEX_HANDLE, bEdge } );
+                pOverlay->Handles.push_back( { vecCenter, bEdge ? EDGE_HANDLE : VERTEX_HANDLE, bEdge, !bEdge } );
         }
 
         if ( m_VertexMode == VertexMode::Both )

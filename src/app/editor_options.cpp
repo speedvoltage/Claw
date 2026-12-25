@@ -7,6 +7,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QDialogButtonBox>
+#include <QListWidget>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -348,6 +350,153 @@ void ApplyDialogStyle( QDialog &Dialog )
 #endif
 }
 
+static QVariantList ColorValues( const ViewColors_t &Colors )
+{
+    QVariantList Values;
+
+    for ( const auto &Color : Colors.Values )
+        Values.push_back( Color );
+
+    return Values;
+}
+
+static ViewColors_t ReadColors( const QVariantList &Values )
+{
+    ViewColors_t Colors;
+
+    for ( int i = 0; i < ViewColors_t::Count && i < Values.size(); ++i )
+    {
+        const auto Color = Values[i].value<QColor>();
+
+        if ( Color.isValid() )
+            Colors.Values[i] = Color;
+    }
+
+    return Colors;
+}
+
+bool EditorOptions_t::EditViewColors( QWidget *pParent, QSettings &Settings )
+{
+    QDialog Dialog( pParent );
+    Dialog.setWindowTitle( QObject::tr( "Viewport Colours" ) );
+    auto pLayout = new QVBoxLayout( &Dialog );
+    auto pPresets = new QHBoxLayout;
+    auto pNames = new QComboBox;
+    pNames->setEditable( true );
+    pNames->setInsertPolicy( QComboBox::NoInsert );
+    pNames->lineEdit()->setPlaceholderText( QObject::tr( "Preset name" ) );
+    auto Presets = Settings.value( "Options/colourPresets" ).toMap();
+    pNames->addItems( Presets.keys() );
+    pNames->setCurrentIndex( -1 );
+    pPresets->addWidget( pNames, 1 );
+    auto pLoad = new QPushButton( QObject::tr( "Load" ) );
+    auto pSave = new QPushButton( QObject::tr( "Save preset" ) );
+    pPresets->addWidget( pLoad );
+    pPresets->addWidget( pSave );
+    pLayout->addLayout( pPresets );
+    auto pList = new QListWidget;
+    pList->addItems( { "2D background", "Minor grid", "Major grid", "World brushes", "Selected brushes", "Entity connections",
+                       "Camera marker", "Vertex handles", "Clip plane", "Pointfile", "Portals", "Hull 0", "Hull 1", "Hull 2", "Hull 3", "3D background" } );
+    pList->setCurrentRow( 0 );
+    pList->setMinimumHeight( pList->sizeHintForRow( 0 ) * 10 );
+    pLayout->addWidget( pList );
+
+    auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::RestoreDefaults );
+    auto pChange = pButtons->addButton( QObject::tr( "Change..." ), QDialogButtonBox::ActionRole );
+    auto pReset = pButtons->addButton( QObject::tr( "Reset colour" ), QDialogButtonBox::ActionRole );
+    pLayout->addWidget( pButtons );
+    auto Colors = Views.Colors;
+    auto Camera = Views.CameraColor;
+    const auto fnColor = [&]( int i ) -> QColor &
+    {
+        return i == ViewColors_t::Count ? Camera : Colors.Values[i];
+    };
+    const auto fnRefresh = [&]
+    {
+        for ( int i = 0; i < pList->count(); ++i )
+        {
+            const auto &Color = fnColor( i );
+            pList->item( i )->setData( Qt::DecorationRole, Color.isValid() ? QVariant( Color ) : QVariant{} );
+            pList->item( i )->setToolTip( Color.isValid() ? Color.name() : QObject::tr( "Editor default" ) );
+        }
+    };
+    const auto fnChange = [&]
+    {
+        if ( pList->currentRow() < 0 )
+            return;
+
+        auto &Color = fnColor( pList->currentRow() );
+        const auto Choice = QColorDialog::getColor( Color.isValid() ? Color : QColor( Qt::white ), &Dialog );
+
+        if ( Choice.isValid() )
+        {
+            Color = Choice;
+            fnRefresh();
+        }
+    };
+    QObject::connect( pList, &QListWidget::itemActivated, &Dialog, fnChange );
+    QObject::connect( pChange, &QPushButton::clicked, &Dialog, fnChange );
+    QObject::connect( pReset, &QPushButton::clicked, &Dialog, [&]
+                      {
+                          const int i = pList->currentRow();
+
+                          if ( i < 0 )
+                              return;
+
+                          fnColor( i ) = i == ViewColors_t::Count ? ViewPreferences_t{}.CameraColor : ViewColors_t{}.Values[i];
+                          fnRefresh();
+                      } );
+    QObject::connect( pButtons->button( QDialogButtonBox::RestoreDefaults ), &QPushButton::clicked, &Dialog, [&]
+                      {
+                          Colors = {};
+                          Camera = ViewPreferences_t{}.CameraColor;
+                          fnRefresh();
+                      } );
+    QObject::connect( pNames, &QComboBox::currentTextChanged, &Dialog, [&]( const QString &strName )
+                      {
+                          pLoad->setEnabled( Presets.contains( strName.trimmed() ) );
+                          pSave->setEnabled( !strName.trimmed().isEmpty() );
+                      } );
+    pLoad->setEnabled( false );
+    pSave->setEnabled( false );
+    QObject::connect( pSave, &QPushButton::clicked, &Dialog, [&]
+                      {
+                          const auto strName = pNames->currentText().trimmed();
+                          auto Values = ColorValues( Colors );
+                          Values.push_back( Camera );
+                          Presets.insert( strName, Values );
+
+                          if ( pNames->findText( strName ) < 0 )
+                              pNames->addItem( strName );
+
+                          pNames->setCurrentText( strName );
+                          pLoad->setEnabled( true );
+                      } );
+    QObject::connect( pLoad, &QPushButton::clicked, &Dialog, [&]
+                      {
+                          auto Values = Presets.value( pNames->currentText().trimmed() ).toList();
+
+                          if ( !Values.empty() )
+                          {
+                              Camera = Values.takeLast().value<QColor>();
+                              Colors = ReadColors( Values );
+                              fnRefresh();
+                          }
+                      } );
+    QObject::connect( pButtons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );
+    QObject::connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
+    fnRefresh();
+
+    if ( Dialog.exec() != QDialog::Accepted )
+        return false;
+
+    Settings.setValue( "Options/colourPresets", Presets );
+    Views.Colors = Colors;
+    Views.CameraColor = Camera;
+
+    return true;
+}
+
 void EditorOptions_t::Load( QSettings &Settings )
 {
     if ( Settings.value( "Options/previewLighting" ).toBool() )
@@ -408,6 +557,7 @@ void EditorOptions_t::Load( QSettings &Settings )
     Views.bAxisY = Settings.value( "axisY", false ).toBool();
     Views.bAxisZ = Settings.value( "axisZ", false ).toBool();
     Views.bSnapToEdge = Settings.value( "snapToEdge", false ).toBool();
+    Views.Colors = ReadColors( Settings.value( "viewportColours" ).toList() );
     Views.CameraColor = QColor( Settings.value( "cameraBackground", Views.CameraColor.name() ).toString() );
 
     if ( !Views.CameraColor.isValid() )
@@ -501,6 +651,7 @@ void EditorOptions_t::Save( QSettings &Settings ) const
     Settings.setValue( "axisY", Views.bAxisY );
     Settings.setValue( "axisZ", Views.bAxisZ );
     Settings.setValue( "snapToEdge", Views.bSnapToEdge );
+    Settings.setValue( "viewportColours", ColorValues( Views.Colors ) );
     Settings.setValue( "cameraBackground", Views.CameraColor.name() );
     Settings.setValue( "gridExtent", Views.nGridExtent );
     Settings.setValue( "showModels2D", Views.bShowModels2D );
