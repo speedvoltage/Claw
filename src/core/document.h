@@ -141,6 +141,16 @@ public:
         return !m_RedoSteps.empty();
     }
 
+    std::uint64_t HistoryState() const
+    {
+        return m_iCurrentStateID;
+    }
+
+    std::size_t HistoryLimit() const
+    {
+        return m_nHistoryLimit;
+    }
+
     void SetHistoryLimit( std::size_t nSteps );
     bool IsModified() const;
     bool MarkSaved( DocumentVersion_t WrittenVersion );

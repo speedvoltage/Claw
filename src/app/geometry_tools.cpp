@@ -1090,6 +1090,7 @@ void BrushEditing::SelectVertexBox( const ViewState_t &View, QSize Size, QRectF 
                 Hits.insert( Previous );
     }
 
+    RecordBoxSelection( m_Selection, m_PointSelection, Hits );
     SelectVertexHandles( std::move( Hits ) );
 }
 

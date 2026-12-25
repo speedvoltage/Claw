@@ -1457,6 +1457,14 @@ void CMainWindow::InitializeMenus()
     {
         auto &Map = *Window.Map();
         Map.Editing.Cancel();
+
+        if ( Map.Editing.RestoreBoxSelection( Move == &CDocument::Redo ) )
+        {
+            UpdateActions();
+
+            return;
+        }
+
         const bool bTerrain = Map.Tool == ViewTool::Terrain;
         const auto Partial = bTerrain ? PartialTerrainGroups( Map.Document, Map.Editing.GetSelection() ) : std::set<ObjectID_t>{};
 
@@ -2933,9 +2941,9 @@ void CMainWindow::UpdateActions()
         pPivot->setEnabled( M.Editing.HasObjectSelection() );
     }
 
-    m_pUndo->setEnabled( M.Document.CanUndo() );
+    m_pUndo->setEnabled( M.Document.CanUndo() || M.Editing.CanRestoreBoxSelection( false ) );
     m_pFlipDecal->setEnabled( SelectedDecal( M ) );
-    m_pRedo->setEnabled( M.Document.CanRedo() );
+    m_pRedo->setEnabled( M.Document.CanRedo() || M.Editing.CanRestoreBoxSelection( true ) );
     m_pRepeatMapExport->setEnabled( !M.strMapExportPath.isEmpty() );
     const bool bSelected = !M.Editing.GetSelection().empty();
 

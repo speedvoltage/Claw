@@ -787,6 +787,10 @@ void BrushEditing::Reconcile( const EditResult &ResultValue )
 void BrushEditing::ReconcileDocumentVersion()
 {
     m_SeenVersion = m_Document.Version();
+
+    if ( m_Document.HistoryState() == m_SeenVersion.iRevision )
+        m_BoxRedo.clear();
+
     m_Gesture.reset();
     ResetGeometryDraft();
     ClearHitCycle();
@@ -807,6 +811,7 @@ void BrushEditing::ReconcileVisibility( const set<ObjectID_t> &Hidden )
         return;
 
     m_HiddenBrushes = Hidden;
+    ClearBoxHistory();
     ClearHitCycle();
 
     SetBlockHover( {} );
@@ -1110,6 +1115,59 @@ void BrushEditing::PaintSelectionStroke( const ViewState_t &View, QSize Size, QP
     SelectMembers( View, Hits, true );
 }
 
+void BrushEditing::ClearBoxHistory()
+{
+    m_BoxUndo.clear();
+    m_BoxRedo.clear();
+}
+
+void BrushEditing::RecordBoxSelection( const set<ObjectID_t> &Brushes, const set<EntityId> &Points,
+                                       const set<VertexHandle_t> &Handles )
+{
+    const auto nLimit = m_Document.HistoryLimit();
+
+    if ( !nLimit || ( Brushes == m_Selection && Points == m_PointSelection && Handles == m_VerticesSelected ) )
+        return;
+
+    // Peter: A selection belongs to a particular map state. Undoing a subsequent edit brings us
+    // back to that state without treating a selection change as an edit to the file.
+    m_BoxRedo.clear();
+
+    while ( m_BoxUndo.size() >= nLimit )
+        m_BoxUndo.pop_front();
+
+    m_BoxUndo.push_back( { m_Document.HistoryState(), m_Tool, { m_Selection, m_PointSelection, m_VerticesSelected }, { Brushes, Points, Handles } } );
+}
+
+bool BrushEditing::CanRestoreBoxSelection( bool bRedo ) const
+{
+    const auto &Steps = bRedo ? m_BoxRedo : m_BoxUndo;
+
+    return !Steps.empty() && Steps.back().iState == m_Document.HistoryState() && Steps.back().Tool == m_Tool;
+}
+
+bool BrushEditing::RestoreBoxSelection( bool bRedo )
+{
+    if ( !CanRestoreBoxSelection( bRedo ) )
+        return false;
+
+    auto &From = bRedo ? m_BoxRedo : m_BoxUndo;
+    auto &To = bRedo ? m_BoxUndo : m_BoxRedo;
+    To.push_back( std::move( From.back() ) );
+    From.pop_back();
+    auto Selection = bRedo ? To.back().After : To.back().Before;
+
+    SetSelection( std::move( Selection.Brushes ), false, std::move( Selection.Points ) );
+
+    if ( m_Tool == ViewTool::Vertex )
+    {
+        RetainVertexHandles( Selection.Handles );
+        emit changed();
+    }
+
+    return true;
+}
+
 void BrushEditing::SelectCameraBox( const ViewState_t &View, QSize Size, QRectF Box, bool bToggle, bool bContained )
 {
     const bool bThrough = View.Preferences.bSelectThrough;
@@ -1124,7 +1182,7 @@ void BrushEditing::SelectCameraBox( const ViewState_t &View, QSize Size, QRectF 
         return;
     }
 
-    // Peter: Test enclosure on the whole visible unit and toggle it only once.
+    // Peter: Test enclosure on the whole visible unit before adding its members.
     struct Unit_t
     {
         std::vector<MapMemberID> Members;
@@ -1282,6 +1340,7 @@ void BrushEditing::SelectCameraBox( const ViewState_t &View, QSize Size, QRectF 
         }
     }
 
+    RecordBoxSelection( Brushes, Points, {} );
     SetSelection( std::move( Brushes ), bToggle, std::move( Points ) );
 }
 
@@ -3917,6 +3976,7 @@ bool BrushEditing::AcceptDraft( const ViewState_t &View, bool bContained )
             }
         }
 
+        RecordBoxSelection( Selected, Points, {} );
         SetSelection( std::move( Selected ), m_bMarqueeAdd, std::move( Points ) );
     }
 

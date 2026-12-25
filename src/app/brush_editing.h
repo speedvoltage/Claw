@@ -13,6 +13,7 @@
 #include <QCursor>
 #include <QString>
 
+#include <deque>
 #include <functional>
 #include <utility>
 
@@ -124,6 +125,9 @@ public:
         SetObjectSelection( m_Selection, Points );
     }
 
+    bool CanRestoreBoxSelection( bool bRedo ) const;
+    bool RestoreBoxSelection( bool bRedo );
+    void ClearBoxHistory();
     void RememberBlockReference( MapMemberID Member );
     void PreviewGroupTranslation( std::optional<Vec3> Delta );
     void SetIgnoreGroups( bool bEnabled );
@@ -578,6 +582,27 @@ private:
 
         auto operator<=>( const VertexHandle_t & ) const = default;
     };
+
+    struct BoxSelection_t
+    {
+        std::set<ObjectID_t> Brushes;
+        std::set<EntityId> Points;
+        std::set<VertexHandle_t> Handles;
+    };
+
+    struct BoxStep_t
+    {
+        std::uint64_t iState;
+        ViewTool Tool;
+        BoxSelection_t Before;
+        BoxSelection_t After;
+    };
+
+    void RecordBoxSelection( const std::set<ObjectID_t> &Brushes, const std::set<EntityId> &Points,
+                             const std::set<VertexHandle_t> &Handles );
+
+    std::deque<BoxStep_t> m_BoxUndo;
+    std::deque<BoxStep_t> m_BoxRedo;
 
     struct VertexDrag_t
     {

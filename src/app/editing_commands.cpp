@@ -388,6 +388,10 @@ void CMainWindow::InitializeEditCommands( QMenu *pMenu )
                                    {
                                        auto &M = *W.Map();
                                        M.bHistoryDisabled = !M.bHistoryDisabled;
+
+                                       if ( M.bHistoryDisabled )
+                                           M.Editing.ClearBoxHistory();
+
                                        M.Document.SetHistoryLimit( M.bHistoryDisabled ? 0 : m_Options.nHistoryLength );
                                    } );
 
