@@ -98,6 +98,7 @@ struct Joint_t
 {
     Bounds_t Bounds;
     std::size_t nFaces{};
+    double dblRadius{};
 
     Vec3 Center() const
     {
@@ -110,13 +111,14 @@ struct Boundary_t
     std::vector<Joint_t> Corners;
     std::vector<std::vector<std::size_t>> Loops;
 
-    // Peter: Cap total movement at a quarter unit, tightened further by the source edges.
+    // Peter: The first fits use one tolerance for the entire brush. The last
+    // resort compares each copy with its own local edge lengths and shared center.
     double dblLimit = 0.25;
     Vec3 vecCenter;
 };
 
-// Peter: Each incident face saves its own copy of a corner. Only reconcile a tight cluster,
-// never two corners of one loop. Keep the error budget well below the shortest edge.
+// Peter: Each incident face saves its own copy of a corner. Bound the cluster by the
+// edges meeting there so a short edge elsewhere cannot split a distant corner.
 bool ReadBoundary( const std::vector<ImportFace_t> &Faces, Boundary_t &Boundary, std::string &strReason )
 {
     std::size_t nPoints = 0;
@@ -138,37 +140,68 @@ bool ReadBoundary( const std::vector<ImportFace_t> &Faces, Boundary_t &Boundary,
         return false;
     }
 
-    const double dblJoin = std::min( Boundary.dblLimit, 1.0 / 16 );
-
-    for ( const auto &Face : Faces )
+    // Peter: Start with the short edges. Otherwise the two broad faces of a
+    // taper can join the ends of a narrow side before we see that side.
+    struct Sample_t
     {
-        auto &Loop = Boundary.Loops.emplace_back();
+        std::size_t iFace;
+        std::size_t iPoint;
+        double dblRadius;
+    };
 
-        for ( auto vecPoint : Face.Points )
+    std::vector<Sample_t> Samples;
+    Samples.reserve( nPoints );
+
+    for ( std::size_t i = 0; i < Faces.size(); ++i )
+    {
+        const auto &Points = Faces[i].Points;
+        Boundary.Loops.emplace_back( Points.size(), nPoints );
+
+        for ( std::size_t j = 0; j < Points.size(); ++j )
         {
-            std::size_t iCorner = 0;
-
-            for ( ; iCorner < Boundary.Corners.size(); ++iCorner )
-                if ( Distance( Boundary.Corners[iCorner].Center(), vecPoint ) <= dblJoin )
-                    break;
-
-            if ( iCorner == Boundary.Corners.size() )
-                Boundary.Corners.push_back( { { vecPoint, vecPoint } } );
-
-            auto &Corner = Boundary.Corners[iCorner];
-            Corner.Bounds.Include( vecPoint );
-
-            if ( Distance( Corner.Bounds.vecMins, Corner.Bounds.vecMaxs ) > dblJoin ||
-                 std::ranges::find( Loop, iCorner ) != Loop.end() )
-            {
-                strReason = std::format( "Ambiguous or repeated corner on face {}.", Boundary.Loops.size() );
-
-                return false;
-            }
-
-            ++Corner.nFaces;
-            Loop.push_back( iCorner );
+            const double dblBefore = Distance( Points[j], Points[( j + Points.size() - 1 ) % Points.size()] );
+            const double dblAfter = Distance( Points[j], Points[( j + 1 ) % Points.size()] );
+            Samples.push_back( { i, j, std::min( dblBefore, dblAfter ) * 0.25 } );
         }
+    }
+
+    std::ranges::stable_sort( Samples, {}, &Sample_t::dblRadius );
+
+    for ( const auto &Sample : Samples )
+    {
+        const auto vecPoint = Faces[Sample.iFace].Points[Sample.iPoint];
+        auto &Loop = Boundary.Loops[Sample.iFace];
+        std::size_t iCorner = Boundary.Corners.size();
+        double dblBest = std::numeric_limits<double>::infinity();
+
+        for ( std::size_t i = 0; i < Boundary.Corners.size(); ++i )
+        {
+            const auto &Other = Boundary.Corners[i];
+            const double dblDistance = Distance( Other.Center(), vecPoint );
+
+            if ( dblDistance <= Other.dblRadius && dblDistance < dblBest )
+            {
+                iCorner = i;
+                dblBest = dblDistance;
+            }
+        }
+
+        if ( iCorner == Boundary.Corners.size() )
+            Boundary.Corners.push_back( { { vecPoint, vecPoint }, 0, std::min( 1.0, Sample.dblRadius ) } );
+
+        auto &Corner = Boundary.Corners[iCorner];
+        Corner.Bounds.Include( vecPoint );
+
+        if ( Distance( Corner.Bounds.vecMins, Corner.Bounds.vecMaxs ) > Corner.dblRadius ||
+             std::ranges::find( Loop, iCorner ) != Loop.end() )
+        {
+            strReason = std::format( "Ambiguous or repeated corner on face {}.", Sample.iFace + 1 );
+
+            return false;
+        }
+
+        ++Corner.nFaces;
+        Loop[Sample.iPoint] = iCorner;
     }
 
     for ( const auto &Corner : Boundary.Corners )
@@ -180,7 +213,7 @@ bool ReadBoundary( const std::vector<ImportFace_t> &Faces, Boundary_t &Boundary,
         for ( auto iCorner : Boundary.Loops[i] )
             if ( Boundary.Corners[iCorner].nFaces < 3 )
             {
-                strReason = std::format( "Unshared corner on face {} within {:.6f} units.", i + 1, dblJoin );
+                strReason = std::format( "Unshared corner on face {}.", i + 1 );
 
                 return false;
             }
@@ -188,9 +221,88 @@ bool ReadBoundary( const std::vector<ImportFace_t> &Faces, Boundary_t &Boundary,
     return true;
 }
 
+// Peter: A warped quad cannot be represented by one Claw plane. Move its shared
+// corners towards the plane through the loop's mean, using the whole area vector.
+// Apply corrections together so adjacent faces keep the same edge endpoints.
+bool FitSharedCorners( Boundary_t &Boundary, int nPasses, double dblMomentum )
+{
+    std::vector<Vec3> Corrections( Boundary.Corners.size() );
+
+    for ( int iPass = 0; iPass < nPasses; ++iPass )
+    {
+        // Peter: On dense rings a correction takes many passes to reach the
+        // opposite side. Carry a fraction of the last step into the next
+        // one during the precision retry so these small moves accumulate.
+        for ( auto &Correction : Corrections )
+            Correction = Correction * dblMomentum;
+
+        for ( const auto &Loop : Boundary.Loops )
+        {
+            if ( Loop.size() == 3 )
+                continue;
+
+            const auto vecOrigin = Boundary.Corners[Loop.front()].Center();
+            Vec3 vecArea;
+            Vec3 vecMean;
+
+            for ( std::size_t j = 0; j < Loop.size(); ++j )
+            {
+                const auto vecA = Boundary.Corners[Loop[j]].Center() - vecOrigin;
+                const auto vecB = Boundary.Corners[Loop[( j + 1 ) % Loop.size()]].Center() - vecOrigin;
+                vecMean = vecMean + vecA;
+                vecArea = vecArea + Cross( vecA, vecB );
+            }
+
+            const double dblAreaSquared = Dot( vecArea, vecArea );
+
+            if ( !( dblAreaSquared > 0 ) || !std::isfinite( dblAreaSquared ) )
+                return false;
+
+            vecMean = vecMean * ( 1.0 / Loop.size() );
+
+            for ( auto i : Loop )
+            {
+                const auto vecDelta = Boundary.Corners[i].Center() - vecOrigin - vecMean;
+                Corrections[i] = Corrections[i] - vecArea * ( Dot( vecDelta, vecArea ) / dblAreaSquared );
+            }
+        }
+
+        bool bChanged = false;
+
+        for ( std::size_t i = 0; i < Boundary.Corners.size(); ++i )
+        {
+            auto &Corner = Boundary.Corners[i];
+            const auto vecPoint = Corner.Center() + Corrections[i] * ( 2.0 / std::max<std::size_t>( 4, Corner.nFaces ) );
+
+            if ( !IsFinite( vecPoint ) )
+                return false;
+
+            bChanged |= vecPoint != Corner.Center();
+            Corner.Bounds = { vecPoint, vecPoint };
+        }
+
+        if ( !bChanged )
+            break;
+    }
+
+    return true;
+}
+
+enum class Source
+{
+    Vertices,
+    Shared,
+    Aligned,
+    Fitted,
+    Stored,
+    Mixed,
+    Projected,
+    Precise
+};
+
 // Peter: Anchor high-valence corners first. A tiny disagreement at a common tip can otherwise
 // create extra edges that disappear when the winding is stored as float32.
-std::array<Vec3, 3> SharedTriangle( const Boundary_t &Boundary, std::size_t iFace, bool bAlign )
+std::array<Vec3, 3> SharedTriangle( const Boundary_t &Boundary, std::size_t iFace, Source Candidate )
 {
     std::vector<Vec3> Points;
     std::size_t nTips = 0;
@@ -198,13 +310,13 @@ std::array<Vec3, 3> SharedTriangle( const Boundary_t &Boundary, std::size_t iFac
     for ( auto iCorner : Boundary.Loops[iFace] )
     {
         const auto &Corner = Boundary.Corners[iCorner];
-        auto vecPoint = FloatPoint( Corner.Center() );
+        auto vecPoint = Candidate == Source::Precise ? Corner.Center() : FloatPoint( Corner.Center() );
 
         if ( Corner.nFaces > 3 )
         {
             // Peter: Several shared tips on one face may round in opposite directions.
             // Try a common binary grid one eighth of the strict boundary tolerance.
-            if ( bAlign )
+            if ( Candidate == Source::Aligned )
                 for ( auto pAxis : { &vecPoint.dblX, &vecPoint.dblY, &vecPoint.dblZ } )
                     *pAxis = std::round( *pAxis * 1024 ) / 1024;
 
@@ -225,7 +337,7 @@ std::array<Vec3, 3> SharedTriangle( const Boundary_t &Boundary, std::size_t iFac
 // Project the anchors too, so MAP and RMF can reproduce the adopted plane.
 std::array<Vec3, 3> FittedTriangle( const std::vector<Vec3> &Points, const Boundary_t &Boundary, std::size_t iFace )
 {
-    auto Triangle = SharedTriangle( Boundary, iFace, false );
+    auto Triangle = SharedTriangle( Boundary, iFace, Source::Shared );
     Vec3 vecArea;
     Vec3 vecCenter;
 
@@ -288,7 +400,7 @@ struct Agreement_t
 // Peter: Match each source corner to exactly one vertex across all its incident faces.
 // The cyclic winding check then proves edge adjacency in both directions.
 bool Measure( const Boundary_t &Boundary, const std::vector<ImportFace_t> &Faces, const std::vector<ImportFace_t> &Original,
-              const CBrush &Brush, Agreement_t &Agreement, std::string &strReason )
+              const CBrush &Brush, Agreement_t &Agreement, std::string &strReason, bool bProjected )
 {
     const auto &Vertices = Brush.Vertices();
     std::vector<std::size_t> Matches( Boundary.Corners.size(), Vertices.size() );
@@ -299,6 +411,7 @@ bool Measure( const Boundary_t &Boundary, const std::vector<ImportFace_t> &Faces
         const auto &Face = Brush.Faces()[i];
         const auto &Points = Faces[i].Points;
         const auto &Loop = Boundary.Loops[i];
+        const auto Stored = Faces[i].Plane->Unit();
 
         if ( Points.size() != Face.Winding.size() )
         {
@@ -329,9 +442,20 @@ bool Measure( const Boundary_t &Boundary, const std::vector<ImportFace_t> &Faces
             const auto iVertex = Agreement.Sample( Brush, i, vecPoint );
             auto &iMatch = Matches[iCorner];
 
-            if ( Agreement.dblDistance > Boundary.dblLimit )
+            const auto &Corner = Boundary.Corners[iCorner];
+            const double dblDistance = Distance( vecPoint, Vertices[iVertex] );
+            const double dblLimit = bProjected ? Corner.dblRadius * 0.5 : Boundary.dblLimit;
+
+            if ( dblDistance > dblLimit )
             {
-                strReason = std::format( "Face {} corner {} differs by {:.6f} units (limit {:.6f}).", i + 1, j + 1, Agreement.dblDistance, Boundary.dblLimit );
+                strReason = std::format( "Face {} corner {} differs by {:.6f} units (limit {:.6f}).", i + 1, j + 1, dblDistance, dblLimit );
+
+                return false;
+            }
+
+            if ( bProjected && Distance( Vertices[iVertex], Corner.Center() ) > 0.25 )
+            {
+                strReason = std::format( "Face {} corner {} would move more than a quarter unit from its shared center.", i + 1, j + 1 );
 
                 return false;
             }
@@ -348,13 +472,14 @@ bool Measure( const Boundary_t &Boundary, const std::vector<ImportFace_t> &Faces
             iMatch = iVertex;
             Used[iVertex] = true;
 
-            const auto &Corner = Boundary.Corners[iCorner];
             const double dblResidual = std::abs( Dot( Face.Plane.vecNormal, vecPoint ) - Face.Plane.dblDistance );
             const double dblDisagreement = std::abs( Dot( Face.Plane.vecNormal, vecPoint - Corner.Center() ) );
 
-            // Peter: A shallow intersection amplifies tangential error. Check disagreement
-            // across the plane separately, including isolated off-plane samples.
-            if ( dblResidual > 1.0 / 16 || dblDisagreement > 1.0 / 128 )
+            // Peter: A face may have moved as a whole relative to the other copies
+            // of its corners. Require its own plane to corroborate a displaced sample.
+            const bool bSupported = bProjected && Stored && std::abs( Dot( Stored->vecNormal, vecPoint ) - Stored->dblDistance ) <= 1.0 / 128;
+
+            if ( dblResidual > ( bProjected ? 0.25 : 1.0 / 16 ) || ( dblDisagreement > 1.0 / 128 && !bSupported ) )
             {
                 strReason = std::format( "Face {} corner {} is {:.6f} units off its plane. Corner copies disagree by {:.6f} along the normal.",
                                          i + 1, j + 1, dblResidual, dblDisagreement );
@@ -376,7 +501,7 @@ bool Measure( const Boundary_t &Boundary, const std::vector<ImportFace_t> &Faces
                 Agreement.Sample( Brush, i, vecPoint );
         }
 
-        if ( !MapWindingMatches( Points, Vertices, Face, Boundary.dblLimit ) )
+        if ( !MapWindingMatches( Points, Vertices, Face, bProjected ? Agreement.dblDistance : Boundary.dblLimit ) )
         {
             strReason = std::format( "Face {} changes winding order.", i + 1 );
 
@@ -394,16 +519,6 @@ bool Measure( const Boundary_t &Boundary, const std::vector<ImportFace_t> &Faces
     return true;
 }
 
-enum class Source
-{
-    Vertices,
-    Shared,
-    Aligned,
-    Fitted,
-    Stored,
-    Mixed
-};
-
 std::optional<CBrush> BuildCandidate( MapImport_t &Data, const Boundary_t &Boundary,
                                       const std::vector<ImportFace_t> &Faces, Source Candidate,
                                       std::vector<std::array<Vec3, 3>> &Anchors )
@@ -415,8 +530,8 @@ std::optional<CBrush> BuildCandidate( MapImport_t &Data, const Boundary_t &Bound
         const auto &Face = Faces[i];
         std::array<Vec3, 3> Triangle;
 
-        if ( Candidate == Source::Shared || Candidate == Source::Aligned )
-            Triangle = SharedTriangle( Boundary, i, Candidate == Source::Aligned );
+        if ( Candidate == Source::Shared || Candidate == Source::Aligned || Candidate == Source::Projected || Candidate == Source::Precise )
+            Triangle = SharedTriangle( Boundary, i, Candidate );
         else if ( Candidate == Source::Fitted )
             Triangle = FittedTriangle( Face.Points, Boundary, i );
         else
@@ -475,6 +590,10 @@ MapResult<MapSolid_t> ResolveBrush( MapImport_t &Data, const std::vector<ImportF
 
         if ( !bSplit )
             return Result;
+
+        // Peter: If no closer fit preserves the original loops, report the
+        // validated result's split or merged samples in the Messages pane.
+        strAdjustment = "Matched all face boundaries within 1/128 unit per axis. The corner count changed on one or more faces.";
     }
 
     Boundary_t Boundary;
@@ -497,20 +616,44 @@ MapResult<MapSolid_t> ResolveBrush( MapImport_t &Data, const std::vector<ImportF
     const auto &Faces = Joined.empty() ? Original : Joined;
     double dblBest = std::numeric_limits<double>::infinity();
     std::string strFailure;
+    Boundary_t Projected;
 
-    for ( auto Candidate : { Source::Vertices, Source::Shared, Source::Aligned, Source::Fitted, Source::Stored, Source::Mixed } )
+    for ( auto Candidate : { Source::Vertices, Source::Shared, Source::Aligned, Source::Fitted, Source::Stored, Source::Mixed,
+                             Source::Projected, Source::Precise } )
     {
+        const bool bProjected = Candidate == Source::Projected || Candidate == Source::Precise;
+
+        if ( bProjected )
+        {
+            if ( std::isfinite( dblBest ) || !Joined.empty() )
+                break;
+
+            // Peter: Prefer anchors that survive float32 export. Four or more shared
+            // tips on one face may need a tighter fit to avoid introducing sliver edges.
+            constexpr int FIRST_PASSES = 32;
+            constexpr int MAX_PASSES = 1024;
+            constexpr double RETRY_MOMENTUM = 0.9;
+            const bool bPrecise = Candidate == Source::Precise;
+
+            if ( !bPrecise )
+                Projected = Boundary;
+
+            if ( !FitSharedCorners( Projected, bPrecise ? MAX_PASSES - FIRST_PASSES : FIRST_PASSES, bPrecise ? RETRY_MOMENTUM : 0.0 ) )
+                break;
+        }
+
         std::vector<std::array<Vec3, 3>> Anchors;
-        auto Brush = BuildCandidate( Data, Boundary, Faces, Candidate, Anchors );
+        auto Brush = BuildCandidate( Data, bProjected ? Projected : Boundary, Faces, Candidate, Anchors );
 
         if ( !Brush || Brush->Faces().size() != Faces.size() )
             continue;
 
-        constexpr const char *NAMES[] = { "vertex", "shared corner", "aligned corner", "polygon fit", "stored", "mixed" };
+        constexpr const char *NAMES[] = { "vertex", "shared corner", "aligned corner", "polygon fit", "stored", "mixed",
+                                          "projected shared corner", "double precision shared corner" };
         const auto pszName = NAMES[static_cast<int>( Candidate )];
         Agreement_t Agreement;
 
-        if ( !Measure( Boundary, Faces, Original, *Brush, Agreement, strReason ) )
+        if ( !Measure( Boundary, Faces, Original, *Brush, Agreement, strReason, bProjected ) )
         {
             if ( strFailure.empty() )
                 strFailure = std::format( " The {} candidate failed. {}", pszName, strReason );
