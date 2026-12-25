@@ -442,6 +442,11 @@ void CMainWindow::InitializeFileCommands( QMenu *pMenu )
                    ExportJMFFile( Window.Map() );
                } );
 
+    MapAction( pMenu, "Export OBJ...", {}, [this]( CMapWindow &Window )
+               {
+                   ExportObjFile( Window.Map(), SuggestedPath( *Window.Map(), ".obj" ) );
+               } );
+
     MapAction( pMenu, "Export DXF...", QKeySequence( "Ctrl+Shift+D" ), [this]( CMapWindow &Window )
                {
                    ExportDxfFile( Window.Map() );

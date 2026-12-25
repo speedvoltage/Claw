@@ -91,6 +91,7 @@ add_library(claw-shell STATIC
     src/app/compile_terminal.cpp
     src/app/compile_staging.cpp
     src/app/map_files.cpp
+    src/app/obj_export.cpp
     src/app/editor_layout.cpp
     src/app/sidebar_layout.cpp
     src/app/editor_options.cpp
