@@ -350,6 +350,7 @@ private:
     QAction *m_pRestoreHidden{};
     QAction *m_pCordonEnabled{};
     QAction *m_pHideItems{};
+    QAction *m_pHideUnknown{};
     QAction *m_pHidePaths{};
     QAction *m_pBevelPath{};
     QAction *m_pTrackCamera{};

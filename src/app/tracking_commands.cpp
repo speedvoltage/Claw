@@ -563,6 +563,10 @@ void CMainWindow::InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMen
                                   {
                                       auto &M = *Window.Map();
                                       M.Annotations.*pValue = !( M.Annotations.*pValue );
+
+                                      if ( pValue == &MapAnnotations_t::bUnknownVisible )
+                                          SetVisibility( M );
+
                                       UpdatePointEntities( M );
                                       UpdateAnnotationViews( M );
                                   } );
@@ -575,6 +579,7 @@ void CMainWindow::InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMen
     m_pShowConnections = fnToggle( "Show Connections", &MapAnnotations_t::bConnectionsVisible );
     m_pManagerConnections = fnToggle( "Show multi_manager Connections", &MapAnnotations_t::bManagerConnectionsVisible );
     m_pHideItems = fnToggle( "Hide Items", &MapAnnotations_t::bPointsVisible );
+    m_pHideUnknown = fnToggle( "Hide Unknown Entities", &MapAnnotations_t::bUnknownVisible );
     m_pHidePaths = fnToggle( "Hide Paths", &MapAnnotations_t::bPathsVisible );
 }
 
@@ -584,6 +589,7 @@ void CMainWindow::UpdateAnnotationActions( const OpenMap_t &Map )
     m_pCordonEnabled->setEnabled( Annotations.Cordon.has_value() );
     m_pCordonEnabled->setChecked( Annotations.bCordonEnabled );
     m_pHideItems->setChecked( !Annotations.bPointsVisible );
+    m_pHideUnknown->setChecked( !Annotations.bUnknownVisible );
     m_pHidePaths->setChecked( !Annotations.bPathsVisible );
     m_pShowConnections->setChecked( Annotations.bConnectionsVisible );
     m_pManagerConnections->setChecked( Annotations.bManagerConnectionsVisible );

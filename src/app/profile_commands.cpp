@@ -201,7 +201,7 @@ void CMainWindow::ActivateMapProfile( OpenMap_t &Map, const GameProfile_t &Profi
     UpdateMapLighting( Map, Profile );
     UpdateSkybox( Map );
 
-    if ( Map.Annotations.ActiveCordon() || !Map.HiddenAutoGroups.empty() )
+    if ( Map.Annotations.ActiveCordon() || !Map.Annotations.bUnknownVisible || !Map.HiddenAutoGroups.empty() )
         SetVisibility( Map );
 
     UpdateBrushEntityColors( Map );

@@ -531,13 +531,19 @@ void CMainWindow::AddSessionHidden( const OpenMap_t &Map, std::set<ObjectID_t> &
     Points.insert( Map.QuickHiddenPoints.begin(), Map.QuickHiddenPoints.end() );
     const auto &Hidden = Map.HiddenAutoGroups;
 
-    if ( Hidden.empty() )
+    if ( Hidden.empty() && Map.Annotations.bUnknownVisible )
         return;
 
     const CAutoVisGroups Groups( Map.pClassCatalog.get() );
     QSet<QString> Found;
     const auto fnHidden = [&]( const MapEntity_t *pEntity, const CBrush *pBrush )
     {
+        if ( !Map.Annotations.bUnknownVisible && pEntity && ( !Map.pClassCatalog || !Map.pClassCatalog->Find( pEntity->strClassName ) ) )
+            return true;
+
+        if ( Hidden.empty() )
+            return false;
+
         Found.clear();
         Groups.Collect( Found, pEntity, pBrush );
 

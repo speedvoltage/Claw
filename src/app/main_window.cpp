@@ -3422,7 +3422,7 @@ void CMainWindow::RefreshDocument( CDocument &Document, const EditResult &Edit )
 
     UpdateMapTabs();
 
-    if ( pChangedMap && ( Edit.bMetadataChanged || pChangedMap->Annotations.ActiveCordon() || !pChangedMap->HiddenAutoGroups.empty() ||
+    if ( pChangedMap && ( Edit.bMetadataChanged || pChangedMap->Annotations.ActiveCordon() || !pChangedMap->Annotations.bUnknownVisible || !pChangedMap->HiddenAutoGroups.empty() ||
                           !pChangedMap->QuickHidden.empty() || !pChangedMap->QuickHiddenPoints.empty() ) )
     {
         SetVisibility( *pChangedMap );

@@ -39,6 +39,7 @@ struct MapAnnotationDrag_t
 struct MapAnnotations_t
 {
     bool bPointsVisible = true;
+    bool bUnknownVisible = true;
     bool bPathsVisible = true;
     bool bConnectionsVisible = true;
     bool bManagerConnectionsVisible = true;

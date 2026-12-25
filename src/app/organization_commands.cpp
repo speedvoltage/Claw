@@ -131,6 +131,7 @@ void CMainWindow::InitializeOrganizationCommands( QMenu *pEditMenu, QMenu *pView
                                       M.QuickHidden.clear();
                                       M.QuickHiddenPoints.clear();
                                       M.HiddenAutoGroups.clear();
+                                      M.Annotations.bUnknownVisible = true;
 
                                       if ( M.Document.Metadata().RMF )
                                           for ( const auto &Group : M.Document.Metadata().RMF->VISGroupsValue )
@@ -484,7 +485,7 @@ void CMainWindow::UpdateOrganizationActions( const OpenMap_t &Map )
     m_pHideSelected->setEnabled( nCount != 0 );
     m_pHideUnselected->setEnabled( !Map.Document.Brushes().empty() || !Map.Document.Entities().empty() );
     const auto &RMF = Map.Document.Metadata().RMF;
-    m_pRestoreHidden->setEnabled( !Map.QuickHidden.empty() || !Map.QuickHiddenPoints.empty() || !Map.HiddenAutoGroups.empty() ||
+    m_pRestoreHidden->setEnabled( !Map.Annotations.bUnknownVisible || !Map.QuickHidden.empty() || !Map.QuickHiddenPoints.empty() || !Map.HiddenAutoGroups.empty() ||
                                   ( RMF && std::ranges::any_of( RMF->VISGroupsValue, [&]( const MapVISGroup_t &Group )
                                                                 {
                                                                     return !Group.bVisible && !Map.RevealedVISGroups.contains( Group.iID );
