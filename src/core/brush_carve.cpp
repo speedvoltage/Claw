@@ -1385,6 +1385,63 @@ optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_t &Ri
     return PiecesValue;
 }
 
+double MinimumSpan( const Pieces &Parts )
+{
+    double dblSmallest = std::numeric_limits<double>::max();
+
+    for ( const auto &Part : Parts )
+    {
+        for ( const auto &Face : Part.Brush.Faces() )
+        {
+            const auto [dblLow, dblHigh] = AxialRange( Part.Brush, Part.Brush.Vertices().front(), Face.Plane.vecNormal );
+            dblSmallest = std::min( dblSmallest, dblHigh - dblLow );
+        }
+    }
+
+    return dblSmallest;
+}
+
+optional<Pieces> CutSelection( const BrushFragment_t &Original, Cutters Nearby, std::string_view strMaterial,
+                               std::size_t nLimit, bool bEndsFirst )
+{
+    Pieces Parts{ Original };
+
+    for ( const auto pCutter : Nearby )
+    {
+        vector<Plane_t> Planes;
+
+        for ( const auto &Face : pCutter->Faces() )
+            Planes.push_back( Face.Plane );
+
+        if ( bEndsFirst )
+        {
+            const auto &Bounds = pCutter->Bounds();
+            const auto vecCenter = ( Bounds.vecMins + Bounds.vecMaxs ) * 0.5;
+            std::ranges::stable_sort( Planes, std::greater{}, [&]( Plane_t Plane )
+                                      {
+                                          return Plane.dblDistance - Dot( Plane.vecNormal, vecCenter );
+                                      } );
+        }
+
+        Pieces Updated;
+
+        for ( const auto &Piece : Parts )
+        {
+            auto Carved = partition::SubtractConvex( Piece, *pCutter, Planes, strMaterial );
+
+            if ( !Carved && partition::Separated( Piece.Brush, *pCutter ) )
+                Carved = Pieces{ Piece };
+
+            if ( !Carved || !Append( Updated, std::move( *Carved ), nLimit ) )
+                return {};
+        }
+
+        Parts = std::move( Updated );
+    }
+
+    return Parts;
+}
+
 }
 
 optional<vector<BrushFragment_t>> CarveBrush( const CBrush &SourceValue, Cutters CuttersValue,
@@ -1445,27 +1502,46 @@ optional<vector<BrushFragment_t>> CarveBrush( const CBrush &SourceValue, Cutters
         return Parts;
     }
 
-    Pieces PiecesValue{ std::move( Original ) };
+    // Peter: Cutting a box around each separate brush splits the neighbours at
+    // unrelated coordinates. Cut on the actual faces and rejoin convex neighbours.
+    std::ranges::stable_sort( Nearby, {}, []( const CBrush *pBrush )
+                              {
+                                  const auto &[A, B] = pBrush->Bounds();
 
-    for ( const auto *pCutter : Nearby )
+                                  return std::tuple{ A.dblX, A.dblY, A.dblZ, B.dblX, B.dblY, B.dblZ };
+                              } );
+    // Peter: Try the cut from both ends. If a nearly flush joint leaves a
+    // shaving, try the end planes first too. Prefer fewer solids once each is
+    // at least one unit thick. A real narrow gap must survive every ordering.
+    optional<Pieces> Best;
+    double dblBestSpan = 0;
+
+    for ( const bool bReverse : { false, true } )
     {
-        Pieces Updated;
+        if ( bReverse )
+            std::ranges::reverse( Nearby );
 
-        for ( const auto &Piece : PiecesValue )
+        for ( const bool bEndsFirst : { false, true } )
         {
-            auto Carved = LocalizedCut( Piece, *pCutter, strMaterial );
+            auto Parts = CutSelection( Original, Nearby, strMaterial, nFragmentLimit, bEndsFirst );
 
-            if ( !Carved && partition::Separated( Piece.Brush, *pCutter ) )
-                Carved = Pieces{ Piece };
+            if ( !Parts )
+                continue;
 
-            if ( !Carved || !Append( Updated, std::move( *Carved ), nFragmentLimit ) )
-                return {};
+            const double dblSpan = std::min( 1.0, MinimumSpan( *Parts ) );
+
+            if ( !Best || dblSpan > dblBestSpan || ( dblSpan == dblBestSpan && Parts->size() < Best->size() ) )
+            {
+                dblBestSpan = dblSpan;
+                Best = std::move( Parts );
+            }
+
+            if ( dblSpan == 1 )
+                break;
         }
-
-        PiecesValue = std::move( Updated );
     }
 
-    return PiecesValue;
+    return Best;
 }
 
 }
