@@ -751,7 +751,7 @@ public:
         if ( !m_bWorld )
         {
             const std::vector<MapMemberID> Members( Target.Entities.begin(), Target.Entities.end() );
-            m_pGroupPage = new CVISGroupAssignmentPage( Target.Document, Members );
+            m_pGroupPage = new CVISGroupAssignmentPage( Target.Document, Members, m_pCatalog );
             m_pTabs->addTab( m_pGroupPage, tr( "VisGroup" ) );
         }
 
@@ -1354,7 +1354,7 @@ private:
         const auto iTab = m_pTabs->currentIndex();
         delete m_pGroupPage;
         const std::array<MapMemberID, 1> Members{ ID };
-        m_pGroupPage = new CVISGroupAssignmentPage( Document, Members );
+        m_pGroupPage = new CVISGroupAssignmentPage( Document, Members, m_pCatalog );
         m_pTabs->addTab( m_pGroupPage, tr( "VisGroup" ) );
         m_pTabs->setCurrentIndex( iTab );
         LoadEntity( *Document.FindEntity( ID ) );

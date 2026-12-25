@@ -95,10 +95,33 @@ struct FGDClass_t
     bool bOriginHelper{};
 };
 
+enum class FGDAutoMatch
+{
+    ClassName,
+    Texture,
+    WorldTexture,
+    Type
+};
+
+struct FGDAutoRule_t
+{
+    FGDAutoMatch Match{};
+    std::string strValue;
+    bool bPrefix{};
+};
+
+struct FGDAutoGroup_t
+{
+    std::string strPath;
+    bool bReplace{};
+    std::vector<FGDAutoRule_t> Rules;
+};
+
 struct FGDCatalog_t
 {
     std::vector<FGDClass_t> Classes;
     std::vector<FGDDiagnostic_t> Diagnostics;
+    std::vector<FGDAutoGroup_t> AutoGroups;
 
     const FGDClass_t *Find( std::string_view strName ) const;
 };

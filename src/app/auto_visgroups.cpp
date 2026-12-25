@@ -1,10 +1,12 @@
 #include "main_window.h"
 
+#include "assets/fgd.h"
 #include "camera_material.h"
 #include "map_window.h"
 #include "visgroup_dialog.h"
 
 #include <QCryptographicHash>
+#include <QHash>
 #include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
@@ -17,16 +19,23 @@ namespace
 
 const QStringList CATEGORIES{
     "World Geometry/World Brushes", "World Geometry/Water", "World Geometry/Sky",
-    "Entities/Point Entities/Lights", "Entities/Point Entities/Monsters", "Entities/Point Entities/Items",
+    "Entities/Point Entities/Lights", "Entities/Point Entities/Nodes", "Entities/Point Entities/Monsters", "Entities/Point Entities/Items",
     "Entities/Point Entities/Player Starts", "Entities/Point Entities/Paths", "Entities/Point Entities/Sprites",
     "Entities/Point Entities/Sounds", "Entities/Point Entities/Decals", "Entities/Point Entities/Other",
     "Entities/Brush Entities/Doors", "Entities/Brush Entities/Trains", "Entities/Brush Entities/Triggers",
     "Entities/Brush Entities/Water", "Entities/Brush Entities/Other", "Tool Brushes/Hint and Skip", "Tool Brushes/Trigger",
-    "Tool Brushes/Clip", "Tool Brushes/NULL", "Tool Brushes/Other" };
+    "Tool Brushes/Clip", "Tool Brushes/NULL", "Tool Brushes/Other", "Tool Brushes/Origin", "Tool Brushes/Nodraw",
+    "World Details/Props", "World Details/Func Detail", "Unclassified" };
 
 QString EntityCategory( const MapEntity_t &Entity )
 {
     const auto strName = QString::fromStdString( Entity.strClassName ).toLower();
+
+    if ( strName == "func_detail" )
+        return "World Details/Func Detail";
+
+    if ( strName.startsWith( "prop_" ) )
+        return "World Details/Props";
 
     if ( Entity.IsPoint() )
     {
@@ -34,6 +43,9 @@ QString EntityCategory( const MapEntity_t &Entity )
         {
             if ( strName.startsWith( "light" ) )
                 return "Lights";
+
+            if ( strName == "info_node" || strName == "info_node_air" )
+                return "Nodes";
 
             if ( strName.startsWith( "monster_" ) )
                 return "Monsters";
@@ -77,10 +89,8 @@ QString EntityCategory( const MapEntity_t &Entity )
     return "Entities/Brush Entities/Other";
 }
 
-QString MaterialCategory( const TextureProjection_t &Texture, bool bWorld )
+QString MaterialCategory( const QString &strName, bool bWorld )
 {
-    const auto strName = QString::fromStdString( Texture.strName );
-
     switch ( GetToolMaterial( strName ) )
     {
     case ToolMaterial::SolidHint:
@@ -93,6 +103,12 @@ QString MaterialCategory( const TextureProjection_t &Texture, bool bWorld )
     case ToolMaterial::Null:
         return "Tool Brushes/NULL";
     case ToolMaterial::Other:
+        if ( strName.compare( "origin", Qt::CaseInsensitive ) == 0 )
+            return "Tool Brushes/Origin";
+
+        if ( strName.compare( "nodraw", Qt::CaseInsensitive ) == 0 )
+            return "Tool Brushes/Nodraw";
+
         return "Tool Brushes/Other";
     case ToolMaterial::None:
         if ( bWorld && strName.compare( "sky", Qt::CaseInsensitive ) == 0 )
@@ -107,6 +123,195 @@ QString MaterialCategory( const TextureProjection_t &Texture, bool bWorld )
     return {};
 }
 
+bool InBranch( const QString &strCategory, const QString &strPath )
+{
+    return strPath == "Auto" || strCategory == strPath || strCategory.startsWith( strPath + '/' );
+}
+
+QString CategoryPath( QString strPath )
+{
+    if ( strPath.startsWith( "Auto/", Qt::CaseInsensitive ) )
+        strPath.remove( 0, 5 );
+
+    // Peter: Hammer groups lights and triggers directly under Entities. Claw has an extra
+    // level for point and brush entities. Accept both spellings without duplicating a branch.
+    if ( strPath.compare( "Entities/NPCs", Qt::CaseInsensitive ) == 0 )
+        return "Entities/Point Entities/Monsters";
+
+    if ( strPath.compare( "World Geometry/World Geometry", Qt::CaseInsensitive ) == 0 )
+        return "World Geometry/World Brushes";
+
+    for ( const auto &strCategory : CATEGORIES )
+    {
+        const auto strParent = strCategory.section( '/', 0, -2 );
+
+        if ( strPath.compare( strParent, Qt::CaseInsensitive ) == 0 )
+            return strParent;
+
+        if ( strPath.startsWith( strParent + '/', Qt::CaseInsensitive ) )
+            strPath.replace( 0, strParent.size(), strParent );
+
+        if ( strPath.compare( strCategory, Qt::CaseInsensitive ) == 0 )
+            return strCategory;
+
+        if ( strCategory.startsWith( "Entities/" ) && !strCategory.endsWith( "/Other" ) &&
+             strPath.compare( "Entities/" + strCategory.section( '/', -1 ), Qt::CaseInsensitive ) == 0 )
+            return strCategory;
+    }
+
+    return strPath;
+}
+
+class CAutoVisGroups
+{
+public:
+    explicit CAutoVisGroups( const FGDCatalog_t *pCatalog )
+    {
+        if ( !pCatalog || pCatalog->AutoGroups.empty() )
+            return;
+
+        QSet<QString> Replaced;
+        QMap<QString, QList<const FGDAutoRule_t *>> Rules;
+
+        for ( const auto &Group : pCatalog->AutoGroups )
+        {
+            auto strPath = CategoryPath( QString::fromStdString( Group.strPath ) );
+            const auto Existing = std::ranges::find_if( m_Paths, [&]( const QString &strExisting )
+                                                        {
+                                                            return strExisting.compare( strPath, Qt::CaseInsensitive ) == 0;
+                                                        } );
+
+            if ( Existing == m_Paths.end() )
+                m_Paths.append( strPath );
+            else
+                strPath = *Existing;
+
+            if ( Group.bReplace )
+            {
+                Replaced.insert( strPath );
+                Rules[strPath].clear();
+            }
+
+            for ( const auto &Rule : Group.Rules )
+                Rules[strPath].push_back( &Rule );
+        }
+
+        for ( auto It = Rules.cbegin(); It != Rules.cend(); ++It )
+            for ( const auto pRule : It.value() )
+            {
+                auto &Matches = m_Rules[pRule->Match];
+                const auto strValue = QString::fromStdString( pRule->strValue ).toCaseFolded();
+
+                if ( pRule->bPrefix )
+                {
+                    Matches.PrefixLengths.insert( strValue.size() );
+                    Matches.Prefixes[strValue].append( It.key() );
+                }
+                else
+                {
+                    Matches.Exact[strValue].append( It.key() );
+                }
+            }
+
+        // Peter: Resolve replacements once. A large map can easily have over 100,000 faces.
+        for ( const auto &strCategory : CATEGORIES )
+            for ( const auto &strParent : Replaced )
+                if ( InBranch( strCategory, strParent ) )
+                    m_Disabled.insert( strCategory );
+    }
+
+    void Collect( QSet<QString> &Found, const MapEntity_t *pEntity, const CBrush *pBrush ) const
+    {
+        const auto strBase = pEntity ? EntityCategory( *pEntity ) : QStringLiteral( "World Geometry/World Brushes" );
+        bool bClassified = !m_Disabled.contains( strBase );
+
+        if ( bClassified )
+            Found.insert( strBase );
+
+        if ( !m_Rules.empty() )
+        {
+            const auto strType = !pEntity ? "world" : pEntity->IsPoint() ? "point"
+                                                                         : "brush";
+            bClassified |= Match( Found, FGDAutoMatch::Type, strType );
+
+            if ( pEntity )
+                bClassified |= Match( Found, FGDAutoMatch::ClassName, QString::fromStdString( pEntity->strClassName ) );
+        }
+
+        if ( pBrush )
+            for ( const auto &Face : pBrush->Faces() )
+            {
+                const auto strTexture = QString::fromStdString( Face.Texture.strName );
+                const auto strPath = MaterialCategory( strTexture, !pEntity );
+
+                if ( !strPath.isEmpty() && !m_Disabled.contains( strPath ) )
+                {
+                    Found.insert( strPath );
+                    bClassified = true;
+                }
+
+                if ( !m_Rules.empty() )
+                {
+                    bClassified |= Match( Found, FGDAutoMatch::Texture, strTexture );
+
+                    if ( !pEntity )
+                        bClassified |= Match( Found, FGDAutoMatch::WorldTexture, strTexture );
+                }
+            }
+
+        if ( !bClassified && ( pBrush || ( pEntity && pEntity->IsPoint() ) ) )
+            Found.insert( "Unclassified" );
+    }
+
+    QStringList Paths( const QSet<QString> &Found ) const
+    {
+        QStringList Result;
+
+        for ( const auto &strPath : m_Paths )
+            if ( Found.contains( strPath ) )
+                Result.append( strPath );
+
+        return Result;
+    }
+
+private:
+    struct Rules_t
+    {
+        QHash<QString, QStringList> Exact;
+        QHash<QString, QStringList> Prefixes;
+        QSet<qsizetype> PrefixLengths;
+    };
+
+    bool Match( QSet<QString> &Found, FGDAutoMatch Kind, const QString &strName ) const
+    {
+        const auto It = m_Rules.constFind( Kind );
+
+        if ( It == m_Rules.cend() )
+            return false;
+
+        const auto strKey = strName.toCaseFolded();
+        const auto fnAdd = [&]( const QStringList &Paths )
+        {
+            for ( const auto &strPath : Paths )
+                Found.insert( strPath );
+
+            return !Paths.empty();
+        };
+
+        bool bFound = fnAdd( It->Exact.value( strKey ) );
+
+        for ( const auto nLength : It->PrefixLengths )
+            if ( nLength <= strKey.size() )
+                bFound |= fnAdd( It->Prefixes.value( strKey.left( nLength ) ) );
+
+        return bFound;
+    }
+
+    QStringList m_Paths = CATEGORIES;
+    QSet<QString> m_Disabled;
+    QMap<FGDAutoMatch, Rules_t> m_Rules;
+};
+
 QString ExpansionKey( QString strPath )
 {
 #ifdef Q_OS_WIN
@@ -117,8 +322,19 @@ QString ExpansionKey( QString strPath )
     return "Files/collapsedAutoVisGroups/" + QString::fromLatin1( Digest );
 }
 
-void AddCategoryTree( QTreeWidgetItem *pRoot, const QStringList &Paths, bool bCheckable )
+void AddCategoryTree( QTreeWidget &Tree, const QStringList &Paths, bool bCheckable )
 {
+    if ( Paths.isEmpty() )
+        return;
+
+    auto pRoot = new QTreeWidgetItem( &Tree, { QObject::tr( "Auto" ) } );
+    pRoot->setData( 0, Qt::UserRole, "Auto" );
+
+    if ( bCheckable )
+        pRoot->setCheckState( 0, Qt::Checked );
+    else
+        pRoot->setFlags( Qt::ItemIsEnabled );
+
     QMap<QString, QTreeWidgetItem *> Branches;
 
     for ( const auto &strCategory : Paths )
@@ -143,7 +359,7 @@ void AddCategoryTree( QTreeWidgetItem *pRoot, const QStringList &Paths, bool bCh
                 }
                 else
                 {
-                    pItem->setFlags( Qt::NoItemFlags );
+                    pItem->setFlags( Qt::ItemIsEnabled );
                 }
             }
 
@@ -154,41 +370,33 @@ void AddCategoryTree( QTreeWidgetItem *pRoot, const QStringList &Paths, bool bCh
 
 }
 
-void AddSelectionAutoVISGroups( QTreeWidget &Tree, const OpenMap_t &Map )
+void AddSelectionAutoVISGroups( QTreeWidget &Tree, const CDocument &Document, std::span<const MapMemberID> Members,
+                                const FGDCatalog_t *pCatalog )
 {
-    QSet<QString> Selected;
+    const CAutoVisGroups Groups( pCatalog );
+    QSet<QString> Found;
 
-    for ( const auto ID : Map.PointSelection )
-        if ( const auto *pEntity = Map.Document.FindEntity( ID ) )
-            Selected.insert( EntityCategory( *pEntity ) );
-
-    for ( const auto ID : Map.Editing.GetSelection() )
+    for ( const auto &Member : Members )
     {
-        const auto *pBrush = Map.Document.FindBrush( ID );
+        if ( const auto pID = std::get_if<ObjectID_t>( &Member ) )
+        {
+            const auto Owner = Document.OwnerOf( *pID );
 
-        if ( !pBrush )
-            continue;
+            if ( const auto pBrush = Document.FindBrush( *pID ) )
+                Groups.Collect( Found, Owner ? Document.FindEntity( *Owner ) : nullptr, pBrush );
+        }
+        else if ( const auto pEntity = Document.FindEntity( std::get<EntityId>( Member ) ) )
+        {
+            Groups.Collect( Found, pEntity, nullptr );
 
-        const auto Owner = Map.Document.OwnerOf( ID );
-        Selected.insert( Owner ? EntityCategory( *Map.Document.FindEntity( *Owner ) ) : QStringLiteral( "World Geometry/World Brushes" ) );
-
-        for ( const auto &Face : pBrush->Faces() )
-            Selected.insert( MaterialCategory( Face.Texture, !Owner ) );
+            for ( const auto &Solid : pEntity->Solids )
+                if ( const auto pBrush = std::get_if<ObjectID_t>( &Solid.Geometry ) )
+                    Groups.Collect( Found, pEntity, Document.FindBrush( *pBrush ) );
+        }
     }
 
-    QStringList Paths;
-
-    for ( const auto &strPath : CATEGORIES )
-        if ( Selected.contains( strPath ) )
-            Paths.push_back( strPath );
-
-    if ( !Paths.isEmpty() )
-    {
-        auto pRoot = new QTreeWidgetItem( &Tree, { QObject::tr( "Auto" ) } );
-        pRoot->setFlags( Qt::NoItemFlags );
-        AddCategoryTree( pRoot, Paths, false );
-        Tree.expandRecursively( Tree.indexFromItem( pRoot ) );
-    }
+    AddCategoryTree( Tree, Groups.Paths( Found ), false );
+    Tree.expandAll();
 }
 
 void CMainWindow::InitializeAutoFilters()
@@ -230,7 +438,7 @@ void CMainWindow::InitializeAutoFilters()
                  const bool bHide = pItem->checkState( 0 ) == Qt::Unchecked;
 
                  for ( const auto &strCategory : Map.PopulatedAutoGroups )
-                     if ( strCategory == strPath || strCategory.startsWith( strPath + '/' ) )
+                     if ( InBranch( strCategory, strPath ) )
                      {
                          if ( bHide )
                              Map.HiddenAutoGroups.insert( strCategory );
@@ -270,28 +478,19 @@ void CMainWindow::UpdateAutoFilterChecks( OpenMap_t *pMap )
 
     if ( pMap && pMap->AutoGroupVersion != pMap->Document.Version() )
     {
+        const CAutoVisGroups Groups( pMap->pClassCatalog.get() );
         QSet<QString> Found;
 
         for ( const auto &[ID, pEntity] : pMap->Document.Entities() )
-            Found.insert( EntityCategory( *pEntity ) );
+            Groups.Collect( Found, pEntity, nullptr );
 
         for ( const auto &[ID, Brush] : pMap->Document.Brushes() )
         {
-            const bool bWorld = !pMap->Document.OwnerOf( ID );
-
-            if ( bWorld )
-                Found.insert( "World Geometry/World Brushes" );
-
-            for ( const auto &Face : Brush.Faces() )
-                Found.insert( MaterialCategory( Face.Texture, bWorld ) );
+            const auto Owner = pMap->Document.OwnerOf( ID );
+            Groups.Collect( Found, Owner ? pMap->Document.FindEntity( *Owner ) : nullptr, &Brush );
         }
 
-        pMap->PopulatedAutoGroups.clear();
-
-        for ( const auto &strPath : CATEGORIES )
-            if ( Found.contains( strPath ) )
-                pMap->PopulatedAutoGroups.push_back( strPath );
-
+        pMap->PopulatedAutoGroups = Groups.Paths( Found );
         pMap->AutoGroupVersion = pMap->Document.Version();
     }
 
@@ -300,7 +499,7 @@ void CMainWindow::UpdateAutoFilterChecks( OpenMap_t *pMap )
     if ( m_pAutoFilters->property( "categories" ).toStringList() != Paths )
     {
         m_pAutoFilters->clear();
-        AddCategoryTree( m_pAutoFilters->invisibleRootItem(), Paths, true );
+        AddCategoryTree( *m_pAutoFilters, Paths, true );
         m_pAutoFilters->setProperty( "categories", Paths );
     }
 
@@ -315,7 +514,7 @@ void CMainWindow::UpdateAutoFilterChecks( OpenMap_t *pMap )
         int iHidden = 0;
 
         for ( const auto &strCategory : Paths )
-            if ( strCategory == strPath || strCategory.startsWith( strPath + '/' ) )
+            if ( InBranch( strCategory, strPath ) )
             {
                 ++iMembers;
                 iHidden += pMap && pMap->HiddenAutoGroups.contains( strCategory );
@@ -335,32 +534,30 @@ void CMainWindow::AddSessionHidden( const OpenMap_t &Map, std::set<ObjectID_t> &
     if ( Hidden.empty() )
         return;
 
+    const CAutoVisGroups Groups( Map.pClassCatalog.get() );
+    QSet<QString> Found;
+    const auto fnHidden = [&]( const MapEntity_t *pEntity, const CBrush *pBrush )
+    {
+        Found.clear();
+        Groups.Collect( Found, pEntity, pBrush );
+
+        for ( const auto &strPath : Found )
+            if ( Hidden.contains( strPath ) )
+                return true;
+
+        return false;
+    };
+
     for ( const auto &[ID, pEntity] : Map.Document.Entities() )
-        if ( pEntity->IsPoint() && Hidden.contains( EntityCategory( *pEntity ) ) )
+        if ( pEntity->IsPoint() && fnHidden( pEntity, nullptr ) )
             Points.insert( ID );
 
     for ( const auto &[ID, Brush] : Map.Document.Brushes() )
     {
         const auto Owner = Map.Document.OwnerOf( ID );
 
-        if ( Owner ? Hidden.contains( EntityCategory( *Map.Document.FindEntity( *Owner ) ) ) : Hidden.contains( "World Geometry/World Brushes" ) )
-        {
+        if ( fnHidden( Owner ? Map.Document.FindEntity( *Owner ) : nullptr, &Brush ) )
             Brushes.insert( ID );
-
-            continue;
-        }
-
-        for ( const auto &Face : Brush.Faces() )
-        {
-            const auto strFilter = MaterialCategory( Face.Texture, !Owner );
-
-            if ( !strFilter.isEmpty() && Hidden.contains( strFilter ) )
-            {
-                Brushes.insert( ID );
-
-                break;
-            }
-        }
     }
 }
 

@@ -191,7 +191,7 @@ void CMainWindow::EditObjectVISGroup( CMapWindow &Window, bool bActivate )
     if ( Members.empty() )
         return;
 
-    AssignVISGroupDialog( InspectorOwner( bActivate ), pMap->Document, Members, [this, pMap]
+    AssignVISGroupDialog( InspectorOwner( bActivate ), pMap->Document, Members, pMap->pClassCatalog, [this, pMap]
                           {
                               return !Windows( pMap.get() ).isEmpty();
                           },
@@ -236,7 +236,7 @@ void CMainWindow::MoveToVISGroup( CMapWindow &Window )
         Groups.setCurrentItem( Groups.topLevelItem( 0 ) );
 
     Existing.setEnabled( Groups.topLevelItemCount() > 0 );
-    AddSelectionAutoVISGroups( Groups, *pMap );
+    AddSelectionAutoVISGroups( Groups, pMap->Document, Members, pMap->pClassCatalog.get() );
     Layout.addWidget( &Groups, 1 );
 
     QHBoxLayout Creation;
@@ -301,7 +301,12 @@ void CMainWindow::MoveToVISGroup( CMapWindow &Window )
                  }
                  else if ( auto pSelected = Groups.currentItem() )
                  {
-                     pMap->iSelectedVISGroup = pSelected->data( 0, Qt::UserRole ).toInt();
+                     const int iGroup = pSelected->data( 0, Qt::UserRole ).toInt();
+
+                     if ( !iGroup )
+                         return;
+
+                     pMap->iSelectedVISGroup = iGroup;
                      Edit = AssignVISGroup( Doc, Doc.Version(), Members, pMap->iSelectedVISGroup, Assignment, Hide.isChecked() );
                  }
 

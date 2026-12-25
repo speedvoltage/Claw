@@ -167,6 +167,7 @@ void CMainWindow::ActivateMapProfile( OpenMap_t &Map, const GameProfile_t &Profi
             Map.ProfileDiagnostics.push_back( "This map is using the last successfully loaded definitions for the profile." );
     }
 
+    Map.AutoGroupVersion.reset();
     const bool bCurrentWasLoaded = Map.TextureCatalog.Find( Map.strCurrentTexture ) != nullptr;
     Map.TextureCatalog.ClearConfiguredWads();
 
@@ -183,7 +184,7 @@ void CMainWindow::ActivateMapProfile( OpenMap_t &Map, const GameProfile_t &Profi
     UpdateMapLighting( Map, Profile );
     UpdateSkybox( Map );
 
-    if ( Map.Annotations.ActiveCordon() )
+    if ( Map.Annotations.ActiveCordon() || !Map.HiddenAutoGroups.empty() )
         SetVisibility( Map );
 
     UpdateBrushEntityColors( Map );

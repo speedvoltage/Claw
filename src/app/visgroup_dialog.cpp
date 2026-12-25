@@ -15,6 +15,7 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -571,8 +572,9 @@ private:
 }
 
 CVISGroupAssignmentPage::CVISGroupAssignmentPage( const CDocument &Document, std::span<const MapMemberID> Members,
-                                                  QWidget *pParent, std::function<void( bool )> fnEnableConfirm )
-    : QWidget( pParent ), m_Document( Document ), m_Members( Members.begin(), Members.end() )
+                                                  std::shared_ptr<const FGDCatalog_t> pCatalog, QWidget *pParent,
+                                                  std::function<void( bool )> fnEnableConfirm )
+    : QWidget( pParent ), m_Document( Document ), m_Members( Members.begin(), Members.end() ), m_pCatalog( std::move( pCatalog ) )
 {
     auto pLayout = new QVBoxLayout( this );
     auto pForm = new QFormLayout;
@@ -604,6 +606,13 @@ CVISGroupAssignmentPage::CVISGroupAssignmentPage( const CDocument &Document, std
 
     pLayout->addWidget( new QLabel( Members.size() == 1 ? tr( "Inherited groups" ) : tr( "Inherited across the selection" ) ) );
     pLayout->addWidget( m_pInherited, 1 );
+
+    m_pAuto = new QTreeWidget;
+    m_pAuto->setObjectName( "SelectionAutoVisGroups" );
+    m_pAuto->setHeaderHidden( true );
+    m_pAuto->setAccessibleName( tr( "Automatic group membership" ) );
+    m_pAuto->setSelectionMode( QAbstractItemView::NoSelection );
+    pLayout->addWidget( m_pAuto, 2 );
     m_pError = ErrorLabel( "VisGroupAssignmentError" );
     pLayout->addWidget( m_pError );
     RefreshFromDocument( true );
@@ -631,6 +640,12 @@ CVISGroupAssignmentPage::CVISGroupAssignmentPage( const CDocument &Document, std
              } );
     connect( m_pNewName, &QLineEdit::textChanged, this, fnUpdateChoice );
     fnUpdateChoice();
+}
+
+void CVISGroupAssignmentPage::SetMembers( const std::vector<MapMemberID> &Members )
+{
+    m_Members = Members;
+    RefreshFromDocument( true );
 }
 
 void CVISGroupAssignmentPage::RefreshFromDocument( bool bDiscardDraft )
@@ -699,6 +714,14 @@ void CVISGroupAssignmentPage::RefreshFromDocument( bool bDiscardDraft )
         }
     }
 
+    const bool bCollapsed = m_pAuto->topLevelItemCount() && !m_pAuto->topLevelItem( 0 )->isExpanded();
+    m_pAuto->clear();
+    AddSelectionAutoVISGroups( *m_pAuto, m_Document, m_Members, m_pCatalog.get() );
+    m_pAuto->setVisible( m_pAuto->topLevelItemCount() > 0 );
+
+    if ( bCollapsed && m_pAuto->topLevelItemCount() )
+        m_pAuto->topLevelItem( 0 )->setExpanded( false );
+
     m_pError->hide();
 }
 
@@ -766,7 +789,7 @@ void ManageVISGroups( QWidget &Parent, CDocument &Document, VISGroupEditHandler 
 class CObjectVISGroupDialog final : public CObjectPropertiesInspector
 {
 public:
-    CObjectVISGroupDialog( QWidget &Parent, CDocument &Document, vector<MapMemberID> Members,
+    CObjectVISGroupDialog( QWidget &Parent, CDocument &Document, vector<MapMemberID> Members, std::shared_ptr<const FGDCatalog_t> pCatalog,
                            std::function<bool()> fnAvailable, VISGroupEditHandler fnCommitted )
         : CObjectPropertiesInspector( Parent, Document, std::move( Members ) ), m_fnAvailable( std::move( fnAvailable ) ),
           m_fnCommitted( std::move( fnCommitted ) )
@@ -780,7 +803,7 @@ public:
         auto pConfirm = pButtons->button( QDialogButtonBox::Ok );
         auto pApply = pButtons->button( QDialogButtonBox::Apply );
         pApply->setAutoDefault( false );
-        m_pPage = new CVISGroupAssignmentPage( Document, m_InspectedMembers, this, [pConfirm, pApply]( bool bEnabled )
+        m_pPage = new CVISGroupAssignmentPage( Document, m_InspectedMembers, std::move( pCatalog ), this, [pConfirm, pApply]( bool bEnabled )
                                                {
                                                    pConfirm->setEnabled( bEnabled );
                                                    pApply->setEnabled( bEnabled );
@@ -867,6 +890,7 @@ private:
 };
 
 void AssignVISGroupDialog( QWidget &Parent, CDocument &Document, std::span<const MapMemberID> Members,
+                           std::shared_ptr<const FGDCatalog_t> pCatalog,
                            std::function<bool()> fnAvailable, VISGroupEditHandler fnCommitted )
 {
     if ( Members.empty() )
@@ -881,7 +905,7 @@ void AssignVISGroupDialog( QWidget &Parent, CDocument &Document, std::span<const
         return;
     }
 
-    auto pDialog = new CObjectVISGroupDialog( Parent, Document, std::move( Targets ), std::move( fnAvailable ), std::move( fnCommitted ) );
+    auto pDialog = new CObjectVISGroupDialog( Parent, Document, std::move( Targets ), std::move( pCatalog ), std::move( fnAvailable ), std::move( fnCommitted ) );
     pDialog->Present();
 }
 
