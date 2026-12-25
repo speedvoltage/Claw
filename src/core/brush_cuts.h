@@ -13,6 +13,7 @@ struct BrushFragment_t
 {
     CBrush Brush;
     std::vector<std::optional<std::size_t>> SourceFaces;
+    std::optional<std::size_t> BatchGroup{};
 };
 
 enum class PlaneContact

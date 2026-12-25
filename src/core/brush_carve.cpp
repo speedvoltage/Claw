@@ -902,6 +902,7 @@ struct RadialProfile_t
 {
     vector<Plane_t> Planes;
     vector<std::size_t> InnerFaces;
+    std::size_t nOuterPlanes{};
 };
 
 RadialProfile_t RadialProfile( const Sector_t &Sector, const Ring_t &Ring, Vec3 vecAnchor,
@@ -961,6 +962,8 @@ RadialProfile_t RadialProfile( const Sector_t &Sector, const Ring_t &Ring, Vec3 
 
         if ( Support.iSide == -1 )
             ResultValue.InnerFaces.push_back( Support.iFace );
+        else if ( Support.iSide == 1 )
+            ++ResultValue.nOuterPlanes;
     }
 
     return ResultValue;
@@ -1148,6 +1151,16 @@ bool ConvexRim( const Ring_t &Ring, Vec3 vecAxis, const vector<InnerWall_t> &Wal
     return true;
 }
 
+double TotalVolume( const Pieces &Parts )
+{
+    double dblResult = 0;
+
+    for ( const auto &Part : Parts )
+        dblResult += Part.Brush.Volume();
+
+    return dblResult;
+}
+
 optional<Pieces> WholeTiers( const BrushFragment_t &Core, const Ring_t &Ring,
                              const vector<RadialProfile_t> &Profiles, const Pieces &Island,
                              std::string_view strMaterial )
@@ -1311,20 +1324,80 @@ optional<Pieces> WholeTiers( const BrushFragment_t &Core, const Ring_t &Ring,
         }
     }
 
-    const auto fnVolume = []( const Pieces &PiecesValue )
-    {
-        double dblResult = 0;
-
-        for ( const auto &Piece : PiecesValue )
-            dblResult += Piece.Brush.Volume();
-
-        return dblResult;
-    };
-
-    if ( Tiers.empty() || Tiers.size() >= Island.size() || std::abs( fnVolume( Tiers ) - fnVolume( Island ) ) > dblTolerance * dblArea )
+    if ( Tiers.empty() || Tiers.size() >= Island.size() || std::abs( TotalVolume( Tiers ) - TotalVolume( Island ) ) > dblTolerance * dblArea )
         return {};
 
     return Tiers;
+}
+
+void SeparateBevels( optional<BrushFragment_t> Wedge, const RadialProfile_t &Profile, Vec3 vecAxis,
+                     std::string_view strMaterial, Pieces &Rim )
+{
+    // Peter: The wedge is already clipped by the first inner face.
+    const auto Remaining = span( Profile.Planes ).subspan( 1 );
+    const auto Outer = Remaining.last( Profile.nOuterPlanes );
+    const auto Inner = Remaining.first( Remaining.size() - Outer.size() );
+
+    if ( !Trim( Wedge, Inner, nullptr, strMaterial ) || !Wedge )
+        return;
+
+    Pieces Bevels;
+
+    // Peter: Extending the first slope through the slab buries part of it under
+    // the next one. Divide their overlap where the two faces are equally far
+    // along the ring axis. On the same side of the tube this gives a vertical
+    // seam through their shared edge, even when the ring is tilted.
+    for ( const auto &Face : Outer )
+    {
+        const double dblWeight = std::abs( Dot( Face.vecNormal, vecAxis ) );
+        vector<Plane_t> Planes{ Flipped( Face ) };
+
+        for ( const auto &Other : Outer )
+        {
+            if ( &Face == &Other )
+                continue;
+
+            const double dblOther = std::abs( Dot( Other.vecNormal, vecAxis ) );
+
+            // Peter: An upright wall already is the seam. Reuse its exact
+            // plane so a rounded RMF normal cannot create a second tiny face.
+            if ( dblOther <= 1e-5 )
+            {
+                if ( dblWeight <= 1e-5 )
+                    return;
+
+                Planes.push_back( Other );
+
+                continue;
+            }
+
+            if ( dblWeight <= 1e-5 )
+                continue;
+
+            const auto vecNormal = Other.vecNormal * dblWeight - Face.vecNormal * dblOther;
+            const auto Seam = Plane_t{ vecNormal, Other.dblDistance * dblWeight - Face.dblDistance * dblOther }.Unit();
+
+            if ( !Seam )
+                return;
+
+            Planes.push_back( *Seam );
+        }
+
+        auto Part = Wedge;
+
+        if ( !Trim( Part, Planes, nullptr, strMaterial ) )
+            return;
+
+        if ( Part )
+            Bevels.push_back( std::move( *Part ) );
+    }
+
+    const double dblVolume = TotalVolume( Rim );
+
+    if ( Bevels.empty() || Bevels.size() > Rim.size() || std::abs( TotalVolume( Bevels ) - dblVolume ) > 1e-8 * dblVolume )
+        return;
+
+    Rim = std::move( Bevels );
 }
 
 optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_t &Ring, std::string_view strMaterial,
@@ -1383,20 +1456,29 @@ optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_t &Ri
 
         bChanged |= Outside->size() != 1 || Outside->front().Brush != Wedge->Brush;
 
+        Pieces Rim;
+
         for ( auto &Piece : *Outside )
         {
             if ( Profile.InnerFaces.size() > 1 && InsideWall( Piece.Brush, span( Profile.Planes ).first( Profile.InnerFaces.size() ) ) )
-            {
                 Island.push_back( std::move( Piece ) );
-            }
             else
-            {
-                if ( PiecesValue.size() >= nLimit )
-                    return {};
-
-                PiecesValue.push_back( std::move( Piece ) );
-            }
+                Rim.push_back( std::move( Piece ) );
         }
+
+        if ( Rim.size() > 1 && Profile.nOuterPlanes > 1 )
+        {
+            SeparateBevels( std::move( Wedge ), Profile, Ring.vecAxis, strMaterial, Rim );
+
+            // Peter: The outside of a rounded cut is concave. Keep the solids
+            // convex and let the mapper pick the whole section in Groups mode.
+            if ( Rim.size() > 1 )
+                for ( auto &Part : Rim )
+                    Part.BatchGroup = Profiles.size();
+        }
+
+        if ( !Append( PiecesValue, std::move( Rim ), nLimit ) )
+            return {};
 
         if ( bChanged && ( PiecesValue.size() > nLimit || ( PiecesValue.size() == nLimit && !Island.empty() ) || ( !bCanJoin && Island.size() > nLimit - PiecesValue.size() ) ) )
             return {};

@@ -140,6 +140,34 @@ struct GeometryEdit_t
         return true;
     }
 
+    void ReplaceWorldSolid( MapSolid_t &Solid, vector<MapObject_t> &Objects )
+    {
+        const auto ID = std::get<ObjectID_t>( Solid.Geometry );
+        const auto Found = PendingValue.find( ID );
+        const auto *pParts = Found != PendingValue.end() && !Document.GroupOf( ID ) ? Found->second : nullptr;
+        std::optional<std::size_t> CurrentGroup;
+        std::size_t iPart = 0;
+
+        ReplaceSolid( Solid, [&]( MapSolid_t Part )
+                      {
+                          const auto Group = pParts ? ( *pParts )[iPart++].BatchGroup : std::nullopt;
+
+                          if ( Group )
+                          {
+                              if ( Group != CurrentGroup )
+                                  Objects.emplace_back( MapGroup_t{ MapObjectHeader_t::ForNewGroup( ID.nNumber + *Group ), {} } );
+
+                              std::get<MapGroup_t>( Objects.back().Data ).Objects.push_back( { std::move( Part ) } );
+                          }
+                          else
+                          {
+                              Objects.push_back( { std::move( Part ) } );
+                          }
+
+                          CurrentGroup = Group;
+                      } );
+    }
+
     void ReplaceObjects( vector<MapObject_t> &Objects )
     {
         vector<MapObject_t> ResultValue;
@@ -149,10 +177,7 @@ struct GeometryEdit_t
         {
             if ( auto pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
             {
-                ReplaceSolid( *pSolid, [&]( MapSolid_t Part )
-                              {
-                                  ResultValue.push_back( { std::move( Part ) } );
-                              } );
+                ReplaceWorldSolid( *pSolid, ResultValue );
 
                 continue;
             }
@@ -226,11 +251,21 @@ struct GeometryEdit_t
             Objects.emplace_back( MapGroup_t{ MapObjectHeader_t::ForNewGroup( ID.nNumber ), std::move( Members ), ID } );
     }
 
-    void ReplaceLooseBrushes()
+    void ReplaceLooseBrushes( vector<MapObject_t> &Objects )
     {
-        for ( const auto &[ID, pParts] : PendingValue )
+        for ( auto It = PendingValue.begin(); It != PendingValue.end(); )
         {
-            if ( pParts->empty() )
+            const auto [ID, pParts] = *It++;
+
+            if ( std::ranges::any_of( *pParts, []( const BrushFragment_t &Part )
+                                      {
+                                          return Part.BatchGroup.has_value();
+                                      } ) )
+            {
+                auto Solid = Document.BrushRecord( ID );
+                ReplaceWorldSolid( Solid, Objects );
+            }
+            else if ( pParts->empty() )
             {
                 Edit.Remove( ID );
             }
@@ -314,7 +349,7 @@ std::optional<EditResult> ReplaceBrushGeometry( CDocument &Document, vector<Brus
     auto Metadata = pBaseline ? pBaseline->Metadata : Document.Metadata();
     Staged.ReplaceObjects( Metadata.Objects );
     Staged.ReplaceLegacyGroups( Metadata.Objects );
-    Staged.ReplaceLooseBrushes();
+    Staged.ReplaceLooseBrushes( Metadata.Objects );
 
     if ( Metadata != Document.Metadata() )
         Edit.SetMetadata( std::move( Metadata ) );
