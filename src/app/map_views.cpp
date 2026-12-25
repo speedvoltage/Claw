@@ -17,6 +17,9 @@
 #include <QContextMenuEvent>
 #include <QCursor>
 #include <QDataStream>
+#include <QDockWidget>
+#include <QLineEdit>
+#include <QStyle>
 #include <QScopedValueRollback>
 #include <QEnterEvent>
 #include <QGridLayout>
@@ -548,9 +551,11 @@ void MapViews::CreatePane( int iIndex, QSplitter *pRow )
     pOverlay->setSizeConstraint( QLayout::SetNoConstraint );
 
     Pane.pLabel = new QToolButton( Pane.pViewport );
+    Pane.pLabel->setProperty( "activePane", iIndex == m_iActive );
     Pane.pLabel->setStyleSheet( QStringLiteral(
         "QToolButton { background: #101010; color: #d6d6d6; border: 0; padding: 1px 3px; font-size: 11px; }"
         "QToolButton:hover, QToolButton:focus { background: #303030; color: white; }"
+        "QToolButton[activePane=true] { color: #ffff00; }"
         "QToolButton::menu-indicator { image: none; width: 0; height: 0; }" ) );
     Pane.pLabel->setPopupMode( QToolButton::InstantPopup );
     Pane.pLabel->setObjectName( QStringLiteral( "paneLabel%1" ).arg( iIndex ) );
@@ -764,8 +769,16 @@ void MapViews::Activate( int iIndex, bool bFocus )
         EndNavigation();
         const int iPrevious = m_iActive;
         m_iActive = iIndex;
-        UpdateCrosshair( iPrevious );
-        UpdateCrosshair( iIndex );
+        for ( int iPane : { iPrevious, iIndex } )
+        {
+            auto pLabel = m_Panes[iPane].pLabel;
+            pLabel->setProperty( "activePane", iPane == iIndex );
+            pLabel->style()->unpolish( pLabel );
+            pLabel->style()->polish( pLabel );
+            pLabel->update();
+            UpdateCrosshair( iPane );
+        }
+
         setFocusProxy( m_Panes[m_iActive].pViewport );
 
         emit statusChanged();
