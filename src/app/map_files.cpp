@@ -59,6 +59,7 @@ enum class MapFormat
     RMF,
     Map,
     JMF,
+    VMF,
     SMF
 };
 
@@ -75,6 +76,9 @@ std::optional<MapFormat> GetMapFormat( const QString &strPath )
     if ( strSuffix == "jmf" )
         return MapFormat::JMF;
 
+    if ( strSuffix == "vmf" )
+        return MapFormat::VMF;
+
     if ( strSuffix == "smf" )
         return MapFormat::SMF;
 
@@ -87,6 +91,9 @@ MapReadResult ReadMapFile( MapFormat Format, std::string_view strInput, std::vec
     {
     case MapFormat::JMF:
         return ReadJMF( strInput, &Warnings );
+
+    case MapFormat::VMF:
+        return ReadVMF( strInput, &Warnings );
 
     case MapFormat::SMF:
         return ReadSMF( strInput, &Warnings, pRecovery );
@@ -103,7 +110,7 @@ MapReadResult ReadMapFile( MapFormat Format, std::string_view strInput, std::vec
 
 bool ImportedFormat( std::optional<MapFormat> Format )
 {
-    return Format == MapFormat::JMF || Format == MapFormat::SMF;
+    return Format == MapFormat::JMF || Format == MapFormat::SMF || Format == MapFormat::VMF;
 }
 
 bool SameFile( const QString &strFirst, const QString &strSecond )
@@ -392,6 +399,15 @@ void CMainWindow::InitializeFileCommands( QMenu *pMenu )
                  OpenMapFile( QFileDialog::getOpenFileName( this, "Open Map", strDirectory, "Maps (*.rmf *.map *.jmf *.smf *.RMF *.MAP *.JMF *.SMF)" ) );
              } );
 
+    pMenu->addAction( tr( "Import VMF..." ), this, [this]
+                      {
+                          const auto strFile = QFileDialog::getOpenFileName( this, tr( "Import Source Brush Geometry" ),
+                                                                             m_Settings.value( LAST_OPEN_DIRECTORY_KEY ).toString(), "Source maps (*.vmf *.VMF)" );
+
+                          if ( !strFile.isEmpty() )
+                              OpenMapFile( strFile );
+                      } );
+
     MapAction( pMenu, "&Save", QKeySequence::Save, [this]( CMapWindow &Window )
                {
                    SaveMapFile( Window.Map(), SaveMode::Save );
@@ -483,7 +499,7 @@ void CMainWindow::OpenMapFile( const QString &strPath )
 
     if ( !Format )
     {
-        FileError( *this, "Cannot open map", strFilePath, "Choose an RMF, MAP, JMF or SMF file." );
+        FileError( *this, "Cannot open map", strFilePath, "Choose an RMF, MAP, JMF, SMF or VMF file." );
 
         return;
     }
@@ -521,7 +537,7 @@ void CMainWindow::OpenMapFile( const QString &strPath )
 
     if ( const auto pError = std::get_if<MapFileError_t>( &Parsed ) )
     {
-        if ( *Format == MapFormat::JMF )
+        if ( *Format == MapFormat::JMF || *Format == MapFormat::VMF )
         {
             FileError( *this, "Cannot open map", strFilePath, QString::fromStdString( pError->strMessage ) );
 
@@ -813,7 +829,8 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
 
         if ( ImportedFormat( GetMapFormat( strPath ) ) )
         {
-            FileError( *this, "Cannot save map", strPath, tr( "JMF and SMF are import only. Choose .rmf or .map." ) );
+            FileError( *this, "Cannot save map", strPath, tr( "Save imported maps as .rmf or .map." ) );
+
             return false;
         }
 

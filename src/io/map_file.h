@@ -42,6 +42,7 @@ struct MapRecovery_t
 };
 
 MapReadResult ReadJMF( std::string_view strBytes, std::vector<std::string> *pWarnings = nullptr );
+MapReadResult ReadVMF( std::string_view strBytes, std::vector<std::string> *pWarnings = nullptr );
 MapReadResult ReadSMF( std::string_view strBytes, std::vector<std::string> *pWarnings = nullptr, MapRecovery_t *pRecovery = nullptr );
 MapReadResult ReadMap( std::string_view strBytes );
 MapReadResult ReadDecompiledMap( std::string_view strBytes, MapRecovery_t &Recovery );
