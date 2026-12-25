@@ -542,10 +542,18 @@ private:
         while ( !SourceValue.At( TokenKind::End ) )
         {
             const auto Location = SourceValue.Location();
-            SourceValue.Expect( TokenKind::Directive, "Expected an FGD class or include directive." );
-            const auto strDirective = Folded( SourceValue.Word( "Expected a directive name after '@'." ) );
+            const bool bDirective = SourceValue.Take( TokenKind::Directive );
+            const auto strDirective = Folded( SourceValue.Word( "Expected an FGD class or include directive." ) );
 
-            if ( strDirective == "include" )
+            if ( strDirective == "autovisgroups" || strDirective == "autovisgroup" )
+            {
+                AutoGroups( SourceValue );
+            }
+            else if ( !bDirective )
+            {
+                Fail( Location, "Expected an FGD class or include directive." );
+            }
+            else if ( strDirective == "include" )
             {
                 auto strName = SourceValue.Quoted( "Expected a quoted FGD include path." );
 
@@ -581,6 +589,74 @@ private:
 
         m_Active.erase( File );
         Seen.insert( File );
+    }
+
+    void AutoGroups( CSource &Source )
+    {
+        Source.Expect( TokenKind::Equal, "Expected '=' after autovisgroups." );
+        const auto strParent = Source.Quoted( "Expected a quoted Auto VisGroup parent." );
+        Source.Expect( TokenKind::List, "Expected '[' after the Auto VisGroup parent." );
+
+        while ( !Source.Take( TokenKind::EndList ) )
+        {
+            FGDAutoGroup_t Group;
+            const auto strName = Source.Quoted( "Expected an Auto VisGroup name or ']'." );
+            Group.strPath = Equivalent( strParent, "Auto" ) ? strName : strParent + '/' + strName;
+
+            if ( strParent.empty() || strName.empty() || Equivalent( Group.strPath, "Auto" ) ||
+                 Group.strPath.size() > 256 || Group.strPath.front() == '/' ||
+                 Group.strPath.back() == '/' || Group.strPath.find( "//" ) != string::npos ||
+                 std::ranges::count( Group.strPath, '/' ) >= 8 || m_Catalog.AutoGroups.size() >= 512 )
+                Source.Error( "Invalid Auto VisGroup path or excessive group count." );
+
+            Source.Expect( TokenKind::List, "Expected '[' before Auto VisGroup rules." );
+
+            while ( !Source.Take( TokenKind::EndList ) )
+            {
+                const auto Location = Source.Location();
+                auto strRule = Folded( Source.Quoted( "Expected a quoted Auto VisGroup rule or ']'." ) );
+
+                if ( strRule == "@replace" && !Group.bReplace && Group.Rules.empty() )
+                {
+                    Group.bReplace = true;
+                    continue;
+                }
+
+                FGDAutoRule_t Rule;
+                const auto iColon = strRule.find( ':' );
+
+                if ( iColon != string::npos )
+                {
+                    const auto strKind = strRule.substr( 0, iColon );
+                    strRule.erase( 0, iColon + 1 );
+
+                    if ( strKind == "texture" )
+                        Rule.Match = FGDAutoMatch::Texture;
+                    else if ( strKind == "worldtexture" )
+                        Rule.Match = FGDAutoMatch::WorldTexture;
+                    else if ( strKind == "type" )
+                        Rule.Match = FGDAutoMatch::Type;
+                    else if ( strKind != "class" )
+                        Fail( Location, "Unknown Auto VisGroup rule type." );
+                }
+
+                if ( Rule.Match == FGDAutoMatch::Type && strRule != "point" && strRule != "brush" && strRule != "world" )
+                    Fail( Location, "Expected type:point, type:brush or type:world." );
+
+                if ( strRule.empty() || strRule == "@replace" || strRule.size() > 256 || ++m_nAutoRules > MAX_DECLARATIONS )
+                    Fail( Location, "Invalid Auto VisGroup rule or excessive rule count." );
+
+                Rule.bPrefix = strRule.ends_with( '*' );
+
+                if ( Rule.bPrefix )
+                    strRule.pop_back();
+
+                Rule.strValue = std::move( strRule );
+                Group.Rules.push_back( std::move( Rule ) );
+            }
+
+            m_Catalog.AutoGroups.push_back( std::move( Group ) );
+        }
     }
 
     void AddClass( FGDClass_t Definition )
@@ -950,6 +1026,7 @@ private:
     std::size_t m_nSourceCount{};
     std::size_t m_nSourceBytes{};
     std::size_t m_nDeclarationCount{};
+    std::size_t m_nAutoRules{};
     std::size_t m_nPropertyCount{};
     std::size_t m_nOptionCount{};
     std::size_t m_nResolvedBytes{};
