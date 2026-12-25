@@ -841,6 +841,19 @@ std::vector<GizmoHandle_t> ViewState_t::GizmoHandles( const CDocument &, QSize S
     std::vector<GizmoHandle_t> Handles;
     Handles.reserve( 6 );
 
+    // Peter: The pivot has passed the far clip test. Keep its screen handles intact even
+    // when a ring or a plane corner would extend beyond the world drawing distance.
+    const auto fnProject = [&]( Vec3 vecDelta ) -> optional<QPointF>
+    {
+        const auto vecFromEye = vecOffset + vecDelta;
+        const double dblZ = Dot( vecFromEye, vecForward );
+
+        if ( !OrthoCamera() && dblZ < CAMERA_NEAR_CLIP )
+            return {};
+
+        return ProjectHandle( *this, vecFromEye, dblZ, Size );
+    };
+
     if ( Overlay.GizmoModeValue == GizmoMode::Rotate )
     {
         constexpr int SEGMENTS = 128;
@@ -861,7 +874,7 @@ std::vector<GizmoHandle_t> ViewState_t::GizmoHandles( const CDocument &, QSize S
             for ( int j = 0; j < SEGMENTS; ++j )
             {
                 const double dblAngle = j * 2.0 * std::numbers::pi / SEGMENTS;
-                const auto Pixel = HandleScreenPosition( vecPivot + vecU * std::cos( dblAngle ) + vecV * std::sin( dblAngle ), Size );
+                const auto Pixel = fnProject( vecU * std::cos( dblAngle ) + vecV * std::sin( dblAngle ) );
 
                 if ( !Pixel )
                     break;
@@ -913,7 +926,7 @@ std::vector<GizmoHandle_t> ViewState_t::GizmoHandles( const CDocument &, QSize S
 
         for ( const auto Corner : { QPointF( 19, 19 ), QPointF( 43, 19 ), QPointF( 43, 43 ), QPointF( 19, 43 ) } )
         {
-            const auto Point = HandleScreenPosition( vecPivot + ( vecU * Corner.x() + vecV * Corner.y() ) * ( dblUnit * dblLengthPixels / 100.0 ), Size );
+            const auto Point = fnProject( ( vecU * Corner.x() + vecV * Corner.y() ) * ( dblUnit * dblLengthPixels / 100.0 ) );
 
             if ( !Point || QLineF( *Center, *Point ).length() > dblLengthPixels )
                 break;
