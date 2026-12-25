@@ -65,9 +65,26 @@ CameraPose_t CurrentCamera( const CMapWindow &Window )
 
 Vec3 DragPosition( const Drag &DragValue, const ViewState_t &View, Vec3 vecPoint, bool bSnap )
 {
-    // Peter: Snap the eye, but keep the direction of short drags even on a coarse grid.
-    if ( DragValue.KindValue == Drag::Kind::PlaceCamera )
-        return DragValue.vecStart + View.PlanarTranslation( vecPoint - DragValue.vecCursor, {}, false );
+    if ( DragValue.KindValue == Drag::Kind::PlaceCamera || DragValue.KindValue == Drag::Kind::NewCamera ||
+         DragValue.KindValue == Drag::Kind::CameraEye || DragValue.KindValue == Drag::Kind::CameraTarget )
+    {
+        auto vecGrid = View.GridCoordinates( vecPoint );
+        const auto vecStart = View.GridCoordinates( DragValue.vecStart );
+        const auto Depth = DepthAxis( DragValue.ProjectionValue );
+
+        if ( bSnap && View.bSnapEnabled )
+            vecGrid = { View.SnapCoordinate( vecGrid.dblX ), View.SnapCoordinate( vecGrid.dblY ), View.SnapCoordinate( vecGrid.dblZ ) };
+
+        vecGrid.*Depth = vecStart.*Depth;
+
+        // Peter: A round trip through a rotated grid can leave a tiny nonzero aim.
+        const auto vecDelta = vecGrid - vecStart;
+
+        if ( Dot( vecDelta, vecDelta ) < 1e-12 )
+            return DragValue.vecStart;
+
+        return View.GridPosition( vecGrid );
+    }
 
     if ( DragValue.KindValue == Drag::Kind::PointMove )
         return DragValue.vecStart + View.PlanarTranslation( vecPoint - DragValue.vecCursor, DragValue.vecStart, bSnap );
@@ -694,6 +711,11 @@ void CMainWindow::BeginAnnotationDrag( CMapWindow &Window, Projection Projection
     }
     else if ( M.Tool == ViewTool::Camera )
     {
+        const auto &View = Window.Views()->ActiveState();
+
+        if ( !View.bSnapEnabled )
+            vecSnapped = vecPoint;
+
         if ( bCreating )
         {
             Annotations.DragValue = Drag{ Drag::Kind::NewCamera, ProjectionValue, vecSnapped, vecSnapped };
@@ -709,7 +731,7 @@ void CMainWindow::BeginAnnotationDrag( CMapWindow &Window, Projection Projection
                 for ( const auto &[KindValue, vecEndpoint] : { std::pair{ Drag::Kind::CameraEye, Camera.vecEye },
                                                                std::pair{ Drag::Kind::CameraTarget, Camera.vecTarget } } )
                 {
-                    const auto dblDistance = PlanarDistance( vecPoint, vecEndpoint, ProjectionValue );
+                    const auto dblDistance = PlanarDistance( View.GridCoordinates( vecPoint ), View.GridCoordinates( vecEndpoint ), ProjectionValue );
 
                     if ( dblDistance < dblBest && ( !Annotations.ActiveCordon() ||
                                                     TouchesCordon( { vecEndpoint, vecEndpoint }, *Annotations.Cordon ) ) )
@@ -724,12 +746,10 @@ void CMainWindow::BeginAnnotationDrag( CMapWindow &Window, Projection Projection
         if ( !Annotations.DragValue )
         {
             // Peter: Move only in the two axes shown by this pane. Keep the camera's depth.
-            const auto &View = Window.Views()->ActiveState();
             const auto Position = CurrentCamera( Window ).vecPosition;
             const Vec3 vecEye{ Position.x(), Position.y(), Position.z() };
             const auto vecStart = vecEye + View.PlanarTranslation( vecSnapped - vecEye, vecEye, false );
             Annotations.DragValue = Drag{ Drag::Kind::PlaceCamera, ProjectionValue, vecStart, vecStart };
-            Annotations.DragValue->vecCursor = vecPoint;
         }
     }
     else if ( M.Tool == ViewTool::Path )
@@ -1194,9 +1214,16 @@ void CMainWindow::UpdateAnnotationViews( OpenMap_t &Map )
     {
         const auto &DragValue = *Annotations.DragValue;
 
-        if ( DragValue.KindValue == Drag::Kind::PlaceCamera || DragValue.KindValue == Drag::Kind::NewCamera ||
-             DragValue.KindValue == Drag::Kind::NewPath || DragValue.KindValue == Drag::Kind::InsertNode )
+        const bool bCamera = DragValue.KindValue == Drag::Kind::PlaceCamera || DragValue.KindValue == Drag::Kind::NewCamera;
+
+        if ( bCamera || DragValue.KindValue == Drag::Kind::NewPath || DragValue.KindValue == Drag::Kind::InsertNode )
             pGraph->Lines.push_back( { DragValue.vecStart, DragValue.vecCurrent, ACTIVE_MARK } );
+
+        if ( bCamera )
+        {
+            pGraph->Handles.push_back( { DragValue.vecStart, ACTIVE_MARK } );
+            pGraph->Handles.push_back( { DragValue.vecCurrent, ACTIVE_MARK, true } );
+        }
     }
 
     const auto &Route = Annotations.LeakPoints;
