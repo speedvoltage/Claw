@@ -700,6 +700,71 @@ optional<vector<BrushFragment_t>> partition::SubtractConvex( const BrushFragment
     return Subtract( SourceValue, Cutter, std::move( Planes ), strMaterial );
 }
 
+optional<BrushFragment_t> partition::JoinFragments( const BrushFragment_t &First, const BrushFragment_t &Second )
+{
+    const auto &A = First.Brush;
+    const auto &B = Second.Brush;
+
+    if ( A.HasSubdividedFaces() || B.HasSubdividedFaces() )
+        return {};
+
+    // Peter: Only remove a common cut when neither piece sticks out past any
+    // other face of its neighbour. A convex hull alone could fill the opening.
+    for ( std::size_t i = 0; i < A.Faces().size(); ++i )
+    {
+        if ( First.SourceFaces[i] )
+            continue;
+
+        const auto Opposite = Reversed( A.Faces()[i].Plane );
+        const auto Match = std::ranges::find( B.Faces(), Opposite, &BrushFace_t::Plane );
+
+        if ( Match == B.Faces().end() )
+            continue;
+
+        const auto j = std::size_t( Match - B.Faces().begin() );
+
+        if ( Second.SourceFaces[j] || !InsideOtherPlanes( B, A, i ) || !InsideOtherPlanes( A, B, j ) )
+            return {};
+
+        vector<FacePlane_t> Planes;
+        vector<FaceIndex> Sources;
+
+        for ( const auto pPart : { &First, &Second } )
+        {
+            const auto &Faces = pPart->Brush.Faces();
+
+            for ( std::size_t k = 0; k < Faces.size(); ++k )
+            {
+                if ( k == ( pPart == &First ? i : j ) )
+                    continue;
+
+                const auto &Face = Faces[k];
+                const auto Found = std::ranges::find( Planes, Face.Plane, &FacePlane_t::Plane );
+
+                if ( Found != Planes.end() )
+                {
+                    if ( Found->Texture != Face.Texture || Sources[Found - Planes.begin()] != pPart->SourceFaces[k] )
+                        return {};
+
+                    continue;
+                }
+
+                Planes.push_back( { Face.Plane, Face.Texture } );
+                Sources.push_back( pPart->SourceFaces[k] );
+            }
+        }
+
+        auto Joined = CBrush::FromPlanes( Planes );
+
+        if ( !Joined || Joined->Faces().size() != Sources.size() || !EqualVolume( Joined->Volume(), A.Volume() + B.Volume() ) )
+            return {};
+
+        return BrushFragment_t{ std::move( *Joined ), std::move( Sources ) };
+    }
+
+    return {};
+}
+
 optional<BrushFragment_t> MergeExtrusion( const CBrush &Source, std::size_t iFace, const CBrush &Prism )
 {
     if ( !Usable( Source ) || !Usable( Prism ) || iFace >= Source.Faces().size() )

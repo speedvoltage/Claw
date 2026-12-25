@@ -347,6 +347,41 @@ optional<Pieces> PyramidCut( const BrushFragment_t &Source, const CBrush &Cutter
     return Outside;
 }
 
+void JoinNeighbours( Pieces &Parts )
+{
+    // Peter: Bound the pair search when carving a large selection into one solid.
+    std::size_t nWork = 1024 * 1024;
+
+    std::size_t i = 1;
+
+    while ( i < Parts.size() )
+    {
+        std::size_t iNext = i + 1;
+
+        for ( std::size_t j = 0; j < i; ++j )
+        {
+            const auto nCost = Parts[i].Brush.Faces().size() * Parts[j].Brush.Faces().size();
+
+            if ( nCost > nWork )
+                return;
+
+            nWork -= nCost;
+            auto Joined = partition::JoinFragments( Parts[j], Parts[i] );
+
+            if ( !Joined )
+                continue;
+
+            Parts[j] = std::move( *Joined );
+            Parts.erase( Parts.begin() + i );
+            iNext = j;
+
+            break;
+        }
+
+        i = iNext;
+    }
+}
+
 bool MeetsPlane( const CBrush &Brush, const BrushFace_t &Face, Plane_t Plane, double dblRoundoff )
 {
     const auto [iLow, iHigh] = std::ranges::minmax( Face.Winding, {}, [&]( std::size_t iLoopIndex )
@@ -1438,6 +1473,8 @@ optional<Pieces> CutSelection( const BrushFragment_t &Original, Cutters Nearby, 
 
         Parts = std::move( Updated );
     }
+
+    JoinNeighbours( Parts );
 
     return Parts;
 }
