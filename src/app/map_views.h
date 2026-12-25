@@ -90,6 +90,8 @@ public:
     void SetAnnotations( std::shared_ptr<const GeometryOverlay_t> pOrthographic,
                          std::shared_ptr<const GeometryOverlay_t> pCordon, bool bHasLeakPoints );
     void ShowCameraMarker( const CameraPose_t &Pose );
+    static CameraPose_t CameraPose( Vec3 vecEye, Vec3 vecAim );
+    void ShowCameraPose( const CameraPose_t &Pose );
     void ShowSavedCamera( const MapCamera_t &Camera );
     void RestoreCameraView( const CameraView &Camera );
     void SetHiddenBrushes( const std::set<ObjectID_t> &Hidden );

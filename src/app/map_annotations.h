@@ -12,6 +12,7 @@ struct MapAnnotationDrag_t
 {
     enum class Kind
     {
+        PlaceCamera,
         NewCamera,
         CameraEye,
         CameraTarget,

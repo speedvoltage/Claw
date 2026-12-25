@@ -1440,6 +1440,15 @@ void MapViews::ShowCameraMarker( const CameraPose_t &Pose )
     }
 }
 
+CameraPose_t MapViews::CameraPose( Vec3 vecEye, Vec3 vecAim )
+{
+    constexpr double DEGREES = 180.0 / std::numbers::pi;
+
+    return { { float( vecEye.dblX ), float( vecEye.dblY ), float( vecEye.dblZ ) },
+             std::atan2( vecAim.dblY, vecAim.dblX ) * DEGREES,
+             std::atan2( vecAim.dblZ, std::hypot( vecAim.dblX, vecAim.dblY ) ) * DEGREES };
+}
+
 void MapViews::ShowSavedCamera( const MapCamera_t &Camera )
 {
     const auto vecAim = Camera.vecTarget - Camera.vecEye;
@@ -1447,12 +1456,12 @@ void MapViews::ShowSavedCamera( const MapCamera_t &Camera )
     if ( !IsFinite( Camera.vecEye ) || !IsFinite( vecAim ) || vecAim == Vec3{} )
         return;
 
-    CancelCameraGesture();
+    ShowCameraPose( CameraPose( Camera.vecEye, vecAim ) );
+}
 
-    constexpr double DEGREES = 180.0 / std::numbers::pi;
-    const CameraPose_t Pose{ { float( Camera.vecEye.dblX ), float( Camera.vecEye.dblY ), float( Camera.vecEye.dblZ ) },
-                             std::atan2( vecAim.dblY, vecAim.dblX ) * DEGREES,
-                             std::atan2( vecAim.dblZ, std::hypot( vecAim.dblX, vecAim.dblY ) ) * DEGREES };
+void MapViews::ShowCameraPose( const CameraPose_t &Pose )
+{
+    CancelCameraGesture();
 
     for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
     {
