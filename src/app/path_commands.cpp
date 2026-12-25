@@ -523,7 +523,8 @@ void EditPathChain( CMainWindow &Editor, CMapWindow &Window, PathCommand Command
 
     if ( !strIssue.isEmpty() )
     {
-        Editor.statusBar()->showMessage( strIssue, 10000 );
+        Editor.LogMessage( strIssue, QtWarningMsg );
+        QMessageBox::information( &Editor, "Cannot edit path", strIssue );
 
         return;
     }
@@ -536,7 +537,7 @@ void EditPathChain( CMainWindow &Editor, CMapWindow &Window, PathCommand Command
     }
 
     if ( Command == PathCommand::Split &&
-         QMessageBox::question( &Editor, "Split Path", "Remove this link?\n" + Change.strLink, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel ) != QMessageBox::Yes )
+         QMessageBox::question( &Editor, "Split Path", "Remove this link and keep both nodes?\n" + Change.strLink, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel ) != QMessageBox::Yes )
         return;
 
     if ( Command == PathCommand::Merge )
@@ -546,10 +547,12 @@ void EditPathChain( CMainWindow &Editor, CMapWindow &Window, PathCommand Command
         if ( !Change.strOtherDirection.isEmpty() )
             Choices.append( Change.strOtherDirection );
 
-        const auto strLink = QInputDialog::getItem( &Editor, "Merge Paths", "Connect", Choices, 0, false );
+        const auto strLink = QInputDialog::getItem( &Editor, "Merge Paths", "Connect the endpoints and keep both nodes", Choices, 0, false );
 
         if ( strLink.isEmpty() || Version != Doc.Version() )
             return;
+
+        Change.strLink = strLink;
 
         if ( strLink == Change.strOtherDirection )
             Change.Targets = { { *Change.Nodes.rbegin(), std::string( EntityProperty( *Doc.FindEntity( *Change.Nodes.begin() ), "targetname" ) ) } };
@@ -578,10 +581,27 @@ void EditPathChain( CMainWindow &Editor, CMapWindow &Window, PathCommand Command
     auto Edit = Doc.BeginEdit();
     Edit.SetMetadata( std::move( Metadata ) );
 
-    if ( const auto Result = Doc.Commit( Edit ) )
-        Editor.RefreshDocument( Doc, *Result );
+    const auto Result = Doc.Commit( Edit );
+
+    if ( !Result )
+    {
+        QMessageBox::information( &Editor, "Edit Path", "No path connections could be changed." );
+
+        return;
+    }
+
+    Editor.RefreshDocument( Doc, *Result );
+    QString strMessage;
+
+    if ( Command == PathCommand::Reverse )
+        strMessage = QString( "Reversed the path through %1 nodes. New direction %2" ).arg( Change.Nodes.size() ).arg( Change.strLink );
+    else if ( Command == PathCommand::Merge )
+        strMessage = "Connected " + Change.strLink;
     else
-        Editor.statusBar()->showMessage( "No path connections could be changed.", 6000 );
+        strMessage = "Removed the link " + Change.strLink;
+
+    Editor.LogMessage( strMessage );
+    Editor.statusBar()->showMessage( strMessage, 10000 );
 }
 
 void ShowPathDialog( CMapWindow &Window, QDialog *pDialog )

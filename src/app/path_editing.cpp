@@ -242,8 +242,14 @@ QString PlanPathChange( OpenMap_t &Map, PathCommand Command, PathChange_t &Chang
         if ( Change.Nodes.size() < 2 )
             return "This node has no links.";
 
+        if ( Change.Nodes.size() == 2 && Next.contains( pStart->ID ) && Previous.contains( pStart->ID ) )
+            return "A loop with two nodes already connects in both directions.";
+
         for ( auto ID : Change.Nodes )
             Change.Targets[ID] = Previous.contains( ID ) ? fnName( Previous.at( ID ) ) : string{};
+
+        const auto From = Next.contains( pStart->ID ) ? pStart->ID : Previous.at( pStart->ID );
+        Change.strLink = fnLink( Next.at( From ), From );
     }
     else if ( Command == PathCommand::Split )
     {
