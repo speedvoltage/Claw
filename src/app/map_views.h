@@ -273,12 +273,18 @@ private:
         int iWheel{};
         bool bToggle{};
         bool bStarted{};
-        bool bBrushPick{};
     };
 
     std::vector<ObjectHit_t> ObjectsAt( int iPane, QPointF Pixel ) const;
     void SelectHits( const std::vector<ObjectHit_t> &Hits, const std::vector<int> &Indices, bool bAdd, bool bToggle );
-    bool RouteViewportEvent( QObject *pObject, QEvent *pEvent, bool bDeferred );
+    enum class PressKind
+    {
+        Initial,
+        Click,
+        Drag
+    };
+
+    bool RouteViewportEvent( QObject *pObject, QEvent *pEvent, PressKind Press );
     void StepHit( int iStep );
     void EndHitCycle( bool bConfirm );
     std::optional<HitCycle_t> m_HitCycle;

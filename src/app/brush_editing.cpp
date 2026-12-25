@@ -2813,7 +2813,7 @@ void BrushEditing::BeginPointDrag( EntityId ID, const ViewState_t &View, QSize S
     m_Gesture = std::move( Gesture );
 }
 
-bool BrushEditing::Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+bool BrushEditing::Press( ViewTool Tool, const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bBoxDrag )
 {
     const bool bCamera = View.ProjectionValue == Projection::Camera;
 
@@ -2960,7 +2960,7 @@ bool BrushEditing::Press( ViewTool Tool, const ViewState_t &View, QSize Size, QP
         }
     }
 
-    if ( Tool == ViewTool::Vertex && GeometryPress( View, Size, Pixel, Modifiers ) )
+    if ( Tool == ViewTool::Vertex && PressVertexHandle( View, Size, Pixel, Modifiers, bBoxDrag ) )
         return PointerDown();
 
     if ( Tool == ViewTool::Vertex && bCamera )
@@ -2988,8 +2988,13 @@ bool BrushEditing::Press( ViewTool Tool, const ViewState_t &View, QSize Size, QP
 
     if ( Tool == ViewTool::Selection )
     {
-        const bool bInsideSelection = bEditSelection && InsideSelectionBounds( View, Size, Pixel );
         m_Hits = SelectionHits( View, Size, Pixel );
+        const bool bInsideSelection = bEditSelection && InsideSelectionBounds( View, Size, Pixel ) &&
+                                      ( !bBoxDrag || m_Hits.empty() || GroupBoundsHavePriority() );
+
+        if ( bBoxDrag && !m_Hits.empty() && ( bControl || !m_Selection.contains( m_Hits.front() ) ) )
+            m_Hits.clear();
+
         m_pHitView = &View;
         m_iHitIndex = 0;
         m_bToggleHit = bControl;

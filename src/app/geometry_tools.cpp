@@ -1407,9 +1407,6 @@ void BrushEditing::MoveCameraClip( const ViewState_t &View, QSize Size, QPointF 
 
 bool BrushEditing::GeometryPress( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
 {
-    if ( m_Tool == ViewTool::Vertex )
-        return PressVertexHandle( View, Size, Pixel, Modifiers );
-
     if ( m_Selection.empty() )
         return false;
 
@@ -1482,7 +1479,7 @@ bool BrushEditing::GeometryPress( const ViewState_t &View, QSize Size, QPointF P
     return true;
 }
 
-bool BrushEditing::PressVertexHandle( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers )
+bool BrushEditing::PressVertexHandle( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers, bool bBoxDrag )
 {
     const bool bCamera = View.ProjectionValue == Projection::Camera;
     const bool bSingle = bCamera || GestureActive( "drag.single", Modifiers );
@@ -1573,7 +1570,7 @@ bool BrushEditing::PressVertexHandle( const ViewState_t &View, QSize Size, QPoin
         }
     }
 
-    if ( !pHit )
+    if ( !pHit || ( bBoxDrag && ( bControl || !m_VerticesSelected.contains( pHit->first ) ) ) )
         return false;
 
     m_VertexAnchor = pHit->first;

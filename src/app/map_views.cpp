@@ -1490,7 +1490,6 @@ void MapViews::SyncEditing()
 {
     if ( m_HitCycle && !m_Editing.PointerDown() )
     {
-        m_HitCycle->bBrushPick = false;
         EndHitCycle( false );
     }
 
@@ -3134,21 +3133,26 @@ void MapViews::StepHit( int iStep )
         return;
     }
 
-    if ( m_HitCycle->bBrushPick )
+    auto &Cycle = *m_HitCycle;
+    auto &Pane = m_Panes[Cycle.iPane];
+
+    if ( m_Tool != ViewTool::Selection || Pane.State.ProjectionValue != Projection::Camera )
+        return;
+
+    // Peter: Only a held click needs the complete list of objects behind the cursor.
+    if ( !Cycle.bStarted )
+        Cycle.Hits = ObjectsAt( Cycle.iPane, Cycle.Press->position() );
+
+    if ( Cycle.Hits.size() < 2 )
     {
-        auto Pending = std::exchange( m_HitCycle, std::nullopt );
+        m_HitTimer.stop();
 
-        for ( int i = 0; i < std::abs( iStep ); ++i )
-            m_Editing.CycleHit( m_Panes[Pending->iPane].State, iStep );
-
-        m_HitCycle = std::move( Pending );
+        return;
     }
 
-    auto &Cycle = *m_HitCycle;
     const int nCount = int( Cycle.Hits.size() );
     Cycle.iIndex = ( Cycle.iIndex + iStep % nCount + nCount ) % nCount;
     Cycle.bStarted = true;
-    auto &Pane = m_Panes[Cycle.iPane];
     Pane.State.OutlineMembers( m_Document, Cycle.Hits[Cycle.iIndex].Members, Pane.pViewport->size() );
     Pane.pViewport->RequestFrame();
     emit statusChanged();
@@ -3166,25 +3170,20 @@ void MapViews::EndHitCycle( bool bConfirm )
     Pane.State.CandidateOutline.clear();
     Pane.pViewport->RequestFrame();
 
-    if ( Cycle.bBrushPick )
+    if ( bConfirm && Cycle.Version == m_Document.Version() )
     {
-        if ( bConfirm )
-            m_Editing.Release( Pane.State, Pane.pViewport->size(), Cycle.Press->position(), Cycle.Press->modifiers() );
-        else
-            m_Editing.CancelPointerGesture();
-    }
-    else if ( bConfirm && Cycle.Version == m_Document.Version() )
         SelectHits( Cycle.Hits, { Cycle.iIndex }, Cycle.bToggle, Cycle.bToggle );
+    }
 
     emit statusChanged();
 }
 
 bool MapViews::eventFilter( QObject *pObject, QEvent *pEvent )
 {
-    return RouteViewportEvent( pObject, pEvent, false );
+    return RouteViewportEvent( pObject, pEvent, PressKind::Initial );
 }
 
-bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, bool bDeferred )
+bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, PressKind Press )
 {
     int iIndex = 0;
 
@@ -3239,20 +3238,16 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, bool bDefer
                 return true;
             }
 
-            const auto Press = m_HitCycle->Press;
+            const auto pPress = m_HitCycle->Press;
             const int nThreshold = m_HitCycle->bToggle ? QApplication::startDragDistance() : 3;
+            const bool bDrag = ( pMouse->position() - pPress->position() ).manhattanLength() >= nThreshold;
 
-            if ( !bRelease && ( pMouse->position() - Press->position() ).manhattanLength() < nThreshold )
+            if ( !bRelease && !bDrag )
                 return true;
 
-            // Peter: Defer the ordinary press until we know this is a click or drag.
-            // Cycling leaves the original selection, pivot and paint gesture untouched.
-            const bool bBrushPick = m_HitCycle->bBrushPick;
             m_HitCycle.reset();
             m_HitTimer.stop();
-
-            if ( !bBrushPick )
-                RouteViewportEvent( pObject, Press.get(), true );
+            RouteViewportEvent( pObject, pPress.get(), bDrag ? PressKind::Drag : PressKind::Click );
         }
     }
 
@@ -3666,40 +3661,27 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, bool bDefer
             return true;
         }
 
-        if ( !bDeferred && bCamera && m_Tool == ViewTool::Selection && Type == QEvent::MouseButtonPress &&
-             pMouse->buttons() == Qt::LeftButton && !m_bEntityPicking && m_iMovementPane < 0 && !m_Editing.PointerDown() &&
+        // Peter: A press over a wall or a grip can still be the start of a box. Wait for movement
+        // or release before picking anything, so the inspector and the selection stay put.
+        if ( Press == PressKind::Initial && ( m_Tool == ViewTool::Selection || m_Tool == ViewTool::Vertex ) &&
+             Type == QEvent::MouseButtonPress && pMouse->buttons() == Qt::LeftButton && !m_bEntityPicking &&
+             m_iMovementPane < 0 && !m_Editing.PointerDown() && !m_Editing.HasDraft() &&
              !Pane.State.EditHandleAt( *Pane.Cursor, Pane.pViewport->size() ) )
         {
-            auto Hits = ObjectsAt( iIndex, *Pane.Cursor );
+            auto &Cycle = m_HitCycle.emplace();
+            Cycle.iPane = iIndex;
+            Cycle.Press.reset( pMouse->clone() );
+            Cycle.Version = m_Document.Version();
+            Cycle.bToggle = GestureActive( "drag.toggle", pMouse->modifiers() );
 
-            if ( Hits.size() > 1 )
-            {
-                const bool bBrushPick = pMouse->modifiers() == Qt::NoModifier && m_Editing.SelectedPoints().empty() &&
-                                        !m_Editing.CustomPivot() && m_Editing.GetSelection().size() <= 1 &&
-                                        std::ranges::all_of( Hits, []( const auto &Hit )
-                                                             {
-                                                                 return Hit.Members.size() == 1 && std::holds_alternative<ObjectID_t>( Hit.Members.front() );
-                                                             } );
-
-                if ( bBrushPick )
-                {
-                    m_Editing.Press( m_Tool, Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() );
-                    m_iGesturePane = iIndex;
-                    UpdateCursor( iIndex );
-                }
-
-                auto &Cycle = m_HitCycle.emplace( HitCycle_t{} );
-                Cycle.bBrushPick = bBrushPick;
-                Cycle.iPane = iIndex;
-                Cycle.Press.reset( pMouse->clone() );
-                Cycle.Version = m_Document.Version();
-                Cycle.Hits = std::move( Hits );
-                Cycle.bToggle = GestureActive( "drag.toggle", pMouse->modifiers() );
+            if ( bCamera && m_Tool == ViewTool::Selection )
                 m_HitTimer.start();
 
-                return true;
-            }
+            return true;
         }
+
+        const bool bBoxDrag = Press == PressKind::Drag && ( !bCamera || Pane.State.Preferences.bWorldBuilding ) &&
+                              ( bCamera || m_Tool == ViewTool::Vertex || !GestureActive( "drag.copy", pMouse->modifiers() ) );
 
         if ( m_Tool == ViewTool::Selection && pMouse->button() == Qt::LeftButton && GestureActive( "drag.toggle", pMouse->modifiers() ) && !GestureActive( "drag.inside", pMouse->modifiers() ) )
         {
@@ -3807,7 +3789,7 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, bool bDefer
             const auto Point = Pane.State.PickPointEntity( m_Document, *Pane.Cursor, Size, Pane.pViewport->SpriteSeconds(), !bToggle );
             const bool bSelected = Point && m_Editing.SelectedPoints().contains( *Point );
 
-            if ( Point && ( bSelected || bToggle || !m_Editing.SelectionHasPriorityAt( Pane.State, Size, *Pane.Cursor ) ) )
+            if ( Point && ( !bBoxDrag || bSelected ) && ( bSelected || bToggle || !m_Editing.SelectionHasPriorityAt( Pane.State, Size, *Pane.Cursor ) ) )
             {
                 if ( !bSelected || bToggle )
                     emit pointEntityClicked( *Point, pMouse->modifiers() );
@@ -3835,7 +3817,7 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, bool bDefer
                 return true;
             }
 
-            bMissedPoint = !m_Editing.SelectedPoints().empty();
+            bMissedPoint = !bBoxDrag && !m_Editing.SelectedPoints().empty();
         }
 
         if ( bCamera && m_Tool == ViewTool::Face &&
@@ -3854,14 +3836,14 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, bool bDefer
             ZoomPane( iIndex, Pane.State.dblZoom * ( pMouse->button() == Qt::LeftButton ? 2 : 0.5 ), *Pane.Cursor, false );
         }
         else if ( pMouse->button() == Qt::LeftButton &&
-                  m_Editing.Press( m_Tool, Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers() ) )
+                  m_Editing.Press( m_Tool, Pane.State, Pane.pViewport->size(), *Pane.Cursor, pMouse->modifiers(), bBoxDrag ) )
         {
             if ( m_Editing.PointerDown() || m_Editing.DrawingCameraBlock() )
                 m_iGesturePane = iIndex;
 
             UpdateCursor( iIndex );
 
-            if ( !bDeferred && m_Editing.CyclingHits() )
+            if ( Press == PressKind::Initial && m_Editing.CyclingHits() )
                 m_HitTimer.start();
         }
         else if ( pMouse->button() == Qt::RightButton && Type == QEvent::MouseButtonPress && m_Tool == ViewTool::Vertex )
