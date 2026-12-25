@@ -67,6 +67,7 @@ struct FGDProperty_t
     std::string strDescription;
     std::vector<FGDChoice_t> Choices;
     std::vector<FGDFlag_t> Flags;
+    std::string strExtension{};
 };
 
 struct FGDClass_t
@@ -93,6 +94,7 @@ struct FGDClass_t
     std::filesystem::path StudioSource;
     std::optional<FGDVisualHelper> VisualHelper;
     bool bOriginHelper{};
+    bool bStrict{};
 };
 
 enum class FGDAutoMatch
@@ -129,6 +131,7 @@ struct FGDCatalog_t
 using FGDReadFile = std::function<std::optional<std::string>( const std::filesystem::path & )>;
 using FGDReadResult = std::variant<FGDCatalog_t, FGDDiagnostic_t>;
 
+std::string_view FGDValueError( const FGDProperty_t &Field, std::string_view strValue );
 FGDReadResult ReadFGDCatalog( std::span<const std::filesystem::path> Roots, const FGDReadFile &fnReadFile );
 
 }

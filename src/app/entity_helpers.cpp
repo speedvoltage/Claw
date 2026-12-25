@@ -91,7 +91,7 @@ void CFGDEntityIndex::Synchronize( const std::shared_ptr<const FGDCatalog_t> &pC
         {
             const auto strType = FoldedEntityName( Property.strType );
 
-            if ( strType == "target_source" || strType == "target_destination" )
+            if ( strType == "target_source" || strType == "target_destination" || strType == "target_generic" )
                 Indexed.Links.emplace( FoldedEntityName( Property.strKey ), strType == "target_source" ? EntityLinkRole::Name : EntityLinkRole::Target );
         }
     }

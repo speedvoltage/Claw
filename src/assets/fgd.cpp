@@ -428,7 +428,7 @@ void OverlayFlag( std::vector<FGDFlag_t> &Flags, FGDFlag_t Incoming )
 
 std::size_t EstimatedBytes( const FGDProperty_t &Property )
 {
-    std::size_t nBytes = sizeof( FGDProperty_t ) + Property.strKey.size() + Property.strType.size() + Property.strLabel.size() + Property.strDescription.size() + ( Property.DefaultValue ? Property.DefaultValue->size() : 0 );
+    std::size_t nBytes = sizeof( FGDProperty_t ) + Property.strKey.size() + Property.strType.size() + Property.strExtension.size() + Property.strLabel.size() + Property.strDescription.size() + ( Property.DefaultValue ? Property.DefaultValue->size() : 0 );
 
     for ( const auto &Choice : Property.Choices )
         nBytes += sizeof( FGDChoice_t ) + Choice.strValue.size() + Choice.strLabel.size() + Choice.strDescription.size();
@@ -503,7 +503,7 @@ private:
             m_Catalog.Diagnostics.push_back( { Location, "Additional FGD diagnostics were omitted after the limit." } );
     }
 
-    void Load( const std::filesystem::path &File, const FGDLocation_t &Site, SourceSet &Seen, std::size_t iDepth )
+    void Load( const std::filesystem::path &File, const FGDLocation_t &Site, SourceSet &Seen, std::size_t iDepth, bool bStrict = false )
     {
         if ( File.empty() )
             Fail( Site, "An FGD source path is empty." );
@@ -562,7 +562,16 @@ private:
 
                 std::replace( strName.begin(), strName.end(), '\\', '/' );
                 const auto Included = ( File.parent_path() / std::filesystem::path( strName ) ).lexically_normal();
-                Load( Included, Location, Seen, iDepth + 1 );
+                Load( Included, Location, Seen, iDepth + 1, bStrict );
+            }
+            else if ( strDirective == "syntax" )
+            {
+                const auto strSyntax = Folded( SourceValue.ReadValue() );
+
+                if ( strSyntax != "strict" && strSyntax != "default" )
+                    Warn( Location, "Unknown FGD syntax " + strSyntax + ". Keeping the current mode." );
+                else
+                    bStrict = strSyntax == "strict";
             }
             else if ( strDirective == "mapsize" )
             {
@@ -583,7 +592,9 @@ private:
                 else
                     Fail( Location, "Unsupported FGD directive @" + strDirective + '.' );
 
-                AddClass( Declaration( SourceValue, KindValue, Location ) );
+                auto Definition = Declaration( SourceValue, KindValue, Location );
+                Definition.bStrict = bStrict;
+                AddClass( std::move( Definition ) );
             }
         }
 
@@ -763,17 +774,26 @@ private:
 
             Definition.Color = Color;
         }
-        else if ( strName == "studio" || strName == "sprite" || strName == "iconsprite" )
+        else if ( strName == "studio" || strName == "model" || strName == "sprite" || strName == "iconsprite" )
         {
             auto strPath = SourceValue.At( TokenKind::Close ) ? string{} : SourceValue.ReadValue();
-            auto &Target = strName == "studio" ? Definition.Studio : strName == "sprite" ? Definition.Sprite
-                                                                                         : Definition.IconSprite;
+            const bool bStudio = strName == "studio" || strName == "model";
+            auto &Target = bStudio ? Definition.Studio : strName == "sprite" ? Definition.Sprite
+                                                                             : Definition.IconSprite;
             Target = std::move( strPath );
-            auto &Owner = strName == "studio" ? Definition.StudioSource : strName == "sprite" ? Definition.SpriteSource
-                                                                                              : Definition.IconSource;
+            auto &Owner = bStudio ? Definition.StudioSource : strName == "sprite" ? Definition.SpriteSource
+                                                                                  : Definition.IconSource;
             Owner = Location.File;
-            Definition.VisualHelper = strName == "studio" ? FGDVisualHelper::Studio : strName == "sprite" ? FGDVisualHelper::Sprite
-                                                                                                          : FGDVisualHelper::IconSprite;
+            Definition.VisualHelper = bStudio ? FGDVisualHelper::Studio : strName == "sprite" ? FGDVisualHelper::Sprite
+                                                                                              : FGDVisualHelper::IconSprite;
+
+            if ( !SourceValue.At( TokenKind::Close ) )
+            {
+                Warn( Location, "Extra " + strName + " helper arguments ignored." );
+                SourceValue.SkipHelper( Location );
+
+                return;
+            }
         }
         else if ( strName == "sequence" || strName == "body" || strName == "skin" )
         {
@@ -851,6 +871,21 @@ private:
         ResultValue.strKey = SourceValue.Word( "Expected an FGD property key or ']'." );
         SourceValue.Expect( TokenKind::Open, "Expected '(' before the FGD property type." );
         ResultValue.strType = SourceValue.Word( "Expected an FGD property type." );
+
+        if ( SourceValue.Take( TokenKind::Colon ) )
+        {
+            ResultValue.strExtension = Folded( SourceValue.ReadValue() );
+
+            if ( ResultValue.strExtension.starts_with( '.' ) )
+                ResultValue.strExtension.erase( 0, 1 );
+
+            const auto strType = Folded( ResultValue.strType );
+
+            if ( !( ( ( strType == "studio" || strType == "model" ) && ResultValue.strExtension == "mdl" ) ||
+                    ( strType == "sprite" && ResultValue.strExtension == "spr" ) ) )
+                Warn( SourceValue.Location(), "Unsupported asset extension for " + ResultValue.strKey + ". The stored value remains editable." );
+        }
+
         SourceValue.Expect( TokenKind::Close, "Expected ')' after the FGD property type." );
         ResultValue.strLabel = OptionalField( SourceValue ).value_or( "" );
         ResultValue.DefaultValue = OptionalField( SourceValue );
@@ -1032,6 +1067,79 @@ private:
     std::size_t m_nResolvedBytes{};
 };
 
+}
+
+string_view FGDValueError( const FGDProperty_t &Field, string_view strValue )
+{
+    const auto strType = Folded( Field.strType );
+
+    if ( strType == "choices" && !Field.Choices.empty() )
+    {
+        for ( const auto &Choice : Field.Choices )
+            if ( Choice.strValue == strValue )
+                return {};
+
+        return "Choose one of the declared values.";
+    }
+
+    constexpr string_view SPACE = " \t\n\r";
+    strValue.remove_prefix( std::min( strValue.size(), strValue.find_first_not_of( SPACE ) ) );
+    strValue = strValue.substr( 0, strValue.find_last_not_of( SPACE ) + 1 );
+
+    if ( strType == "integer" && !ParseFiniteNumber<int>( strValue ) )
+        return "Enter a whole number.";
+
+    if ( strType == "float" && !ParseFiniteNumber<double>( strValue ) )
+        return "Enter a finite number.";
+
+    if ( strType == "flags" && !Field.Flags.empty() )
+    {
+        std::uint32_t iMask = 0;
+
+        for ( const auto &Flag : Field.Flags )
+            iMask |= Flag.iBit;
+
+        auto Value = ParseFiniteNumber<std::uint32_t>( strValue );
+
+        if ( !Value )
+            if ( const auto Signed = ParseFiniteNumber<std::int32_t>( strValue ) )
+                Value = std::uint32_t( *Signed );
+
+        if ( !Value || ( *Value & ~iMask ) )
+            return "Use only declared flag bits.";
+    }
+
+    const bool bColour = strType == "color255" || strType == "color1" || strType == "color" || strType == "color255alpha";
+
+    if ( !bColour && strType != "vector" && strType != "origin" && strType != "angles" && strType != "vecline" )
+        return {};
+
+    const int nExpected = strType == "color255alpha" ? 4 : 3;
+
+    for ( int i = 0; i < nExpected; ++i )
+    {
+        const auto Part = strValue.substr( 0, strValue.find_first_of( SPACE ) );
+        const auto Number = ParseFiniteNumber<double>( Part );
+
+        if ( !Number )
+            return "Check the number and format of components.";
+
+        if ( bColour && ( *Number < 0 || *Number > ( strType == "color1" ? 1 : 255 ) ) )
+            return "A colour channel is out of range.";
+
+        strValue.remove_prefix( Part.size() );
+        strValue.remove_prefix( std::min( strValue.size(), strValue.find_first_not_of( SPACE ) ) );
+    }
+
+    if ( bColour && Equivalent( Field.strKey, "_light" ) && !strValue.empty() )
+    {
+        const auto Brightness = ParseFiniteNumber<double>( strValue );
+
+        if ( Brightness && *Brightness >= 0 )
+            return {};
+    }
+
+    return strValue.empty() ? string_view{} : "Too many components.";
 }
 
 const FGDClass_t *FGDCatalog_t::Find( string_view strName ) const

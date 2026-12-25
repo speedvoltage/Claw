@@ -3387,6 +3387,13 @@ private:
             m_pDefault->setText( pField->DefaultValue ? tr( "Default value · %1" ).arg( Text( *pField->DefaultValue ) ) : QString{} );
         }
 
+        auto strHelp = Text( pField->strDescription );
+
+        if ( !pField->strExtension.empty() )
+            strHelp = tr( "%1 (*.%2)" ).arg( strHelp, Text( pField->strExtension ) ).trimmed();
+
+        m_pValue->setToolTip( strHelp );
+        m_pChoices->setToolTip( strHelp );
         const auto strAsset = DisplayedFieldValue( *pField );
         const auto BindingValue = SoundBinding( *pField );
         const auto KindValue = BindingValue.KindValue != SoundKind::Files ? AssetKind::Sound : GetAssetKind( *pField, m_pDefinition, strAsset );
