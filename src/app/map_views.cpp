@@ -1,5 +1,6 @@
 #include "keyboard_shortcuts.h"
 #include "map_views.h"
+#include "compiler_overlay.h"
 #include "camera_material.h"
 #include "entity_editing.h"
 #include "object_properties.h"
@@ -743,6 +744,9 @@ void MapViews::SetActiveState( const ViewState_t &State )
     Updated.pPointEntities = Previous.pPointEntities;
     Updated.EntityPlacement = Previous.EntityPlacement;
     Updated.pPreviewClock = Previous.pPreviewClock;
+    Updated.pHull = Previous.pHull;
+    Updated.pPortals = Previous.pPortals;
+    Updated.Backgrounds = Previous.Backgrounds;
     Updated.pMapAnnotations = Previous.pMapAnnotations;
     Updated.CameraMarker = Previous.CameraMarker;
     Updated.pCordonOverlay = Previous.pCordonOverlay;
@@ -805,6 +809,10 @@ void MapViews::UpdateLabel( int iIndex )
 
     if ( Pane.State.ProjectionValue == Projection::Camera )
         strLabel += QStringLiteral( " (%1)" ).arg( ModeName( Pane.State.DisplayModeValue ) );
+
+    if ( ( Pane.State.pHull && Pane.State.pHull->Version != m_Document.Version() ) ||
+         ( Pane.State.pPortals && Pane.State.pPortals->Version != m_Document.Version() ) )
+        Pane.pLabel->setText( Pane.pLabel->text() + tr( " [diagnostics may be outdated]" ) );
 
     Pane.pLabel->setAccessibleName( tr( "%1 view menu" ).arg( strLabel ) );
     Pane.pLabel->setToolTip( Pane.State.OrthoCamera()
@@ -1401,7 +1409,7 @@ void MapViews::SetPointEntities( shared_ptr<const PointEntityDisplay_t> pDisplay
 }
 
 void MapViews::SetAnnotations( shared_ptr<const GeometryOverlay_t> pOrthographic,
-                               shared_ptr<const GeometryOverlay_t> pCordon, bool bHasLeakPoints )
+                               shared_ptr<const GeometryOverlay_t> pCordon, bool bHasLeakPoints, shared_ptr<const CompilerOverlay_t> pHull, shared_ptr<const CompilerOverlay_t> pPortals, const ReferenceImages &Backgrounds )
 {
     m_bHasLeakPoints = bHasLeakPoints;
 
@@ -1409,8 +1417,12 @@ void MapViews::SetAnnotations( shared_ptr<const GeometryOverlay_t> pOrthographic
     {
         auto &Pane = m_Panes[iLoopIndex];
 
-        if ( Pane.State.pMapAnnotations != pOrthographic || Pane.State.pCordonOverlay != pCordon )
+        if ( Pane.State.pMapAnnotations != pOrthographic || Pane.State.pCordonOverlay != pCordon || Pane.State.pHull != pHull || Pane.State.pPortals != pPortals || Pane.State.Backgrounds != Backgrounds )
         {
+            Pane.State.Backgrounds = Backgrounds;
+            Pane.State.pHull = pHull;
+            Pane.State.pPortals = pPortals;
+            UpdateLabel( iLoopIndex );
             Pane.State.pMapAnnotations = pOrthographic;
             Pane.State.pCordonOverlay = pCordon;
             Pane.pViewport->RequestFrame();

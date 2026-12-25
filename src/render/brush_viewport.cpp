@@ -6,6 +6,7 @@
 #include "lighting_materials.h"
 #include "selection_outline.h"
 #include "../app/camera_material.h"
+#include "../app/compiler_overlay.h"
 #include "../app/skybox_preview.h"
 #include "../app/view_state.h"
 
@@ -305,6 +306,78 @@ void Upload( QRhi &Device, QRhiResourceUpdateBatch &Updates, Stream_t &Stream, c
 
     Updates.uploadStaticBuffer( Stream.pBuffer.get(), 0, nBytes, Vertices.data() );
 }
+
+struct CompilerMesh_t
+{
+    std::shared_ptr<const CompilerOverlay_t> pSource;
+    QColor Color;
+    std::optional<Bounds_t> Selection;
+    Stream_t Edges;
+    Stream_t Faces;
+
+    void Update( QRhi &Device, QRhiResourceUpdateBatch &Updates, const std::shared_ptr<const CompilerOverlay_t> &pOverlay, const ViewState_t &State, const QColor &Choice )
+    {
+        const auto Bounds = pOverlay && pOverlay->bSelection ? State.Overlay.Bounds : std::nullopt;
+
+        if ( pSource == pOverlay && Bounds == Selection && Color == Choice )
+            return;
+
+        if ( !pOverlay )
+        {
+            *this = {};
+
+            return;
+        }
+
+        vector<Vertex_t> Lines;
+        vector<Vertex_t> Fill;
+        Color = Choice;
+        const Vec3 vecColor{ Color.redF(), Color.greenF(), Color.blueF() };
+
+        int iPolygon{};
+
+        for ( const auto &Polygon : pOverlay->Polygons )
+        {
+            ++iPolygon;
+
+            if ( pOverlay->iInspect && pOverlay->iInspect != iPolygon )
+                continue;
+
+            if ( pOverlay->bSelection )
+            {
+                const auto &Box = Polygon.Bounds;
+
+                if ( !Bounds || Box.vecMaxs.dblX < Bounds->vecMins.dblX || Box.vecMins.dblX > Bounds->vecMaxs.dblX ||
+                     Box.vecMaxs.dblY < Bounds->vecMins.dblY || Box.vecMins.dblY > Bounds->vecMaxs.dblY ||
+                     Box.vecMaxs.dblZ < Bounds->vecMins.dblZ || Box.vecMins.dblZ > Bounds->vecMaxs.dblZ )
+                    continue;
+            }
+
+            const auto &Points = Polygon.Points;
+
+            for ( std::size_t i = 0; i < Points.size(); ++i )
+            {
+                Lines.push_back( Vertex( Points[i], {}, vecColor ) );
+                Lines.push_back( Vertex( Points[( i + 1 ) % Points.size()], {}, vecColor ) );
+
+                if ( pOverlay->bFill && i >= 2 )
+                {
+                    for ( auto Point : { Points[0], Points[i - 1], Points[i] } )
+                    {
+                        auto Corner = Vertex( Point, {}, vecColor );
+                        Corner.flOpacity = pOverlay->nOpacity / 100.0f;
+                        Fill.push_back( Corner );
+                    }
+                }
+            }
+        }
+
+        Upload( Device, Updates, Edges, Lines );
+        Upload( Device, Updates, Faces, Fill );
+        Selection = Bounds;
+        pSource = pOverlay;
+    }
+};
 
 template <typename Winding, typename Position, typename Emit>
 void PolygonTriangles( const Winding &WindingValue, const Position &fnPosition, const Emit &fnEmitTriangle )
@@ -2485,6 +2558,8 @@ struct CBrushViewport::Resources_t
     Stream_t EditLines;
     Stream_t Connections;
     Stream_t EditHandles;
+    CompilerMesh_t Hull;
+    CompilerMesh_t Portals;
     Stream_t BlockPreview;
     vector<Vertex_t> LastPreview;
     Stream_t PointLines;
@@ -4302,9 +4377,17 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                           } );
 
         const QRhiViewport Viewport( 0, 0, float( Pixels.width() ), float( Pixels.height() ) );
+        const auto &pHull = m_State.pHull;
+        const bool bHull = pHull && ( bCamera ? pHull->bCamera : pHull->bOrtho );
+        Res.Hull.Update( *Res.pDevice, *pUpdates, bHull ? pHull : nullptr, m_State, Prefs.Colors.Values[ViewColors_t::Hull0 + ( bHull ? pHull->iHull : 0 )] );
+        const auto &pPortals = m_State.pPortals;
+        const bool bPortals = pPortals && ( bCamera ? pPortals->bCamera : pPortals->bOrtho );
+        Res.Portals.Update( *Res.pDevice, *pUpdates, bPortals ? pPortals : nullptr, m_State, Prefs.Colors.Values[ViewColors_t::Portal] );
+        bool bHideScene = ( bHull && pHull->bOnly ) || ( bPortals && pPortals->bOnly );
+
         const auto fnDrawList = [&]( QRhiGraphicsPipeline *pPipeline, const vector<Draw_t> &Draws )
         {
-            if ( Draws.empty() )
+            if ( Draws.empty() || bHideScene )
                 return;
 
             pCommands->setGraphicsPipeline( pPipeline );
@@ -4318,7 +4401,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
             }
         };
 
-        const bool bOutlineSelection = bFilled && ( !SelectedSurfaces.empty() || !SelectedPoints.empty() || !SelectedSolidPoints.empty() );
+        const bool bOutlineSelection = !bHideScene && bFilled && ( !SelectedSurfaces.empty() || !SelectedPoints.empty() || !SelectedSolidPoints.empty() );
 
         if ( bOutlineSelection )
         {
@@ -4350,6 +4433,9 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
 
         const auto fnDrawGrid = [&]( QRhiGraphicsPipeline *pPipeline )
         {
+            if ( bHideScene )
+                return;
+
             pCommands->setGraphicsPipeline( pPipeline );
             pCommands->setViewport( Viewport );
             pCommands->setShaderResources( Res.pGridBindings.get() );
@@ -4420,6 +4506,9 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
 
         const auto fnDrawScene = [&]( const vector<Draw_t> &Draws )
         {
+            if ( bHideScene )
+                return;
+
             QRhiGraphicsPipeline *pLastPipeline = nullptr;
             const Stream_t *pLastStream = nullptr;
 
@@ -4472,6 +4561,23 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
 
         if ( Res.EditHandles.nCount )
             fnDrawList( Res.pHandles.get(), { { &Res.EditHandles, Res.pOverlayBindings.get(), 0, Res.EditHandles.nCount } } );
+
+        bHideScene = false;
+
+        const auto fnDrawDiagnostic = [&]( const CompilerMesh_t &Mesh )
+        {
+            if ( Mesh.Faces.nCount )
+                fnDrawList( Res.pHandles.get(), { { &Mesh.Faces, Res.pOverlayBindings.get(), 0, Mesh.Faces.nCount } } );
+
+            if ( Mesh.Edges.nCount )
+                fnDrawList( Res.pOrthoEdges.get(), { { &Mesh.Edges, Res.pOverlayBindings.get(), 0, Mesh.Edges.nCount } } );
+        };
+
+        if ( bHull && !( bPortals && pPortals->bOnly ) )
+            fnDrawDiagnostic( Res.Hull );
+
+        if ( bPortals && !( bHull && pHull->bOnly ) )
+            fnDrawDiagnostic( Res.Portals );
 
         pCommands->endPass();
 

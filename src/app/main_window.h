@@ -175,6 +175,9 @@ private:
     void UpdateOrganizationActions( const OpenMap_t &Map );
     void UpdateAnnotationActions( const OpenMap_t &Map );
     void UpdateAnnotationViews( OpenMap_t &Map );
+    void InitializeCompilerOverlays( QMenu *pMenu );
+    void LoadCompilerOverlay( OpenMap_t &Map, const QString &strPath, bool bManual );
+    void EditCompilerOverlay( OpenMap_t &Map, bool bPortals );
     void OpenPointfile( CMapWindow &Window );
     QString LoadPointfile( OpenMap_t &Map, const QString &strFilename, bool bFromCompile = false );
     void CenterLeakPoint( OpenMap_t &Map );

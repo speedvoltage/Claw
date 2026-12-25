@@ -25,6 +25,7 @@ namespace claw
 
 using ObjectDepths = std::vector<std::pair<double, MapMemberID>>;
 
+struct CompilerOverlay_t;
 struct SkyboxPreview_t;
 struct TextureLights_t;
 
@@ -94,6 +95,16 @@ struct FaceHit
     std::optional<BrushTransform_t> BrushPose{};
 };
 
+struct ReferenceImage_t
+{
+    QString strPath;
+    QImage Image;
+    double dblX{}, dblY{}, dblScaleX{ 1 }, dblScaleY{ 1 }, dblRotation{};
+    int iOpacity{ 75 }, iBrightness{ 255 };
+    bool bLock{ true }, bInvert{}, bFilter{ true }, bShow{ true };
+};
+
+using ReferenceImages = std::array<std::shared_ptr<const ReferenceImage_t>, 3>;
 using MaterialImages = QMap<QString, QImage>;
 using BrushEntityColors = std::map<EntityId, MapColor>;
 
@@ -500,6 +511,9 @@ struct ViewState_t
     std::shared_ptr<const TerrainOverlay_t> pTerrainOverlay;
     bool bTerrainMaskHidden = false;
     std::shared_ptr<const std::vector<TerrainGridPatch_t>> pTerrainGrid;
+    std::shared_ptr<const CompilerOverlay_t> pHull;
+    std::shared_ptr<const CompilerOverlay_t> pPortals;
+    ReferenceImages Backgrounds{};
     std::shared_ptr<const GeometryOverlay_t> pMapAnnotations;
     std::shared_ptr<const GeometryOverlay_t> pPathPreview;
     std::shared_ptr<const TrainPreview_t> pTrainPreview;

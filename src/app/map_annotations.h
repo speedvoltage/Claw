@@ -38,6 +38,7 @@ struct MapAnnotationDrag_t
 
 struct MapAnnotations_t
 {
+    ReferenceImages Backgrounds{};
     bool bPointsVisible = true;
     bool bUnknownVisible = true;
     bool bPathsVisible = true;
@@ -59,6 +60,8 @@ struct MapAnnotations_t
         return bCordonEnabled ? Cordon : std::nullopt;
     }
 
+    std::shared_ptr<const CompilerOverlay_t> pHull;
+    std::shared_ptr<const CompilerOverlay_t> pPortals;
     QString strPointfilePath;
     std::unique_ptr<QTemporaryFile> pPointfileCopy;
     std::vector<Vec3> LeakPoints;

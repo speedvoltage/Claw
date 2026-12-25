@@ -89,7 +89,7 @@ public:
 
     void SetPointEntities( std::shared_ptr<const PointEntityDisplay_t> pDisplay );
     void SetAnnotations( std::shared_ptr<const GeometryOverlay_t> pOrthographic,
-                         std::shared_ptr<const GeometryOverlay_t> pCordon, bool bHasLeakPoints );
+                         std::shared_ptr<const GeometryOverlay_t> pCordon, bool bHasLeakPoints, std::shared_ptr<const CompilerOverlay_t> pHull = {}, std::shared_ptr<const CompilerOverlay_t> pPortals = {}, const ReferenceImages &Backgrounds = {} );
     void ShowCameraMarker( const CameraPose_t &Pose );
     static CameraPose_t CameraPose( Vec3 vecEye, Vec3 vecAim );
     void ShowCameraPose( const CameraPose_t &Pose );

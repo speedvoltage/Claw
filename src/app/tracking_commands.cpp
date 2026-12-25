@@ -533,6 +533,7 @@ void CMainWindow::InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMen
                            pPeer->Views()->CenterOrthographic( vecPoint );
                } );
 
+    InitializeCompilerOverlays( pMapMenu );
     MapAction( pMapMenu, "Load Pointfile...", {}, [this]( CMapWindow &Window )
                {
                    OpenPointfile( Window );
@@ -1301,7 +1302,7 @@ void CMainWindow::UpdateAnnotationViews( OpenMap_t &Map )
     Annotations.pCordonOverlay = pCordon->Lines.empty() ? nullptr : std::move( pCordon );
 
     for ( auto pPeer : Windows( &Map ) )
-        pPeer->Views()->SetAnnotations( Annotations.pOrthographic, Annotations.pCordonOverlay, !Annotations.LeakPoints.empty() );
+        pPeer->Views()->SetAnnotations( Annotations.pOrthographic, Annotations.pCordonOverlay, !Annotations.LeakPoints.empty(), Annotations.pHull, Annotations.pPortals, Annotations.Backgrounds );
 }
 
 }
