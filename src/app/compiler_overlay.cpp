@@ -262,6 +262,23 @@ void CMainWindow::InitializeCompilerOverlays( QMenu *pMenu )
                    UpdateAnnotationViews( Map );
                } );
 
+    MapAction( pMenu, tr( "Load Portal File..." ), {}, [this]( CMapWindow &Window )
+               {
+                   const auto strFile = QFileDialog::getOpenFileName( this, tr( "Load Portal File" ), QString(), tr( "Portals (*.prt *.PRT)" ) );
+
+                   if ( !strFile.isEmpty() )
+                       LoadCompilerOverlay( *Window.Map(), strFile, true );
+               } );
+    MapAction( pMenu, tr( "Portal Display..." ), {}, [this]( CMapWindow &Window )
+               {
+                   EditCompilerOverlay( *Window.Map(), true );
+               } );
+    MapAction( pMenu, tr( "Unload Portal File" ), {}, [this]( CMapWindow &Window )
+               {
+                   Window.Map()->Annotations.pPortals.reset();
+                   UpdateAnnotationViews( *Window.Map() );
+               } );
+
     pMenu->addSeparator();
 }
 

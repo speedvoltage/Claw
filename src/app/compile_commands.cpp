@@ -1,5 +1,6 @@
 #include "main_window.h"
 #include "compile_staging.h"
+#include "compiler_overlay.h"
 #include "compile_terminal.h"
 #include "io/pointfile.h"
 
@@ -66,17 +67,9 @@ bool HasSealedPortals( const QString &strBase, QDateTime Previous )
     if ( QFileInfo( File ).lastModified() == Previous || !File.open( QIODevice::ReadOnly ) )
         return false;
 
-    auto Leaves = File.readLine( 64 ).trimmed();
+    int nLeaves{}, nPortals{};
 
-    if ( Leaves == "PRT1" || Leaves == "PRT2" || Leaves == "PRT1-AM" )
-        Leaves = File.readLine( 64 ).trimmed();
-
-    bool bValidLeaves = false;
-    bool bValidPortals = false;
-    const int nLeafCount = Leaves.toInt( &bValidLeaves );
-    const int nPortalCount = File.readLine( 64 ).trimmed().toInt( &bValidPortals );
-
-    return bValidLeaves && nLeafCount > 0 && bValidPortals && nPortalCount >= 0;
+    return ReadPortalHeader( File, nLeaves, nPortals );
 }
 
 bool ChecksForLeaks( const BuildProgram_t &Program, const QString &strBSPCompiler )
