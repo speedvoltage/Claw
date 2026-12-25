@@ -19,6 +19,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QScopedValueRollback>
 #include <QScrollArea>
@@ -701,8 +702,13 @@ void CMainWindow::InitializeGeometryCommands( QMenu *pMenu, QMenu *pAdditional )
 
     m_pMerge = MapAction( pMenu, "Merge Brushes", QKeySequence( "Ctrl+Shift+M" ), [this]( CMapWindow &Window )
                           {
-                              if ( !Window.Map()->Editing.MergeSelection() )
-                                  statusBar()->showMessage( tr( "Select two or more solids whose convex hull fits the map format." ), 5000 );
+                              QString strReason;
+
+                              if ( !Window.Map()->Editing.MergeSelection( &strReason ) )
+                              {
+                                  LogMessage( strReason, QtWarningMsg );
+                                  QMessageBox::information( this, tr( "Cannot merge brushes" ), strReason );
+                              }
                           } );
 
     m_SelectionActions.append( { m_pCarve, m_pHollow, m_pMerge } );

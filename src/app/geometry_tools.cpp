@@ -2161,9 +2161,18 @@ bool BrushEditing::HollowSelection( double dblThickness )
     return ApplyGeometry( std::move( Replacements ), true );
 }
 
-bool BrushEditing::BuildHullParts( vector<BrushGeometryReplacement_t> &Replacements ) const
+bool BrushEditing::MergeSelection( QString *pReason )
 {
+    if ( m_Selection.size() < 2 )
+    {
+        if ( pReason )
+            *pReason = tr( "Select at least two solid brushes to merge." );
+
+        return false;
+    }
+
     vector<const CBrush *> Brushes;
+    vector<BrushGeometryReplacement_t> Replacements;
 
     for ( const auto ID : m_Selection )
     {
@@ -2174,24 +2183,25 @@ bool BrushEditing::BuildHullParts( vector<BrushGeometryReplacement_t> &Replaceme
     auto Merged = MergeBrushes( Brushes );
 
     if ( !Merged )
+    {
+        if ( pReason )
+            *pReason = tr( "Claw could not build a closed convex hull from these %1 brushes. Check for nearly coincident corners or short edges. A solid can have at most %2 faces." )
+                           .arg( Brushes.size() )
+                           .arg( CBrush::MAX_FACES );
+
         return false;
+    }
 
     Replacements.front().Parts.push_back( std::move( *Merged ) );
-
-    return true;
-}
-
-bool BrushEditing::MergeSelection()
-{
-    vector<BrushGeometryReplacement_t> Replacements;
-
-    if ( !BuildHullParts( Replacements ) )
-        return false;
-
     const auto ResultValue = ReplaceBrushGeometry( m_Document, std::move( Replacements ) );
 
     if ( !ResultValue )
+    {
+        if ( pReason )
+            *pReason = tr( "The hull was built, but the document rejected the replacement. The original brushes are unchanged." );
+
         return false;
+    }
 
     FinishCommit( *ResultValue, false );
 

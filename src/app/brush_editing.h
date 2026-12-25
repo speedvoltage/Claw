@@ -355,7 +355,7 @@ public:
     void ToggleClipDimensions();
     bool CarveSelection( const std::set<ObjectID_t> &Hidden );
     bool HollowSelection( double dblThickness );
-    bool MergeSelection();
+    bool MergeSelection( QString *pReason = nullptr );
     bool DropSelection( const ViewState_t &View, bool bAlign );
     bool SplitSelectedEdges();
     void SetVertexContext( const ViewState_t &View, QSize Size, QPointF Pixel );
@@ -666,7 +666,6 @@ private:
     void GeometryRelease( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers );
     bool PrepareGeometryTextures( std::vector<BrushGeometryReplacement_t> &Replacements ) const;
     bool ApplyGeometry( std::vector<BrushGeometryReplacement_t> Replacements, bool bSelectAdded );
-    bool BuildHullParts( std::vector<BrushGeometryReplacement_t> &Replacements ) const;
     std::optional<std::vector<CBrush>> TextBrushes( BuildAxis Axis );
     void RebuildGeometryOverlay( bool bGeometryOverlayChanged );
     std::optional<std::vector<CBrush>> PrimitiveBrushes( PrimitiveEdges *pSurfaceEdges = nullptr, PolygonFit *pFit = nullptr );
