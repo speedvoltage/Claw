@@ -14,6 +14,8 @@
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QAbstractSpinBox>
+#include <QComboBox>
 #include <QContextMenuEvent>
 #include <QCursor>
 #include <QDataStream>
@@ -3300,9 +3302,26 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, PressKind P
                 window()->activateWindow();
                 Activate( iIndex, true );
             }
-            else if ( window()->isActiveWindow() && dynamic_cast<CBrushViewport *>( QApplication::focusWidget() ) )
+            else if ( window()->isActiveWindow() )
             {
-                Activate( iIndex, true );
+                auto pFocus = QApplication::focusWidget();
+                auto pParent = pFocus;
+
+                while ( pParent && !qobject_cast<QDockWidget *>( pParent ) )
+                    pParent = pParent->parentWidget();
+
+                // Peter: Leave unfinished text and numeric input alone when the pointer strays into a view.
+                auto pField = qobject_cast<QLineEdit *>( pFocus );
+
+                if ( auto pCombo = qobject_cast<QComboBox *>( pFocus ) )
+                    pField = pCombo->lineEdit();
+                else if ( auto pNumber = qobject_cast<QAbstractSpinBox *>( pFocus ) )
+                    pField = pNumber->findChild<QLineEdit *>();
+
+                const bool bDock = pParent && pParent->window() == window() && ( !pField || !pField->isModified() );
+
+                if ( bDock || dynamic_cast<CBrushViewport *>( pFocus ) )
+                    Activate( iIndex, true );
             }
         }
 
