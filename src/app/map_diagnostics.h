@@ -24,6 +24,7 @@ namespace claw
 {
 
 struct FGDCatalog_t;
+struct GameProfile_t;
 struct MapAnnotations_t;
 class CTextureCatalog;
 
@@ -121,7 +122,18 @@ enum class MapIssueKind
     MissingMaterial,
     EmptyMaterial,
     UnmatchedTarget,
-    EmptySourceBrush
+    EmptySourceBrush,
+    Geometry,
+    Projection,
+    Contents,
+    OriginBrush,
+    AnimatedTexture,
+    DuplicateKey,
+    InvalidProperty,
+    BrokenConnection,
+    MissingResource,
+    InvalidModel,
+    CompileLimit
 };
 enum class MapDiagnosticCommand
 {
@@ -153,13 +165,14 @@ struct MapDiagnosticAction_t
     MapIssue_t Issue;
 };
 
-MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClasses, const CTextureCatalog &Textures );
+MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClasses, const CTextureCatalog &Textures,
+                            const GameProfile_t *pProfile = nullptr, int nEntityLimit = 0, int nModelLimit = 0 );
 bool CanRepairMaterial( MapIssueKind KindValue, const QString &strCurrentMaterial, const CTextureCatalog &Textures );
 std::vector<std::pair<FaceID_t, TextureProjection_t>> MaterialRepairs( const CDocument &Document, const CTextureCatalog &Textures,
                                                                        const QString &strCurrentMaterial, MapIssueKind KindValue, FaceID_t Face, bool bAll );
 void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCatalog_t *pClasses,
                          const CTextureCatalog &Textures, const QString &strCurrentMaterial,
-                         const std::function<void( const MapDiagnosticAction_t & )> &fnHandle );
+                         const std::function<void( const MapDiagnosticAction_t & )> &fnHandle, const GameProfile_t *pProfile = nullptr );
 
 struct MapWADUsage_t
 {

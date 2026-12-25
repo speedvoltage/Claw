@@ -1,6 +1,12 @@
 #include "entity_class_search.h"
 #include "map_diagnostics.h"
 #include "map_annotations.h"
+#include "application_identity.h"
+#include "entity_helpers.h"
+#include "game_profiles.h"
+#include "skybox_preview.h"
+#include "stock_entity_visuals.h"
+#include "studio_preview.h"
 
 #include "assets/fgd.h"
 #include "core/entity_editing.h"
@@ -23,6 +29,8 @@
 #include <QSet>
 #include <QScrollBar>
 #include <QSignalBlocker>
+#include <QSpinBox>
+#include <QSettings>
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -257,10 +265,10 @@ void AddIssue( MapCheckResults_t &Results, MapIssueKind KindValue, QString strMe
 void CheckKeys( MapCheckResults_t &Results, const FGDClass_t &Definition, const MapProperties &Properties,
                 MapIssueTarget Target = {} )
 {
-    QSet<QString> Declared;
+    QHash<QString, const FGDProperty_t *> Declared;
 
     for ( const auto &Field : Definition.Properties )
-        Declared.insert( Text( Field.strKey ).toCaseFolded() );
+        Declared.insert( Text( Field.strKey ).toCaseFolded(), &Field );
 
     QSet<QString> Reported;
     const bool bWorld = std::holds_alternative<std::monostate>( Target );
@@ -272,7 +280,21 @@ void CheckKeys( MapCheckResults_t &Results, const FGDClass_t &Definition, const 
         const auto strOriginal = Text( strKey );
         const auto strFolded = strOriginal.toCaseFolded();
 
-        if ( ReservedKey( strFolded, bWorld ) || Declared.contains( strFolded ) || Reported.contains( strFolded ) )
+        if ( const auto pField = Declared.value( strFolded ) )
+        {
+            if ( Definition.bStrict )
+            {
+                const auto strProblem = FGDValueError( *pField, strValue );
+
+                if ( !strProblem.empty() )
+                    AddIssue( Results, MapIssueKind::InvalidProperty,
+                              QObject::tr( "%1 (%2). %3" ).arg( strOriginal, Text( pField->strType ), Text( strProblem ) ), Target, iLoopIndex );
+            }
+
+            continue;
+        }
+
+        if ( ReservedKey( strFolded, bWorld ) || Reported.contains( strFolded ) )
             continue;
 
         if ( bManager )
@@ -287,6 +309,159 @@ void CheckKeys( MapCheckResults_t &Results, const FGDClass_t &Definition, const 
         Reported.insert( strFolded );
         AddIssue( Results, MapIssueKind::UnknownKey,
                   QObject::tr( "The active FGD omits key %2 on %1." ).arg( Text( Definition.strName ), strOriginal ), Target, iLoopIndex );
+    }
+}
+
+QString IssueLevel( MapIssueKind Kind )
+{
+    switch ( Kind )
+    {
+    case MapIssueKind::Geometry:
+    case MapIssueKind::EmptySourceBrush:
+    case MapIssueKind::Projection:
+    case MapIssueKind::InvalidProperty:
+    case MapIssueKind::PointPosition:
+        return QObject::tr( "Error" );
+    case MapIssueKind::UnknownClass:
+    case MapIssueKind::UnknownKey:
+    case MapIssueKind::DuplicateKey:
+    case MapIssueKind::CompileLimit:
+        return QObject::tr( "Information" );
+    default:
+        return QObject::tr( "Warning" );
+    }
+}
+
+void CheckProperties( MapCheckResults_t &Results, const MapProperties &Properties, MapIssueTarget Target, bool bManager )
+{
+    QSet<QByteArray> Keys;
+
+    for ( std::size_t i = 0; i < Properties.size(); ++i )
+    {
+        const auto &[strKey, strValue] = Properties[i];
+        const auto Key = FoldedMapName( strKey );
+
+        if ( strKey.empty() || strKey.find_first_of( "\"\r\n\0", 0, 4 ) != std::string::npos ||
+             strValue.find_first_of( "\"\r\n\0", 0, 4 ) != std::string::npos )
+            AddIssue( Results, MapIssueKind::InvalidProperty, QObject::tr( "Empty key or unsupported quote, line break or null in '%1'." ).arg( Text( strKey ) ), Target, i );
+
+        if ( !bManager && Keys.contains( Key ) && Key != "origin" && Key != "wad" )
+            AddIssue( Results, MapIssueKind::DuplicateKey, QObject::tr( "Repeated key '%1'. Check whether the mod accepts multiple values." ).arg( Text( strKey ) ), Target, i );
+
+        if ( Key == "targetname" && !strValue.empty() && strValue.find_first_of( "+-<>" ) == 0 )
+            AddIssue( Results, MapIssueKind::BrokenConnection, QObject::tr( "Targetname '%1' begins with a possible use prefix. Check the mod's target rules." ).arg( Text( strValue ) ), Target, i );
+
+        Keys.insert( Key );
+    }
+}
+
+void CheckBrush( MapCheckResults_t &Results, const CDocument &Document, ObjectID_t ID, const CBrush &Brush, std::set<EntityId> &Origins )
+{
+    const auto &Vertices = Brush.Vertices();
+    const auto &Faces = Brush.Faces();
+    const FaceID_t First{ ID, 0 };
+
+    if ( Faces.size() < 4 || Vertices.size() < 4 )
+        AddIssue( Results, MapIssueKind::Geometry, QObject::tr( "Too few faces or corners for a closed solid." ), First );
+
+    if ( !Document.BrushRecord( ID ).RedundantPlanes.empty() )
+        AddIssue( Results, MapIssueKind::Contents, QObject::tr( "The source contains redundant planes. They have been retained." ), First );
+
+    QSet<QByteArray> Contents;
+    std::size_t nOrigin = 0;
+
+    for ( std::size_t i = 0; i < Faces.size(); ++i )
+    {
+        const auto &Face = Faces[i];
+        const FaceID_t Target{ ID, i };
+        const auto &Plane = Face.Plane;
+        const auto &Texture = Face.Texture;
+        const auto &Loop = Face.Winding;
+        Vec3 vecArea{};
+        bool bPlanar = true;
+
+        for ( std::size_t j = 0; j < Loop.size(); ++j )
+        {
+            const auto &Point = Vertices[Loop[j]];
+            const auto &Next = Vertices[Loop[( j + 1 ) % Loop.size()]];
+            vecArea = vecArea + Cross( Point - Vertices[Loop.front()], Next - Vertices[Loop.front()] );
+            bPlanar &= std::abs( Dot( Point, Plane.vecNormal ) - Plane.dblDistance ) <= 1.0 / 128;
+        }
+
+        if ( Loop.size() < 3 || !IsFinite( vecArea ) || Dot( vecArea, vecArea ) == 0 || !Plane.Unit() )
+            AddIssue( Results, MapIssueKind::Geometry, QObject::tr( "Degenerate face or invalid plane." ), Target );
+        else if ( !bPlanar )
+            AddIssue( Results, MapIssueKind::Geometry, QObject::tr( "Face corners do not lie on the same plane." ), Target );
+
+        if ( Texture.vecScale.dblX == 0 || Texture.vecScale.dblY == 0 || !std::isfinite( Texture.vecScale.dblX ) || !std::isfinite( Texture.vecScale.dblY ) )
+            AddIssue( Results, MapIssueKind::Projection, QObject::tr( "Invalid texture scale." ), Target );
+        else if ( !Texture.ValidForNormal( Plane.vecNormal ) )
+            AddIssue( Results, MapIssueKind::Projection, QObject::tr( "Invalid texture projection. Check for perpendicular texture axes." ), Target );
+
+        const auto Name = FoldedMapName( Texture.strName );
+
+        if ( Name == "origin" )
+            ++nOrigin;
+        else if ( Name.startsWith( '!' ) )
+            Contents.insert( Name.contains( "lava" ) ? "lava" : Name.contains( "slime" ) ? "slime"
+                                                                                         : "water" );
+        else if ( Name.startsWith( "sky" ) )
+            Contents.insert( "sky" );
+        else if ( !Name.isEmpty() && Name != "null" && Name != "nodraw" && Name != "skip" && Name != "bevel" && !Name.startsWith( "content" ) )
+            Contents.insert( "solid" );
+    }
+
+    if ( Contents.size() > 1 )
+        AddIssue( Results, MapIssueKind::Contents, QObject::tr( "The solid mixes face contents. Check liquid, sky and solid faces." ), First );
+
+    if ( nOrigin )
+    {
+        const auto Owner = Document.OwnerOf( ID );
+
+        if ( !Owner || nOrigin != Faces.size() || !Origins.insert( *Owner ).second )
+            AddIssue( Results, MapIssueKind::OriginBrush, QObject::tr( "Use one all-ORIGIN pivot brush per brush entity, outside worldspawn." ), First );
+    }
+}
+
+void CheckAnimation( MapCheckResults_t &Results, const CTextureCatalog &Textures, const QByteArray &Name, FaceID_t Face, QSet<QByteArray> &Checked )
+{
+    if ( Name.size() < 3 || Name[0] != '+' )
+        return;
+
+    const auto Base = Name.mid( 2 );
+
+    if ( Checked.contains( Base ) )
+        return;
+
+    Checked.insert( Base );
+
+    for ( const auto First : { '0', 'a' } )
+    {
+        QString strMissing;
+
+        for ( int i = 9; i >= 0; --i )
+        {
+            const auto Frame = "+" + QByteArray( 1, char( First + i ) ) + Base;
+
+            if ( !Textures.Find( MaterialLabel( Frame.toStdString() ) ) && Frame != Name )
+                continue;
+
+            for ( int j = 0; j < i; ++j )
+            {
+                const auto strFrame = MaterialLabel( ( "+" + QByteArray( 1, char( First + j ) ) + Base ).toStdString() );
+
+                if ( !Textures.Find( strFrame ) )
+                {
+                    strMissing = strFrame;
+                    break;
+                }
+            }
+
+            break;
+        }
+
+        if ( !strMissing.isEmpty() )
+            AddIssue( Results, MapIssueKind::AnimatedTexture, QObject::tr( "Animated texture is missing frame %1." ).arg( strMissing ), Face );
     }
 }
 
@@ -459,7 +634,8 @@ EntityReportResults_t ReportEntities( const CDocument &Document, const set<Objec
     return Results;
 }
 
-MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClasses, const CTextureCatalog &Textures )
+MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClasses, const CTextureCatalog &Textures,
+                            const GameProfile_t *pProfile, int nEntityLimit, int nModelLimit )
 {
     MapCheckResults_t Results;
 
@@ -477,11 +653,15 @@ MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClas
         AddIssue( Results, MapIssueKind::MissingPlayerStart, QObject::tr( "The map has no player start with a valid position." ) );
 
     QSet<QByteArray> Missing;
+    QSet<QByteArray> Animations;
+    std::set<EntityId> Origins;
     std::optional<FaceID_t> FirstEmpty;
     bool bShownEmpty = false;
 
     for ( const auto &[ID, Brush] : Document.Brushes() )
     {
+        CheckBrush( Results, Document, ID, Brush, Origins );
+
         for ( std::size_t iIndex = 0; iIndex < Brush.Faces().size(); ++iIndex )
         {
             const FaceID_t Face{ ID, iIndex };
@@ -501,6 +681,8 @@ MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClas
             const auto strName = MaterialLabel( strMaterial );
             const auto Folded = FoldedMapName( strMaterial );
 
+            CheckAnimation( Results, Textures, Folded, Face, Animations );
+
             if ( !Missing.contains( Folded ) && !Textures.Find( strName ) )
             {
                 Missing.insert( Folded );
@@ -513,7 +695,70 @@ MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClas
     if ( FirstEmpty && !bShownEmpty )
         Results.Issues.back() = { MapIssueKind::EmptyMaterial, QObject::tr( "The face has no material assigned." ), *FirstEmpty };
 
-    const auto Names = MapTargetNames( Document );
+    auto Names = MapTargetNames( Document );
+    QMap<QByteArray, QSet<QByteArray>> NamedClasses;
+    int nEntities = 1;
+    int nModels = 1;
+
+    for ( const auto &[ID, pIndexed] : Document.Entities() )
+    {
+        const auto pEntity = Document.FindEntity( ID );
+
+        if ( !pEntity )
+            continue;
+
+        ++nEntities;
+        const auto Name = FoldedMapName( PropertyValue( *pEntity, "targetname" ) );
+
+        if ( !Name.isEmpty() )
+            NamedClasses[Name].insert( FoldedMapName( pEntity->strClassName ) );
+
+        if ( !pEntity->IsPoint() )
+        {
+            ++nModels;
+
+            if ( pEntity->Solids.empty() )
+                AddIssue( Results, MapIssueKind::Geometry, QObject::tr( "This entity contains only retained source planes and has no editable solids." ), ID );
+        }
+
+        if ( const auto pClass = pClasses ? pClasses->Find( pEntity->strClassName ) : nullptr )
+            for ( const auto &Field : pClass->Properties )
+                if ( FoldedMapName( Field.strType ) == "target_source" )
+                    Names.insert( FoldedMapName( EntityProperty( *pEntity, Field.strKey ) ) );
+    }
+
+    if ( nEntityLimit > 0 && nEntities > nEntityLimit )
+        AddIssue( Results, MapIssueKind::CompileLimit, QObject::tr( "%1 source entities exceed the configured budget of %2. Verify compiled counts." ).arg( nEntities ).arg( nEntityLimit ) );
+
+    if ( nModelLimit > 0 && nModels > nModelLimit )
+        AddIssue( Results, MapIssueKind::CompileLimit, QObject::tr( "%1 potential brush models exceed the configured budget of %2. The compiler may merge some." ).arg( nModels ).arg( nModelLimit ) );
+
+    const auto &World = Document.Metadata().WorldProperties;
+    CheckProperties( Results, World, {}, false );
+    QSet<QString> Archives;
+
+    for ( const auto &strPath : Textures.ArchivePaths() )
+        Archives.insert( QFileInfo( strPath ).fileName().toCaseFolded() );
+
+    for ( std::size_t i = 0; i < World.size(); ++i )
+    {
+        const auto Key = FoldedMapName( World[i].first );
+        const auto strValue = Text( World[i].second );
+
+        if ( Key == "wad" )
+        {
+            for ( auto strPath : strValue.split( ';', Qt::SkipEmptyParts ) )
+            {
+                const auto strName = strPath.trimmed().replace( '\\', '/' ).section( '/', -1 );
+
+                if ( !strName.isEmpty() && !Archives.contains( strName.toCaseFolded() ) )
+                    AddIssue( Results, MapIssueKind::MissingResource, QObject::tr( "Referenced WAD %1 is not mounted." ).arg( strName ), {}, i );
+            }
+        }
+
+        if ( pProfile && Key == "skyname" && !strValue.isEmpty() && !LoadSkyboxPreview( pProfile->ResourceRoots(), strValue ) )
+            AddIssue( Results, MapIssueKind::MissingResource, QObject::tr( "Skybox %1 is missing or incomplete. Check all six sides." ).arg( strValue ), {}, i );
+    }
 
     for ( const auto &[ID, pIndexed] : Document.Entities() )
     {
@@ -526,23 +771,11 @@ MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClas
             AddIssue( Results, MapIssueKind::PointPosition,
                       QObject::tr( "%1 has invalid or conflicting origin coordinates." ).arg( Text( pEntity->strClassName ) ), ID, Problem->Property );
 
-        const auto strTarget = PropertyValue( *pEntity, "target" );
-
-        if ( !strTarget.empty() && !Names.contains( FoldedMapName( strTarget ) ) )
-        {
-            const auto SourceClass = FoldedMapName( pEntity->strClassName );
-
-            if ( SourceClass != "info_landmark" && SourceClass != "trigger_changelevel" )
-                AddIssue( Results, MapIssueKind::UnmatchedTarget, QObject::tr( "Unmatched 'target' field (%1)" ).arg( Text( strTarget ) ),
-                          ID, PropertyIndex( *pEntity, "target" ) );
-        }
-
+        const auto pClass = pClasses ? pClasses->Find( pEntity->strClassName ) : nullptr;
         if ( !pClasses || pClasses->Classes.empty() )
             continue;
 
-        const auto *pDefinition = pClasses->Find( pEntity->strClassName );
-
-        if ( !pDefinition )
+        if ( !pClass )
         {
             AddIssue( Results, MapIssueKind::UnknownClass,
                       QObject::tr( "Class %1 is missing from the active FGD definitions." ).arg( Text( pEntity->strClassName ) ), ID );
@@ -552,11 +785,25 @@ MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClas
 
         const auto Type = pEntity->IsPoint() ? FGDClassKind::Point : FGDClassKind::Solid;
 
-        if ( pDefinition->KindValue != Type )
+        if ( pClass->KindValue != Type )
             AddIssue( Results, MapIssueKind::WrongClassType,
-                      QObject::tr( "Class %1 has a different object type in the active FGD." ).arg( Text( pEntity->strClassName ) ), ID );
+                      ( pEntity->IsPoint() ? QObject::tr( "Brush entity %1 has no solids." ) : QObject::tr( "Point class %1 owns solids." ) ).arg( Text( pEntity->strClassName ) ), ID );
 
-        CheckKeys( Results, *pDefinition, pEntity->Properties, ID );
+        CheckKeys( Results, *pClass, pEntity->Properties, ID );
+
+        if ( pClass->bStrict && pEntity->RMFSpawnFlags && !PropertyIndex( *pEntity, "spawnflags" ) )
+        {
+            for ( const auto &Field : pClass->Properties )
+            {
+                if ( FoldedMapName( Field.strKey ) != "spawnflags" )
+                    continue;
+
+                const auto strProblem = FGDValueError( Field, std::to_string( *pEntity->RMFSpawnFlags ) );
+
+                if ( !strProblem.empty() )
+                    AddIssue( Results, MapIssueKind::InvalidProperty, QObject::tr( "spawnflags. %1" ).arg( Text( strProblem ) ), ID );
+            }
+        }
     }
 
     if ( const auto *pWorld = pClasses ? pClasses->Find( "worldspawn" ) : nullptr )
@@ -923,7 +1170,7 @@ vector<std::pair<FaceID_t, TextureProjection_t>> MaterialRepairs( const CDocumen
 
 void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCatalog_t *pClasses,
                          const CTextureCatalog &Textures, const QString &strCurrentMaterial,
-                         const std::function<void( const MapDiagnosticAction_t & )> &fnHandle )
+                         const std::function<void( const MapDiagnosticAction_t & )> &fnHandle, const GameProfile_t *pProfile )
 {
     QDialog Dialog( &Parent );
     Dialog.setObjectName( "MapDiagnostics" );
@@ -970,7 +1217,7 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
         const auto *pIssue = fnSelected();
         const auto *pID = pIssue ? std::get_if<EntityId>( &pIssue->Target ) : nullptr;
         pNavigate->setEnabled( pID || ( pIssue && std::holds_alternative<FaceID_t>( pIssue->Target ) ) );
-        pProperties->setEnabled( pID || ( pIssue && pIssue->KindValue == MapIssueKind::UnknownKey ) );
+        pProperties->setEnabled( pID || ( pIssue && ( pIssue->PropertyRow || std::holds_alternative<FaceID_t>( pIssue->Target ) ) ) );
         bool bFixable = false;
         QString strHelp;
 
@@ -991,8 +1238,7 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
 
                 break;
             case MapIssueKind::EmptySourceBrush:
-                bFixable = true;
-                strHelp = QObject::tr( "Fix removes these zero-volume source planes. Removing a brush entity's last brush also removes the empty entity." );
+                strHelp = QObject::tr( "The source planes are preserved for review. There is no safe automatic geometry repair." );
 
                 break;
             case MapIssueKind::PointPosition:
@@ -1022,6 +1268,10 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
                 strHelp = QObject::tr( "Place a player start at the intended spawn position." );
 
                 break;
+            default:
+                strHelp = pIssue->strMessage;
+
+                break;
             }
         }
 
@@ -1035,7 +1285,7 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
     {
         const int iRow = pIssues->currentRow();
         const QSignalBlocker Quiet( pIssues );
-        Results = CheckMap( Document, pClasses, Textures );
+        Results = CheckMap( Document, pClasses, Textures, pProfile );
         Version = Document.Version();
         strSwatch = strCurrentMaterial;
         pIssues->clear();
@@ -1043,7 +1293,8 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
         for ( const auto &Issue : Results.Issues )
         {
             const auto strTarget = TargetLabel( Issue.Target );
-            pIssues->addItem( strTarget.isEmpty() ? Issue.strMessage : QObject::tr( "%1 · %2" ).arg( strTarget, Issue.strMessage ) );
+            const auto strDetail = strTarget.isEmpty() ? Issue.strMessage : QObject::tr( "%1 · %2" ).arg( strTarget, Issue.strMessage );
+            pIssues->addItem( IssueLevel( Issue.KindValue ) + " - " + strDetail );
         }
 
         if ( pIssues->count() )

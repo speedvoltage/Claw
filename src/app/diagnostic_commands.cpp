@@ -193,8 +193,7 @@ void CMainWindow::RunMapDiagnostics( CMapWindow &Window )
 {
     const auto pMap = Window.Map();
     const auto pCatalog = pMap->pClassCatalog;
-    ShowMapDiagnostics( *this, pMap->Document, pCatalog.get(), pMap->TextureCatalog, pMap->strCurrentTexture,
-                        [&]( const MapDiagnosticAction_t &ActionValue )
+    ShowMapDiagnostics( *this, pMap->Document, pCatalog.get(), pMap->TextureCatalog, pMap->strCurrentTexture, [&]( const MapDiagnosticAction_t &ActionValue )
                         {
                             const auto Siblings = Windows( pMap.get() );
 
@@ -204,14 +203,14 @@ void CMainWindow::RunMapDiagnostics( CMapWindow &Window )
                             const auto *pID = std::get_if<EntityId>( &ActionValue.Issue.Target );
                             const auto *pFace = std::get_if<FaceID_t>( &ActionValue.Issue.Target );
 
-                            if ( ActionValue.Command == MapDiagnosticCommand::Properties )
+                            if ( ActionValue.Command == MapDiagnosticCommand::Properties && !pFace )
                             {
                                 ShowEntityProperties( pMap, pID ? std::set{ *pID } : std::set<EntityId>{}, nullptr, ActionValue.Issue.PropertyRow );
 
                                 return;
                             }
 
-                            if ( ActionValue.Command == MapDiagnosticCommand::Navigate )
+                            if ( ActionValue.Command == MapDiagnosticCommand::Navigate || ActionValue.Command == MapDiagnosticCommand::Properties )
                             {
                                 if ( pFace )
                                 {
@@ -235,6 +234,15 @@ void CMainWindow::RunMapDiagnostics( CMapWindow &Window )
                                 }
 
                                 CenterMapSelection( *Siblings.front() );
+                                CenterCameraSelection( *pMap );
+
+                                if ( pFace && ActionValue.Command == MapDiagnosticCommand::Properties )
+                                {
+                                    SetMapTool( *Siblings.front(), ViewTool::Face, false );
+                                    pMap->ResetFaceSelection();
+                                    pMap->FaceSelection.Select( *pFace );
+                                    UpdateFaceInspector( pMap.get() );
+                                }
 
                                 return;
                             }
@@ -253,14 +261,8 @@ void CMainWindow::RunMapDiagnostics( CMapWindow &Window )
                                 if ( auto ResultValue = RepairPointOrigins( pMap->Document, *pID, bAll ) )
                                     RefreshDocument( pMap->Document, *ResultValue );
                             }
-                            else if ( const auto *pSource = std::get_if<RetainedMapBrushLocation_t>( &ActionValue.Issue.Target ) )
-                            {
-                                const auto LocationsValue = bAll ? RetainedMapBrushes( pMap->Document.Metadata() ) : std::vector{ *pSource };
-
-                                if ( auto ResultValue = RemoveRetainedMapBrushes( pMap->Document, LocationsValue ) )
-                                    RefreshDocument( pMap->Document, *ResultValue );
-                            }
-                        } );
+                        },
+                        m_GameProfiles.Find( pMap->strProfileID ) );
 }
 
 void CMainWindow::FindCompilerBrush( CMapWindow &Window )
