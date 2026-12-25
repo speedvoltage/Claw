@@ -153,6 +153,8 @@ struct GizmoHandle_t
     QLineF Shaft;
     QPolygonF Polygon;
     QPointF RotationPerPixel;
+    QPointF AxisPerPixel;
+    double dblDepthRadius{};
 };
 
 struct BlockSnap_t

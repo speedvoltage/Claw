@@ -953,13 +953,6 @@ std::vector<GizmoHandle_t> ViewState_t::GizmoHandles( const CDocument &, QSize S
         auto vecNormal = vecSight - vecAxis * Dot( vecSight, vecAxis );
         const double dblLength = std::sqrt( Dot( vecNormal, vecNormal ) );
 
-        const double dblMinimum = Overlay.bDragging && Overlay.Highlight == AxisHandles[i] ? 0.08 : 0.30;
-
-        if ( dblLength < dblMinimum )
-            continue;
-
-        vecNormal = vecNormal * ( 1.0 / dblLength );
-
         // Peter: Project the direction at the pivot, so foreshortening never enlarges a nearby arrow.
         auto vecDirection = vecAxis;
 
@@ -969,22 +962,48 @@ std::vector<GizmoHandle_t> ViewState_t::GizmoHandles( const CDocument &, QSize S
         const QPointF Direction( Dot( vecDirection, ToWorld( RightAxis() ) ), -Dot( vecDirection, ToWorld( UpAxis() ) ) );
         const double dblPixels = std::hypot( Direction.x(), Direction.y() );
 
-        if ( dblPixels < dblMinimum )
-            continue;
+        const double dblReach = dblLengthPixels * std::min( dblPixels, 1.0 );
 
-        const auto Along = Direction / dblPixels;
-        const QPointF Across( -Along.y(), Along.x() );
-        const auto Tip = Along * ( dblLengthPixels * std::clamp( dblPixels, 0.48, 1.0 ) );
-        const Plane_t Plane{ vecNormal, Dot( vecPivot, vecNormal ) };
-
-        if ( bScaling )
+        // Peter: Looking straight along an axis leaves no meaningful arrow direction.
+        // Keep the pivot free and drag the coloured rim up for depth or down to come closer.
+        if ( dblReach < 28 )
         {
-            Handles.push_back( { AxisHandles[i], Plane, Mask[i], QLineF( Along * 15, Tip ), fnSquare( Tip ) } );
+            GizmoHandle_t Ring{ AxisHandles[i], { vecSight, Dot( vecPivot, vecSight ) }, Mask[i], {}, {} };
+            Ring.dblDepthRadius = 14;
+            Ring.AxisPerPixel = { 0, bScaling || Dot( vecAxis, vecSight ) > 0 ? -dblUnit : dblUnit };
+            constexpr int SEGMENTS = 32;
+            Ring.Polygon.reserve( SEGMENTS );
+
+            for ( int j = 0; j < SEGMENTS; ++j )
+            {
+                const double dblAngle = j * 2.0 * std::numbers::pi / SEGMENTS;
+                Ring.Polygon.append( QPointF( std::cos( dblAngle ), std::sin( dblAngle ) ) * Ring.dblDepthRadius );
+            }
+
+            Handles.push_back( std::move( Ring ) );
             continue;
         }
 
-        const auto Base = Tip - Along * 23;
-        Handles.push_back( { AxisHandles[i], Plane, Mask[i], QLineF( Along * 15, Base ), { Base + Across * 9, Tip, Base - Across * 9 } } );
+        // Peter: Keep the projected direction even when the drag plane is nearly edge-on.
+        const bool bScreenDrag = dblLength < 0.30 || dblPixels < 0.30;
+        vecNormal = bScreenDrag ? vecSight : vecNormal * ( 1.0 / dblLength );
+        const Plane_t Plane{ vecNormal, Dot( vecPivot, vecNormal ) };
+        const auto Along = Direction / dblPixels;
+        const auto Tip = Along * dblReach;
+
+        if ( bScaling )
+            Handles.push_back( { AxisHandles[i], Plane, Mask[i], QLineF( Along * 15, Tip ), fnSquare( Tip ) } );
+        else
+        {
+            const double dblHead = std::min( 23.0, dblReach - 19.0 );
+            const auto Base = Tip - Along * dblHead;
+            const QPointF Across( -Along.y(), Along.x() );
+            const auto Side = Across * std::min( 9.0, dblHead * 0.6 );
+            Handles.push_back( { AxisHandles[i], Plane, Mask[i], QLineF( Along * 15, Base ), { Base + Side, Tip, Base - Side } } );
+        }
+
+        if ( bScreenDrag )
+            Handles.back().AxisPerPixel = Along * dblUnit;
     }
 
     return Handles;

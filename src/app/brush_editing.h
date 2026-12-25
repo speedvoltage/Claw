@@ -492,6 +492,7 @@ private:
         std::optional<Vec3> PreviewPivot;
         std::optional<Vec3> PreviousRadius;
         QPointF RotationPerPixel;
+        QPointF AxisPerPixel;
         double dblTotalAngle{};
         double dblEffectiveAngle{};
         double dblReferenceSpan{};

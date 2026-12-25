@@ -50,7 +50,12 @@ std::optional<GizmoHandle_t> ViewState_t::GizmoHandleAt( const CDocument &Docume
 
     for ( const auto &Handle : Handles )
     {
-        if ( bRotate )
+        if ( Handle.dblDepthRadius > 0 )
+        {
+            if ( std::abs( dblDistanceToPivot - Handle.dblDepthRadius ) <= 3.5 )
+                return Handle;
+        }
+        else if ( bRotate )
         {
             auto Previous = Handle.Polygon.back();
 
@@ -80,6 +85,10 @@ std::optional<GizmoHandle_t> ViewState_t::GizmoHandleAt( const CDocument &Docume
         }
         else
         {
+            // Peter: A short arrow can lie along another axis. Its tip still belongs to it.
+            if ( Handle.Polygon.containsPoint( Offset, Qt::OddEvenFill ) )
+                return Handle;
+
             fnTestSegment( Handle, Handle.Shaft.p1(), Handle.Polygon[1] );
         }
     }

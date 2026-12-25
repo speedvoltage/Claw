@@ -837,7 +837,7 @@ void SelectionGizmo( const CDocument &Document, const ViewState_t &State, QSize 
 
         const auto &Points = Handle.Polygon;
 
-        if ( bRings )
+        if ( bRings || Handle.dblDepthRadius > 0 )
         {
             // Peter: Join the projected segments across a coloured core, dark outline and soft outer edge.
             const int nPoints = int( Points.size() );

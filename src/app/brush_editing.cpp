@@ -2595,10 +2595,11 @@ bool BrushEditing::BeginGizmo( const ViewState_t &View, QSize Size, QPointF Pixe
         Gesture.DragPlane = Handle->DragPlane;
         Gesture.vecAllowed = Handle->vecAllowed;
         Gesture.RotationPerPixel = Handle->RotationPerPixel;
+        Gesture.AxisPerPixel = Handle->AxisPerPixel;
         Gesture.ActionValue = m_GizmoMode == GizmoMode::Rotate ? Action::Rotate : Action::Move;
     }
 
-    auto Hit = Gesture.RotationPerPixel.isNull() ? View.GizmoHit( Pixel, Size, Gesture.DragPlane ) : View.Overlay.GizmoPivot;
+    auto Hit = Gesture.RotationPerPixel.isNull() && Gesture.AxisPerPixel.isNull() ? View.GizmoHit( Pixel, Size, Gesture.DragPlane ) : View.Overlay.GizmoPivot;
 
     if ( !Hit && Grip && Gesture.ActionValue != Action::Rotate )
     {
@@ -2677,7 +2678,7 @@ bool BrushEditing::BeginGizmo( const ViewState_t &View, QSize Size, QPointF Pixe
 
 void BrushEditing::ReanchorGizmo( const ViewState_t &View, QSize Size, QPointF Pixel )
 {
-    if ( ActiveGizmo() == GizmoHandle::None || m_Gesture->pView != &View || m_Gesture->Gizmo == GizmoHandle::Uniform || !m_Gesture->RotationPerPixel.isNull() )
+    if ( ActiveGizmo() == GizmoHandle::None || m_Gesture->pView != &View || m_Gesture->Gizmo == GizmoHandle::Uniform || !m_Gesture->RotationPerPixel.isNull() || !m_Gesture->AxisPerPixel.isNull() )
         return;
 
     auto &Gesture = *m_Gesture;
@@ -3218,7 +3219,12 @@ void BrushEditing::Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt:
             return;
         }
 
-        if ( Gesture.RotationPerPixel.isNull() && Gesture.Gizmo != GizmoHandle::Uniform )
+        if ( !Gesture.AxisPerPixel.isNull() )
+        {
+            const double dblDistance = QPointF::dotProduct( Pixel - Gesture.PressPixel, Gesture.AxisPerPixel );
+            GizmoHit = Gesture.vecPressWorld + Gesture.Basis.Apply( Gesture.vecAllowed ) * dblDistance;
+        }
+        else if ( Gesture.RotationPerPixel.isNull() && Gesture.Gizmo != GizmoHandle::Uniform )
         {
             GizmoHit = View.GizmoHit( Pixel, Size, Gesture.DragPlane );
 
@@ -3669,7 +3675,7 @@ void BrushEditing::Release( const ViewState_t &View, QSize Size, QPointF Pixel, 
     {
         // Peter: Commit the displayed transform even if the modifiers changed after the last mouse move.
         const auto &Gesture = *m_Gesture;
-        const bool bCheckPlane = Gesture.Gizmo != GizmoHandle::None && Gesture.Gizmo != GizmoHandle::Uniform && Gesture.RotationPerPixel.isNull();
+        const bool bCheckPlane = Gesture.Gizmo != GizmoHandle::None && Gesture.Gizmo != GizmoHandle::Uniform && Gesture.RotationPerPixel.isNull() && Gesture.AxisPerPixel.isNull();
 
         if ( !bCamera || !m_bWorldBuilding || !View.Preferences.bWorldBuilding || !Gesture.bGizmoSampleValid || ( bInside && bCheckPlane && !View.GizmoHit( Pixel, Size, Gesture.DragPlane ) ) ||
              ( Gesture.ActionValue != Action::Rotate && Pixel == Gesture.PressPixel ) )
