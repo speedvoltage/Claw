@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDialog>
+#include <QDockWidget>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -851,6 +852,12 @@ void RegisterEditorShortcuts( QWidget &Editor, const ShortcutBindings &Overrides
 
     for ( auto pAction : Editor.findChildren<QAction *>() )
     {
+        // Peter: The Selection dock and tool share a caption, but only the tool owns a shortcut.
+        auto pDock = qobject_cast<QDockWidget *>( pAction->parent() );
+
+        if ( pDock && pAction == pDock->toggleViewAction() )
+            continue;
+
         const auto strName = pAction->text().remove( '&' ).remove( "..." );
         const auto strID = IDs.value( strName );
 
