@@ -51,6 +51,7 @@ struct OpenMap_t;
 struct BrushEntityOptions_t;
 struct FaceHit;
 struct FaceID_t;
+struct TextureFace_t;
 enum class FaceAdjustment;
 
 class CMainWindow final : public QMainWindow
@@ -242,6 +243,7 @@ private:
     void ClearFaceSelection( OpenMap_t &Map );
     void HandleFaceClick( CMapWindow &Window, FaceHit HitValue, QVector3D vecRight, QVector3D vecUp,
                           Qt::MouseButton Button, Qt::KeyboardModifiers Modifiers );
+    void FitTextureDialog( OpenMap_t &Map, const std::vector<TextureFace_t> &Faces );
     void AdjustFaces( OpenMap_t &Map, FaceAdjustment Adjustment );
     std::optional<DocumentVersion_t> CommitFaceTextures( OpenMap_t &Map,
                                                          const std::vector<std::pair<FaceID_t, TextureProjection_t>> &Updates, std::optional<DocumentVersion_t> Previous = {} );

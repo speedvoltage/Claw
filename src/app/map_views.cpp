@@ -1527,8 +1527,16 @@ void MapViews::RestoreCameraView( const CameraView &Camera )
     emit statusChanged();
 }
 
+void MapViews::SetFacePreview( std::shared_ptr<const GeometryOverlay_t> pPreview )
+{
+    m_pFacePreview = std::move( pPreview );
+    SyncEditing();
+}
+
 void MapViews::SyncEditing()
 {
+    const auto &pGeometry = m_pFacePreview ? m_pFacePreview : m_Editing.GeometryOverlay();
+
     if ( m_HitCycle && !m_Editing.PointerDown() )
     {
         EndHitCycle( false );
@@ -1704,7 +1712,7 @@ void MapViews::SyncEditing()
              Old.Highlight == Overlay.Highlight &&
              Old.GizmoBasis == Overlay.GizmoBasis && Old.ScaleHandles == Overlay.ScaleHandles &&
              Old.bScaleTextureLock == Overlay.bScaleTextureLock &&
-             Pane.State.pGeometryOverlay == m_Editing.GeometryOverlay() )
+             Pane.State.pGeometryOverlay == pGeometry )
         {
             if ( iPreviousGesturePane == iLoopIndex || m_iHovered == iLoopIndex )
                 UpdateCursor( iLoopIndex );
@@ -1715,7 +1723,7 @@ void MapViews::SyncEditing()
         Pane.State.Tool = m_Tool;
         Pane.State.SelectionValue = m_Editing.GetSelection();
         Pane.State.Overlay = std::move( Overlay );
-        Pane.State.pGeometryOverlay = m_Editing.GeometryOverlay();
+        Pane.State.pGeometryOverlay = pGeometry;
 
         if ( bChangedFrame )
         {

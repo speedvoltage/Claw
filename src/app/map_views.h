@@ -75,6 +75,7 @@ public:
     void SetMaterialImages( std::shared_ptr<const MaterialImages> pImages );
     void SetSkybox( std::shared_ptr<const SkyboxPreview_t> pSkybox );
     void SetTextureLights( std::shared_ptr<const TextureLights_t> pLights );
+    void SetFacePreview( std::shared_ptr<const GeometryOverlay_t> pPreview );
     void SetDecalPreview( std::shared_ptr<const DecalView_t> pDecal );
     void SetBrushEntityColors( std::shared_ptr<const BrushEntityColors> pColors );
     void SetFaceMask( const std::set<FaceID_t> &Faces, bool bVisible );
@@ -231,6 +232,7 @@ private:
     bool DragBrushOrigin( int iIndex, QEvent &Event );
     void ShowCreateContext( int iIndex, QPoint Position );
     BrushEditing &m_Editing;
+    std::shared_ptr<const GeometryOverlay_t> m_pFacePreview;
     CDocument &m_Document;
     std::array<Pane_t, 4> m_Panes;
     CViewSplitter *m_Columns[2]{};

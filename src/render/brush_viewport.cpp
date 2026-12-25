@@ -3379,7 +3379,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         // or moving entity can enter the view from outside its authored bounds.
         const bool bCullCommitted = bCamera && !MovingSelection( m_State.Overlay ) &&
                                     ( !m_State.pPointEntities || !m_State.pPointEntities->pMotion ) &&
-                                    ( !m_State.pGeometryOverlay || m_State.pGeometryOverlay->VertexPreviews.empty() );
+                                    ( m_State.Tool == ViewTool::Face || !m_State.pGeometryOverlay || m_State.pGeometryOverlay->VertexPreviews.empty() );
 
         const auto fnDrawBrush = [&]( ObjectID_t ID, const CBrush &Committed, BrushMesh_t &Mesh, bool bDraft, bool bSource = false )
         {
@@ -3388,7 +3388,7 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
             const CBrush *pGeometry = &Committed;
             std::shared_ptr<const GeometryOverlay_t> pPreview;
 
-            if ( ( bVertexBrush || m_State.Tool == ViewTool::Extrude ) && m_State.pGeometryOverlay )
+            if ( ( bVertexBrush || m_State.Tool == ViewTool::Extrude || m_State.Tool == ViewTool::Face ) && m_State.pGeometryOverlay )
             {
                 const auto &Previews = m_State.pGeometryOverlay->VertexPreviews;
 
@@ -3409,23 +3409,18 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                                   ( m_State.Overlay.DragFace ? m_State.Overlay.Handles != HandleMode::Rotate
                                                              : m_State.Overlay.GizmoModeValue == GizmoMode::Scale );
 
-            if ( Mesh.Motion != Pose )
+            if ( Mesh.Motion != Pose || Mesh.pVertexPreview != pPreview )
             {
                 Mesh.Motion = Pose;
+                Mesh.pVertexPreview = std::move( pPreview );
                 const bool bLock = bScaling ? m_State.Overlay.bScaleTextureLock : !bMoving || Prefs.bTextureLock;
-                Mesh.Posed = Pose ? Committed.Transformed( *Pose, bLock, bScaling && bLock ) : std::nullopt;
+                const auto &Source = m_State.Tool == ViewTool::Face ? *pGeometry : Committed;
+                Mesh.Posed = Pose ? Source.Transformed( *Pose, bLock, bScaling && bLock ) : std::nullopt;
                 Mesh.Triangles.nCount = Mesh.Edges.nCount = 0;
             }
 
             if ( Mesh.Posed )
                 pGeometry = &*Mesh.Posed;
-
-            if ( Mesh.pVertexPreview != pPreview )
-            {
-                Mesh.Triangles.nCount = 0;
-                Mesh.Edges.nCount = 0;
-                Mesh.pVertexPreview = std::move( pPreview );
-            }
 
             const auto &Brush = *pGeometry;
 

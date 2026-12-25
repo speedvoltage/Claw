@@ -7,6 +7,10 @@
 #include <QComboBox>
 #include <QCheckBox>
 #include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QLabel>
 #include <QMenu>
 #include <QMdiArea>
 #include <QPushButton>
@@ -167,6 +171,59 @@ void NormalizeShifts( TextureProjection_t &Texture, const OpenMap_t &Map )
 
     Texture.vecOffset.dblX = std::fmod( Texture.vecOffset.dblX, pMaterial->Image.width() );
     Texture.vecOffset.dblY = std::fmod( Texture.vecOffset.dblY, pMaterial->Image.height() );
+}
+
+using FaceUpdates = std::vector<std::pair<FaceID_t, TextureProjection_t>>;
+
+optional<std::map<ObjectID_t, CBrush>> TexturedBrushes( const OpenMap_t &Map, const FaceUpdates &Updates )
+{
+    std::map<ObjectID_t, std::vector<FaceTextureChange_t>> Changes;
+
+    for ( const auto &[ID, ProjectionValue] : Updates )
+        Changes[ID.Brush].push_back( { ID.iFace, ProjectionValue } );
+
+    std::map<ObjectID_t, CBrush> Brushes;
+
+    for ( const auto &[ID, Replacement] : Changes )
+    {
+        const auto pBrush = Map.Document.FindBrush( ID );
+        auto Updated = pBrush ? pBrush->WithFaceTextures( Replacement ) : std::nullopt;
+
+        if ( !Updated )
+            return {};
+
+        Brushes.emplace( ID, std::move( *Updated ) );
+    }
+
+    return Brushes;
+}
+
+FaceUpdates FitSelection( const OpenMap_t &Map, const std::vector<TextureFace_t> &Faces, Vec2_t vecRepeats, bool bTogether )
+{
+    FaceUpdates Changes;
+    auto Target = Faces.begin();
+
+    for ( const auto ID : Map.FaceSelection.Faces() )
+    {
+        const auto &Face = Target->Brush.get().Faces()[Target->iIndex];
+        const auto pTexture = Map.TextureCatalog.Find( QString::fromStdString( Face.Texture.strName ) );
+
+        if ( !pTexture )
+            return {};
+
+        // Peter: Fit the requested span in texels. The original projection supplies the axes and mirror signs.
+        const Vec2_t vecSize{ pTexture->Image.width() * vecRepeats.dblX, pTexture->Image.height() * vecRepeats.dblY };
+        const auto Extent = bTogether ? std::span<const TextureFace_t>( Faces ) : std::span<const TextureFace_t>( &*Target, 1 );
+        auto Projection = FitFaceTexture( Face.Texture, *Target, Extent, vecSize );
+
+        if ( !Projection )
+            return {};
+
+        Changes.emplace_back( ID, std::move( *Projection ) );
+        ++Target;
+    }
+
+    return Changes;
 }
 
 }
@@ -596,27 +653,19 @@ void CMainWindow::HandleFaceClick( CMapWindow &Window, FaceHit HitValue, QVector
 optional<DocumentVersion_t> CMainWindow::CommitFaceTextures( OpenMap_t &Map,
                                                              const std::vector<std::pair<FaceID_t, TextureProjection_t>> &Updates, optional<DocumentVersion_t> Previous )
 {
-    std::map<ObjectID_t, std::vector<FaceTextureChange_t>> Changes;
+    auto Brushes = TexturedBrushes( Map, Updates );
 
-    for ( const auto &[ID, ProjectionValue] : Updates )
-        Changes[ID.Brush].push_back( { ID.iFace, ProjectionValue } );
+    if ( !Brushes )
+    {
+        statusBar()->showMessage( "The requested projection is invalid on a selected face.", 5000 );
+
+        return {};
+    }
 
     auto Edit = Map.Document.BeginEdit();
 
-    for ( const auto &[ID, Replacement] : Changes )
-    {
-        const auto *pBrush = Map.Document.FindBrush( ID );
-        auto Updated = pBrush ? pBrush->WithFaceTextures( Replacement ) : std::nullopt;
-
-        if ( !Updated )
-        {
-            statusBar()->showMessage( "The requested projection is invalid on a selected face.", 5000 );
-
-            return {};
-        }
-
-        Edit.Replace( ID, std::move( *Updated ) );
-    }
+    for ( auto &[ID, Brush] : *Brushes )
+        Edit.Replace( ID, std::move( Brush ) );
 
     if ( auto ResultValue = Map.Document.Commit( Edit, Previous ) )
     {
@@ -645,6 +694,88 @@ void CMainWindow::PreviewDecal( CMapWindow &Window, optional<FaceHit> HitValue )
     Window.Views()->SetDecalPreview( std::move( pPreview ) );
 }
 
+void CMainWindow::FitTextureDialog( OpenMap_t &Map, const std::vector<TextureFace_t> &Faces )
+{
+    QDialog Dialog( m_pFaceSheet );
+    Dialog.setWindowTitle( tr( "Fit Texture" ) );
+    auto pLayout = new QFormLayout( &Dialog );
+    auto pHorizontal = new QDoubleSpinBox;
+    auto pVertical = new QDoubleSpinBox;
+
+    for ( auto pField : { pHorizontal, pVertical } )
+    {
+        pField->setDecimals( 4 );
+        pField->setRange( 0.0001, 65536 );
+        pField->setSingleStep( 0.25 );
+    }
+
+    pHorizontal->setObjectName( "FitHorizontal" );
+    pVertical->setObjectName( "FitVertical" );
+    pHorizontal->setValue( m_Settings.value( "TextureFit/horizontal", 1.0 ).toDouble() );
+    pVertical->setValue( m_Settings.value( "TextureFit/vertical", 1.0 ).toDouble() );
+    pLayout->addRow( tr( "Horizontal repeats" ), pHorizontal );
+    pLayout->addRow( tr( "Vertical repeats" ), pVertical );
+    auto pTogether = new QCheckBox( tr( "Treat as one" ) );
+    auto pPreview = new QCheckBox( tr( "Preview" ) );
+    pTogether->setChecked( m_pFaceInspector->Together() );
+    pPreview->setChecked( true );
+    pLayout->addRow( pTogether );
+    pLayout->addRow( pPreview );
+    auto pError = new QLabel( tr( "Check the face textures and projection." ) );
+    pError->setWordWrap( true );
+    pLayout->addRow( pError );
+    auto pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
+    pLayout->addRow( pButtons );
+    connect( pButtons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept );
+    connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
+
+    const auto Before = Map.Document.Version();
+    FaceUpdates Updates;
+    const auto fnRefresh = [&]
+    {
+        if ( Before != Map.Document.Version() || Map.FaceSelection.Faces().size() != Faces.size() )
+        {
+            Dialog.reject();
+
+            return;
+        }
+
+        Updates = FitSelection( Map, Faces, { pHorizontal->value(), pVertical->value() }, pTogether->isChecked() );
+        auto Brushes = TexturedBrushes( Map, Updates );
+        const bool bValid = Brushes && !Brushes->empty();
+        pButtons->button( QDialogButtonBox::Ok )->setEnabled( bValid );
+        pError->setVisible( !bValid );
+        std::shared_ptr<GeometryOverlay_t> pOverlay;
+
+        if ( bValid && pPreview->isChecked() )
+        {
+            pOverlay = std::make_shared<GeometryOverlay_t>();
+            pOverlay->VertexPreviews = std::move( *Brushes );
+        }
+
+        for ( auto pWindow : Windows( &Map ) )
+            pWindow->Views()->SetFacePreview( pOverlay );
+    };
+
+    connect( pHorizontal, &QDoubleSpinBox::valueChanged, &Dialog, fnRefresh );
+    connect( pVertical, &QDoubleSpinBox::valueChanged, &Dialog, fnRefresh );
+    connect( pTogether, &QCheckBox::toggled, &Dialog, fnRefresh );
+    connect( pPreview, &QCheckBox::toggled, &Dialog, fnRefresh );
+    ApplyDialogStyle( Dialog );
+    fnRefresh();
+    const bool bAccepted = Dialog.exec() == QDialog::Accepted;
+
+    for ( auto pWindow : Windows( &Map ) )
+        pWindow->Views()->SetFacePreview( {} );
+
+    if ( bAccepted && Before == Map.Document.Version() && !Updates.empty() )
+    {
+        m_Settings.setValue( "TextureFit/horizontal", pHorizontal->value() );
+        m_Settings.setValue( "TextureFit/vertical", pVertical->value() );
+        CommitFaceTextures( Map, Updates );
+    }
+}
+
 void CMainWindow::AdjustFaces( OpenMap_t &Map, FaceAdjustment Adjustment )
 {
     std::vector<TextureFace_t> Faces;
@@ -656,8 +787,27 @@ void CMainWindow::AdjustFaces( OpenMap_t &Map, FaceAdjustment Adjustment )
     if ( Faces.empty() || Faces.size() != Map.FaceSelection.Faces().size() )
         return;
 
-    const bool bFitOrJustify = Adjustment == FaceAdjustment::Fit || Adjustment == FaceAdjustment::Justify;
-    const bool bTogether = bFitOrJustify && m_pFaceInspector->Together();
+    const bool bTogether = m_pFaceInspector->Together();
+
+    if ( Adjustment == FaceAdjustment::FitRepeats )
+    {
+        FitTextureDialog( Map, Faces );
+
+        return;
+    }
+
+    if ( Adjustment == FaceAdjustment::Fit )
+    {
+        const auto Updates = FitSelection( Map, Faces, { 1, 1 }, bTogether );
+
+        if ( Updates.empty() )
+            statusBar()->showMessage( tr( "Check that the face textures are loaded and the projection is valid." ), 5000 );
+        else
+            CommitFaceTextures( Map, Updates );
+
+        return;
+    }
+
     const auto Values = m_pFaceInspector->Values();
     const auto strMaterial = Adjustment == FaceAdjustment::Values ? Map.FaceMaterial().toStdString() : std::string{};
     std::vector<std::pair<FaceID_t, TextureProjection_t>> Changes;
@@ -668,7 +818,7 @@ void CMainWindow::AdjustFaces( OpenMap_t &Map, FaceAdjustment Adjustment )
         const auto &Face = Target->Brush.get().Faces()[Target->iIndex];
         optional<TextureProjection_t> ProjectionValue;
 
-        if ( bFitOrJustify )
+        if ( Adjustment == FaceAdjustment::Justify )
         {
             const auto *pTexture = Map.TextureCatalog.Find( QString::fromStdString( Face.Texture.strName ) );
 
@@ -681,8 +831,7 @@ void CMainWindow::AdjustFaces( OpenMap_t &Map, FaceAdjustment Adjustment )
 
             const Vec2_t vecSize{ double( pTexture->Image.width() ), double( pTexture->Image.height() ) };
             const auto Extent = bTogether ? std::span<const TextureFace_t>( Faces ) : std::span<const TextureFace_t>( &*Target, 1 );
-            ProjectionValue = Adjustment == FaceAdjustment::Fit ? FitFaceTexture( Face.Texture, *Target, Extent, vecSize )
-                                                                : JustifyFaceTexture( Face.Texture, *Target, Extent, vecSize, m_pFaceInspector->Justification() );
+            ProjectionValue = JustifyFaceTexture( Face.Texture, *Target, Extent, vecSize, m_pFaceInspector->Justification() );
         }
         else if ( Adjustment == FaceAdjustment::NoDraw )
         {

@@ -304,12 +304,13 @@ FaceInspector::FaceInspector( QWidget *pParent )
 
     auto pFit = new QPushButton( tr( "Fit" ), m_pJustificationControls );
     pFit->setObjectName( "FitFaceTexture" );
+    pFit->setToolTip( tr( "Fit texture. Shift-click to set horizontal and vertical repeats." ) );
     pFit->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Fixed );
     pFit->setMinimumWidth( pFit->fontMetrics().horizontalAdvance( pFit->text() ) + 10 );
     pJustify->addWidget( pFit, 1, 0 );
     connect( pFit, &QPushButton::clicked, this, [this]
              {
-                 emit adjustRequested( FaceAdjustment::Fit );
+                 emit adjustRequested( QApplication::keyboardModifiers().testFlag( Qt::ShiftModifier ) ? FaceAdjustment::FitRepeats : FaceAdjustment::Fit );
              } );
 
     auto pAlignmentRow = new QHBoxLayout;

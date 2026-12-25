@@ -42,6 +42,7 @@ enum class FaceAdjustment
     WorldAlignment,
     FaceAlignment,
     Fit,
+    FitRepeats,
     Justify,
     NoDraw,
     RandomShiftU,
