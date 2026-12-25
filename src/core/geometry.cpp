@@ -372,7 +372,26 @@ bool AddCorner( CornerMap &Corners, const vector<LocalPlane_t> &Planes,
         }
     }
 
-    Corners.try_emplace( std::move( IncidenceValue ), vecPoint );
+    // Peter: More than three planes can meet at a tip. The first intersection
+    // may use nearly parallel planes. Keep the one closest to all incident planes
+    // so the same corner also passes the stored hull checks after a reload.
+    auto [Corner, bAdded] = Corners.try_emplace( std::move( IncidenceValue ), vecPoint );
+
+    if ( !bAdded && Corner->first.size() > 3 )
+    {
+        const auto fnError = [&]( Vec3 vecPosition )
+        {
+            double dblWorst = 0;
+
+            for ( auto i : Corner->first )
+                dblWorst = std::max( dblWorst, std::abs( Residual( Planes[i].Plane, vecPosition ) ) );
+
+            return dblWorst;
+        };
+
+        if ( fnError( vecPoint ) < fnError( Corner->second ) )
+            Corner->second = vecPoint;
+    }
 
     return true;
 }
