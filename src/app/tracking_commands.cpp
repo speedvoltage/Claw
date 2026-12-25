@@ -318,6 +318,10 @@ void CMainWindow::InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMen
                {
                    PreviewTrain( Window );
                } );
+    m_pTrackCamera = MapAction( pPaths, "Camera Preview...", {}, [this]( CMapWindow &Window )
+                                {
+                                    PreviewTrain( Window, true );
+                                } );
     pPaths->addSeparator();
 
     auto pEditLegacy = MapAction( pPaths, "Edit Legacy Path Nodes", {}, [this]( CMapWindow &Window )

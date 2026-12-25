@@ -41,8 +41,32 @@ bool CEntityMotionSet::BuildRoute( Mover_t &Mover, const MapEntity_t &Entity, co
         return bool( Mover.pRoute );
     }
 
+    FollowRoute( Mover, Targets.First( strName, pszNodeClass ), Targets, bTrack );
+    m_Routes.emplace( RouteKey, Mover.pRoute );
+
+    return bool( Mover.pRoute );
+}
+
+void CEntityMotionSet::AddTrackCamera( const MapEntity_t &Node, const EntityTargets_t &Targets, double dblSpeed )
+{
+    // Peter: Start at the selected node even if it has no name or shares one with another track.
+    Mover_t Mover;
+    Mover.KindValue = Kind::Train;
+    Mover.dblSpeed = std::abs( dblSpeed );
+    Mover.bReverse = dblSpeed < 0;
+    FollowRoute( Mover, &Node, Targets, true );
+
+    if ( !Mover.pRoute )
+        return;
+
+    m_Brushes.emplace( ObjectID_t{}, m_Movers.size() );
+    m_Movers.push_back( std::move( Mover ) );
+}
+
+void CEntityMotionSet::FollowRoute( Mover_t &Mover, const MapEntity_t *pNode, const EntityTargets_t &Targets, bool bTrack )
+{
+    const auto pszNodeClass = bTrack ? "path_track" : "path_corner";
     auto pRoute = std::make_shared<Route_t>();
-    const auto *pNode = Targets.First( strName, pszNodeClass );
     double dblSegmentSpeed = Mover.dblSpeed;
     double dblTime{};
     std::map<const MapEntity_t *, double> Visited;
@@ -112,10 +136,6 @@ bool CEntityMotionSet::BuildRoute( Mover_t &Mover, const MapEntity_t &Entity, co
 
     if ( !pRoute->Legs.empty() )
         Mover.pRoute = std::move( pRoute );
-
-    m_Routes.emplace( RouteKey, Mover.pRoute );
-
-    return bool( Mover.pRoute );
 }
 
 void CEntityMotionSet::Add( const MapEntity_t &Entity, const BrushEntityFrame_t &Frame, const EntityTargets_t &Targets, bool bFocused )

@@ -1281,6 +1281,9 @@ void CMainWindow::ShowSelectionContext( CMapWindow &Window, QPoint Position )
     if ( m_pBevelPath->isEnabled() )
         pMenu->addAction( m_pBevelPath );
 
+    if ( m_pTrackCamera->isEnabled() )
+        pMenu->addAction( m_pTrackCamera );
+
     fnItem( tr( "Cut" ), m_pCut );
     fnItem( tr( "Copy" ), m_pCopy );
     fnItem( tr( "Delete" ), m_pRemove );
@@ -2956,6 +2959,8 @@ void CMainWindow::UpdateActions()
     const auto pPathPoint = M.PointSelection.size() == 1 ? M.Document.FindEntity( *M.PointSelection.begin() ) : nullptr;
     m_pBevelPath->setEnabled( pPathPoint && M.Editing.GetSelection().empty() &&
                               ( pPathPoint->strClassName == "path_track" || pPathPoint->strClassName == "path_corner" ) );
+
+    m_pTrackCamera->setEnabled( pPathPoint && M.Editing.GetSelection().empty() && pPathPoint->strClassName == "path_track" );
 
     m_pCycleClip->setEnabled( M.Tool == ViewTool::Clip );
     m_pThreePointClip->setEnabled( M.Editing.CanToggleClipPoints() );

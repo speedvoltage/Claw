@@ -352,7 +352,8 @@ private:
     QAction *m_pHideItems{};
     QAction *m_pHidePaths{};
     QAction *m_pBevelPath{};
-    void PreviewTrain( CMapWindow &Window );
+    QAction *m_pTrackCamera{};
+    void PreviewTrain( CMapWindow &Window, bool bCamera = false );
     void EditPathCorner( CMapWindow &Window, bool bCurve = false );
     QAction *m_pShowConnections{};
     QAction *m_pManagerConnections{};

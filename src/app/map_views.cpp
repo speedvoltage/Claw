@@ -1487,6 +1487,23 @@ void MapViews::ShowCameraPose( const CameraPose_t &Pose )
     emit statusChanged();
 }
 
+void MapViews::SetPreviewCamera( int iPane, const CameraView &Camera )
+{
+    auto &State = m_Panes[iPane].State;
+
+    if ( State.ProjectionValue != Projection::Camera )
+        return;
+
+    // Peter: Keep preview frames out of the document's saved camera and the other 3D views.
+    State.SetCameraPose( Camera.Pose );
+    State.PerspectivePose = Camera.Perspective;
+    State.DisplayModeValue = Camera.Mode;
+    State.dblOrthoHalfWidth = Camera.dblHalfWidth;
+    ShowCameraMarker( Camera.Pose );
+    m_Editing.InvalidateHitCycle( State );
+    m_Panes[iPane].pViewport->RequestFrame();
+}
+
 void MapViews::RestoreCameraView( const CameraView &Camera )
 {
     CancelCameraGesture();

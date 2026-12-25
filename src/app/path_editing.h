@@ -11,7 +11,7 @@ namespace claw
 struct OpenMap_t;
 class CMapWindow;
 void ShowPathDialog( CMapWindow &Window, QDialog *pDialog );
-void ShowTrainPlayback( CMapWindow &Window, std::vector<MapEntity_t> Path );
+void ShowTrainPlayback( CMapWindow &Window, std::vector<MapEntity_t> Path, int iCameraPane = -1 );
 
 struct PathCorner_t
 {

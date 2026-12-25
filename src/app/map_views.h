@@ -94,6 +94,7 @@ public:
     void ShowCameraPose( const CameraPose_t &Pose );
     void ShowSavedCamera( const MapCamera_t &Camera );
     void RestoreCameraView( const CameraView &Camera );
+    void SetPreviewCamera( int iPane, const CameraView &Camera );
     void SetHiddenBrushes( const std::set<ObjectID_t> &Hidden );
     void SetVISGroupMembers( const std::set<ObjectID_t> &Members );
     void SetVISGroupColors( std::shared_ptr<const std::map<ObjectID_t, Vec3>> pColors );

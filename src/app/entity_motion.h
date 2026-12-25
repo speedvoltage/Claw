@@ -14,6 +14,7 @@ class CEntityMotionSet
 {
 public:
     void Add( const MapEntity_t &Entity, const BrushEntityFrame_t &Frame, const EntityTargets_t &Targets, bool bFocused = false );
+    void AddTrackCamera( const MapEntity_t &Node, const EntityTargets_t &Targets, double dblSpeed );
     double TrainDuration() const;
     std::optional<double> TrainLoop() const;
     std::vector<Vec3> TrainPath() const;
@@ -69,6 +70,7 @@ private:
         std::shared_ptr<const Route_t> pRoute;
     };
 
+    static void FollowRoute( Mover_t &Mover, const MapEntity_t *pNode, const EntityTargets_t &Targets, bool bTrack );
     static Vec3 TrackDirection( const Mover_t &Mover, std::size_t iLeg, Vec3 vecPosition );
     bool BuildRoute( Mover_t &Mover, const MapEntity_t &Entity, const EntityTargets_t &Targets, bool bTrack );
     std::vector<Mover_t> m_Movers;

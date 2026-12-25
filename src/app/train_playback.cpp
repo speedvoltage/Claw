@@ -18,6 +18,7 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QSlider>
+#include <QStatusBar>
 #include <QVBoxLayout>
 
 namespace claw
@@ -56,22 +57,36 @@ bool UsesNode( const MapEntity_t &Train, const MapEntity_t &Node, const EntityTa
 class CTrainPlayback final : public QDialog
 {
 public:
-    CTrainPlayback( CMapWindow &Window, std::vector<MapEntity_t> Path )
+    CTrainPlayback( CMapWindow &Window, std::vector<MapEntity_t> Path, int iCameraPane )
         : QDialog( &Window, Qt::Tool ), m_Map( *Window.Map() ), m_Views( *Window.Views() ), m_Version( m_Map.Document.Version() ),
           m_Path( std::move( Path ) ), m_Targets( m_Map.Document, [&Map = m_Map]( const MapEntity_t &Entity, std::string_view Key )
                                                   {
                                                       return Map.FGDLinkRole( Entity, Key );
                                                   },
-                                                  m_Map.pClassCatalog, m_Path )
+                                                  m_Map.pClassCatalog, m_Path ),
+          m_iCameraPane( iCameraPane )
     {
         setAttribute( Qt::WA_DeleteOnClose );
         setObjectName( "TrainPlayback" );
-        setWindowTitle( tr( "Train Playback" ) );
+        setWindowTitle( m_iCameraPane >= 0 ? tr( "Camera Preview" ) : tr( "Train Playback" ) );
         ApplyDialogStyle( *this );
         auto pLayout = new QVBoxLayout( this );
         m_pTrains = new QComboBox( this );
         m_pTrains->setMinimumWidth( 310 );
         pLayout->addWidget( m_pTrains );
+
+        if ( m_iCameraPane >= 0 && m_Map.PointSelection.size() == 1 )
+        {
+            m_pTrackStart = m_Map.Document.FindEntity( *m_Map.PointSelection.begin() );
+
+            if ( m_pTrackStart )
+            {
+                auto pStart = new QLabel( tr( "Start at path_track %1" ).arg( QString::fromUtf8( EntityProperty( *m_pTrackStart, "targetname" ) ) ), this );
+                pStart->setTextFormat( Qt::PlainText );
+                pLayout->addWidget( pStart );
+            }
+        }
+
         auto pOptions = new QHBoxLayout;
         m_pShow = new QCheckBox( tr( "Show train" ), this );
         m_pShow->setChecked( true );
@@ -96,7 +111,16 @@ public:
         pButtons->addWidget( pRestart );
         pButtons->addWidget( pClose );
         pLayout->addLayout( pButtons );
-        FindTrains();
+
+        if ( m_iCameraPane >= 0 )
+        {
+            m_pShow->hide();
+            m_pTrains->hide();
+            m_pSpeed->setValue( 100 );
+        }
+        else
+            FindTrains();
+
         connect( m_pTrains, &QComboBox::currentIndexChanged, this, &CTrainPlayback::ChooseTrain );
         connect( m_pSpeed, &QDoubleSpinBox::valueChanged, this, &CTrainPlayback::Build );
         connect( m_pShow, &QCheckBox::toggled, this, &CTrainPlayback::Display );
@@ -163,7 +187,7 @@ public:
                      for ( int i = 0; i < m_Views.PaneCount(); ++i )
                          m_Views.Viewport( i )->removeEventFilter( this );
 
-                     m_Views.SetTrainPreview( {} );
+                     RestoreView();
                  } );
         ChooseTrain();
     }
@@ -241,6 +265,13 @@ private:
             return;
         }
 
+        if ( m_pTrackStart )
+        {
+            Build();
+
+            return;
+        }
+
         if ( m_Trains.empty() )
         {
             m_pTime->setText( tr( "Select a train or a named path node." ) );
@@ -266,6 +297,22 @@ private:
         }
 
         Pause();
+        m_Motion = {};
+
+        if ( m_pTrackStart )
+            m_Motion.AddTrackCamera( *m_pTrackStart, m_Targets, m_pSpeed->value() );
+        else
+            BuildTrain();
+
+        m_dblDuration = m_Motion.TrainDuration();
+        m_dblElapsed = 0;
+        m_pPlay->setEnabled( m_dblDuration > 0 );
+        m_pTimeline->setEnabled( m_dblDuration > 0 );
+        Display();
+    }
+
+    void BuildTrain()
+    {
         auto Train = *m_Trains[m_pTrains->currentIndex()];
         const auto strSpeed = QString::number( m_pSpeed->value() ).toStdString();
         AssignEntityProperty( Train, "speed", strSpeed );
@@ -284,7 +331,6 @@ private:
                     m_pPreview->Brushes.push_back( *pID );
         }
 
-        m_Motion = {};
         m_Motion.Add( Train, Frame, m_Targets, true );
         m_pPreview->Route = m_Motion.TrainPath();
 
@@ -305,18 +351,23 @@ private:
                     m_pPreview->BeamEnds.insert( Beam.SourceValue );
             }
         }
-
-        m_dblDuration = m_Motion.TrainDuration();
-        m_dblElapsed = 0;
-        m_pPlay->setEnabled( m_dblDuration > 0 );
-        m_pTimeline->setEnabled( m_dblDuration > 0 );
-        Display();
     }
 
     void Pause()
     {
         m_Timer.stop();
         m_pPlay->setText( tr( "Play" ) );
+    }
+
+    void RestoreView()
+    {
+        if ( m_OriginalCamera )
+        {
+            m_Views.SetPreviewCamera( m_iCameraPane, *m_OriginalCamera );
+            m_OriginalCamera.reset();
+        }
+        else if ( m_iCameraPane < 0 )
+            m_Views.SetTrainPreview( {} );
     }
 
     void Display()
@@ -329,7 +380,7 @@ private:
 
         if ( m_dblDuration <= 0 )
         {
-            m_Views.SetTrainPreview( {} );
+            RestoreView();
             m_pTime->setText( tr( "No moving route. Check links and test speed." ) );
             return;
         }
@@ -337,6 +388,14 @@ private:
         const QSignalBlocker Blocked( m_pTimeline );
         m_pTimeline->setValue( qRound( m_pTimeline->maximum() * m_dblElapsed / m_dblDuration ) );
         m_pTime->setText( tr( "%1 / %2 s" ).arg( m_dblElapsed, 0, 'f', 2 ).arg( m_dblDuration, 0, 'f', 2 ) );
+
+        if ( m_pTrackStart )
+        {
+            ShowTrackCamera();
+
+            return;
+        }
+
         const auto ID = m_pPreview->Brushes.empty() ? ObjectID_t{} : m_pPreview->Brushes.front();
 
         if ( const auto Pose = m_Motion.Pose( ID, m_dblElapsed ); Pose && m_pShow->isChecked() )
@@ -346,6 +405,42 @@ private:
         }
         else
             m_Views.SetTrainPreview( {} );
+    }
+
+    void ShowTrackCamera()
+    {
+        const auto Pose = m_Motion.Pose( {}, m_dblElapsed );
+
+        if ( !Pose )
+            return;
+
+        if ( !m_OriginalCamera )
+            m_OriginalCamera = m_Views.PaneState( m_iCameraPane ).GetCameraView();
+
+        // Peter: Look slightly ahead through corners. At the end, look along the last stretch.
+        auto Camera = m_Views.PaneState( m_iCameraPane ).GetCameraView();
+        Vec3 vecAim{};
+
+        if ( const auto Ahead = m_Motion.Pose( {}, std::min( m_dblElapsed + 0.1, m_dblDuration ) ) )
+            vecAim = Ahead->vecOffset - Pose->vecOffset;
+
+        if ( Dot( vecAim, vecAim ) < 1e-8 )
+        {
+            if ( const auto Behind = m_Motion.Pose( {}, m_dblElapsed - 0.1 ) )
+                vecAim = Pose->vecOffset - Behind->vecOffset;
+        }
+
+        if ( Dot( vecAim, vecAim ) > 1e-8 )
+            Camera.Pose = MapViews::CameraPose( Pose->vecOffset, vecAim );
+        else
+            Camera.Pose.vecPosition = { float( Pose->vecOffset.dblX ), float( Pose->vecOffset.dblY ), float( Pose->vecOffset.dblZ ) };
+
+        Camera.Perspective = Camera.Pose;
+
+        if ( Camera.Mode == DisplayMode::OrthoTexturedShaded )
+            Camera.Mode = DisplayMode::ShadedTextured;
+
+        m_Views.SetPreviewCamera( m_iCameraPane, Camera );
     }
 
     bool event( QEvent *pEvent ) override
@@ -402,6 +497,9 @@ private:
     QPushButton *m_pPlay{};
     QCheckBox *m_pShow{};
     QTimer m_Timer;
+    int m_iCameraPane{ -1 };
+    const MapEntity_t *m_pTrackStart{};
+    std::optional<CameraView> m_OriginalCamera;
     double m_dblStart{};
     double m_dblElapsed{};
     double m_dblDuration{};
@@ -410,15 +508,20 @@ private:
 
 }
 
-void ShowTrainPlayback( CMapWindow &Window, std::vector<MapEntity_t> Path )
+void ShowTrainPlayback( CMapWindow &Window, std::vector<MapEntity_t> Path, int iCameraPane )
 {
     if ( auto pExisting = Window.findChild<QDialog *>( "TrainPlayback" ) )
     {
-        pExisting->raise();
-        return;
+        if ( iCameraPane < 0 )
+        {
+            pExisting->raise();
+            return;
+        }
+
+        pExisting->reject();
     }
 
-    auto pDialog = new CTrainPlayback( Window, std::move( Path ) );
+    auto pDialog = new CTrainPlayback( Window, std::move( Path ), iCameraPane );
 
     if ( auto pDraft = Window.findChild<QDialog *>( "PathDraft" ) )
     {
@@ -433,9 +536,36 @@ void ShowTrainPlayback( CMapWindow &Window, std::vector<MapEntity_t> Path )
     ShowPathDialog( Window, pDialog );
 }
 
-void CMainWindow::PreviewTrain( CMapWindow &Window )
+void CMainWindow::PreviewTrain( CMapWindow &Window, bool bCamera )
 {
-    ShowTrainPlayback( Window, {} );
+    int iCameraPane = -1;
+
+    if ( bCamera )
+    {
+        const auto pViews = Window.Views();
+
+        for ( int i = 0; i < pViews->PaneCount(); ++i )
+        {
+            const auto &State = pViews->PaneState( i );
+
+            if ( State.ProjectionValue != Projection::Camera || !pViews->Viewport( i )->isVisible() )
+                continue;
+
+            iCameraPane = i;
+
+            if ( &State == &pViews->ActiveState() )
+                break;
+        }
+
+        if ( iCameraPane < 0 )
+        {
+            statusBar()->showMessage( tr( "Open a 3D view to preview the path." ), 5000 );
+
+            return;
+        }
+    }
+
+    ShowTrainPlayback( Window, {}, iCameraPane );
 }
 
 }
