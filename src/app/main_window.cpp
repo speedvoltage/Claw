@@ -1278,6 +1278,9 @@ void CMainWindow::ShowSelectionContext( CMapWindow &Window, QPoint Position )
 
     Window.Views()->AddObjectsAction( *pMenu );
 
+    if ( m_pViewModel->isEnabled() )
+        pMenu->addActions( { m_pViewModel, m_pReloadModel } );
+
     if ( m_pBevelPath->isEnabled() )
         pMenu->addAction( m_pBevelPath );
 
@@ -2978,6 +2981,7 @@ void CMainWindow::UpdateActions()
 
     UpdateOrganizationActions( M );
     UpdateAnnotationActions( M );
+    UpdateModelActions( M );
     const auto pPathPoint = M.PointSelection.size() == 1 ? M.Document.FindEntity( *M.PointSelection.begin() ) : nullptr;
     m_pBevelPath->setEnabled( pPathPoint && M.Editing.GetSelection().empty() &&
                               ( pPathPoint->strClassName == "path_track" || pPathPoint->strClassName == "path_corner" ) );

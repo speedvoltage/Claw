@@ -137,6 +137,8 @@ private:
     void InitializeTextureCommands( QMenu *pMenu, QMenu *pAdditional );
     void InitializeGameCommands( QMenu *pMenu );
     void ConnectEntities( CMapWindow &Window );
+    void UpdateModelActions( const OpenMap_t &Map );
+    void UseSelectedModel( OpenMap_t &Map, bool bReload );
     void InitializeEntityCommands( QMenu *pEditMenu, QMenu *pToolsMenu );
     void InitializeOrganizationCommands( QMenu *pEditMenu, QMenu *pViewMenu, QMenu *pAdditional );
     void InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMenu, QMenu *pAdditional );
@@ -317,6 +319,8 @@ private:
     QAction *m_pDisableHistory{};
     QAction *m_pTextureLock{};
     QAction *m_pPreviewMotion{};
+    QAction *m_pViewModel{};
+    QAction *m_pReloadModel{};
     QAction *m_pPreviewScript{};
     QPointer<QDialog> m_pScriptDialog;
     std::weak_ptr<OpenMap_t> m_pScriptMap;

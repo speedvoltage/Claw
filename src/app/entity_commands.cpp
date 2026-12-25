@@ -1,5 +1,6 @@
 #include "main_window.h"
 #include "keyboard_shortcuts.h"
+#include "asset_preview.h"
 
 #include "assets/fgd.h"
 #include "core/entity_editing.h"
@@ -12,13 +13,18 @@
 #include "map_views.h"
 #include "map_window.h"
 #include "stock_entity_visuals.h"
+#include "pack_directory.h"
 
 #include <QApplication>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QMessageBox>
+#include <QVBoxLayout>
 #include <QFormLayout>
 #include <QLabel>
 #include <QPointer>
+#include <QProcess>
+#include <QFileInfo>
 #include <QPushButton>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -294,10 +300,35 @@ optional<PointSpriteView_t> PointSprite( OpenMap_t &Map, const MapEntity_t &Enti
     return MakePointSpriteView( Cached.value(), Entity, Asset );
 }
 
+constexpr std::size_t STUDIO_CACHE_BYTES = 256u * 1024 * 1024;
+
+QString ModelKey( const PointEntityAsset_t &Asset )
+{
+    return ( Asset.strPath + QChar( 0 ) + Asset.strHelperSource ).toCaseFolded();
+}
+
+PointEntityAsset_t SelectedModel( const OpenMap_t &Map )
+{
+    if ( Map.PointSelection.size() != 1 || !Map.Editing.GetSelection().empty() )
+        return {};
+
+    const auto pEntity = Map.Document.FindEntity( *Map.PointSelection.begin() );
+
+    if ( !pEntity )
+        return {};
+
+    const auto Asset = ResolvePointEntityAsset( *pEntity, EntityClass( Map, pEntity->strClassName ) );
+
+    if ( !Asset.strPath.endsWith( ".mdl", Qt::CaseInsensitive ) )
+        return {};
+
+    return Asset;
+}
+
 optional<PointStudioView_t> PointStudio( OpenMap_t &Map, const MapEntity_t &Entity,
                                          const GameProfile_t &Profile, const PointEntityAsset_t &Asset )
 {
-    const auto strKey = ( Asset.strPath + QChar( 0 ) + Asset.strHelperSource ).toCaseFolded();
+    const auto strKey = ModelKey( Asset );
     auto Cached = Map.StudioPreviews.constFind( strKey );
 
     if ( Cached == Map.StudioPreviews.cend() )
@@ -311,7 +342,7 @@ optional<PointStudioView_t> PointStudio( OpenMap_t &Map, const MapEntity_t &Enti
         {
             Map.ProfileDiagnostics.push_back( QString( "%1 - studio model unavailable or unreadable" ).arg( Asset.strPath ) );
         }
-        else if ( pPreview->nBytes > 256u * 1024 * 1024 - Map.nStudioBytes )
+        else if ( pPreview->nBytes > STUDIO_CACHE_BYTES - Map.nStudioBytes )
         {
             Map.ProfileDiagnostics.push_back( QString( "%1 - the map's studio preview budget was reached" ).arg( Asset.strPath ) );
             pPreview.reset();
@@ -362,8 +393,98 @@ set<EntityId> PropertiesSelection( const OpenMap_t &Map )
 
 }
 
+void CMainWindow::UpdateModelActions( const OpenMap_t &Map )
+{
+    const bool bModel = !SelectedModel( Map ).strPath.isEmpty();
+    m_pViewModel->setEnabled( bModel );
+    m_pReloadModel->setEnabled( bModel );
+}
+
+void CMainWindow::UseSelectedModel( OpenMap_t &Map, bool bReload )
+{
+    const auto Asset = SelectedModel( Map );
+    const auto pProfile = m_GameProfiles.Find( Map.strProfileID );
+
+    if ( !pProfile || Asset.strPath.isEmpty() )
+        return;
+
+    if ( bReload )
+        RefreshArchives();
+
+    const auto strModel = ResolveEntityAssetFile( *pProfile, Asset );
+
+    if ( strModel.isEmpty() )
+    {
+        QMessageBox::warning( this, tr( "Model unavailable" ), tr( "Could not find %1 in the active game profile." ).arg( Asset.strPath ) );
+
+        return;
+    }
+
+    if ( !bReload )
+    {
+        auto pDialog = new QDialog( this );
+        pDialog->setAttribute( Qt::WA_DeleteOnClose );
+        pDialog->setWindowTitle( tr( "View Model - %1" ).arg( Asset.strPath ) );
+        auto pLayout = new QVBoxLayout( pDialog );
+        auto pPreview = new CAssetPreview( pDialog );
+        pPreview->ShowModel( strModel, Map.Document.FindEntity( *Map.PointSelection.begin() ), &Asset, pProfile );
+        pLayout->addWidget( pPreview, 1 );
+        pDialog->resize( 580, 520 );
+        pDialog->show();
+
+        return;
+    }
+
+    // Peter: Read the model and its companions before replacing any working preview.
+    const auto pModel = ReadEntityStudioPreview( *pProfile, Asset );
+    const auto strKey = ModelKey( Asset );
+    const auto pPrevious = Map.StudioPreviews.value( strKey );
+    const auto nOtherBytes = Map.nStudioBytes - ( pPrevious ? pPrevious->nBytes : 0 );
+
+    if ( !pModel || pModel->BodyParts.empty() || pModel->nBytes > STUDIO_CACHE_BYTES - nOtherBytes ||
+         ( !Map.StudioPreviews.contains( strKey ) && Map.StudioPreviews.size() >= 512 ) ||
+         ( pPrevious && !pPrevious->Textures.empty() && pModel->Textures.empty() ) )
+    {
+        statusBar()->showMessage( tr( "Cannot reload %1. Check the model, companion files and preview size." ).arg( Asset.strPath ), 6000 );
+
+        return;
+    }
+
+    if ( pPrevious )
+    {
+        for ( const auto &Sequence : pModel->Sequences )
+        {
+            if ( Sequence.bAvailable )
+                continue;
+
+            const int iPrevious = pPrevious->SequenceIndex( Sequence.strLabel, -1 );
+
+            if ( iPrevious >= 0 && pPrevious->Sequences[iPrevious].bAvailable )
+            {
+                statusBar()->showMessage( tr( "Cannot reload animation %1. Check the model's sequence files." ).arg( Sequence.strLabel ), 6000 );
+
+                return;
+            }
+        }
+    }
+
+    Map.StudioPreviews.insert( strKey, pModel );
+    Map.nStudioBytes = nOtherBytes + pModel->nBytes;
+    UpdatePointEntities( Map );
+    statusBar()->showMessage( tr( "Reloaded %1" ).arg( Asset.strPath ), 4000 );
+}
+
 void CMainWindow::InitializeEntityCommands( QMenu *pEditMenu, QMenu *pToolsMenu )
 {
+    m_pViewModel = MapAction( nullptr, tr( "View Model..." ), {}, [this]( CMapWindow &Window )
+                              {
+                                  UseSelectedModel( *Window.Map(), false );
+                              } );
+    m_pReloadModel = MapAction( nullptr, tr( "Reload Model" ), {}, [this]( CMapWindow &Window )
+                                {
+                                    UseSelectedModel( *Window.Map(), true );
+                                } );
+
     auto pColors = MapAction( pEditMenu, tr( "Choose Entity Color" ), QKeySequence( "C" ), [this]( CMapWindow &Window )
                               {
                                   const auto pMap = Window.Map();
