@@ -1311,6 +1311,32 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
     Dialog.resize( 790, 480 );
 
     auto pLayout = new QVBoxLayout( &Dialog );
+    auto pLimits = new QHBoxLayout;
+    pLayout->addLayout( pLimits );
+    auto Settings = OpenEditorSettings();
+    const auto strKey = "Diagnostics/" + ( pProfile ? pProfile->strID : QStringLiteral( "default" ) ) + "/";
+    const bool bXash = pProfile && pProfile->Engine == GameEngine::Xash3D;
+    const auto fnLimit = [&]( const QString &strName, const QString &strLabel, int nDefault )
+    {
+        auto pField = new QSpinBox;
+        pField->setRange( 0, int( MAX_MAP_OBJECTS ) );
+        pField->setSpecialValueText( QObject::tr( "Off" ) );
+        pField->setValue( Settings.value( strKey + strName, nDefault ).toInt() );
+        pField->setToolTip( QObject::tr( "Advisory source counts. Adjust for this profile's compiler or use zero to disable." ) );
+        pLimits->addWidget( new QLabel( strLabel ) );
+        pLimits->addWidget( pField );
+
+        return pField;
+    };
+
+    // Peter: These are reference budgets. Compilers can strip or combine source objects.
+    // https://github.com/ValveSoftware/halflife/blob/master/utils/common/bspfile.h#L11-L19
+    // https://github.com/FWGS/xash3d-fwgs/blob/master/common/bspfile.h#L61-L70
+    pLimits->addWidget( new QLabel( bXash ? "Xash3D" : "GoldSrc" ) );
+    auto pEntities = fnLimit( "entities", QObject::tr( "Entities" ), bXash ? 8192 : 1024 );
+    auto pModels = fnLimit( "models", QObject::tr( "Brush models" ), bXash ? 2048 : 400 );
+    auto pRecheck = new QPushButton( QObject::tr( "Recheck" ) );
+    pLimits->addWidget( pRecheck );
     auto pIssues = new QListWidget( &Dialog );
     pIssues->setObjectName( "MapDiagnosticsRows" );
     pIssues->setAccessibleName( QObject::tr( "Map issues" ) );
@@ -1418,7 +1444,7 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
     {
         const int iRow = pIssues->currentRow();
         const QSignalBlocker Quiet( pIssues );
-        Results = CheckMap( Document, pClasses, Textures, pProfile );
+        Results = CheckMap( Document, pClasses, Textures, pProfile, pEntities->value(), pModels->value() );
         Version = Document.Version();
         strSwatch = strCurrentMaterial;
         pIssues->clear();
@@ -1464,6 +1490,12 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
             fnRefresh();
     };
 
+    QObject::connect( pRecheck, &QPushButton::clicked, &Dialog, [&]
+                      {
+                          Settings.setValue( strKey + "entities", pEntities->value() );
+                          Settings.setValue( strKey + "models", pModels->value() );
+                          fnRefresh();
+                      } );
     QObject::connect( pIssues, &QListWidget::currentRowChanged, &Dialog, fnUpdateButtons );
     QObject::connect( pIssues, &QListWidget::itemDoubleClicked, &Dialog, [&]
                       {
