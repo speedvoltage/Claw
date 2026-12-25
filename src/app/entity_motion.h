@@ -31,6 +31,7 @@ private:
         Swing,
         Spin,
         Pendulum,
+        TrackChange,
         Train
     };
 

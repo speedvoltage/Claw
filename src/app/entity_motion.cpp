@@ -124,10 +124,11 @@ void CEntityMotionSet::Add( const MapEntity_t &Entity, const BrushEntityFrame_t 
     const bool bMomentaryDoor = strName == "momentary_door";
     const bool bMomentaryControl = strName == "momentary_rot_button";
     const bool bRotatingDoor = strName == "func_door_rotating";
+    const bool bTrackChange = strName == "func_trackautochange";
     const bool bPendulum = strName == "func_pendulum";
     const auto strTargetName = EntityProperty( Entity, "targetname" );
 
-    if ( !bFocused && !bPendulum && !bMomentaryDoor && !bMomentaryControl && !bRotatingDoor &&
+    if ( !bFocused && !bTrackChange && !bPendulum && !bMomentaryDoor && !bMomentaryControl && !bRotatingDoor &&
          strTargetName.find_first_not_of( " \t\r\n" ) == std::string_view::npos )
         return;
 
@@ -144,7 +145,10 @@ void CEntityMotionSet::Add( const MapEntity_t &Entity, const BrushEntityFrame_t 
     }
     else
     {
-        Mover.dblSpeed = std::abs( EntityNumber( Entity, "speed", 100 ) );
+        Mover.dblSpeed = std::abs( EntityNumber( Entity, "speed", bTrackChange ? 150 : 100 ) );
+
+        if ( bTrackChange && Mover.dblSpeed == 0 )
+            Mover.dblSpeed = 150;
 
         if ( Mover.dblSpeed == 0 && ( bMomentaryDoor || bMomentaryControl || bRotatingDoor || bPendulum ) )
             Mover.dblSpeed = 100;
@@ -154,7 +158,29 @@ void CEntityMotionSet::Add( const MapEntity_t &Entity, const BrushEntityFrame_t 
 
         Mover.dblWait = EntityNumber( Entity, "wait", 3 );
 
-        if ( strName == "func_door" || strName == "func_water" || bMomentaryDoor )
+        if ( bTrackChange )
+        {
+            // Peter: The platform turns as it descends. Only the top position has the full rotation.
+            // https://github.com/ValveSoftware/halflife/blob/master/dlls/plats.cpp#L1572-L1594
+            Mover.KindValue = Kind::TrackChange;
+            Mover.bStartsOpen = iFlags & 8;
+            Mover.dblDistance = EntityNumber( Entity, "rotation", 0 );
+            Mover.vecAxis = { 0, 0, 1 };
+
+            if ( iFlags & 64 )
+                Mover.vecAxis = { 1, 0, 0 };
+            else if ( iFlags & 128 )
+                Mover.vecAxis = { 0, 1, 0 };
+
+            if ( !( iFlags & 16 ) )
+            {
+                Mover.dblTrackHeight = EntityNumber( Entity, "height", 0 );
+
+                if ( Mover.dblTrackHeight == 0 )
+                    Mover.dblTrackHeight = Frame.Bounds.vecMaxs.dblZ - Frame.Bounds.vecMins.dblZ - 8;
+            }
+        }
+        else if ( strName == "func_door" || strName == "func_water" || bMomentaryDoor )
         {
             Mover.KindValue = Kind::Slide;
             Mover.vecAxis = EntityDirection( Entity );
@@ -188,10 +214,12 @@ void CEntityMotionSet::Add( const MapEntity_t &Entity, const BrushEntityFrame_t 
             return;
         }
 
-        if ( Mover.dblDistance == 0 )
+        const double dblTravel = bTrackChange && Mover.dblTrackHeight != 0 ? Mover.dblTrackHeight : Mover.dblDistance;
+
+        if ( dblTravel == 0 )
             return;
 
-        Mover.dblTravelTime = Mover.dblReturnTime = std::abs( Mover.dblDistance ) / Mover.dblSpeed;
+        Mover.dblTravelTime = Mover.dblReturnTime = std::abs( dblTravel ) / Mover.dblSpeed;
         const MapEntity_t *pController = bMomentaryControl ? &Entity : nullptr;
 
         if ( bMomentaryDoor )
@@ -407,6 +435,13 @@ std::optional<BrushTransform_t> CEntityMotionSet::Pose( ObjectID_t Brush, double
 
     if ( Mover.bStartsOpen )
         dblFraction = 1 - dblFraction;
+
+    if ( Mover.KindValue == Kind::TrackChange )
+    {
+        const auto Rotation = BrushTransform_t::Rotation( Mover.vecAxis * ( Mover.dblDistance * ( 1 - dblFraction ) ), Mover.vecOrigin );
+
+        return Rotation.Then( BrushTransform_t::Translation( { 0, 0, -Mover.dblTrackHeight * dblFraction } ) );
+    }
 
     const auto dblAmount = Mover.dblDistance * dblFraction;
 
