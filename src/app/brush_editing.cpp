@@ -1038,6 +1038,14 @@ void BrushEditing::ChooseHit( ObjectID_t ID )
     RestoreSelectionOverlay();
 }
 
+void BrushEditing::RememberCameraHits( const ViewState_t &View, std::vector<ObjectID_t> Hits, std::size_t iIndex )
+{
+    m_pHitView = &View;
+    m_Hits = std::move( Hits );
+    m_iHitIndex = iIndex;
+    m_bToggleHit = false;
+}
+
 bool BrushEditing::CycleHit( const ViewState_t &View, int iStep )
 {
     if ( m_pHitView != &View || m_Hits.size() < 2 )

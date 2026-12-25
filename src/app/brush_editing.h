@@ -253,6 +253,7 @@ public:
     void ReanchorGizmo( const ViewState_t &View, QSize Size, QPointF Pixel );
     void ReanchorVertexDrag( const ViewState_t &View, QSize Size, QPointF Pixel );
     bool AcceptDraft( const ViewState_t &View, bool bContained );
+    void RememberCameraHits( const ViewState_t &View, std::vector<ObjectID_t> Hits, std::size_t iIndex );
     bool CycleHit( const ViewState_t &View, int iStep );
     bool PickBrushForProperties( const ViewState_t &View, QSize Size, QPointF Pixel );
     bool ContextPick( const ViewState_t &View, QSize Size, QPointF Pixel );

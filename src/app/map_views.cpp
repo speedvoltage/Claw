@@ -3173,6 +3173,23 @@ void MapViews::EndHitCycle( bool bConfirm )
     if ( bConfirm && Cycle.Version == m_Document.Version() )
     {
         SelectHits( Cycle.Hits, { Cycle.iIndex }, Cycle.bToggle, Cycle.bToggle );
+
+        // Peter: Page Up and Page Down can keep cycling a stack of brushes after release.
+        if ( !Cycle.bToggle )
+        {
+            std::vector<ObjectID_t> Brushes;
+
+            for ( const auto &Hit : Cycle.Hits )
+            {
+                if ( Hit.Members.size() != 1 || !std::holds_alternative<ObjectID_t>( Hit.Members.front() ) )
+                    break;
+
+                Brushes.push_back( std::get<ObjectID_t>( Hit.Members.front() ) );
+            }
+
+            if ( Brushes.size() == Cycle.Hits.size() )
+                m_Editing.RememberCameraHits( Pane.State, std::move( Brushes ), Cycle.iIndex );
+        }
     }
 
     emit statusChanged();
