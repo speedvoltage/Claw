@@ -2122,7 +2122,7 @@ void CMainWindow::InitializeMenus()
 
     auto pAxes = fnViewToggle( pGizmoMenu, tr( "Local" ), "LocalAxes", &ViewPreferences_t::bLocalAxes );
     SetToolbarIcon( pAxes, "local-axes" );
-    pAxes->setToolTip( tr( "Use the active object's axes for the gizmo and resize handles. Turn off to use world axes." ) );
+    pAxes->setToolTip( tr( "Switch between local and world axes" ) );
     m_pBuildingBar->addAction( pAxes );
     m_BuildingActions.append( pAxes );
 
