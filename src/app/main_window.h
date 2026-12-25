@@ -176,6 +176,7 @@ private:
     void UpdateAnnotationActions( const OpenMap_t &Map );
     void UpdateAnnotationViews( OpenMap_t &Map );
     void InitializeCompilerOverlays( QMenu *pMenu );
+    QString CompilerFilesDirectory( const OpenMap_t &Map ) const;
     void LoadCompilerOverlay( OpenMap_t &Map, const QString &strPath, bool bManual );
     void EditCompilerOverlay( OpenMap_t &Map, bool bPortals );
     void OpenPointfile( CMapWindow &Window );

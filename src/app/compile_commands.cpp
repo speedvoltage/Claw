@@ -10,6 +10,9 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QCryptographicHash>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -90,10 +93,10 @@ bool ChecksForLeaks( const BuildProgram_t &Program, const QString &strBSPCompile
 class CBuildOutputDialog final : public QDialog
 {
 public:
-    CBuildOutputDialog( QWidget &Parent, QString strBase, std::function<QString( const QString & )> fnShowPointfile,
+    CBuildOutputDialog( QWidget &Parent, QString strBase, const QString &strDirectory, std::function<QString( const QString & )> fnShowPointfile,
                         std::function<void( bool )> fnClearRoute, std::function<bool()> fnMapOpen, std::function<bool()> fnSameMapRevision,
                         QAction &CancelAction, QAction &CopyAction, QAction &PointfileAction )
-        : QDialog( &Parent ), m_fnShowPointfile( std::move( fnShowPointfile ) )
+        : QDialog( &Parent ), m_fnShowPointfile( std::move( fnShowPointfile ) ), m_strDirectory( strDirectory )
     {
         setWindowTitle( "Compile Output" );
         setObjectName( "CompileOutput" );
@@ -304,6 +307,76 @@ public:
         return m_Runner.Running();
     }
 
+    QString KeepCompilerFiles( const QString &strBase, bool bPortals )
+    {
+        const QFileInfo Folder( m_strDirectory );
+
+        if ( m_strDirectory.isEmpty() || Folder.isSymLink() || Folder.isJunction() )
+            return {};
+
+        const QDir Directory( m_strDirectory );
+        const auto strName = QFileInfo( strBase ).fileName();
+        QString strFirst;
+
+        // Peter: A new CSG pass invalidates portals from the previous BSP.
+        if ( !bPortals )
+            QFile::remove( Directory.filePath( strName + ".prt" ) );
+
+        for ( int i = 0; i < ( bPortals ? 1 : 4 ); ++i )
+        {
+            const auto strSuffix = bPortals ? QStringLiteral( ".prt" ) : ".p" + QString::number( i );
+            QFile Source( strBase + strSuffix );
+            const auto strPath = Directory.filePath( strName + strSuffix );
+
+            if ( QFileInfo( strPath ).isSymLink() )
+                continue;
+
+            if ( !Source.exists() )
+            {
+                QFile::remove( strPath );
+
+                continue;
+            }
+
+            QSaveFile Destination( strPath );
+            const auto nSize = Source.size();
+
+            if ( nSize <= 0 || nSize > MAX_OVERLAY_BYTES || !Source.open( QIODevice::ReadOnly ) ||
+                 !Directory.mkpath( "." ) || !Destination.open( QIODevice::WriteOnly ) ||
+                 Destination.write( Source.read( nSize ) ) != nSize || !Destination.commit() )
+            {
+                QFile::remove( strPath );
+                continue;
+            }
+
+            if ( strFirst.isEmpty() )
+                strFirst = strPath;
+        }
+
+        return strFirst;
+    }
+
+    void CaptureDiagnostics( const BuildPlan_t &Plan, const QString &strTool, std::function<void()> fnCapture )
+    {
+        for ( qsizetype iStep = 0; iStep < Plan.Steps.size(); ++iStep )
+        {
+            const auto &Step = Plan.Steps[iStep];
+            const auto pProgram = std::get_if<BuildProgram_t>( &Step.OperationValue );
+
+            if ( !Step.bEnabled || !pProgram || strTool.isEmpty() || QFileInfo( pProgram->strExecutable ) != QFileInfo( strTool ) )
+                continue;
+
+            if ( pProgram->Arguments.contains( "-onlyents", Qt::CaseInsensitive ) || pProgram->Arguments.contains( "/onlyents", Qt::CaseInsensitive ) )
+                continue;
+
+            connect( &m_Runner, &BuildRunner::stepSucceeded, this, [fnCapture, iStep]( qsizetype iFinished )
+                     {
+                         if ( iFinished == iStep )
+                             fnCapture();
+                     } );
+        }
+    }
+
     void Execute( BuildPlan_t Plan, const QString &strBSPCompiler, std::function<void( bool )> fnFinished )
     {
         for ( qsizetype iLoopIndex = 0; !strBSPCompiler.isEmpty() && iLoopIndex < Plan.Steps.size(); ++iLoopIndex )
@@ -427,6 +500,7 @@ private:
     QLabel *m_pStatus{};
     QPlainTextEdit *m_pLog{};
     QPushButton *m_pClose{};
+    QString m_strDirectory;
 };
 
 namespace
@@ -509,6 +583,21 @@ bool StageCompileLights( const GameProfile_t &Profile, const QString &strSourceP
            StageTextureLights( MapFiles, ResultValue.strStagedMapBase + ".rad", nullptr, &StagedRAD );
 }
 
+}
+
+QString CMainWindow::CompilerFilesDirectory( const OpenMap_t &Map ) const
+{
+    const auto strRoot = m_Settings.format() == QSettings::IniFormat ? QFileInfo( m_Settings.fileName() ).absolutePath()
+                                                                     : QStandardPaths::writableLocation( QStandardPaths::CacheLocation );
+
+    if ( strRoot.isEmpty() )
+        return {};
+
+    // Peter: Maps in different projects can have the same file name.
+    const auto strPath = Map.strFilePath.isEmpty() ? Map.strTitle : Map.strFilePath;
+    const auto Key = QCryptographicHash::hash( strPath.toUtf8(), QCryptographicHash::Sha256 ).toHex().left( 12 );
+
+    return QDir( strRoot ).filePath( "Compiler Files/" + MapBaseName( Map ) + "-" + QString::fromLatin1( Key ) );
 }
 
 void CMainWindow::InitializeCompileCommands( QMenu *pMenu )
@@ -672,7 +761,7 @@ void CMainWindow::RunMap( CMapWindow &Window )
     };
 
     delete m_pCompileOutput;
-    m_pCompileOutput = new CBuildOutputDialog( *this, Plan.strStagedMapBase, [this, pOwner]( const QString &strPath )
+    m_pCompileOutput = new CBuildOutputDialog( *this, Plan.strStagedMapBase, CompilerFilesDirectory( *pMap ), [this, pOwner]( const QString &strPath )
                                                {
                                                    const auto pMap = pOwner.lock();
 
@@ -685,6 +774,34 @@ void CMainWindow::RunMap( CMapWindow &Window )
                                                    return LoadPointfile( *pMap, strPath, true );
                                                },
                                                fnClearRoute, fnMapOpen, fnSameMapRevision, *m_pCancelBuild, *m_pCopyBuildLog, *m_pLoadBuildPointfile );
+
+    // Peter: BSP may consume the hulls and VIS may consume the portals.
+    // Keep each stage's output before the next tool starts, even with overlays off.
+    const auto fnKeep = [this, pOwner, pOutput = m_pCompileOutput, strBase = Plan.strStagedMapBase, fnSameMapRevision]( bool bPortals )
+    {
+        const auto strFile = pOutput->KeepCompilerFiles( strBase, bPortals );
+        const auto strOption = bPortals ? "Overlays/LoadPortals" : "Overlays/LoadHulls";
+
+        if ( strFile.isEmpty() )
+            return;
+
+        LogMessage( ( bPortals ? tr( "Portals saved in %1" ) : tr( "Hulls saved in %1" ) ).arg( QDir::toNativeSeparators( QFileInfo( strFile ).absolutePath() ) ) );
+
+        if ( !m_Settings.value( strOption, false ).toBool() )
+            return;
+
+        if ( const auto pMap = pOwner.lock(); pMap && fnSameMapRevision() )
+            LoadCompilerOverlay( *pMap, strFile, false );
+    };
+    m_pCompileOutput->CaptureDiagnostics( *Plan.Plan, Profile.ResourcePath( Profile.strCSG ), [fnKeep]
+                                          {
+                                              fnKeep( false );
+                                          } );
+    m_pCompileOutput->CaptureDiagnostics( *Plan.Plan, Profile.ResourcePath( Profile.strBSP ), [fnKeep]
+                                          {
+                                              fnKeep( true );
+                                          } );
+
     const auto PreviousBSP = QFileInfo( Paths.strDestinationBSP ).lastModified();
     const auto pLighting = pMap->pTextureLights;
     const bool bFullLighting = Options.Mode == CompileMode::Normal && Options.Normal.CSG == CompileCSGMode::Full &&

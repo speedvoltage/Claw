@@ -246,7 +246,7 @@ void CMainWindow::InitializeCompilerOverlays( QMenu *pMenu )
 {
     MapAction( pMenu, tr( "Load Hull File..." ), {}, [this]( CMapWindow &Window )
                {
-                   const auto strFile = QFileDialog::getOpenFileName( this, tr( "Load Hull File" ), QString(), tr( "Collision hulls (*.p0 *.p1 *.p2 *.p3 *.P0 *.P1 *.P2 *.P3)" ) );
+                   const auto strFile = QFileDialog::getOpenFileName( this, tr( "Load Hull File" ), CompilerFilesDirectory( *Window.Map() ), tr( "Collision hulls (*.p0 *.p1 *.p2 *.p3 *.P0 *.P1 *.P2 *.P3)" ) );
 
                    if ( !strFile.isEmpty() )
                        LoadCompilerOverlay( *Window.Map(), strFile, true );
@@ -262,9 +262,16 @@ void CMainWindow::InitializeCompilerOverlays( QMenu *pMenu )
                    UpdateAnnotationViews( Map );
                } );
 
+    auto pAuto = pMenu->addAction( tr( "Load Hulls after CSG" ) );
+    pAuto->setCheckable( true );
+    pAuto->setChecked( m_Settings.value( "Overlays/LoadHulls", false ).toBool() );
+    connect( pAuto, &QAction::toggled, this, [this]( bool bLoad )
+             {
+                 m_Settings.setValue( "Overlays/LoadHulls", bLoad );
+             } );
     MapAction( pMenu, tr( "Load Portal File..." ), {}, [this]( CMapWindow &Window )
                {
-                   const auto strFile = QFileDialog::getOpenFileName( this, tr( "Load Portal File" ), QString(), tr( "Portals (*.prt *.PRT)" ) );
+                   const auto strFile = QFileDialog::getOpenFileName( this, tr( "Load Portal File" ), CompilerFilesDirectory( *Window.Map() ), tr( "Portals (*.prt *.PRT)" ) );
 
                    if ( !strFile.isEmpty() )
                        LoadCompilerOverlay( *Window.Map(), strFile, true );
@@ -279,6 +286,13 @@ void CMainWindow::InitializeCompilerOverlays( QMenu *pMenu )
                    UpdateAnnotationViews( *Window.Map() );
                } );
 
+    auto pPortals = pMenu->addAction( tr( "Load Portals after BSP" ) );
+    pPortals->setCheckable( true );
+    pPortals->setChecked( m_Settings.value( "Overlays/LoadPortals", false ).toBool() );
+    connect( pPortals, &QAction::toggled, this, [this]( bool bLoad )
+             {
+                 m_Settings.setValue( "Overlays/LoadPortals", bLoad );
+             } );
     pMenu->addSeparator();
 }
 
