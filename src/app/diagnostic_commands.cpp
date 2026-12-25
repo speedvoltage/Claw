@@ -185,6 +185,7 @@ void CMainWindow::RunReportAction( const EntityReportAction_t &Action )
     if ( Action.Command == EntityReportCommand::MarkAndGoTo )
     {
         CenterMapSelection( *pWindow );
+        CenterCameraSelection( *pMap );
     }
 }
 

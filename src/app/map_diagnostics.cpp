@@ -377,6 +377,35 @@ EntityReportResults_t ReportEntities( const CDocument &Document, const set<Objec
     EntityReportResults_t Results;
     Results.Rows.reserve( std::min( ROW_LIMIT, Document.Entities().size() ) );
 
+    const auto fnBefore = [&]( const EntityReportRow_t &A, const EntityReportRow_t &B )
+    {
+        int iOrder = 0;
+
+        switch ( Filter.iSortColumn )
+        {
+        case 0:
+            iOrder = A.strClassName.compare( B.strClassName, Qt::CaseInsensitive );
+            break;
+        case 1:
+            iOrder = A.strTargetName.compare( B.strTargetName, Qt::CaseInsensitive );
+            break;
+        case 2:
+            iOrder = A.strTarget.compare( B.strTarget, Qt::CaseInsensitive );
+            break;
+        case 3:
+            iOrder = int( B.Type ) - int( A.Type );
+            break;
+        case 4:
+            iOrder = int( B.bHidden ) - int( A.bHidden );
+            break;
+        }
+
+        if ( !iOrder )
+            return A.ID < B.ID;
+
+        return Filter.Order == Qt::AscendingOrder ? iOrder < 0 : iOrder > 0;
+    };
+
     for ( const auto &[ID, pIndexed] : Document.Entities() )
     {
         const auto *pEntity = Document.FindEntity( ID );
@@ -402,10 +431,30 @@ EntityReportResults_t ReportEntities( const CDocument &Document, const set<Objec
 
         ++Results.nTotal;
 
-        if ( Results.Rows.size() < ROW_LIMIT )
-            Results.Rows.push_back( { ID, std::move( strClassName ), Text( PropertyValue( *pEntity, "targetname" ) ),
-                                      Text( PropertyValue( *pEntity, "target" ) ), Type, bHidden } );
+        if ( Filter.iSortColumn < 0 && Results.Rows.size() >= ROW_LIMIT )
+            continue;
+
+        // Peter: Sort across the whole map, even when the report only displays the first 4096 matches.
+        EntityReportRow_t Row{ ID, std::move( strClassName ), Text( PropertyValue( *pEntity, "targetname" ) ),
+                               Text( PropertyValue( *pEntity, "target" ) ), Type, bHidden };
+
+        if ( Results.Rows.size() == ROW_LIMIT )
+        {
+            if ( !fnBefore( Row, Results.Rows.front() ) )
+                continue;
+
+            std::pop_heap( Results.Rows.begin(), Results.Rows.end(), fnBefore );
+            Results.Rows.pop_back();
+        }
+
+        Results.Rows.push_back( std::move( Row ) );
+
+        if ( Filter.iSortColumn >= 0 )
+            std::push_heap( Results.Rows.begin(), Results.Rows.end(), fnBefore );
     }
+
+    if ( Filter.iSortColumn >= 0 )
+        std::sort_heap( Results.Rows.begin(), Results.Rows.end(), fnBefore );
 
     return Results;
 }
@@ -667,7 +716,7 @@ CEntityReport::CEntityReport( QWidget &Parent, std::function<void()> fnRefresh,
 
     auto pButtons = new QDialogButtonBox( QDialogButtonBox::Close, this );
     auto pMark = AddAction( *pButtons, tr( "Mark" ), "EntityReportMark" );
-    auto pCenter = AddAction( *pButtons, tr( "Center" ), "EntityReportCenter" );
+    auto pCenter = AddAction( *pButtons, tr( "Mark + Go To" ), "EntityReportMarkGoTo" );
     auto pProperties = AddAction( *pButtons, tr( "Properties…" ), "EntityReportProperties" );
     auto pHide = AddAction( *pButtons, tr( "Hide" ), "EntityReportHide" );
     auto pRestore = AddAction( *pButtons, tr( "Restore" ), "EntityReportRestore" );
@@ -735,6 +784,12 @@ CEntityReport::CEntityReport( QWidget &Parent, std::function<void()> fnRefresh,
     connect( m_pType, &QComboBox::currentIndexChanged, this, fnRefresh );
     connect( m_pVisibility, &QComboBox::currentIndexChanged, this, fnRefresh );
     connect( m_pExact, &QCheckBox::toggled, this, fnRefresh );
+
+    auto pHeader = m_pTable->horizontalHeader();
+    pHeader->setSectionsClickable( true );
+    pHeader->setSortIndicator( -1, Qt::AscendingOrder );
+    pHeader->setSortIndicatorShown( true );
+    connect( pHeader, &QHeaderView::sortIndicatorChanged, this, fnRefresh );
 }
 
 void CEntityReport::Refresh( const CDocument &Document, const set<ObjectID_t> &HiddenBrushes, const set<EntityId> &HiddenPoints,
@@ -770,10 +825,11 @@ void CEntityReport::Refresh( const CDocument &Document, const set<ObjectID_t> &H
         EnableEntityClassSearch( *m_pClasses );
     }
 
+    const auto pHeader = m_pTable->horizontalHeader();
     const EntityReportFilter_t Filter{ static_cast<EntityReportType>( m_pType->currentIndex() ),
                                        static_cast<EntityReportVisibility>( m_pVisibility->currentIndex() ), strClass,
                                        m_pKey->text(), m_pValue->text(), m_pExact->isChecked(),
-                                       -1, Qt::AscendingOrder };
+                                       pHeader->sortIndicatorSection(), pHeader->sortIndicatorOrder() };
     m_Matches = ReportEntities( Document, HiddenBrushes, HiddenPoints, Filter, pAnnotations );
 
     const QSignalBlocker Quiet( m_pTable->selectionModel() );
