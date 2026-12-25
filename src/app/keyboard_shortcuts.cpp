@@ -801,6 +801,7 @@ void RegisterEditorShortcuts( QWidget &Editor, const ShortcutBindings &Overrides
         { "Ignore Groups", "edit.ignoreGroups" },
         { "Choose Entity Color", "edit.color" },
         { "Object Properties", "edit.properties" },
+        { "Recover Map Textures", "tools.recoverTextures" },
         { "View Model", "tools.viewModel" },
         { "Reload Model", "tools.reloadModel" },
         { "Snap to Grid", "map.snap" },

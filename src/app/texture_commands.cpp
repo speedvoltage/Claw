@@ -4,6 +4,7 @@
 #include "map_views.h"
 #include "map_window.h"
 #include "texture_library.h"
+#include "texture_recovery.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -273,6 +274,41 @@ private:
 
 void CMainWindow::InitializeTextureCommands( QMenu *pMenu, QMenu *pAdditional )
 {
+    pMenu->addAction( tr( "Recover Map Textures..." ), this, [this]
+                      {
+                          auto pWindow = CurrentMapWindow();
+                          const auto pMap = pWindow ? pWindow->Map() : nullptr;
+                          const auto pProfile = m_GameProfiles.Find( pMap ? pMap->strProfileID : m_GameProfiles.strDefaultID );
+                          const auto Used = pMap ? UsedMaterials( pMap->Document ) : QStringList{};
+                          const auto Paths = RecoverMapTextures( *this, pProfile, pMap ? &pMap->TextureCatalog : nullptr, Used );
+
+                          if ( !pMap || Paths.isEmpty() )
+                              return;
+
+                          const bool bLoaded = pMap->TextureCatalog.Find( pMap->strCurrentTexture ) != nullptr;
+                          QStringList Errors;
+
+                          for ( const auto &strPath : Paths )
+                          {
+                              const auto strError = pMap->TextureCatalog.AddWAD( strPath );
+
+                              if ( !strError.isEmpty() )
+                                  Errors.append( strPath + " - " + strError );
+                          }
+
+                          pMap->TextureMounts = pMap->TextureCatalog.LocalArchivePaths();
+                          pMap->LastAutosave.reset();
+                          RememberTextureMounts( pMap->strFilePath, *pMap );
+
+                          if ( pProfile )
+                              UpdateMapLighting( *pMap, *pProfile );
+
+                          UpdateMaterialImages( *pMap, bLoaded );
+
+                          if ( !Errors.isEmpty() )
+                              QMessageBox::warning( this, tr( "Mount WADs" ), Errors.join( '\n' ) );
+                      } );
+
     MapAction( pAdditional, "Texture Library...", {}, [this]( CMapWindow &Window )
                {
                    const auto Target = Window.Map()->Tool == ViewTool::Face ? TextureBrowseTarget::Faces : TextureBrowseTarget::Solids;

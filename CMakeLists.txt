@@ -140,6 +140,7 @@ add_library(claw-shell STATIC
     src/app/prefab_commands.cpp
     src/app/texture_catalog.cpp
     src/app/texture_commands.cpp
+    src/app/texture_recovery.cpp
     src/app/texture_library.cpp
     src/app/path_editing.cpp
     src/app/path_commands.cpp
