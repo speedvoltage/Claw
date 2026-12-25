@@ -542,6 +542,18 @@ public:
         if ( m_EditedFilter )
             m_Settings.setValue( "TextureLibrary/nameFilter", *m_EditedFilter );
 
+        StoreTab();
+        QVariantList Tabs;
+
+        for ( int i = 0; i < m_pTabs->count(); ++i )
+        {
+            auto Tab = m_pTabs->tabData( i ).toMap();
+            Tab.insert( "title", m_pTabs->tabText( i ) );
+            Tabs.append( Tab );
+        }
+
+        m_Settings.setValue( m_strKey + "tabs", Tabs );
+        m_Settings.setValue( m_strKey + "activeTab", m_pTabs->currentIndex() );
         m_Settings.setValue( m_strKey + "favorites", QStringList( m_Favorites.values() ) );
     }
 
@@ -698,7 +710,36 @@ private:
 
     void RestoreTabs( const QString &strGroup, const QString &strMap )
     {
-        m_iTab = m_pTabs->addTab( tr( "Textures" ) );
+        const auto Tabs = m_Settings.value( m_strKey + "tabs" ).toList();
+
+        for ( const auto &Value : Tabs )
+        {
+            const auto Tab = Value.toMap();
+            const auto i = m_pTabs->addTab( Tab.value( "title" ).toString() );
+            m_pTabs->setTabData( i, Tab );
+        }
+
+        if ( Tabs.isEmpty() )
+            m_iTab = m_pTabs->addTab( tr( "Textures" ) );
+        else
+        {
+            const int i = std::clamp( m_Settings.value( m_strKey + "activeTab" ).toInt(), 0, m_pTabs->count() - 1 );
+            m_pTabs->setCurrentIndex( i );
+
+            // Peter: Opening a different map or choosing a WAD in the sidebar takes priority over an old tab scope.
+            if ( strMap != m_Settings.value( m_strKey + "lastMap" ).toString() ||
+                 strGroup != m_Settings.value( m_strKey + "sidebarArchive" ).toString() )
+            {
+                auto Current = m_pTabs->tabData( i ).toMap();
+                Current.insert( "archive", strGroup );
+                m_pTabs->setTabData( i, Current );
+            }
+
+            ShowTab( i );
+        }
+
+        m_Settings.setValue( m_strKey + "lastMap", strMap );
+        m_Settings.setValue( m_strKey + "sidebarArchive", strGroup );
         connect( m_pTabs, &QTabBar::currentChanged, this, [this]( int iTab )
                  {
                      if ( iTab >= 0 && iTab != m_iTab )
