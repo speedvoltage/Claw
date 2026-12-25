@@ -467,6 +467,7 @@ void CMainWindow::InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMen
                    }
                } );
 
+    InitializeBackgroundCommands( pViewMenu );
     MapAction( pViewMenu, tr( "Go to Coordinates..." ), {}, [this]( CMapWindow &Window )
                {
                    const auto pMap = Window.Map();

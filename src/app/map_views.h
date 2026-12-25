@@ -137,6 +137,7 @@ public:
     }
 
 signals:
+    void backgroundMenuRequested( QMenu *pMenu );
     void terrainCommitted( const EditResult &result );
     void terrainAxisChanged( BuildAxis axis );
     void statusChanged();

@@ -84,6 +84,7 @@ add_library(claw-shell STATIC
     src/app/build_runner.cpp
     src/app/steam_game_launch.cpp
     src/app/compile_commands.cpp
+    src/app/background_image.cpp
     src/app/compiler_overlay.cpp
     src/app/compile_terminal.cpp
     src/app/compile_staging.cpp

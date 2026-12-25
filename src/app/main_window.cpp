@@ -794,6 +794,10 @@ CMapWindow *CMainWindow::AddMapWindow( const std::shared_ptr<OpenMap_t> &pMap,
     pViews->SetBrushEntityColors( pMap->pBrushEntityColors );
 
     m_pArea->addSubWindow( pWindow );
+    connect( pViews, &MapViews::backgroundMenuRequested, this, [this]( QMenu *pMenu )
+             {
+                 AddBackgroundMenu( pMenu, nullptr );
+             } );
     connect( pViews, &MapViews::hideSmallGridChanged, this, [this]( bool bHide )
              {
                  m_Options.Views.bHideSmallGrid = bHide;

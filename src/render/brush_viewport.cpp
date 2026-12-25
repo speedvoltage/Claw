@@ -4301,6 +4301,33 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
             Res.LastPointLines = std::move( PointLines );
         }
 
+        const ReferenceImage_t *pBackground = bCamera ? nullptr : m_State.Backgrounds[int( m_State.ProjectionValue ) - 1].get();
+        const quint32 iBackground = quint32( SpriteVertices.size() );
+
+        if ( pBackground && pBackground->bShow && !pBackground->Image.isNull() )
+        {
+            const auto &Image = *pBackground;
+            const double dblAngle = Image.dblRotation * 0.017453292519943295;
+            const double dblSin = std::sin( dblAngle );
+            const double dblCos = std::cos( dblAngle );
+            const float flTint = float( Image.iBrightness ) / 255.0f;
+
+            for ( int i : { 0, 1, 2, 1, 3, 2 } )
+            {
+                const float flU = float( i % 2 );
+                const float flV = float( i / 2 );
+                const double dblX = ( flU - 0.5 ) * Image.Image.width() * Image.dblScaleX;
+                const double dblY = ( 0.5 - flV ) * Image.Image.height() * Image.dblScaleY;
+                const double dblH = Image.dblX + dblX * dblCos - dblY * dblSin;
+                const double dblV = Image.dblY + dblX * dblSin + dblY * dblCos;
+                const auto vecPoint = m_State.GridPosition( m_State.ProjectionValue == Projection::Top ? Vec3{ dblH, dblV, 0 } : m_State.ProjectionValue == Projection::Front ? Vec3{ 0, dblH, dblV }
+                                                                                                                                                                              : Vec3{ dblH, 0, dblV } );
+                SpriteVertices.push_back( { { float( vecPoint.dblX ), float( vecPoint.dblY ), float( vecPoint.dblZ ) }, { flU, flV }, { flTint, flTint, flTint, float( Image.iOpacity ) / 100.0f }, 0 } );
+            }
+        }
+        else
+            pBackground = nullptr;
+
         if ( SpriteVertices != Res.LastSpriteTriangles )
         {
             Upload( *Res.pDevice, *pUpdates, Res.SpriteTriangles, SpriteVertices );
@@ -4333,6 +4360,9 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
 
             dblNextSpriteFrame = std::min( dblNextSpriteFrame, Sprite.dblDelay );
         };
+
+        if ( pBackground )
+            fnPrepareImage( { &pBackground->Image, iBackground, 6, SpriteBlend::Alpha, 0, std::numeric_limits<double>::infinity() } );
 
         for ( const auto &Surface : Res.PointDraws )
             fnPrepareImage( Surface );
@@ -4430,6 +4460,17 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
         const auto Clear = Background.isValid() ? Background : QColor::fromRgbF( flBackground, flBackground, flBackground );
         pCommands->beginPass( renderTarget(), bCamera ? m_State.CameraBackground : Clear, { 1.0f, 0 }, pUpdates );
         Release.dismiss();
+
+        if ( !bHideScene && pBackground )
+        {
+            const auto &Material = Res.SpriteMaterials.at( pBackground->Image.cacheKey() );
+            pCommands->setGraphicsPipeline( Res.SpritePipelines[static_cast<std::size_t>( SpriteBlend::Alpha )].get() );
+            pCommands->setViewport( Viewport );
+            pCommands->setScissor( QRhiScissor( 0, 0, Pixels.width(), Pixels.height() ) );
+            pCommands->setShaderResources( Material.Bindings[pBackground->bFilter ? 1 : 0].get() );
+            BindVertices( *pCommands, Res.SpriteTriangles );
+            pCommands->draw( 6, 1, iBackground );
+        }
 
         const auto fnDrawGrid = [&]( QRhiGraphicsPipeline *pPipeline )
         {

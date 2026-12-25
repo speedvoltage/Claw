@@ -104,6 +104,12 @@ private:
     void FinishRecovery( OpenMap_t &Map, bool bRetainHistory = false );
     void RunMap( CMapWindow &Window );
     void CenterOpenedMap( OpenMap_t &Map );
+    void InitializeBackgroundCommands( QMenu *pMenu );
+    void AddBackgroundMenu( QMenu *pMenu, QAction *pBefore );
+    void EditBackground( CMapWindow &Window, int iCommand );
+    void RememberBackgrounds( const OpenMap_t &Map, const QString &strKey );
+    void RestoreBackgrounds( OpenMap_t &Map, const QString &strKey );
+    QList<QAction *> m_BackgroundActions;
     void RememberCamera( const OpenMap_t &Map );
     void RestoreCamera( OpenMap_t &Map );
     static QString WithExtension( QWidget &Parent, QString strPath, const char *pszExtension );

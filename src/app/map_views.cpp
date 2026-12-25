@@ -610,10 +610,14 @@ void MapViews::CreatePane( int iIndex, QSplitter *pRow )
     Pane.pSmallGridAction->setObjectName( "HideSmallGrid" );
     Pane.pSmallGridAction->setCheckable( true );
     connect( Pane.pSmallGridAction, &QAction::triggered, this, &MapViews::hideSmallGridChanged );
+    pMenu->addSeparator();
     connect( pMenu, &QMenu::aboutToShow, this, [this, iIndex, pMenu]
              {
-                 Activate( iIndex, false );
+                 // Peter: Closing a popup restores focus before the command runs.
+                 // Keep it on the pane whose menu we opened.
+                 Activate( iIndex, true );
                  const auto &State = m_Panes[iIndex].State;
+                 emit backgroundMenuRequested( pMenu );
                  const QString strSelected = State.ProjectionValue == Projection::Camera
                                                  ? tr( "3D %1" ).arg( ModeName( State.DisplayModeValue ) )
                                                  : ProjectionName( State.ProjectionValue );

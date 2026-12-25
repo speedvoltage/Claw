@@ -616,6 +616,7 @@ void CMainWindow::RememberCamera( const OpenMap_t &Map )
         return;
 
     const auto Key = CameraSettingsKey( Map.strFilePath );
+    RememberBackgrounds( Map, Key );
     m_Settings.setValue( Key + "/construction", ConstructionValues( Map.Editing ) );
 
     if ( !Map.LastCameraView )
@@ -629,6 +630,7 @@ void CMainWindow::RememberCamera( const OpenMap_t &Map )
 void CMainWindow::RestoreCamera( OpenMap_t &Map )
 {
     const auto Key = CameraSettingsKey( Map.strFilePath );
+    RestoreBackgrounds( Map, Key );
     ReadConstruction( Map.Editing, m_Settings.value( Key + "/construction" ).toMap() );
     const auto Record = m_Settings.value( Key ).toMap();
     bool bValidMode{};
