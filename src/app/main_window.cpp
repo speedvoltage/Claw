@@ -2894,6 +2894,7 @@ bool CMainWindow::eventFilter( QObject *pObject, QEvent *pEvent )
 
 void CMainWindow::UpdateActions()
 {
+    UpdateEntityReport();
     auto pW = CurrentMapWindow();
 
     for ( auto pMenu : m_DocumentMenus )
@@ -3322,6 +3323,9 @@ void CMainWindow::SetVisibility( OpenMap_t &Map )
     SetMapSelection( Map, Map.Editing.GetSelection(), Map.PointSelection );
     UpdatePanels();
     UpdateFaceViews( Map );
+
+    if ( auto pWindow = CurrentMapWindow(); pWindow && pWindow->Map().get() == &Map )
+        UpdateEntityReport( true );
 }
 
 void CMainWindow::UpdateSkybox( OpenMap_t &Map )

@@ -34,9 +34,9 @@ void CMainWindow::InitializeDiagnosticCommands( QMenu *pMenu )
                    ShowMapInformation( *this, MapInformation( Window.Map()->Document, Window.Map()->TextureCatalog ) );
                } );
 
-    MapAction( pMenu, "Entity Report...", {}, [this]( CMapWindow &Window )
+    MapAction( pMenu, "Entity Report...", {}, [this]( CMapWindow & )
                {
-                   RunEntityReport( Window );
+                   RunEntityReport();
                } );
 
     MapAction( pMenu, "Check for Problems...", QKeySequence( "Alt+P" ), [this]( CMapWindow &Window )
@@ -73,46 +73,77 @@ void CMainWindow::CenterMapSelection( CMapWindow &Window )
     }
 }
 
-void CMainWindow::RunEntityReport( CMapWindow &Window )
+void CMainWindow::RunEntityReport()
 {
-    const auto pMap = Window.Map();
-    const QPointer<CMapWindow> pWindow = &Window;
-    const auto Version = pMap->Document.Version();
-    const auto fnCurrent = [&]
+    if ( !m_pEntityReport )
     {
-        return pWindow && CurrentMapWindow() == pWindow && pWindow->Map() == pMap && pMap->Document.Version() == Version;
-    };
+        m_pEntityReport = new CEntityReport( *this, [this]
+                                             {
+                                                 UpdateEntityReport( true );
+                                             },
+                                             [this]( const EntityReportAction_t &Action )
+                                             {
+                                                 RunReportAction( Action );
+                                             } );
+        connect( m_pEntityReport, &QDialog::finished, this, [this]
+                 {
+                     m_pEntityReport = nullptr;
+                 } );
+    }
 
+    UpdateEntityReport( true );
+    m_pEntityReport->showNormal();
+    m_pEntityReport->raise();
+    m_pEntityReport->activateWindow();
+}
+
+void CMainWindow::UpdateEntityReport( bool bForce )
+{
+    if ( !m_pEntityReport )
+        return;
+
+    auto pWindow = CurrentMapWindow();
+
+    if ( !pWindow )
+    {
+        m_pEntityReport->close();
+
+        return;
+    }
+
+    const auto &Map = *pWindow->Map();
+    m_pEntityReport->Refresh( Map.Document, Map.Hidden, Map.HiddenPoints, &Map.Annotations, bForce );
+}
+
+void CMainWindow::RunReportAction( const EntityReportAction_t &Action )
+{
+    auto pWindow = CurrentMapWindow();
+
+    if ( !pWindow || Action.Entities.empty() || pWindow->Map()->Document.Version() != Action.Version )
+        return;
+
+    const auto pMap = pWindow->Map();
     std::set<ObjectID_t> Solids;
     std::set<EntityId> Points;
-    const auto fnResolve = [&]( const std::vector<EntityId> &IDs )
+
+    for ( const auto ID : Action.Entities )
     {
-        Solids.clear();
-        Points.clear();
+        const auto pEntity = pMap->Document.FindEntity( ID );
 
-        for ( const auto ID : IDs )
-        {
-            const auto pEntity = pMap->Document.FindEntity( ID );
+        if ( !pEntity )
+            return;
 
-            if ( !pEntity )
-                return false;
+        if ( pEntity->IsPoint() )
+            Points.insert( ID );
+        else
+            for ( const auto &Solid : pEntity->Solids )
+                if ( const auto pID = std::get_if<ObjectID_t>( &Solid.Geometry ) )
+                    Solids.insert( *pID );
+    }
 
-            if ( pEntity->IsPoint() )
-                Points.insert( ID );
-            else
-                for ( const auto &Solid : pEntity->Solids )
-                    Solids.insert( std::get<ObjectID_t>( Solid.Geometry ) );
-        }
-
-        return true;
-    };
-
-    const auto fnQuickHide = [&]( const std::vector<EntityId> &IDs, bool bHide )
+    if ( Action.Command == EntityReportCommand::Hide || Action.Command == EntityReportCommand::Restore )
     {
-        if ( !fnCurrent() || !fnResolve( IDs ) )
-            return false;
-
-        if ( bHide )
+        if ( Action.Command == EntityReportCommand::Hide )
         {
             pMap->QuickHidden.insert( Solids.begin(), Solids.end() );
             pMap->QuickHiddenPoints.insert( Points.begin(), Points.end() );
@@ -130,34 +161,31 @@ void CMainWindow::RunEntityReport( CMapWindow &Window )
         UpdatePointEntities( *pMap );
         UpdateActions();
 
-        return true;
-    };
-
-    const auto ActionValue = ShowEntityReport( *this, pMap->Document, pMap->Hidden, pMap->HiddenPoints, fnQuickHide, &pMap->Annotations );
-
-    if ( !ActionValue || !fnCurrent() || !fnResolve( ActionValue->Entities ) )
         return;
+    }
 
-    if ( ActionValue->Command == EntityReportCommand::Delete )
+    if ( Action.Command == EntityReportCommand::Delete )
     {
-        if ( auto ResultValue = RemoveMapObjects( pMap->Document, {}, ActionValue->Entities ) )
+        if ( auto ResultValue = RemoveMapObjects( pMap->Document, {}, Action.Entities ) )
             RefreshDocument( pMap->Document, *ResultValue );
 
         return;
     }
 
-    if ( ActionValue->Command == EntityReportCommand::Properties )
+    if ( Action.Command == EntityReportCommand::Properties )
     {
-        if ( ActionValue->Entities.size() == 1 )
-            EditEntityByID( Window, ActionValue->Entities.front() );
+        if ( Action.Entities.size() == 1 )
+            EditEntityByID( *pWindow, Action.Entities.front() );
 
         return;
     }
 
     SetMapSelection( *pMap, std::move( Solids ), std::move( Points ), true );
 
-    if ( ActionValue->Command == EntityReportCommand::Center )
-        CenterMapSelection( Window );
+    if ( Action.Command == EntityReportCommand::MarkAndGoTo )
+    {
+        CenterMapSelection( *pWindow );
+    }
 }
 
 void CMainWindow::RunMapDiagnostics( CMapWindow &Window )

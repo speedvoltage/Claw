@@ -3,7 +3,9 @@
 #include "view_state.h"
 #include "io/map_document.h"
 
+#include <QDialog>
 #include <QString>
+#include <QTimer>
 
 #include <cstddef>
 #include <functional>
@@ -12,7 +14,11 @@
 #include <variant>
 #include <vector>
 
-class QWidget;
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QTableWidget;
 
 namespace claw
 {
@@ -36,8 +42,10 @@ enum class EntityReportVisibility
 enum class EntityReportCommand
 {
     Mark,
-    Center,
+    MarkAndGoTo,
     Properties,
+    Hide,
+    Restore,
     Delete
 };
 
@@ -49,6 +57,8 @@ struct EntityReportFilter_t
     QString strKey;
     QString strValue;
     bool bExact = false;
+    int iSortColumn = -1;
+    Qt::SortOrder Order = Qt::AscendingOrder;
 };
 
 struct EntityReportRow_t
@@ -71,14 +81,35 @@ struct EntityReportAction_t
 {
     EntityReportCommand Command;
     std::vector<EntityId> Entities;
+    DocumentVersion_t Version;
 };
 
 EntityReportResults_t ReportEntities( const CDocument &Document, const std::set<ObjectID_t> &HiddenBrushes,
                                       const std::set<EntityId> &HiddenPoints, const EntityReportFilter_t &Filter, const MapAnnotations_t *pAnnotations = nullptr );
-std::optional<EntityReportAction_t> ShowEntityReport( QWidget &Parent, const CDocument &Document,
-                                                      const std::set<ObjectID_t> &HiddenBrushes, const std::set<EntityId> &HiddenPoints,
-                                                      const std::function<bool( const std::vector<EntityId> &, bool )> &fnQuickHide = {},
-                                                      const MapAnnotations_t *pAnnotations = nullptr );
+
+class CEntityReport final : public QDialog
+{
+public:
+    CEntityReport( QWidget &Parent, std::function<void()> fnRefresh,
+                   std::function<void( const EntityReportAction_t & )> fnRun );
+
+    void Refresh( const CDocument &Document, const std::set<ObjectID_t> &HiddenBrushes, const std::set<EntityId> &HiddenPoints,
+                  const MapAnnotations_t *pAnnotations, bool bForce = false );
+
+private:
+    QComboBox *m_pType{};
+    QComboBox *m_pVisibility{};
+    QComboBox *m_pClasses{};
+    QLineEdit *m_pKey{};
+    QLineEdit *m_pValue{};
+    QCheckBox *m_pExact{};
+    QTableWidget *m_pTable{};
+    QLabel *m_pSummary{};
+    QTimer m_TypingDelay;
+    DocumentVersion_t m_Version{};
+    EntityReportResults_t m_Matches;
+    std::function<void()> m_fnUpdateButtons;
+};
 
 enum class MapIssueKind
 {

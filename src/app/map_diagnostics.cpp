@@ -21,6 +21,7 @@
 #include <QLocale>
 #include <QPushButton>
 #include <QSet>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QTableWidget>
 #include <QTimer>
@@ -599,103 +600,87 @@ std::optional<ObjectID_t> CompilerBrushAt( const CDocument &Document, std::size_
     return nZeroBasedBrushNumber < Brushes.size() ? std::optional{ Brushes[nZeroBasedBrushNumber] } : std::nullopt;
 }
 
-std::optional<EntityReportAction_t> ShowEntityReport( QWidget &Parent, const CDocument &Document,
-                                                      const set<ObjectID_t> &HiddenBrushes, const set<EntityId> &HiddenPoints,
-                                                      const std::function<bool( const vector<EntityId> &, bool )> &fnQuickHide,
-                                                      const MapAnnotations_t *pAnnotations )
+CEntityReport::CEntityReport( QWidget &Parent, std::function<void()> fnRefresh,
+                              std::function<void( const EntityReportAction_t & )> fnRun )
+    : QDialog( &Parent )
 {
-    QDialog Dialog( &Parent );
-    Dialog.setObjectName( "EntityReport" );
-    Dialog.setWindowTitle( QObject::tr( "Entity Report" ) );
-    Dialog.resize( 780, 530 );
+    setAttribute( Qt::WA_DeleteOnClose );
+    setObjectName( "EntityReport" );
+    setWindowTitle( tr( "Entity Report" ) );
+    resize( 780, 530 );
 
-    auto pLayout = new QVBoxLayout( &Dialog );
+    auto pLayout = new QVBoxLayout( this );
     auto pFilters = new QFormLayout;
     pLayout->addLayout( pFilters );
 
-    auto pType = new QComboBox( &Dialog );
-    pType->setObjectName( "EntityReportType" );
-    pType->addItems( { QObject::tr( "All entities" ), QObject::tr( "Point entities" ), QObject::tr( "Brush entities" ) } );
-    pFilters->addRow( QObject::tr( "Type" ), pType );
+    m_pType = new QComboBox( this );
+    m_pType->setObjectName( "EntityReportType" );
+    m_pType->addItems( { tr( "All entities" ), tr( "Point entities" ), tr( "Brush entities" ) } );
+    pFilters->addRow( tr( "Type" ), m_pType );
 
-    auto pVisibility = new QComboBox( &Dialog );
-    pVisibility->setObjectName( "EntityReportVisibility" );
-    pVisibility->addItems( { QObject::tr( "Any visibility" ), QObject::tr( "Visible" ), QObject::tr( "Hidden" ) } );
-    pFilters->addRow( QObject::tr( "Visibility" ), pVisibility );
+    m_pVisibility = new QComboBox( this );
+    m_pVisibility->setObjectName( "EntityReportVisibility" );
+    m_pVisibility->addItems( { tr( "Any visibility" ), tr( "Visible" ), tr( "Hidden" ) } );
+    pFilters->addRow( tr( "Visibility" ), m_pVisibility );
 
-    QSet<QString> MapClasses;
-
-    for ( const auto &[ID, pEntity] : Document.Entities() )
-        MapClasses.insert( Text( pEntity->strClassName ) );
-
-    auto Classes = MapClasses.values();
-    Classes.sort( Qt::CaseInsensitive );
-    auto pClasses = new QComboBox( &Dialog );
-    pClasses->setEditable( true );
-    pClasses->addItems( Classes );
-    pClasses->setCurrentIndex( -1 );
-    EnableEntityClassSearch( *pClasses );
-    auto pClassName = pClasses->lineEdit();
+    m_pClasses = new QComboBox( this );
+    m_pClasses->setEditable( true );
+    auto pClassName = m_pClasses->lineEdit();
     pClassName->setObjectName( "EntityReportClass" );
-    pFilters->addRow( QObject::tr( "Class contains" ), pClasses );
+    pFilters->addRow( tr( "Class contains" ), m_pClasses );
 
-    auto pKey = new QLineEdit( &Dialog );
-    pKey->setObjectName( "EntityReportKey" );
-    pFilters->addRow( QObject::tr( "Key" ), pKey );
+    m_pKey = new QLineEdit( this );
+    m_pKey->setObjectName( "EntityReportKey" );
+    pFilters->addRow( tr( "Key" ), m_pKey );
 
-    auto pValue = new QLineEdit( &Dialog );
-    pValue->setObjectName( "EntityReportValue" );
-    pFilters->addRow( QObject::tr( "Value" ), pValue );
+    m_pValue = new QLineEdit( this );
+    m_pValue->setObjectName( "EntityReportValue" );
+    pFilters->addRow( tr( "Value" ), m_pValue );
 
-    auto pExact = new QCheckBox( QObject::tr( "Exact key and value match" ), &Dialog );
-    pExact->setObjectName( "EntityReportExact" );
-    pFilters->addRow( pExact );
+    m_pExact = new QCheckBox( tr( "Exact key and value match" ), this );
+    m_pExact->setObjectName( "EntityReportExact" );
+    pFilters->addRow( m_pExact );
 
-    auto pTable = new QTableWidget( &Dialog );
-    pTable->setObjectName( "EntityReportRows" );
-    pTable->setAccessibleName( QObject::tr( "Matching entities" ) );
-    pTable->setColumnCount( 5 );
-    pTable->setHorizontalHeaderLabels( { QObject::tr( "Class" ), QObject::tr( "Targetname" ), QObject::tr( "Target" ),
-                                         QObject::tr( "Type" ), QObject::tr( "Visibility" ) } );
-    pTable->setSelectionBehavior( QAbstractItemView::SelectRows );
-    pTable->setSelectionMode( QAbstractItemView::ExtendedSelection );
-    pTable->setEditTriggers( QAbstractItemView::NoEditTriggers );
-    pTable->setAlternatingRowColors( true );
-    pTable->verticalHeader()->hide();
+    m_pTable = new QTableWidget( this );
+    m_pTable->setObjectName( "EntityReportRows" );
+    m_pTable->setAccessibleName( tr( "Matching entities" ) );
+    m_pTable->setColumnCount( 5 );
+    m_pTable->setHorizontalHeaderLabels( { tr( "Class" ), tr( "Targetname" ), tr( "Target" ),
+                                           tr( "Type" ), tr( "Visibility" ) } );
+    m_pTable->setSelectionBehavior( QAbstractItemView::SelectRows );
+    m_pTable->setSelectionMode( QAbstractItemView::ExtendedSelection );
+    m_pTable->setEditTriggers( QAbstractItemView::NoEditTriggers );
+    m_pTable->setAlternatingRowColors( true );
+    m_pTable->verticalHeader()->hide();
 
     for ( const int iColumn : { 0, 1, 2 } )
-        pTable->horizontalHeader()->setSectionResizeMode( iColumn, QHeaderView::Stretch );
+        m_pTable->horizontalHeader()->setSectionResizeMode( iColumn, QHeaderView::Stretch );
 
     for ( const int iColumn : { 3, 4 } )
-        pTable->horizontalHeader()->setSectionResizeMode( iColumn, QHeaderView::ResizeToContents );
+        m_pTable->horizontalHeader()->setSectionResizeMode( iColumn, QHeaderView::ResizeToContents );
 
-    pLayout->addWidget( pTable, 1 );
+    pLayout->addWidget( m_pTable, 1 );
 
-    auto pSummary = PlainLabel( {}, Dialog );
-    pSummary->setObjectName( "EntityReportSummary" );
-    pLayout->addWidget( pSummary );
+    m_pSummary = PlainLabel( {}, *this );
+    m_pSummary->setObjectName( "EntityReportSummary" );
+    pLayout->addWidget( m_pSummary );
 
-    auto pButtons = new QDialogButtonBox( QDialogButtonBox::Close, &Dialog );
-    auto pMark = AddAction( *pButtons, QObject::tr( "Mark" ), "EntityReportMark" );
-    auto pCenter = AddAction( *pButtons, QObject::tr( "Center" ), "EntityReportCenter" );
-    auto pProperties = AddAction( *pButtons, QObject::tr( "Properties…" ), "EntityReportProperties" );
-    auto pHide = AddAction( *pButtons, QObject::tr( "Hide" ), "EntityReportHide" );
-    auto pRestore = AddAction( *pButtons, QObject::tr( "Restore" ), "EntityReportRestore" );
-    pHide->setVisible( bool( fnQuickHide ) );
-    pRestore->setVisible( bool( fnQuickHide ) );
-    pRestore->setToolTip( QObject::tr( "Remove temporary hides only. VisGroups, filters and the cordon still apply." ) );
-    auto pRemove = AddAction( *pButtons, QObject::tr( "Delete" ), "EntityReportDelete" );
+    auto pButtons = new QDialogButtonBox( QDialogButtonBox::Close, this );
+    auto pMark = AddAction( *pButtons, tr( "Mark" ), "EntityReportMark" );
+    auto pCenter = AddAction( *pButtons, tr( "Center" ), "EntityReportCenter" );
+    auto pProperties = AddAction( *pButtons, tr( "Properties…" ), "EntityReportProperties" );
+    auto pHide = AddAction( *pButtons, tr( "Hide" ), "EntityReportHide" );
+    auto pRestore = AddAction( *pButtons, tr( "Restore" ), "EntityReportRestore" );
+    pRestore->setToolTip( tr( "Remove temporary hides only. VisGroups, filters and the cordon still apply." ) );
+    auto pRemove = AddAction( *pButtons, tr( "Delete" ), "EntityReportDelete" );
     pLayout->addWidget( pButtons );
-    QObject::connect( pButtons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
+    QObject::connect( pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject );
 
-    EntityReportResults_t Matches;
-    std::optional<EntityReportAction_t> ActionValue;
-    QTimer TypingDelay( &Dialog );
-    TypingDelay.setSingleShot( true );
-    TypingDelay.setInterval( 110 );
-    const auto fnUpdateButtons = [&]
+    m_TypingDelay.setSingleShot( true );
+    m_TypingDelay.setInterval( 110 );
+    m_fnUpdateButtons = [this, pMark, pCenter, pProperties, pHide, pRestore, pRemove]
     {
-        const auto nCount = TypingDelay.isActive() ? 0 : pTable->selectionModel()->selectedRows().size();
+        const auto nCount = m_TypingDelay.isActive() ? 0 : m_pTable->selectionModel()->selectedRows().size();
         pMark->setEnabled( nCount > 0 );
         pCenter->setEnabled( nCount > 0 );
         pProperties->setEnabled( nCount == 1 );
@@ -704,132 +689,123 @@ std::optional<EntityReportAction_t> ShowEntityReport( QWidget &Parent, const CDo
         pRemove->setEnabled( nCount > 0 );
     };
 
-    const auto fnChoose = [&]( EntityReportCommand Command )
+    const auto fnChoose = [this, fnRun, pRestore]( EntityReportCommand Command )
     {
-        const auto Selected = pTable->selectionModel()->selectedRows();
+        const auto Selected = m_pTable->selectionModel()->selectedRows();
 
-        if ( TypingDelay.isActive() || Selected.isEmpty() || ( Command == EntityReportCommand::Properties && Selected.size() != 1 ) )
+        if ( m_TypingDelay.isActive() || Selected.isEmpty() || ( Command == EntityReportCommand::Properties && Selected.size() != 1 ) )
             return;
 
-        ActionValue = EntityReportAction_t{ Command, {} };
+        EntityReportAction_t ActionValue{ Command, {}, m_Version };
 
         for ( const auto &Row : Selected )
-            ActionValue->Entities.push_back( Matches.Rows[static_cast<std::size_t>( Row.row() )].ID );
+            ActionValue.Entities.push_back( m_Matches.Rows[Row.row()].ID );
 
-        Dialog.accept();
+        fnRun( ActionValue );
+
+        if ( Command == EntityReportCommand::Restore )
+            m_pSummary->setText( m_pSummary->text() + " - " + pRestore->toolTip() );
     };
 
-    QObject::connect( pMark, &QPushButton::clicked, &Dialog, [&]
-                      {
-                          fnChoose( EntityReportCommand::Mark );
-                      } );
-
-    QObject::connect( pCenter, &QPushButton::clicked, &Dialog, [&]
-                      {
-                          fnChoose( EntityReportCommand::Center );
-                      } );
-
-    QObject::connect( pProperties, &QPushButton::clicked, &Dialog, [&]
-                      {
-                          fnChoose( EntityReportCommand::Properties );
-                      } );
-
-    QObject::connect( pRemove, &QPushButton::clicked, &Dialog, [&]
-                      {
-                          fnChoose( EntityReportCommand::Delete );
-                      } );
-
-    QObject::connect( pTable, &QTableWidget::cellDoubleClicked, &Dialog, [&]
-                      {
-                          fnChoose( EntityReportCommand::Properties );
-                      } );
-
-    QObject::connect( pTable->selectionModel(), &QItemSelectionModel::selectionChanged, &Dialog, fnUpdateButtons );
-
-    const auto fnRefresh = [&]
+    const auto fnBind = [this, fnChoose]( QPushButton *pButton, EntityReportCommand Command )
     {
-        const EntityReportFilter_t Filter{ static_cast<EntityReportType>( pType->currentIndex() ),
-                                           static_cast<EntityReportVisibility>( pVisibility->currentIndex() ), pClassName->text(), pKey->text(),
-                                           pValue->text(), pExact->isChecked() };
-        Matches = ReportEntities( Document, HiddenBrushes, HiddenPoints, Filter, pAnnotations );
-        pTable->clearSelection();
-        pTable->setRowCount( static_cast<int>( Matches.Rows.size() ) );
+        connect( pButton, &QPushButton::clicked, this, [fnChoose, Command]
+                 {
+                     fnChoose( Command );
+                 } );
+    };
 
-        for ( int iLoopIndex = 0; iLoopIndex < pTable->rowCount(); ++iLoopIndex )
+    fnBind( pMark, EntityReportCommand::Mark );
+    fnBind( pCenter, EntityReportCommand::MarkAndGoTo );
+    fnBind( pProperties, EntityReportCommand::Properties );
+    fnBind( pRemove, EntityReportCommand::Delete );
+    fnBind( pHide, EntityReportCommand::Hide );
+    fnBind( pRestore, EntityReportCommand::Restore );
+    connect( m_pTable, &QTableWidget::cellDoubleClicked, pProperties, &QPushButton::click );
+    connect( m_pTable->selectionModel(), &QItemSelectionModel::selectionChanged, this, m_fnUpdateButtons );
+    connect( &m_TypingDelay, &QTimer::timeout, this, fnRefresh );
+
+    for ( auto pField : { pClassName, m_pKey, m_pValue } )
+        connect( pField, &QLineEdit::textChanged, this, [this]
+                 {
+                     m_TypingDelay.start();
+                     m_fnUpdateButtons();
+                 } );
+
+    connect( m_pType, &QComboBox::currentIndexChanged, this, fnRefresh );
+    connect( m_pVisibility, &QComboBox::currentIndexChanged, this, fnRefresh );
+    connect( m_pExact, &QCheckBox::toggled, this, fnRefresh );
+}
+
+void CEntityReport::Refresh( const CDocument &Document, const set<ObjectID_t> &HiddenBrushes, const set<EntityId> &HiddenPoints,
+                             const MapAnnotations_t *pAnnotations, bool bForce )
+{
+    if ( !bForce && m_Version == Document.Version() )
+        return;
+
+    m_TypingDelay.stop();
+    set<EntityId> Selected;
+
+    if ( Document.Version().iDocumentID == m_Version.iDocumentID )
+        for ( const auto &Row : m_pTable->selectionModel()->selectedRows() )
+            Selected.insert( m_Matches.Rows[Row.row()].ID );
+
+    const auto strClass = m_pClasses->currentText();
+
+    if ( m_Version != Document.Version() )
+    {
+        m_Version = Document.Version();
+        QSet<QString> MapClasses;
+
+        for ( const auto &[ID, pEntity] : Document.Entities() )
+            MapClasses.insert( Text( pEntity->strClassName ) );
+
+        auto Classes = MapClasses.values();
+        Classes.sort( Qt::CaseInsensitive );
+        const QSignalBlocker Quiet( m_pClasses->lineEdit() );
+        m_pClasses->clear();
+        m_pClasses->addItems( Classes );
+        m_pClasses->setCurrentIndex( -1 );
+        m_pClasses->setEditText( strClass );
+        EnableEntityClassSearch( *m_pClasses );
+    }
+
+    const EntityReportFilter_t Filter{ static_cast<EntityReportType>( m_pType->currentIndex() ),
+                                       static_cast<EntityReportVisibility>( m_pVisibility->currentIndex() ), strClass,
+                                       m_pKey->text(), m_pValue->text(), m_pExact->isChecked(),
+                                       -1, Qt::AscendingOrder };
+    m_Matches = ReportEntities( Document, HiddenBrushes, HiddenPoints, Filter, pAnnotations );
+
+    const QSignalBlocker Quiet( m_pTable->selectionModel() );
+    const int iScroll = m_pTable->verticalScrollBar()->value();
+    m_pTable->clearSelection();
+    m_pTable->setRowCount( static_cast<int>( m_Matches.Rows.size() ) );
+    QItemSelection Selection;
+
+    for ( int iRow = 0; iRow < m_pTable->rowCount(); ++iRow )
+    {
+        const auto &Row = m_Matches.Rows[iRow];
+        const std::array Cells{ Row.strClassName, Row.strTargetName, Row.strTarget,
+                                Row.Type == EntityReportType::Point ? tr( "Point" ) : tr( "Brush" ),
+                                Row.bHidden ? tr( "Hidden" ) : tr( "Visible" ) };
+
+        for ( int iColumn = 0; iColumn < m_pTable->columnCount(); ++iColumn )
         {
-            const auto &Row = Matches.Rows[static_cast<std::size_t>( iLoopIndex )];
-            const std::array Cells{ Row.strClassName, Row.strTargetName, Row.strTarget,
-                                    Row.Type == EntityReportType::Point ? QObject::tr( "Point" ) : QObject::tr( "Brush" ),
-                                    Row.bHidden ? QObject::tr( "Hidden" ) : QObject::tr( "Visible" ) };
-
-            for ( std::size_t iColumn = 0; iColumn < Cells.size(); ++iColumn )
-                pTable->setItem( iLoopIndex, static_cast<int>( iColumn ), new QTableWidgetItem( Cells[iColumn] ) );
+            if ( auto pItem = m_pTable->item( iRow, iColumn ) )
+                pItem->setText( Cells[iColumn] );
+            else
+                m_pTable->setItem( iRow, iColumn, new QTableWidgetItem( Cells[iColumn] ) );
         }
 
-        const auto strNoun = Matches.nTotal == 1 ? QObject::tr( "matching entity" ) : QObject::tr( "matching entities" );
-        pSummary->setText( RowCountText( Matches.Rows.size(), Matches.nTotal, strNoun ) );
-        fnUpdateButtons();
-    };
+        if ( Selected.contains( Row.ID ) )
+            Selection.select( m_pTable->model()->index( iRow, 0 ), m_pTable->model()->index( iRow, m_pTable->columnCount() - 1 ) );
+    }
 
-    const auto fnVisibility = [&]( bool bHide )
-    {
-        if ( !fnQuickHide || TypingDelay.isActive() )
-            return;
-
-        vector<EntityId> IDs;
-
-        for ( const auto &Index : pTable->selectionModel()->selectedRows() )
-            IDs.push_back( Matches.Rows[static_cast<std::size_t>( Index.row() )].ID );
-
-        if ( !fnQuickHide( IDs, bHide ) )
-        {
-            Dialog.reject();
-            return;
-        }
-
-        fnRefresh();
-        const set<EntityId> Selected( IDs.begin(), IDs.end() );
-
-        for ( int iRow = 0; iRow < pTable->rowCount(); ++iRow )
-        {
-            if ( Selected.contains( Matches.Rows[static_cast<std::size_t>( iRow )].ID ) )
-                pTable->selectionModel()->select( pTable->model()->index( iRow, 0 ), QItemSelectionModel::Select | QItemSelectionModel::Rows );
-        }
-
-        if ( !bHide )
-            pSummary->setText( pSummary->text() + " - " + pRestore->toolTip() );
-    };
-
-    QObject::connect( pHide, &QPushButton::clicked, &Dialog, [&]
-                      {
-                          fnVisibility( true );
-                      } );
-    QObject::connect( pRestore, &QPushButton::clicked, &Dialog, [&]
-                      {
-                          fnVisibility( false );
-                      } );
-    QObject::connect( &TypingDelay, &QTimer::timeout, &Dialog, fnRefresh );
-
-    for ( auto pField : { pClassName, pKey, pValue } )
-        QObject::connect( pField, &QLineEdit::textChanged, &Dialog, [&]
-                          {
-                              TypingDelay.start();
-                              fnUpdateButtons();
-                          } );
-
-    const auto fnFilterChanged = [&]
-    {
-        TypingDelay.stop();
-        fnRefresh();
-    };
-
-    QObject::connect( pType, &QComboBox::currentIndexChanged, &Dialog, fnFilterChanged );
-    QObject::connect( pVisibility, &QComboBox::currentIndexChanged, &Dialog, fnFilterChanged );
-    QObject::connect( pExact, &QCheckBox::toggled, &Dialog, fnFilterChanged );
-    fnRefresh();
-    Dialog.exec();
-
-    return ActionValue;
+    m_pTable->selectionModel()->select( Selection, QItemSelectionModel::Select );
+    m_pTable->verticalScrollBar()->setValue( iScroll );
+    const auto strNoun = m_Matches.nTotal == 1 ? tr( "matching entity" ) : tr( "matching entities" );
+    m_pSummary->setText( RowCountText( m_Matches.Rows.size(), m_Matches.nTotal, strNoun ) );
+    m_fnUpdateButtons();
 }
 
 bool CanRepairMaterial( MapIssueKind KindValue, const QString &strCurrentMaterial, const CTextureCatalog &Textures )

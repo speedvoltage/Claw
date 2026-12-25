@@ -40,6 +40,8 @@ namespace claw
 class FaceInspector;
 class CBuildOutputDialog;
 class CEntityPicker;
+class CEntityReport;
+struct EntityReportAction_t;
 class MapViews;
 class CMapWindow;
 struct DecalView_t;
@@ -140,7 +142,9 @@ private:
     void InitializePrefabCommands( QMenu *pMenu, QMenu *pAdditional );
     void ShowSelectionContext( CMapWindow &Window, QPoint Position );
     void InitializeDiagnosticCommands( QMenu *pMapMenu );
-    void RunEntityReport( CMapWindow &Window );
+    void RunEntityReport();
+    void UpdateEntityReport( bool bForce = false );
+    void RunReportAction( const EntityReportAction_t &Action );
     void RunMapDiagnostics( CMapWindow &Window );
     void FindCompilerBrush( CMapWindow &Window );
     void EditPrefabLibrary();
@@ -285,6 +289,7 @@ private:
     QList<QAction *> m_AlignmentActions;
     QPointer<CMapWindow> m_pLastMapWindow;
     QPointer<CEntityPicker> m_pEntityPicker;
+    QPointer<CEntityReport> m_pEntityReport;
     std::weak_ptr<OpenMap_t> m_pPreviousMap;
     std::array<QAction *, 4> m_DocumentMenus{};
     QToolBar *m_pMapViewBar{};
