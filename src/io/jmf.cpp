@@ -717,18 +717,32 @@ public:
 
             if ( iVersion == 122 )
             {
-                for ( int i = 0; i < 3; ++i )
+                // Peter: JMF stores XZ, YZ and XY. Keep the references inert until the user picks a local image.
+                for ( int i : { 2, 1, 0 } )
                 {
-                    if ( !String().empty() )
-                        ++m_Data.Warnings["Background images ignored"];
+                    auto &Image = m_Data.Map.RMF->Backgrounds[i];
+                    Image.strPath = String();
+
+                    if ( !Image.strPath.empty() )
+                        ++m_Data.Warnings["Reference images need local confirmation under View > Set Background Image"];
 
                     const auto iLow = std::uint32_t( Integer() );
                     const auto iHigh = std::uint64_t( Integer() );
 
-                    if ( !std::isfinite( std::bit_cast<double>( ( iHigh << 32 ) | iLow ) ) )
+                    Image.dblScale = std::bit_cast<double>( ( iHigh << 32 ) | iLow );
+
+                    if ( !std::isfinite( Image.dblScale ) )
                         throw MapFileError_t{ "Non-finite background scale." };
 
-                    Take( 24 );
+                    Image.iBrightness = Integer();
+                    Image.iFilter = Integer();
+                    Image.iInvert = Integer();
+                    Image.iX = Integer();
+                    Image.iY = Integer();
+                    Take( 4 );
+
+                    if ( Image.strPath.empty() )
+                        Image = {};
                 }
             }
 
@@ -736,8 +750,10 @@ public:
             const auto vecMin = Point();
             const auto vecMax = Point();
 
-            if ( vecMin != Vec3{} || vecMax != Vec3{} )
-                ++m_Data.Warnings["Cordon bounds ignored"];
+            if ( vecMin.dblX < vecMax.dblX && vecMin.dblY < vecMax.dblY && vecMin.dblZ < vecMax.dblZ )
+                m_Data.Map.RMF->Cordon = Bounds_t{ vecMin, vecMax };
+            else if ( vecMin != Vec3{} || vecMax != Vec3{} )
+                ++m_Data.Warnings["Invalid cordon bounds ignored"];
 
             Cameras();
 

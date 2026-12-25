@@ -230,6 +230,16 @@ struct MapCameras_t
     bool operator==( const MapCameras_t & ) const = default;
 };
 
+struct MapBackground_t
+{
+    std::string strPath;
+    double dblScale{ 1 };
+    std::int32_t iBrightness{ 255 };
+    std::int32_t iFilter{}, iInvert{}, iX{}, iY{};
+
+    bool operator==( const MapBackground_t & ) const = default;
+};
+
 struct MapRMFData_t
 {
     std::array<std::uint8_t, 4> WorldClassFields{};
@@ -239,6 +249,8 @@ struct MapRMFData_t
     std::vector<MapPath_t> Paths;
     std::optional<MapCameras_t> Cameras;
     std::vector<MapColor> ColorPalette{};
+    std::array<MapBackground_t, 3> Backgrounds{};
+    std::optional<Bounds_t> Cordon{};
 
     bool operator==( const MapRMFData_t & ) const = default;
 };
