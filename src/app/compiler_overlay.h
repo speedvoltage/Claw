@@ -12,6 +12,8 @@ namespace claw
 
 inline constexpr qint64 MAX_OVERLAY_BYTES = 64 * 1024 * 1024;
 
+void OpenCompilerFiles( QWidget *pParent, const QString &strDirectory );
+
 struct CompilerPolygon_t
 {
     std::vector<Vec3> Points;

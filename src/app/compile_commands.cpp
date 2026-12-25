@@ -137,6 +137,14 @@ public:
         auto pLeak = pButtons->addButton( "Load Pointfile", QDialogButtonBox::ActionRole );
         pLeak->setObjectName( "CompileLoadPointfile" );
         pLeak->setEnabled( false );
+        m_pFiles = pButtons->addButton( tr( "Open Compiler Files" ), QDialogButtonBox::ActionRole );
+        m_pFiles->setObjectName( "CompileFiles" );
+        m_pFiles->setEnabled( false );
+        m_pFiles->setToolTip( QDir::toNativeSeparators( m_strDirectory ) );
+        connect( m_pFiles, &QPushButton::clicked, this, [this]
+                 {
+                     OpenCompilerFiles( this, m_strDirectory );
+                 } );
         pLayout->addWidget( pButtons );
 
         m_Refresh.setSingleShot( true );
@@ -346,8 +354,11 @@ public:
                  Destination.write( Source.read( nSize ) ) != nSize || !Destination.commit() )
             {
                 QFile::remove( strPath );
+                m_pFiles->setToolTip( tr( "Could not retain %1" ).arg( strPath ) );
                 continue;
             }
+
+            m_pFiles->setEnabled( true );
 
             if ( strFirst.isEmpty() )
                 strFirst = strPath;
@@ -500,6 +511,7 @@ private:
     QLabel *m_pStatus{};
     QPlainTextEdit *m_pLog{};
     QPushButton *m_pClose{};
+    QPushButton *m_pFiles{};
     QString m_strDirectory;
 };
 

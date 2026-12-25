@@ -817,6 +817,7 @@ void RegisterEditorShortcuts( QWidget &Editor, const ShortcutBindings &Overrides
         { "Reverse Path", "path.reverse" },
         { "Split Path", "path.split" },
         { "Merge Paths", "path.merge" },
+        { "Open Compiler Files", "map.compilerFiles" },
         { "Load Hull File", "map.loadHull" },
         { "Unload Hull File", "map.unloadHull" },
         { "Refresh Resources", "map.refreshResources" },

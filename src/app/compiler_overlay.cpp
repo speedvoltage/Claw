@@ -242,8 +242,26 @@ QString ReadCompilerOverlay( const QString &strPath, CompilerOverlay_t &Overlay 
     return {};
 }
 
+void OpenCompilerFiles( QWidget *pParent, const QString &strDirectory )
+{
+    if ( strDirectory.isEmpty() || !QDir( strDirectory ).exists() )
+    {
+        QMessageBox::information( pParent, QObject::tr( "Compiler Files" ),
+                                  QObject::tr( "Run CSG to generate hulls or BSP to generate portals for this map." ) );
+
+        return;
+    }
+
+    if ( !QDesktopServices::openUrl( QUrl::fromLocalFile( strDirectory ) ) )
+        QMessageBox::warning( pParent, QObject::tr( "Compiler Files" ), QDir::toNativeSeparators( strDirectory ) );
+}
+
 void CMainWindow::InitializeCompilerOverlays( QMenu *pMenu )
 {
+    MapAction( pMenu, tr( "Open Compiler Files" ), {}, [this]( CMapWindow &Window )
+               {
+                   OpenCompilerFiles( this, CompilerFilesDirectory( *Window.Map() ) );
+               } );
     MapAction( pMenu, tr( "Load Hull File..." ), {}, [this]( CMapWindow &Window )
                {
                    const auto strFile = QFileDialog::getOpenFileName( this, tr( "Load Hull File" ), CompilerFilesDirectory( *Window.Map() ), tr( "Collision hulls (*.p0 *.p1 *.p2 *.p3 *.P0 *.P1 *.P2 *.P3)" ) );
