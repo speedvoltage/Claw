@@ -1,4 +1,5 @@
 #include "application_identity.h"
+#include "claw_build.h"
 
 #include <QApplication>
 #include <QCryptographicHash>
@@ -199,6 +200,7 @@ QString InitializeApplicationIdentity( QApplication &Application )
     const QString strPreviousOrganization = Application.organizationName();
     Application.setOrganizationName( "Claw" );
     Application.setApplicationName( "Claw" );
+    Application.setApplicationVersion( CLAW_VERSION );
     Application.setDesktopFileName( "claw" );
 
     g_strPortableData.clear();

@@ -1,4 +1,5 @@
 #include "application_identity.h"
+#include "claw_build.h"
 #include "keyboard_shortcuts.h"
 #include "control_sizes.h"
 #include "main_window.h"
@@ -303,7 +304,7 @@ void ShowAboutDialog( QWidget &Parent )
     pDetails->setSpacing( 6 );
     Layout.addLayout( pDetails );
 
-    QLabel Version( QObject::tr( "Version %1 (Build %2)" ).arg( CLAW_VERSION, CLAW_BUILD_NUMBER ) );
+    QLabel Version( QObject::tr( "Version %1 (Build %2, Revision %3)" ).arg( CLAW_VERSION, CLAW_BUILD_NUMBER, CLAW_SHORT_REVISION ) );
     QLabel Credit( QObject::tr( "Claw is developed by Peter Brev for the GoldSrc and Xash3D mapping community." ) );
     QLabel Copyright( QObject::tr( "Copyright © 2026 Peter Brev." ) );
     QLabel License( QObject::tr( "Licensed under the MIT License." ) );

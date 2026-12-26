@@ -48,9 +48,22 @@ try {
     Invoke-Tool cmake.exe @('--build',$build,'--target','claw')
 
     $cache = Get-Content "$build\CMakeCache.txt" -Raw
-    $version = [regex]::Match($cache, '(?m)^CLAW_VERSION:STRING=(\d+\.\d+\.\d+)\r?$').Groups[1].Value
-    $number = [regex]::Match($cache, '(?m)^CLAW_BUILD_NUMBER:STRING=(\d+)\r?$').Groups[1].Value
-    if (!$version -or !$number -or $cache -notmatch 'CMAKE_BUILD_TYPE:STRING=Release') { throw 'Invalid release configuration.' }
+    $metadata = ConvertFrom-StringData (Get-Content "$build\claw_build.txt" -Raw)
+    $version = $metadata.Version
+    $number = $metadata.Build
+    $fileVersion = $metadata.FileVersion
+    if ($version -notmatch '^\d+\.\d+$' -or $number -notmatch '^\d{8}$' -or
+        $metadata.Revision -notmatch '^([0-9a-f]{40}|[0-9a-f]{64})$' -or $cache -notmatch 'CMAKE_BUILD_TYPE:STRING=Release') {
+        throw 'Packaging requires a Release build with a known Git revision.'
+    }
+    $revision = $metadata.Revision.Substring(0,12)
+    foreach ($name in 'Claw','ClawReporter') {
+        $info = (Get-Item "$build\$name.exe").VersionInfo
+        if ($info.ProductVersion -ne $version -or $info.FileVersion -ne $fileVersion -or
+            $info.Comments -ne "Build $number, Revision $($metadata.Revision)") {
+            throw "Build information does not match $name.exe."
+        }
+    }
 
     . "$NoticeDirectory\windows-artifacts.ps1"
     Save-ClawSymbols $build "$work\symbols"
@@ -97,7 +110,7 @@ try {
     Copy-Item -LiteralPath "$NoticeDirectory\Vulkan-Headers.txt" -Destination "$payload\licenses"
     Copy-Item -LiteralPath (Join-Path (Split-Path $Iscc) 'license.txt') -Destination "$payload\licenses\Inno-Setup.txt"
     Set-ClawQtNotices "$payload\licenses"
-    @("Claw $version","Build $number","Qt 6.10.2","Microsoft VC143 x64 CRT (app-local)") | Set-Content "$payload\BUILD.txt" -Encoding ASCII
+    @("Claw $version","Build $number","Revision $($metadata.Revision)","Qt 6.10.2","Microsoft VC143 x64 CRT (app-local)") | Set-Content "$payload\BUILD.txt" -Encoding ASCII
     $files = @(Get-ChildItem $payload -File -Recurse -Force | Sort-Object FullName)
     $longest = 0
     $lines = foreach ($file in $files) {
@@ -112,8 +125,9 @@ try {
                          "/Fo$stage\support.obj","/Fe$stage\setup_support.dll",'/link',"/IMPLIB:$stage\support.lib",
                          'advapi32.lib','shell32.lib','user32.lib')
     Invoke-Tool $Iscc @('/Q',"/O$work","/DStage=$stage","/DVersion=$version","/DBuildNumber=$number",
+                        "/DRevision=$revision","/DFileVersion=$fileVersion",
                         "/DRequiredBytes=$bytes","/DMaxRelative=$longest","$PSScriptRoot\claw.iss")
-    Get-Item -LiteralPath "$work\Claw-Setup-$version-x64.exe"
+    Get-Item -LiteralPath "$work\Claw-Setup-$version-$number-$revision-x64.exe"
 }
 finally {
     $env:PATH = $oldPath

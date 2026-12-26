@@ -1,4 +1,5 @@
 #include "windows_incident.h"
+#include "claw_build.h"
 #include "diagnostics.h"
 #include "app/diagnostics.h"
 

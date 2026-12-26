@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(Claw LANGUAGES CXX)
+project(Claw VERSION 1.0 LANGUAGES CXX)
 
 option(CLAW_PACKAGE "Validate the license for distribution" OFF)
 if(CLAW_PACKAGE)
@@ -12,8 +12,11 @@ if(CLAW_PACKAGE)
     endif()
 endif()
 
-set(CLAW_VERSION "0.1.0" CACHE STRING "Claw version shown in the About dialog")
-set(CLAW_BUILD_NUMBER "1" CACHE STRING "Claw build number shown in the About dialog")
+add_custom_target(claw-build-info
+    COMMAND "${CMAKE_COMMAND}" "-DVERSION=${PROJECT_VERSION}" "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/src/app/build_info.cmake"
+    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/claw_build.h" "${CMAKE_CURRENT_BINARY_DIR}/claw_build.txt"
+    VERBATIM)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -174,22 +177,17 @@ add_library(claw-shell STATIC
     src/render/vulkan_setup.cpp
 )
 set_target_properties(claw-shell PROPERTIES AUTOMOC ON)
-set_property(SOURCE src/app/main_window.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-    CLAW_VERSION="${CLAW_VERSION}" CLAW_BUILD_NUMBER="${CLAW_BUILD_NUMBER}")
+add_dependencies(claw-shell claw-build-info)
+set_property(SOURCE src/app/main_window.cpp src/app/application_identity.cpp src/platform/windows_diagnostics.cpp
+    APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_include_directories(claw-shell PUBLIC src src/app PRIVATE "${Vulkan_INCLUDE_DIR}")
 target_link_libraries(claw-shell PUBLIC claw-core Qt6::Widgets
     PRIVATE claw-assets claw-map-io Qt6::GuiPrivate Qt6::Network Qt6::NetworkPrivate)
 
 target_sources(claw-shell PRIVATE src/app/diagnostics.cpp)
 if(WIN32)
-    execute_process(COMMAND git rev-parse --verify HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        OUTPUT_VARIABLE claw_revision OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-    if(NOT claw_revision)
-        set(claw_revision "unknown")
-    endif()
     set_property(SOURCE src/platform/windows_diagnostics.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-        CLAW_VERSION="${CLAW_VERSION}" CLAW_BUILD_NUMBER="${CLAW_BUILD_NUMBER}"
-        CLAW_REVISION="${claw_revision}" CLAW_CONFIGURATION="$<CONFIG>")
+        CLAW_CONFIGURATION="$<CONFIG>")
     target_sources(claw-shell PRIVATE src/platform/windows_diagnostics.cpp)
     add_executable(claw-reporter src/platform/windows_reporter.cpp src/platform/windows_dump.cpp)
     set_target_properties(claw-reporter PROPERTIES OUTPUT_NAME ClawReporter
@@ -275,9 +273,15 @@ target_link_libraries(claw PRIVATE claw-shell)
 if(WIN32)
     add_dependencies(claw claw-reporter)
     set_target_properties(claw PROPERTIES OUTPUT_NAME Claw)
-    target_include_directories(claw PRIVATE resources)
-    target_sources(claw PRIVATE resources/windows/application.rc)
-    set_property(SOURCE resources/windows/application.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/claw.ico")
+    add_dependencies(claw-reporter claw-build-info)
+    target_compile_definitions(claw-reporter PRIVATE $<$<COMPILE_LANGUAGE:RC>:CLAW_REPORTER>)
+    foreach(target IN ITEMS claw claw-reporter)
+        target_sources(${target} PRIVATE resources/windows/application.rc)
+    endforeach()
+    set_property(SOURCE resources/windows/application.rc APPEND PROPERTY INCLUDE_DIRECTORIES
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources" "${CMAKE_CURRENT_BINARY_DIR}")
+    set_property(SOURCE resources/windows/application.rc APPEND PROPERTY OBJECT_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/claw.ico" "${CMAKE_CURRENT_BINARY_DIR}/claw_build.h")
 else()
     qt_add_resources(claw "application_icon" PREFIX "/claw" BASE "resources" FILES resources/claw.ico)
 endif()
