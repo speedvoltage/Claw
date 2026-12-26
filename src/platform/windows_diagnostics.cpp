@@ -139,8 +139,8 @@ void StartDiagnostics()
     DuplicateHandle( GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), &pData->hEditor,
                      SYNCHRONIZE | PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, TRUE, 0 );
     const auto strRoot = ReportDirectory().toStdWString();
-    std::snprintf( pData->Build, sizeof( pData->Build ), "Claw %s build %s | %s | %s x64 | MSVC %d | Qt %s",
-                   CLAW_VERSION, CLAW_BUILD_NUMBER, CLAW_REVISION, CLAW_CONFIGURATION, _MSC_FULL_VER, qVersion() );
+    std::snprintf( pData->Build, sizeof( pData->Build ), "Claw %s build %s revision %s%s | %s | %s x64 | MSVC %d | Qt %s",
+                   CLAW_VERSION, CLAW_BUILD_NUMBER, CLAW_REVISION, CLAW_BUILD_SUFFIX, CLAW_GIT_COMMIT, CLAW_CONFIGURATION, _MSC_FULL_VER, qVersion() );
     const bool bReady = pData->hEditor && pData->hSignal && pData->hCaptured && !strRoot.empty() &&
                         !wcscpy_s( pData->Root, strRoot.c_str() ) && Launch( *pData, hMapping );
     CloseHandle( hMapping );

@@ -304,7 +304,7 @@ void ShowAboutDialog( QWidget &Parent )
     pDetails->setSpacing( 6 );
     Layout.addLayout( pDetails );
 
-    QLabel Version( QObject::tr( "Version %1 (Build %2, Revision %3)" ).arg( CLAW_VERSION, CLAW_BUILD_NUMBER, CLAW_SHORT_REVISION ) );
+    QLabel Version( QObject::tr( "Version %1 (Build %2, Revision %3)" ).arg( CLAW_VERSION, CLAW_BUILD_NUMBER, CLAW_REVISION ) + QStringLiteral( CLAW_BUILD_SUFFIX ) );
     QLabel Credit( QObject::tr( "Claw is developed by Peter Brev for the GoldSrc and Xash3D mapping community." ) );
     QLabel Copyright( QObject::tr( "Copyright © 2026 Peter Brev." ) );
     QLabel License( QObject::tr( "Licensed under the MIT License." ) );

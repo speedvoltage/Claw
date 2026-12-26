@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Iscc,
     [string]$QtPrefix = $env:CLAW_QT_PREFIX,
     [string]$QtNotices = $env:CLAW_QT_NOTICES,
+    [string]$ShaderBaker = "$env:CLAW_QT_PREFIX\bin\qsb.exe",
     [Parameter(Mandatory)][string]$NoticeDirectory
 )
 
@@ -28,23 +29,40 @@ $Iscc = (Resolve-Path -LiteralPath $Iscc).Path
 $qt = (Resolve-Path -LiteralPath $QtPrefix).Path
 $crt = (Resolve-Path "$env:VCToolsRedistDir\x64\Microsoft.VC143.CRT").Path
 $sbom = "$qt\sbom\qtbase-6.10.2.spdx"
-foreach ($path in @("$qt\bin\windeployqt.exe","$qt\bin\qsb.exe","$env:VULKAN_SDK\Include\vulkan\vulkan.h",
+$qtSource = "$qt\Claw-Qt-6.10.2-source.zip"
+$runtimeRecord = "$qt\claw-qt.txt"
+if (!(Test-Path -LiteralPath $runtimeRecord -PathType Leaf)) {
+    throw 'Build the Vulkan-corrected Qt runtime with build_qt.ps1 and pass its install folder as -QtPrefix.'
+}
+foreach ($path in @("$qt\bin\windeployqt.exe",$ShaderBaker,$qtSource,"$env:VULKAN_SDK\Include\vulkan\vulkan.h",
                     "$crt\msvcp140.dll","$crt\vcruntime140.dll","$crt\vcruntime140_1.dll",$sbom,
                     "$QtNotices\GPL-3.0.txt","$QtNotices\LGPL-3.0.txt","$QtNotices\Qt-EntryPoint-BSD-3-Clause.txt",
-                    "$NoticeDirectory\NOTICE-WINDOWS.txt","$NoticeDirectory\LICENSE-INVENTORY.md")) {
+                    "$NoticeDirectory\NOTICE-WINDOWS.txt","$NoticeDirectory\LICENSE-INVENTORY.md",
+                    "$NoticeDirectory\windows-artifacts.ps1","$NoticeDirectory\Vulkan-Headers.txt",
+                    (Join-Path (Split-Path $Iscc) 'license.txt'))) {
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required packaging input missing at $path" }
 }
 foreach ($tool in 'ninja','cmake','cl','dumpbin') { $null = Get-Command "$tool.exe" }
+
+$runtime = @(Get-Content -LiteralPath $runtimeRecord)
+if ($runtime.Count -ne 2 -or $runtime[0] -ne (Get-FileHash "$qt\bin\Qt6Gui.dll").Hash -or
+    $runtime[1] -ne (Get-FileHash $qtSource).Hash) {
+    throw 'The Qt runtime and its corresponding source must come from the same build.'
+}
 
 $build = "$work\build"
 $stage = Join-Path $work ('stage-' + [guid]::NewGuid().ToString('N'))
 $payload = "$stage\release"
 $null = New-Item -ItemType Directory -Path $payload
 $oldPath = $env:PATH
+$oldHostPath = $env:QT_HOST_PATH
+$oldPlugins = $env:QT_PLUGIN_PATH
 Push-Location $source
 try {
     $env:PATH = "$qt\bin;$oldPath"
-    Invoke-Tool cmake.exe @('--preset','windows-release','-B',$build,'-DCLAW_PACKAGE=ON',"-DCMAKE_PREFIX_PATH=$qt","-DQt6_DIR=$qt\lib\cmake\Qt6","-DCLAW_QSB=$qt\bin\qsb.exe")
+    $env:QT_HOST_PATH = $null
+    $env:QT_PLUGIN_PATH = "$qt\plugins"
+    Invoke-Tool cmake.exe @('--preset','windows-release','-B',$build,'-DCLAW_PACKAGE=ON',"-DCMAKE_PREFIX_PATH=$qt","-DQt6_DIR=$qt\lib\cmake\Qt6","-DCLAW_QSB=$ShaderBaker")
     Invoke-Tool cmake.exe @('--build',$build,'--target','claw')
 
     $cache = Get-Content "$build\CMakeCache.txt" -Raw
@@ -53,10 +71,11 @@ try {
     $number = $metadata.Build
     $fileVersion = $metadata.FileVersion
     if ($version -notmatch '^\d+\.\d+$' -or $number -notmatch '^\d{8}$' -or
-        $metadata.Revision -notmatch '^([0-9a-f]{40}|[0-9a-f]{64})$' -or $cache -notmatch 'CMAKE_BUILD_TYPE:STRING=Release') {
-        throw 'Packaging requires a Release build with a known Git revision.'
+        $metadata.Revision -notmatch '^[1-9][0-9]*$' -or $metadata.Commit -notmatch '^([0-9a-f]{40}|[0-9a-f]{64})$' -or
+        $metadata.Status -or $cache -notmatch 'CMAKE_BUILD_TYPE:STRING=Release') {
+        throw 'Packaging requires a clean Release build with a known commit and a full Git history.'
     }
-    $revision = $metadata.Revision.Substring(0,12)
+    $revision = $metadata.Revision
     foreach ($name in 'Claw','ClawReporter') {
         $info = (Get-Item "$build\$name.exe").VersionInfo
         if ($info.ProductVersion -ne $version -or $info.FileVersion -ne $fileVersion -or
@@ -74,6 +93,9 @@ try {
     Invoke-Tool windeployqt.exe @('--release','--no-translations','--no-compiler-runtime','--no-system-d3d-compiler','--no-system-dxc-compiler',
                                  '--no-opengl-sw','--include-plugins','qmodernwindowsstyle','--dir',$payload,$editor)
     Remove-ClawSystemIcu $payload
+    if ((Get-FileHash "$payload\Qt6Gui.dll").Hash -ne $runtime[0]) {
+        throw 'Deployment selected a different Qt runtime.'
+    }
     foreach ($dll in 'Qt6Core','Qt6Gui','Qt6Network','Qt6Widgets','platforms\qwindows','styles\qmodernwindowsstyle') {
         $info = (Get-Item "$payload\$dll.dll").VersionInfo
         if ("$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)" -ne '6.10.2') {
@@ -106,11 +128,15 @@ try {
         'Microsoft Visual C++ x64 Redistributable supplied separately','Microsoft VC143 x64 runtime DLLs deployed beside Claw.exe')
     $inventory | Set-Content "$payload\LICENSE-INVENTORY.md" -Encoding UTF8
     Copy-Item -LiteralPath $QtNotices -Destination "$payload\licenses" -Recurse
-    Copy-Item -LiteralPath $sbom -Destination "$payload\licenses"
+    # Peter: Qt inserts absolute build paths into the generated resource comments.
+    $buildRoot = (Split-Path $qt).Replace('\','/') + '/build/'
+    $inventoryText = [IO.File]::ReadAllText($sbom).Replace($buildRoot,'generated/')
+    if ($inventoryText -match '(?i)[a-z]:[/\\]users[/\\]') { throw 'Private path in Qt inventory.' }
+    [IO.File]::WriteAllText("$payload\licenses\qtbase-6.10.2.spdx", $inventoryText)
     Copy-Item -LiteralPath "$NoticeDirectory\Vulkan-Headers.txt" -Destination "$payload\licenses"
     Copy-Item -LiteralPath (Join-Path (Split-Path $Iscc) 'license.txt') -Destination "$payload\licenses\Inno-Setup.txt"
     Set-ClawQtNotices "$payload\licenses"
-    @("Claw $version","Build $number","Revision $($metadata.Revision)","Qt 6.10.2","Microsoft VC143 x64 CRT (app-local)") | Set-Content "$payload\BUILD.txt" -Encoding ASCII
+    @("Claw $version","Build $number","Revision $revision","Qt 6.10.2","Qt source SHA256 $($runtime[1])","Microsoft VC143 x64 CRT (app-local)") | Set-Content "$payload\BUILD.txt" -Encoding ASCII
     $files = @(Get-ChildItem $payload -File -Recurse -Force | Sort-Object FullName)
     $longest = 0
     $lines = foreach ($file in $files) {
@@ -127,9 +153,12 @@ try {
     Invoke-Tool $Iscc @('/Q',"/O$work","/DStage=$stage","/DVersion=$version","/DBuildNumber=$number",
                         "/DRevision=$revision","/DFileVersion=$fileVersion",
                         "/DRequiredBytes=$bytes","/DMaxRelative=$longest","$PSScriptRoot\claw.iss")
+    Copy-Item -LiteralPath $qtSource -Destination $work
     Get-Item -LiteralPath "$work\Claw-Setup-$version-$number-$revision-x64.exe"
 }
 finally {
     $env:PATH = $oldPath
+    $env:QT_HOST_PATH = $oldHostPath
+    $env:QT_PLUGIN_PATH = $oldPlugins
     Pop-Location
 }

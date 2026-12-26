@@ -17,7 +17,7 @@ BEGIN
             VALUE "CompanyName", "Peter Brev"
             VALUE "ProductVersion", CLAW_VERSION
             VALUE "FileVersion", CLAW_FILE_VERSION_STRING
-            VALUE "Comments", "Build " CLAW_BUILD_NUMBER ", Revision " CLAW_REVISION
+            VALUE "Comments", "Build " CLAW_BUILD_NUMBER ", Revision " CLAW_REVISION CLAW_BUILD_SUFFIX
 #ifdef CLAW_REPORTER
             VALUE "FileDescription", "Claw diagnostic reporter"
             VALUE "InternalName", "ClawReporter"
