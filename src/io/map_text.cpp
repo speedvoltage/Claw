@@ -39,11 +39,20 @@ constexpr string_view TERRAIN_COMMENT = "// Project-W terrain v1 ";
 constexpr string_view SCULPTED_GRID_COMMENT = "// Project-W terrain v2 ";
 constexpr string_view TERRAIN_SURFACE_COMMENT = "// Project-W terrain v3 ";
 
-std::array<Vec3, 3> ExportPlanePoints( const MapSolid_t &Solid, const CBrush &Brush, std::size_t iIndex )
+enum class BrushEncoding
+{
+    Corners,
+    Wide,
+    Loops,
+    CenteredLoops
+};
+
+std::array<Vec3, 3> ExportPlanePoints( const MapSolid_t &Solid, const CBrush &Brush, std::size_t iIndex, BrushEncoding Encoding )
 {
     const auto &Face = Brush.Faces()[iIndex];
+    const bool bUseCorners = Encoding == BrushEncoding::Corners;
 
-    if ( Solid.SourcePlanePoints.size() == Brush.Faces().size() &&
+    if ( bUseCorners && Solid.SourcePlanePoints.size() == Brush.Faces().size() &&
          SourcePlaneMatches( Solid.SourcePlanePoints[iIndex], Face.Plane ) )
     {
         auto SourceValue = Solid.SourcePlanePoints[iIndex];
@@ -62,7 +71,9 @@ std::array<Vec3, 3> ExportPlanePoints( const MapSolid_t &Solid, const CBrush &Br
     const double dblScale = std::max( { 1.0, std::abs( vecFirst.dblX ), std::abs( vecFirst.dblY ), std::abs( vecFirst.dblZ ) } );
     const auto dblResidual = Face.Plane.dblDistance - Dot( vecNormal, vecFirst );
 
-    if ( const auto Plane = MapFacePlane( Points ) )
+    const auto Plane = bUseCorners ? MapFacePlane( Points ) : std::nullopt;
+
+    if ( Plane )
     {
         if ( const auto Unit = Plane->Unit() )
         {
@@ -74,7 +85,25 @@ std::array<Vec3, 3> ExportPlanePoints( const MapSolid_t &Solid, const CBrush &Br
         }
     }
 
-    const auto vecOrigin = vecFirst + vecNormal * dblResidual;
+    auto vecOrigin = vecFirst + vecNormal * dblResidual;
+
+    // Peter: A translated loop can sit at one end of the allowable plane
+    // error. Center the anchors between its extremes if rounding the
+    // original support fails the read-back check.
+    if ( Encoding == BrushEncoding::CenteredLoops )
+    {
+        double dblMin = 0;
+        double dblMax = 0;
+
+        for ( auto iCorner : Winding )
+        {
+            const auto dblDistance = Dot( vecNormal, Vertices[iCorner] - vecFirst );
+            dblMin = std::min( dblMin, dblDistance );
+            dblMax = std::max( dblMax, dblDistance );
+        }
+
+        vecOrigin = vecFirst + vecNormal * ( 0.5 * ( dblMin + dblMax ) );
+    }
     const auto vecAxis = std::abs( vecNormal.dblZ ) < 0.75 ? Vec3{ 0, 0, 1 } : Vec3{ 1, 0, 0 };
     const auto vecTangent = Cross( vecNormal, vecAxis );
     const auto dblSpan = std::max( 128.0, dblScale / 128 );
@@ -144,6 +173,41 @@ public:
     explicit CMapReader( string_view strInput, MapRecovery_t *pRepairs = nullptr )
         : m_strInput( strInput ), m_pRepairs( pRepairs )
     {
+    }
+
+    bool MatchesSolid( const CBrush &Original )
+    {
+        vector<MapRetainedBrush_t> Retained;
+        const auto Parsed = Solid( Retained );
+
+        if ( !Parsed )
+            return false;
+
+        const auto &Rebuilt = std::get<CBrush>( Parsed->Geometry );
+
+        if ( Rebuilt.Faces().size() != Original.Faces().size() || Rebuilt.Vertices().size() != Original.Vertices().size() )
+            return false;
+
+        const auto &Bounds = Original.Bounds();
+        const double dblScale = std::max( { 1.0, std::abs( Bounds.vecMins.dblX ), std::abs( Bounds.vecMins.dblY ), std::abs( Bounds.vecMins.dblZ ),
+                                            std::abs( Bounds.vecMaxs.dblX ), std::abs( Bounds.vecMaxs.dblY ), std::abs( Bounds.vecMaxs.dblZ ) } );
+        const double dblTolerance = 8192 * std::numeric_limits<double>::epsilon() * dblScale;
+        vector<Vec3> Points;
+
+        for ( std::size_t iFace = 0; iFace < Original.Faces().size(); ++iFace )
+        {
+            const auto &Face = Original.Faces()[iFace];
+            const auto &Other = Rebuilt.Faces()[iFace];
+            Points.clear();
+
+            for ( auto iVertex : Face.Winding )
+                Points.push_back( Original.Vertices()[iVertex] );
+
+            if ( Face.Texture != Other.Texture || !MapWindingMatches( Points, Rebuilt.Vertices(), Other, dblTolerance ) )
+                return false;
+        }
+
+        return true;
     }
 
     MapFile_t Read()
@@ -474,6 +538,77 @@ private:
             Fail( "The map exceeds the object limit." );
     }
 
+    // Peter: Nearly parallel supports can lose a corner when intersected a
+    // second time. A complete set of facet loops supplies the intersections,
+    // but every plane and projection must still come from the actual MAP.
+    optional<CBrush> ReadSupportLoops( const vector<FacePlane_t> &Planes, const vector<std::array<Vec3, 3>> &Anchors )
+    {
+        vector<Vec3> Vertices;
+        vector<BrushFace_t> Faces;
+        const auto nMaxVertices = 2 * Planes.size() - 4;
+        auto nRemaining = 6 * Planes.size() - 12;
+
+        for ( auto strText : m_FacetRecords )
+        {
+            CMapReader Record( strText );
+            const auto Group = ParseFiniteNumber<std::size_t>( Record.Word() );
+            Record.SkipTrivia();
+            const auto Count = ParseFiniteNumber<std::size_t>( Record.Word() );
+
+            if ( !Group || *Group != Faces.size() || !Count || *Count < 3 || *Count > nMaxVertices || *Count > nRemaining )
+                return {};
+
+            nRemaining -= *Count;
+            const auto &Support = Planes[*Group];
+            const auto Plane = Support.Plane.Unit();
+
+            if ( !Plane )
+                return {};
+
+            auto &Face = Faces.emplace_back( BrushFace_t{ *Plane, Support.Texture, {} } );
+
+            for ( std::size_t i = 0; i < *Count; ++i )
+            {
+                const auto vecPoint = Record.Point();
+                const auto Found = std::ranges::find( Vertices, vecPoint );
+                Face.Winding.push_back( std::size_t( Found - Vertices.begin() ) );
+
+                if ( Found == Vertices.end() )
+                {
+                    if ( Vertices.size() == nMaxVertices )
+                        return {};
+
+                    Vertices.push_back( vecPoint );
+                }
+            }
+
+            std::array<Vec3, 3> Points;
+            const auto Description = Record.Face( Points );
+            Record.SkipTrivia();
+
+            if ( !Record.m_strInput.empty() || Points != Anchors[*Group] || Description.Texture != Support.Texture )
+                return {};
+        }
+
+        auto Brush = CBrush::FromStoredHull( Vertices, Faces );
+
+        if ( !Brush || Brush->HasSubdividedFaces() )
+            return {};
+
+        for ( std::size_t i = 0; i < Faces.size(); ++i )
+        {
+            vector<Vec3> Loop;
+
+            for ( auto iVertex : Faces[i].Winding )
+                Loop.push_back( Vertices[iVertex] );
+
+            if ( !MapWindingMatches( Loop, Brush->Vertices(), Brush->Faces()[i], 0 ) )
+                return {};
+        }
+
+        return Brush;
+    }
+
     optional<MapSolid_t> Solid( vector<MapRetainedBrush_t> &Retained )
     {
         const auto iStart = m_iLine;
@@ -503,6 +638,25 @@ private:
             Fail( "The map exceeds the brush construction limit." );
 
         m_iPlaneWork += iWork;
+
+        if ( iFaces >= 4 && iFaces <= CBrush::MAX_FACES && m_FacetRecords.size() == iFaces )
+        {
+            try
+            {
+                if ( auto Explicit = ReadSupportLoops( Planes, Points ) )
+                {
+                    MapSolid_t SolidValue{ std::move( *Explicit ), MapObjectHeader_t::ForNewBrush( m_iObjects ), {} };
+                    SolidValue.SourcePlanePoints = std::move( Points );
+
+                    return SolidValue;
+                }
+            }
+            catch ( const CMapTextError & )
+            {
+                // Peter: A stale or damaged comment cannot replace the plane records.
+            }
+        }
+
         HalfSpaceIntersection_t Intersection;
         auto Brush = CBrush::FromHalfSpaces( Planes, Intersection );
 
@@ -542,7 +696,7 @@ private:
                 ResultValue.SourcePlanePoints.push_back( Points[iLoopIndex] );
         }
 
-        if ( !m_FacetRecords.empty() && m_FacetRecords.size() <= CBrush::MAX_FACES )
+        if ( m_FacetRecords.size() > ResultValue.SourcePlanePoints.size() && m_FacetRecords.size() <= CBrush::MAX_FACES )
         {
             try
             {
@@ -1152,15 +1306,62 @@ private:
 
         CountPlanes( iFaces + Solid.RedundantPlanes.size(), CBrush::MAX_HALF_SPACES );
 
+        const auto iStart = m_strBytes.size();
+        WriteSolid( Solid, *pGeometry, BrushEncoding::Corners );
+
+        if ( m_Purpose != MapTextPurpose::Editable )
+            return;
+
+        // Peter: A tiny cut face can lose a corner when its three points become a plane again.
+        // Check the emitted text before replacing the file or marking the document saved.
+        for ( auto Encoding : { BrushEncoding::Corners, BrushEncoding::Wide, BrushEncoding::Loops, BrushEncoding::CenteredLoops } )
+        {
+            if ( Encoding != BrushEncoding::Corners )
+            {
+                m_strBytes.resize( iStart );
+                WriteSolid( Solid, *pGeometry, Encoding );
+            }
+
+            try
+            {
+                if ( CMapReader( string_view( m_strBytes ).substr( iStart ) ).MatchesSolid( *pGeometry ) )
+                    return;
+            }
+            catch ( const CMapTextError & )
+            {
+                // Peter: Try wider anchors, then retain the exact loops with those anchors.
+            }
+        }
+
+        throw CMapTextError( "Cannot safely reopen the MAP brush near " + Coordinates( pGeometry->Bounds().vecMins ) +
+                             ". Its corners or texture mapping change when read back. The file was not replaced." );
+    }
+
+    void WriteSolid( const MapSolid_t &Solid, const CBrush &Geometry, BrushEncoding Encoding )
+    {
         Append( "{\n" );
+        const bool bKeepLoops = Encoding == BrushEncoding::Loops || Encoding == BrushEncoding::CenteredLoops;
         vector<Plane_t> Supports;
 
-        for ( std::size_t iLoopIndex = 0; iLoopIndex < iFaces; ++iLoopIndex )
+        for ( std::size_t iLoopIndex = 0; iLoopIndex < Geometry.Faces().size(); ++iLoopIndex )
         {
-            const auto &Face = pGeometry->Faces()[iLoopIndex];
-            const auto Points = ExportPlanePoints( Solid, *pGeometry, iLoopIndex );
+            const auto &Face = Geometry.Faces()[iLoopIndex];
+            auto Points = ExportPlanePoints( Solid, Geometry, iLoopIndex, Encoding );
 
-            if ( pGeometry->HasSubdividedFaces() )
+            if ( m_Purpose == MapTextPurpose::Compiler || m_Purpose == MapTextPurpose::ValveCSG )
+            {
+                // Peter: Short edges can round to the same point during compilation.
+                // Use wider anchors on the existing plane for a sub-unit altitude.
+                const auto vecA = Points[1] - Points[0];
+                const auto vecB = Points[2] - Points[0];
+                const auto vecC = Points[2] - Points[1];
+                const auto vecNormal = Cross( vecA, vecB );
+
+                if ( Dot( vecNormal, vecNormal ) < std::max( { Dot( vecA, vecA ), Dot( vecB, vecB ), Dot( vecC, vecC ) } ) )
+                    Points = ExportPlanePoints( Solid, Geometry, iLoopIndex, BrushEncoding::Wide );
+            }
+
+            if ( bKeepLoops || Geometry.HasSubdividedFaces() )
             {
                 const auto Found = std::ranges::find( Supports, Face.Plane );
                 const auto iIndex = std::size_t( Found - Supports.begin() );
@@ -1171,7 +1372,7 @@ private:
                     Append( std::to_string( iIndex ) + " " + std::to_string( Face.Winding.size() ) + " " );
 
                     for ( auto iCorner : Face.Winding )
-                        Append( "( " + Coordinates( pGeometry->Vertices()[iCorner] ) + " ) " );
+                        Append( "( " + Coordinates( Geometry.Vertices()[iCorner] ) + " ) " );
 
                     WriteFace( Points, Face.Texture );
                 }
@@ -1186,7 +1387,7 @@ private:
         }
 
         for ( const auto &Plane : Solid.RedundantPlanes )
-            if ( ContainsBrush( Plane, *pGeometry ) )
+            if ( ContainsBrush( Plane, Geometry ) )
                 WriteFace( Plane.Points, Plane.Texture );
 
         Append( "}\n" );
