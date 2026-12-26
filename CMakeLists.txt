@@ -2,6 +2,16 @@ cmake_minimum_required(VERSION 3.21)
 
 project(Claw LANGUAGES CXX)
 
+option(CLAW_PACKAGE "Validate the license for distribution" OFF)
+if(CLAW_PACKAGE)
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" license_text)
+    string(REPLACE "\r\n" "\n" license_text "${license_text}")
+    string(SHA256 license_hash "${license_text}")
+    if(NOT license_hash STREQUAL "ef8b45b20c6c71ee504e1897330251afd6d89182ca5189724afa99e0d595a510")
+        message(FATAL_ERROR "LICENSE must contain the approved MIT license for Claw.")
+    endif()
+endif()
+
 set(CLAW_VERSION "0.1.0" CACHE STRING "Claw version shown in the About dialog")
 set(CLAW_BUILD_NUMBER "1" CACHE STRING "Claw build number shown in the About dialog")
 
@@ -236,6 +246,8 @@ set(toolbar_icon_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/app/icons/toolbar")
 list(TRANSFORM toolbar_icons PREPEND "${toolbar_icon_dir}/")
 qt_add_resources(claw-shell "toolbar_icons" PREFIX "/toolbar" BASE "${toolbar_icon_dir}" FILES ${toolbar_icons})
 qt_add_resources(claw-shell "about_claw" PREFIX "/claw" BASE "resources" FILES resources/about.png resources/sprites.pak)
+
+qt_add_resources(claw-shell "claw_license" PREFIX "/claw" FILES LICENSE)
 
 qt_add_executable(claw WIN32 src/app/main.cpp)
 target_link_libraries(claw PRIVATE claw-shell)

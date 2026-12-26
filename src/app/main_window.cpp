@@ -32,6 +32,7 @@
 #include <QSpinBox>
 #include <QDockWidget>
 #include <QEnterEvent>
+#include <QFile>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFontInfo>
@@ -304,8 +305,9 @@ void ShowAboutDialog( QWidget &Parent )
     QLabel Version( QObject::tr( "Version %1 (Build %2)" ).arg( CLAW_VERSION, CLAW_BUILD_NUMBER ) );
     QLabel Credit( QObject::tr( "Claw is developed by Peter Brev for the GoldSrc and Xash3D mapping community." ) );
     QLabel Copyright( QObject::tr( "Copyright © 2026 Peter Brev." ) );
+    QLabel License( QObject::tr( "Licensed under the MIT License." ) );
 
-    for ( auto pLabel : { &Version, &Credit, &Copyright } )
+    for ( auto *pLabel : { &Version, &Credit, &Copyright, &License } )
     {
         pLabel->setWordWrap( true );
         pLabel->setTextInteractionFlags( Qt::TextSelectableByMouse );
@@ -313,7 +315,36 @@ void ShowAboutDialog( QWidget &Parent )
     }
 
     QDialogButtonBox Buttons( QDialogButtonBox::Close );
+    auto *pLicense = Buttons.addButton( QObject::tr( "View License..." ), QDialogButtonBox::ActionRole );
+
+    pLicense->setAutoDefault( false );
+    QObject::connect( pLicense, &QPushButton::clicked, &Dialog, [&Dialog]
+                      {
+                          QFile File( ":/claw/LICENSE" );
+
+                          if ( !File.open( QIODevice::ReadOnly ) )
+                          {
+                              QMessageBox::warning( &Dialog, "Claw", QObject::tr( "Unable to read the license." ) );
+
+                              return;
+                          }
+
+                          QDialog Details( &Dialog );
+                          Details.setWindowTitle( QObject::tr( "MIT License" ) );
+                          ApplyDialogStyle( Details );
+                          QVBoxLayout Layout( &Details );
+                          QPlainTextEdit Text( QString::fromUtf8( File.readAll() ) );
+                          Text.setReadOnly( true );
+                          Layout.addWidget( &Text );
+                          QDialogButtonBox Close( QDialogButtonBox::Close );
+                          QObject::connect( &Close, &QDialogButtonBox::rejected, &Details, &QDialog::reject );
+                          Layout.addWidget( &Close );
+                          Details.resize( 610, 460 );
+                          Details.exec();
+                      } );
+
     Buttons.button( QDialogButtonBox::Close )->setDefault( true );
+    Buttons.button( QDialogButtonBox::Close )->setFocus();
     QObject::connect( &Buttons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject );
     pDetails->addSpacing( 6 );
     pDetails->addWidget( &Buttons );
