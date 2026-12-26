@@ -403,15 +403,6 @@ void CMainWindow::InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMen
                                          }
                                      } );
 
-    connect( pPaths, &QMenu::aboutToShow, this, [this, pEditLegacy, pConvertLegacy]
-             {
-                 const auto *pWindow = CurrentMapWindow();
-                 const auto *pDocument = pWindow ? &pWindow->Map()->Document : nullptr;
-                 const bool bAvailable = pDocument && pDocument->Metadata().RMF && !pDocument->Metadata().RMF->Paths.empty();
-                 pEditLegacy->setEnabled( bAvailable );
-                 pConvertLegacy->setEnabled( bAvailable );
-             } );
-
     MapAction( pPaths, "Path Settings...", {}, [this]( CMapWindow &Window )
                {
                    EditMapPath( Window );
@@ -452,20 +443,31 @@ void CMainWindow::InitializeAnnotationCommands( QMenu *pMapMenu, QMenu *pViewMen
                        statusBar()->showMessage( "The node name could not be applied.", 5000 );
                } );
 
-    MapAction( pPaths, "Delete Path", {}, [this]( CMapWindow &Window )
-               {
-                   auto &M = *Window.Map();
+    auto *pDeletePath = MapAction( pPaths, "Delete Path", {}, [this]( CMapWindow &Window )
+                                   {
+                                       auto &M = *Window.Map();
 
-                   if ( M.Annotations.SelectedPath )
-                   {
-                       if ( auto ResultValue = RemoveMapPath( M.Document, *M.Annotations.SelectedPath ) )
-                       {
-                           M.Annotations.SelectedPath.reset();
-                           M.Annotations.SelectedNode.reset();
-                           RefreshDocument( M.Document, *ResultValue );
-                       }
-                   }
-               } );
+                                       if ( M.Annotations.SelectedPath )
+                                       {
+                                           if ( auto ResultValue = RemoveMapPath( M.Document, *M.Annotations.SelectedPath ) )
+                                           {
+                                               M.Annotations.SelectedPath.reset();
+                                               M.Annotations.SelectedNode.reset();
+                                               RefreshDocument( M.Document, *ResultValue );
+                                           }
+                                       }
+                                   } );
+
+    connect( pPaths, &QMenu::aboutToShow, this, [this, pEditLegacy, pConvertLegacy, pDeletePath]
+             {
+                 const auto *pWindow = CurrentMapWindow();
+                 const auto *pDocument = pWindow ? &pWindow->Map()->Document : nullptr;
+                 const bool bAvailable = pDocument && pDocument->Metadata().RMF && !pDocument->Metadata().RMF->Paths.empty();
+                 pEditLegacy->setEnabled( bAvailable );
+                 pConvertLegacy->setEnabled( bAvailable );
+                 pDeletePath->setEnabled( bAvailable && pWindow->Map()->Annotations.SelectedPath &&
+                                          *pWindow->Map()->Annotations.SelectedPath < pDocument->Metadata().RMF->Paths.size() );
+             } );
 
     InitializeBackgroundCommands( pViewMenu );
     MapAction( pViewMenu, tr( "Go to Coordinates..." ), {}, [this]( CMapWindow &Window )
