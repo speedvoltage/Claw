@@ -461,6 +461,18 @@ CMainWindow::CMainWindow()
 #endif
     InitializeMenus();
     InitializeBars();
+
+    // Peter: I make the current popup mode explicit for plain buttons. Otherwise Qt 6.10
+    // reconnects the same menu check on every action update, slowing down selection.
+    // https://github.com/qt/qtbase/blob/v6.10.2/src/widgets/widgets/qtoolbutton.cpp#L896-L907
+    for ( auto *pButton : findChildren<QToolButton *>() )
+    {
+        const auto *pAction = pButton->defaultAction();
+
+        if ( pAction && !pAction->menu() && !pButton->menu() )
+            pButton->setPopupMode( pButton->popupMode() );
+    }
+
     RegisterEditorShortcuts( *this, m_Options.Shortcuts );
 #ifdef Q_OS_WIN
     m_pMapControlStyle = QStyleFactory::create( "windows11" );
