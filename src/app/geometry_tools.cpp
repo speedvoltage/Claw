@@ -1,4 +1,5 @@
 #include "brush_editing.h"
+#include "platform/diagnostics.h"
 #include "keyboard_shortcuts.h"
 #include "camera_material.h"
 #include "face_texture.h"
@@ -2107,6 +2108,8 @@ bool BrushEditing::ConfirmClip()
 
 bool BrushEditing::CarveSelection( const set<ObjectID_t> &Hidden, QString *pReason )
 {
+    DiagnosticEvent( "Carve selection" );
+
     const auto fnFail = [pReason]( const QString &strReason )
     {
         if ( pReason )

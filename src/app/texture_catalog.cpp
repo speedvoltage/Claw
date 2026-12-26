@@ -3,6 +3,7 @@
 
 #include "assets/wad3.h"
 #include "platform/resource_file.h"
+#include "platform/diagnostics.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -66,6 +67,7 @@ QStringList CTextureCatalog::ReloadWads( const QStringList &Paths )
 
 QString CTextureCatalog::LoadArchive( const QString &strCanonical )
 {
+    DiagnosticEvent( "Load texture archive" );
     constexpr std::size_t MAX_DECODED = 384 * 1024 * 1024;
 
     if ( m_Archives.size() == 32 )

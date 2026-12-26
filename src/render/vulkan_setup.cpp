@@ -1,4 +1,5 @@
 #include "vulkan_setup.h"
+#include "platform/diagnostics.h"
 
 #include <QDebug>
 #include <QEventLoop>
@@ -216,6 +217,7 @@ bool PrepareViewportVulkan( QString &strError )
             }
         }
 
+        DiagnosticGraphics( Properties.deviceName, Properties.vendorID, Properties.driverVersion, Properties.apiVersion );
         g_QualifiedDevice = Qualification_t{ DeviceUuid( Instance, pDevice ), strName, std::move( Queues ) };
         qInfo().noquote() << "Claw qualified Vulkan adapter" << strName << g_QualifiedDevice->Uuid.toHex();
 

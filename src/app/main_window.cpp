@@ -2,6 +2,7 @@
 #include "keyboard_shortcuts.h"
 #include "control_sizes.h"
 #include "main_window.h"
+#include "diagnostics.h"
 #include "object_properties.h"
 #include "sidebar_layout.h"
 #include "platform/mdi_control_style.h"
@@ -2049,6 +2050,13 @@ void CMainWindow::InitializeMenus()
     auto pTopics = pHelp->addAction( "Help Topics" );
     pTopics->setShortcut( QKeySequence( "F1" ) );
     connect( pTopics, &QAction::triggered, this, &CMainWindow::ShowHelp );
+    connect( pHelp->addAction( tr( "Open Crash Reports Folder" ) ), &QAction::triggered, this, [this]
+             {
+                 const auto strPath = ReportDirectory();
+
+                 if ( strPath.isEmpty() || !QDir().mkpath( strPath ) || !QDesktopServices::openUrl( QUrl::fromLocalFile( strPath ) ) )
+                     QMessageBox::warning( this, "Claw", tr( "Cannot open the crash reports folder." ) );
+             } );
     connect( pHelp->addAction( tr( "About Claw" ) ), &QAction::triggered, this, [this]
              {
                  ShowAboutDialog( *this );
@@ -2852,6 +2860,8 @@ void CMainWindow::CycleMap( int iStep )
 
 void CMainWindow::LogMessage( const QString &strText, QtMsgType Severity )
 {
+    DiagnosticWarning( strText, Severity );
+
     if ( !m_pMessages || strText.isEmpty() )
         return;
 

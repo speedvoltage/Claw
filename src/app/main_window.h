@@ -77,6 +77,7 @@ protected:
 
 private:
     friend class CMapWindow;
+    friend void ObserveEditor( CMainWindow &Window );
     CMapWindow *CurrentMapWindow() const;
     QList<CMapWindow *> Windows( const OpenMap_t *pMap = nullptr ) const;
     CMapWindow *AddMapWindow( const std::shared_ptr<OpenMap_t> &pMap,

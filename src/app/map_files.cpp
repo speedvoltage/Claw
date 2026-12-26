@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "platform/diagnostics.h"
 
 #include "map_views.h"
 #include "map_window.h"
@@ -491,6 +492,8 @@ void CMainWindow::dropEvent( QDropEvent *pEvent )
 
 void CMainWindow::OpenMapFile( const QString &strPath )
 {
+    DiagnosticEvent( "Open map" );
+
     if ( strPath.isEmpty() )
         return;
 
@@ -797,6 +800,8 @@ bool CMainWindow::WriteCheckpoint( const QString &strBasePath, const MapWriteRes
 
 bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
 {
+    DiagnosticEvent( "Save map" );
+
     auto strPath = pMap->strFilePath;
 
     const bool bCheckpoint = Mode == SaveMode::Incremental;

@@ -53,8 +53,10 @@ try {
     if (!$version -or !$number -or $cache -notmatch 'CMAKE_BUILD_TYPE:STRING=Release') { throw 'Invalid release configuration.' }
 
     . "$NoticeDirectory\windows-artifacts.ps1"
+    Save-ClawSymbols $build "$work\symbols"
     $editor = "$payload\Claw.exe"
     Copy-Item -LiteralPath "$build\Claw.exe" -Destination $editor
+    Copy-Item -LiteralPath "$build\ClawReporter.exe" -Destination $payload
     Copy-Item -LiteralPath "$source\LICENSE" -Destination $payload
     Invoke-Tool windeployqt.exe @('--release','--no-translations','--no-compiler-runtime','--no-system-d3d-compiler','--no-system-dxc-compiler',
                                  '--no-opengl-sw','--include-plugins','qmodernwindowsstyle','--dir',$payload,$editor)

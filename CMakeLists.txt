@@ -24,7 +24,7 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD6
 endif()
 
 if(MSVC)
-    add_compile_options(/W4 /permissive- /utf-8)
+    add_compile_options(/W4 /permissive- /utf-8 $<$<CONFIG:Release>:/Zi>)
 else()
     add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
@@ -180,7 +180,22 @@ target_include_directories(claw-shell PUBLIC src src/app PRIVATE "${Vulkan_INCLU
 target_link_libraries(claw-shell PUBLIC claw-core Qt6::Widgets
     PRIVATE claw-assets claw-map-io Qt6::GuiPrivate Qt6::Network Qt6::NetworkPrivate)
 
+target_sources(claw-shell PRIVATE src/app/diagnostics.cpp)
 if(WIN32)
+    execute_process(COMMAND git rev-parse --verify HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE claw_revision OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(NOT claw_revision)
+        set(claw_revision "unknown")
+    endif()
+    set_property(SOURCE src/platform/windows_diagnostics.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        CLAW_VERSION="${CLAW_VERSION}" CLAW_BUILD_NUMBER="${CLAW_BUILD_NUMBER}"
+        CLAW_REVISION="${claw_revision}" CLAW_CONFIGURATION="$<CONFIG>")
+    target_sources(claw-shell PRIVATE src/platform/windows_diagnostics.cpp)
+    add_executable(claw-reporter src/platform/windows_reporter.cpp src/platform/windows_dump.cpp)
+    set_target_properties(claw-reporter PROPERTIES OUTPUT_NAME ClawReporter
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    target_link_libraries(claw-reporter PRIVATE dbghelp psapi comctl32 ole32 shell32 advapi32 user32)
+
     target_link_libraries(claw-shell PRIVATE windowsapp mfplat mfreadwrite mfuuid ole32)
     target_sources(claw-shell PRIVATE src/platform/windows_button_style.cpp src/platform/windows_face_cursor.cpp)
 endif()
@@ -250,9 +265,15 @@ qt_add_resources(claw-shell "about_claw" PREFIX "/claw" BASE "resources" FILES r
 qt_add_resources(claw-shell "claw_license" PREFIX "/claw" FILES LICENSE)
 
 qt_add_executable(claw WIN32 src/app/main.cpp)
+if(MSVC)
+    foreach(target IN ITEMS claw claw-reporter)
+        target_link_options(${target} PRIVATE "$<$<CONFIG:Release>:/DEBUG:FULL;/OPT:REF;/OPT:ICF;/INCREMENTAL:NO;/PDBALTPATH:%_PDB%>")
+    endforeach()
+endif()
 target_link_libraries(claw PRIVATE claw-shell)
 
 if(WIN32)
+    add_dependencies(claw claw-reporter)
     set_target_properties(claw PROPERTIES OUTPUT_NAME Claw)
     target_include_directories(claw PRIVATE resources)
     target_sources(claw PRIVATE resources/windows/application.rc)

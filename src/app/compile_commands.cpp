@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "platform/diagnostics.h"
 #include "compile_staging.h"
 #include "compiler_overlay.h"
 #include "compile_terminal.h"
@@ -630,6 +631,8 @@ void CMainWindow::InitializeCompileCommands( QMenu *pMenu )
 
 void CMainWindow::RunMap( CMapWindow &Window )
 {
+    DiagnosticEvent( "Compile map" );
+
     if ( m_pCompileOutput && m_pCompileOutput->Running() )
         return;
 

@@ -1,4 +1,6 @@
 #include "main_window.h"
+#include "diagnostics.h"
+#include "platform/diagnostics.h"
 #include "platform/secondary_window_icons.h"
 #include "compile_terminal.h"
 
@@ -9,11 +11,27 @@
 
 #include <string_view>
 
-int main( int nArgc, char *Argv[] )
+namespace claw
 {
-    if ( nArgc == 3 && std::string_view( Argv[1] ) == "--compile-terminal" )
-        return claw::RunCompileTerminal( nArgc, Argv );
 
+namespace
+{
+
+QtMessageHandler g_fnPrevious = nullptr;
+
+void RecordMessage( QtMsgType Type, const QMessageLogContext &Context, const QString &strText )
+{
+    if ( Type == QtFatalMsg )
+        DiagnosticFatal();
+    else
+        DiagnosticWarning( strText, Type );
+
+    if ( g_fnPrevious )
+        g_fnPrevious( Type, Context, strText );
+}
+
+int RunEditor( int nArgc, char *Argv[] )
+{
     QApplication Application( nArgc, Argv );
 
 #ifndef Q_OS_WIN
@@ -31,11 +49,33 @@ int main( int nArgc, char *Argv[] )
     }
 
     claw::CMainWindow Window;
+    ObserveEditor( Window );
     Window.show();
 
     for ( const auto &strPath : Application.arguments().mid( 1 ) )
         if ( !strPath.startsWith( '-' ) )
             Window.OpenMapFile( strPath );
 
-    return Application.exec();
+    const int iResult = Application.exec();
+    DiagnosticEvent( "Shutting down" );
+
+    return iResult;
+}
+
+}
+
+}
+
+int main( int nArgc, char *Argv[] )
+{
+    if ( nArgc == 3 && std::string_view( Argv[1] ) == "--compile-terminal" )
+        return claw::RunCompileTerminal( nArgc, Argv );
+
+    claw::StartDiagnostics();
+    claw::g_fnPrevious = qInstallMessageHandler( claw::RecordMessage );
+    const int iResult = claw::RunEditor( nArgc, Argv );
+    qInstallMessageHandler( claw::g_fnPrevious );
+    claw::StopDiagnostics();
+
+    return iResult;
 }

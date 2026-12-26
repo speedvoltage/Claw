@@ -1,4 +1,5 @@
 #include "brush_viewport.h"
+#include "platform/diagnostics.h"
 
 #include "vulkan_setup.h"
 #include "material_preview.h"
@@ -2817,6 +2818,7 @@ struct CBrushViewport::Resources_t
         pPipeline->setShaderResourceBindings( bOverlay ? pOverlayBindings.get() : bGrid ? pGridBindings.get()
                                                                                         : Flat.Bindings[0].get() );
         pPipeline->setRenderPassDescriptor( pPass );
+        DiagnosticEvent( "Create viewport graphics pipeline" );
         Require( pPipeline->create(), "Could not create a viewport graphics pipeline." );
 
         return pPipeline;

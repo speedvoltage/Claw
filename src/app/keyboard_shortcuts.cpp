@@ -1,4 +1,5 @@
 #include "keyboard_shortcuts.h"
+#include "platform/diagnostics.h"
 #include "editor_options.h"
 
 #include <QAction>
@@ -754,11 +755,19 @@ void BindShortcut( const QString &strID, QAction &Action )
         strTip.chop( strSuffix.size() );
 
     AddTarget( Action, strID, strTip );
+    QObject::connect( &Action, &QAction::triggered, &Action, [strID]
+                      {
+                          DiagnosticEvent( strID.toUtf8().constData() );
+                      } );
 }
 
 void BindShortcut( const QString &strID, QShortcut &Shortcut )
 {
     AddTarget( Shortcut, strID );
+    QObject::connect( &Shortcut, &QShortcut::activated, &Shortcut, [strID]
+                      {
+                          DiagnosticEvent( strID.toUtf8().constData() );
+                      } );
 }
 
 void BindGestureTip( QObject &Target, const QString &strID, const QString &strTip )

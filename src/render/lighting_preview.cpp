@@ -1,4 +1,5 @@
 #include "lighting_preview.h"
+#include "platform/diagnostics.h"
 #include "lighting_materials.h"
 #include "material_preview.h"
 #include "patch_radiosity.h"
@@ -3779,6 +3780,8 @@ struct CLightingPreview::Task_t
     shared_ptr<BakedLighting_t> BuildInteractiveFrame( const Scene_t &Scene, CompiledLightingSource_t *pCache,
                                                        shared_ptr<const InteractiveLighting_t> &pHistory )
     {
+        DiagnosticEvent( "Compute lighting preview" );
+
         if ( !pCache )
             return AuthoredBake( Scene, Version, pLights.get(), Canceled, &pHistory );
 
