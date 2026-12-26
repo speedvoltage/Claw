@@ -177,6 +177,8 @@ public:
 private:
     CBrush() = default;
 
+    std::optional<CBrush> TransformHull( const BrushTransform_t &Transform, bool bTextureLock, bool bAdjustTextureScale, std::span<const Vec3> Rounded ) const;
+
     static std::optional<CBrush> BuildFromPlanes( std::span<const FacePlane_t> Planes, HalfSpaceIntersection_t *pResult );
     static std::optional<CBrush> BuildHull( std::span<const Vec3> Vertices, std::span<const BrushFace_t> Faces,
                                             bool bStoredPlanes );

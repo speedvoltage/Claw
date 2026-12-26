@@ -4,9 +4,11 @@
 #include <array>
 #include <bitset>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <tuple>
@@ -56,10 +58,44 @@ namespace
 
 constexpr double ROUNDOFF = 32 * std::numeric_limits<double>::epsilon();
 constexpr double RIGID_TOLERANCE = 1e-10;
+constexpr std::size_t MAX_BALANCED_VERTICES = 16;
 
 Vec3 LinearPart( const BrushTransform_t &Transform, Vec3 vecPoint )
 {
     return Transform.vecXAxis * vecPoint.dblX + Transform.vecYAxis * vecPoint.dblY + Transform.vecZAxis * vecPoint.dblZ;
+}
+
+// Peter: When a rotation loses volume on a thin wedge, accumulate the
+// roundoff in each product and sum before rounding the final coordinate.
+Vec3 PrecisePosition( const BrushTransform_t &Transform, Vec3 vecPoint, bool bOther = false )
+{
+    const auto fnCoordinate = [&]( auto pAxis )
+    {
+        double dblSum = Transform.vecOffset.*pAxis;
+        double dblRemainder = 0;
+        const auto fnAdd = [&]( double dblA, double dblB )
+        {
+            const double dblProduct = dblA * dblB;
+            const double dblNext = dblSum + dblProduct;
+            const double dblPart = dblNext - dblSum;
+            dblRemainder += std::fma( dblA, dblB, -dblProduct ) + ( ( dblSum - ( dblNext - dblPart ) ) + ( dblProduct - dblPart ) );
+            dblSum = dblNext;
+        };
+
+        fnAdd( vecPoint.dblX, Transform.vecXAxis.*pAxis );
+        fnAdd( vecPoint.dblY, Transform.vecYAxis.*pAxis );
+        fnAdd( vecPoint.dblZ, Transform.vecZAxis.*pAxis );
+
+        const double dblValue = dblSum + dblRemainder;
+        const double dblMissing = dblRemainder - ( dblValue - dblSum );
+
+        if ( bOther && dblMissing != 0 )
+            return std::nextafter( dblValue, std::copysign( std::numeric_limits<double>::infinity(), dblMissing ) );
+
+        return dblValue;
+    };
+
+    return { fnCoordinate( &Vec3::dblX ), fnCoordinate( &Vec3::dblY ), fnCoordinate( &Vec3::dblZ ) };
 }
 
 std::pair<double, double> CosineSine( double dblDegrees )
@@ -232,15 +268,579 @@ bool TransformProjection( TextureProjection_t &Texture, Vec3 vecNormal, const Br
     return Texture.ProjectionNormal().has_value();
 }
 
+// Peter: A large translation can round the locked offset in the wrong
+// direction for a tiny face. Fit one constant shift to the whole winding,
+// then check the actual texels against the original per-axis limit.
+struct LockedCorner_t
+{
+    Vec3 vecPosition;
+    double dblTarget;
+    double dblProjected = 0;
+};
+
+bool FitLockedOffset( span<LockedCorner_t> Corners, Vec3 vecAxis, double dblScale, double dblTolerance, double &dblOffset )
+{
+    constexpr double LIMIT = std::numeric_limits<double>::max();
+    double dblLow = -LIMIT;
+    double dblHigh = LIMIT;
+
+    for ( auto &Corner : Corners )
+    {
+        Corner.dblProjected = Dot( vecAxis, Corner.vecPosition ) / dblScale;
+        const double dblError = Corner.dblTarget - ( Corner.dblProjected + dblOffset );
+
+        if ( !std::isfinite( dblError ) )
+            return false;
+
+        dblLow = std::max( dblLow, dblError - dblTolerance );
+        dblHigh = std::min( dblHigh, dblError + dblTolerance );
+    }
+
+    const double dblMiddle = dblOffset + std::midpoint( dblLow, dblHigh );
+    double dblTooLow = -std::numeric_limits<double>::infinity();
+    double dblTooHigh = std::numeric_limits<double>::infinity();
+
+    for ( double dblCandidate : { dblMiddle, std::nextafter( dblMiddle, -LIMIT ), std::nextafter( dblMiddle, LIMIT ), dblOffset + dblLow, dblOffset + dblHigh } )
+    {
+        if ( !( dblCandidate > dblTooLow && dblCandidate < dblTooHigh ) )
+            continue;
+
+        for ( const auto &Corner : Corners )
+        {
+            const double dblError = Corner.dblTarget - ( Corner.dblProjected + dblCandidate );
+
+            if ( dblError > dblTolerance )
+            {
+                dblTooLow = dblCandidate;
+                break;
+            }
+
+            if ( dblError < -dblTolerance )
+            {
+                dblTooHigh = dblCandidate;
+                break;
+            }
+        }
+
+        if ( dblCandidate > dblTooLow && dblCandidate < dblTooHigh )
+        {
+            dblOffset = dblCandidate;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Peter: If every candidate projection and every usable offset are at
+// least M in magnitude, both are multiples of the spacing at M. Their
+// sum cannot reach a texel between those multiples, even under cancellation.
+bool ReachableTexels( span<const LockedCorner_t> Corners, Vec3 vecMin, Vec3 vecMax, double dblScale, double dblOffset, double dblTolerance )
+{
+    for ( const auto &Corner : Corners )
+    {
+        const Vec3 vecPoint = Corner.vecPosition;
+        Vec3 vecLow = vecMin;
+        Vec3 vecHigh = vecMax;
+
+        for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+        {
+            if ( vecPoint.*pAxis < 0 )
+                std::swap( vecLow.*pAxis, vecHigh.*pAxis );
+        }
+
+        double dblLow = Dot( vecLow, vecPoint ) / dblScale;
+        double dblHigh = Dot( vecHigh, vecPoint ) / dblScale;
+
+        if ( dblScale < 0 )
+            std::swap( dblLow, dblHigh );
+
+        if ( !std::isfinite( dblLow ) || !std::isfinite( dblHigh ) || ( dblLow <= 0 && dblHigh >= 0 ) )
+            continue;
+
+        const double dblBound = std::min( { std::abs( dblLow ), std::abs( dblHigh ), std::abs( dblOffset ) } );
+
+        if ( dblBound < std::numeric_limits<double>::min() )
+            continue;
+
+        double dblMagnitude = std::scalbn( 1.0, std::ilogb( dblBound ) );
+
+        for ( int i = 0; i < 2; ++i, dblMagnitude *= 0.5 )
+        {
+            const double dblStep = std::nextafter( dblMagnitude, std::numeric_limits<double>::infinity() ) - dblMagnitude;
+
+            if ( dblStep <= 2 * dblTolerance )
+                break;
+
+            // Peter: Rule out every offset in [-M, M] before using this spacing.
+            if ( Corner.dblTarget - ( dblLow - dblMagnitude ) < -dblTolerance || Corner.dblTarget - ( dblHigh + dblMagnitude ) > dblTolerance )
+            {
+                if ( std::abs( std::remainder( Corner.dblTarget, dblStep ) ) > dblTolerance )
+                    return false;
+
+                break;
+            }
+        }
+    }
+
+    return true;
+}
+
+// Peter: Rounding a rotated texture axis can shift one end of a thin
+// face more than the other. Try the nearest representations first,
+// keeping zero components fixed. Each trial must fit the whole winding.
+bool FitLockedAxis( const BrushFace_t &Original, span<const Vec3> Before, BrushFace_t &Moved, span<const Vec3> After,
+                    double Vec2_t::*pComponent, double dblTolerance, bool bRotate )
+{
+    auto &Texture = Moved.Texture;
+    auto &vecAxis = pComponent == &Vec2_t::dblX ? Texture.vecUAxis : Texture.vecVAxis;
+    auto &dblOffset = Texture.vecOffset.*pComponent;
+    const double dblScale = Texture.vecScale.*pComponent;
+    vector<LockedCorner_t> Corners;
+    Corners.reserve( Original.Winding.size() );
+
+    for ( std::size_t i = 0; i < Original.Winding.size(); ++i )
+        Corners.push_back( { After[Moved.Winding[i]], Original.Texture.Texels( Before[Original.Winding[i]] ).*pComponent } );
+
+    if ( FitLockedOffset( Corners, vecAxis, dblScale, dblTolerance, dblOffset ) )
+        return true;
+
+    if ( !bRotate )
+        return false;
+
+    const auto fnChoices = []( double dblValue )
+    {
+        constexpr double LIMIT = std::numeric_limits<double>::max();
+        std::array<double, 9> Values{ dblValue };
+
+        if ( dblValue != 0 )
+        {
+            double dblAbove = dblValue;
+            double dblBelow = dblValue;
+
+            for ( std::size_t i = 1; i < Values.size(); i += 2 )
+            {
+                dblAbove = std::nextafter( dblAbove, LIMIT );
+                dblBelow = std::nextafter( dblBelow, -LIMIT );
+                Values[i] = dblAbove;
+                Values[i + 1] = dblBelow;
+            }
+        }
+
+        return Values;
+    };
+
+    const auto X = fnChoices( vecAxis.dblX );
+    const auto Y = fnChoices( vecAxis.dblY );
+    const auto Z = fnChoices( vecAxis.dblZ );
+
+    const auto iUpper = X.size() - 2;
+    const Vec3 vecLower{ X.back(), Y.back(), Z.back() };
+    const Vec3 vecUpper{ X[iUpper], Y[iUpper], Z[iUpper] };
+
+    if ( !ReachableTexels( Corners, vecLower, vecUpper, dblScale, dblOffset, dblTolerance ) )
+        return false;
+
+    // Peter: Each step adds two values per component. Skip triples tried
+    // at a previous step, for at most 9 * 9 * 9 - 1 trials per axis.
+    for ( std::size_t n = 3; n <= X.size(); n += 2 )
+    {
+        const std::size_t nX = X.front() == 0 ? 1 : n;
+        const std::size_t nY = Y.front() == 0 ? 1 : n;
+        const std::size_t nZ = Z.front() == 0 ? 1 : n;
+
+        for ( std::size_t i = 0; i < nX; ++i )
+        {
+            for ( std::size_t j = 0; j < nY; ++j )
+            {
+                for ( std::size_t k = 0; k < nZ; ++k )
+                {
+                    if ( std::max( { i, j, k } ) < n - 2 )
+                        continue;
+
+                    vecAxis = { X[i], Y[j], Z[k] };
+                    double dblTrial = dblOffset;
+
+                    if ( FitLockedOffset( Corners, vecAxis, dblScale, dblTolerance, dblTrial ) && Texture.ProjectionNormal() )
+                    {
+                        dblOffset = dblTrial;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+
+    return false;
+}
+
 double Residual( const Plane_t &Plane, Vec3 vecPoint )
 {
     return std::fma( Plane.vecNormal.dblX, vecPoint.dblX,
                      std::fma( Plane.vecNormal.dblY, vecPoint.dblY, std::fma( Plane.vecNormal.dblZ, vecPoint.dblZ, -Plane.dblDistance ) ) );
 }
 
+// Peter: With a fixed plane distance the residual is monotone in
+// one coefficient. Each missed corner excludes half the interval.
+// Opposing constraints mean no value fits this set of corners.
+std::optional<Plane_t> FitSlopeComponent( Plane_t Trial, double Vec3::*pAxis, std::span<const Vec3> Moved,
+                                          std::span<const std::size_t> NewIndex, double dblTolerance, const auto &fnDrift )
+{
+    double dblLow = Trial.vecNormal.*pAxis - ROUNDOFF;
+    double dblHigh = Trial.vecNormal.*pAxis + ROUNDOFF;
+    constexpr int MAX_BISECTIONS = std::numeric_limits<double>::digits + 2;
+
+    for ( int iStep = 0; iStep < MAX_BISECTIONS && dblLow <= dblHigh; ++iStep )
+    {
+        const double dblMid = std::midpoint( dblLow, dblHigh );
+        Trial.vecNormal.*pAxis = dblMid;
+        bool bLower = false;
+        bool bHigher = false;
+
+        for ( std::size_t i = 0; i < NewIndex.size(); ++i )
+        {
+            const double dblDrift = fnDrift( Trial, i );
+
+            if ( std::abs( dblDrift ) <= dblTolerance )
+                continue;
+
+            const double dblFactor = Moved[NewIndex[i]].*pAxis;
+
+            if ( std::signbit( dblFactor ) == std::signbit( dblDrift ) )
+                bLower = true;
+            else
+                bHigher = true;
+
+            if ( dblFactor == 0 || ( bLower && bHigher ) )
+                return {};
+        }
+
+        if ( bLower )
+            dblHigh = std::nextafter( dblMid, -2.0 );
+        else if ( bHigher )
+            dblLow = std::nextafter( dblMid, 2.0 );
+        else
+            return Trial;
+    }
+
+    return {};
+}
+
+// Peter: Two small changes can fit a translated slope when changing
+// either coefficient alone cannot. Solve the two corner equations for
+// a starting plane, then check every vertex against the original plane.
+std::optional<Plane_t> FitSlopePair( const Plane_t &Plane, double Vec3::*pMajor, std::span<const Vec3> Moved,
+                                     std::span<const std::size_t> NewIndex, double dblTolerance, const auto &fnDrift, const auto &fnFits )
+{
+    const auto pFirst = pMajor == &Vec3::dblX ? &Vec3::dblY : &Vec3::dblX;
+    const auto pSecond = pMajor == &Vec3::dblZ ? &Vec3::dblY : &Vec3::dblZ;
+
+    for ( std::size_t i = 1; i < NewIndex.size(); ++i )
+    {
+        const auto vecA = Moved[NewIndex[i]];
+        const double dblFirst = fnDrift( Plane, i );
+
+        for ( std::size_t j = 0; j < i; ++j )
+        {
+            const auto vecB = Moved[NewIndex[j]];
+            const double dblDet = ( vecA.*pFirst ) * ( vecB.*pSecond ) - ( vecB.*pFirst ) * ( vecA.*pSecond );
+
+            if ( dblDet == 0 )
+                continue;
+
+            const double dblSecond = fnDrift( Plane, j );
+            auto Trial = Plane;
+            Trial.vecNormal.*pFirst += ( ( vecA.*pSecond ) * dblSecond - ( vecB.*pSecond ) * dblFirst ) / dblDet;
+            Trial.vecNormal.*pSecond += ( ( vecB.*pFirst ) * dblFirst - ( vecA.*pFirst ) * dblSecond ) / dblDet;
+
+            if ( !IsFinite( Trial.vecNormal ) || MaxComponent( Trial.vecNormal - Plane.vecNormal ) > ROUNDOFF )
+                continue;
+
+            if ( fnFits( Trial ) )
+                return Trial;
+
+            for ( auto pAxis : { pFirst, pSecond } )
+            {
+                const auto Fit = FitSlopeComponent( Trial, pAxis, Moved, NewIndex, dblTolerance, fnDrift );
+
+                if ( Fit && fnFits( *Fit ) )
+                    return Fit;
+            }
+        }
+    }
+
+    return {};
+}
+
+// Peter: On a shallow face the spacing between two plane distances
+// can exceed the allowed residual drift. Fit the same plane at the
+// translated center, bounded by roundoff over the entire solid.
+std::optional<Plane_t> FitTranslatedPlane( const Plane_t &Before, Plane_t After, std::span<const Vec3> Original,
+                                           std::span<const Vec3> Moved, std::span<const std::size_t> NewIndex, double dblTolerance )
+{
+    const auto vecNormal = After.vecNormal;
+    Vec3 vecCenter;
+
+    for ( auto vecPoint : Moved )
+        vecCenter = vecCenter + vecPoint;
+
+    vecCenter = vecCenter * ( 1.0 / double( Moved.size() ) );
+
+    const auto fnDrift = [&]( Plane_t Plane, std::size_t i )
+    {
+        return Residual( Plane, Moved[NewIndex[i]] ) - Residual( Before, Original[i] );
+    };
+
+    const auto fnFits = [&]( Plane_t Plane )
+    {
+        if ( !( MaxComponent( Plane.vecNormal - vecNormal ) <= ROUNDOFF &&
+                std::abs( Dot( Plane.vecNormal, Plane.vecNormal ) - 1 ) <= ROUNDOFF ) )
+            return false;
+
+        for ( std::size_t i = 0; i < Original.size(); ++i )
+            if ( !( std::abs( fnDrift( Plane, i ) ) <= dblTolerance ) )
+                return false;
+
+        return true;
+    };
+
+    const auto fnFit = [&]( Plane_t Trial, bool bTransverse ) -> std::optional<Plane_t>
+    {
+        double dblMin = fnDrift( Trial, 0 );
+        double dblMax = dblMin;
+
+        for ( std::size_t i = 1; i < Original.size(); ++i )
+        {
+            const double dblDrift = fnDrift( Trial, i );
+            dblMin = std::min( dblMin, dblDrift );
+            dblMax = std::max( dblMax, dblDrift );
+        }
+
+        if ( std::max( std::abs( dblMin ), std::abs( dblMax ) ) <= dblTolerance && fnFits( Trial ) )
+            return Trial;
+
+        for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+        {
+            if ( ( vecNormal.*pAxis == 0 ) != bTransverse || vecCenter.*pAxis == 0 )
+                continue;
+
+            auto Fit = Trial;
+            Fit.vecNormal.*pAxis -= ( dblMin + dblMax ) * 0.5 / ( vecCenter.*pAxis );
+
+            if ( fnFits( Fit ) )
+                return Fit;
+        }
+
+        return {};
+    };
+
+    auto pMajor = &Vec3::dblX;
+
+    for ( auto pAxis : { &Vec3::dblY, &Vec3::dblZ } )
+        if ( std::abs( vecNormal.*pAxis ) > std::abs( vecNormal.*pMajor ) )
+            pMajor = pAxis;
+
+    // Peter: Preserve exact axial planes. On a slope, try the transverse
+    // coefficient only if every in-plane correction failed. Its change
+    // must pass the same roundoff and whole-solid residual checks.
+    const bool bSloped = ( vecNormal.dblX != 0 ) + ( vecNormal.dblY != 0 ) + ( vecNormal.dblZ != 0 ) == 2;
+
+    const auto fnSweep = [&]( const auto &fnTry, bool bFullInterval = false ) -> std::optional<Plane_t>
+    {
+        if ( auto Fit = fnTry( After ) )
+            return Fit;
+
+        // Peter: Try adjacent dominant coefficients in both directions.
+        // Keep the new distance centered and reject any drift at a vertex.
+        const int nSteps = bFullInterval ? 64 : 32;
+
+        for ( double dblDirection : { 2.0, -2.0 } )
+        {
+            auto Trial = After;
+            auto &dblComponent = Trial.vecNormal.*pMajor;
+
+            for ( int i = 0; i < nSteps; ++i )
+            {
+                dblComponent = std::nextafter( dblComponent, dblDirection );
+                Trial.dblDistance = std::fma( dblComponent - vecNormal.*pMajor, vecCenter.*pMajor, After.dblDistance );
+
+                if ( auto Fit = fnTry( Trial ) )
+                    return Fit;
+            }
+        }
+
+        return {};
+    };
+
+    for ( bool bTransverse : { false, true } )
+    {
+        if ( bTransverse && !bSloped )
+            break;
+
+        const auto Fit = fnSweep( [&]( Plane_t Trial )
+                                  {
+                                      return fnFit( Trial, bTransverse );
+                                  } );
+
+        if ( Fit )
+            return Fit;
+    }
+
+    // Peter: Moving across a power of two can double the spacing of
+    // the stored distance. Try a fraction of a unit normal's roundoff
+    // on a smaller coefficient and recheck every vertex.
+    constexpr double STEP = std::numeric_limits<double>::epsilon() / 8;
+
+    for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+    {
+        if ( pAxis == pMajor || std::abs( vecNormal.*pAxis ) <= STEP )
+            continue;
+
+        for ( double dblStep : { STEP, -STEP } )
+        {
+            auto Trial = After;
+            Trial.vecNormal.*pAxis += dblStep;
+            Trial.dblDistance = std::fma( Trial.vecNormal.*pAxis - vecNormal.*pAxis, vecCenter.*pAxis, After.dblDistance );
+
+            if ( auto Fit = fnFit( Trial, false ) )
+                return Fit;
+        }
+    }
+
+    // Peter: A rounded multiply-add may jump over the center
+    // correction. Search between the same roundoff limits at the
+    // nearest distance and its two neighbours.
+    const auto FitSingle = fnSweep( [&]( Plane_t Trial ) -> std::optional<Plane_t>
+                                    {
+                                        if ( std::abs( Dot( Trial.vecNormal, Trial.vecNormal ) - 1 ) > ROUNDOFF )
+                                            return {};
+
+                                        const double dblDistance = Trial.dblDistance;
+                                        constexpr double LIMIT = std::numeric_limits<double>::infinity();
+
+                                        for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+                                        {
+                                            if ( pAxis == pMajor || std::abs( vecNormal.*pAxis ) <= ROUNDOFF )
+                                                continue;
+
+                                            for ( double dblTarget : { dblDistance, LIMIT, -LIMIT } )
+                                            {
+                                                Trial.dblDistance = std::nextafter( dblDistance, dblTarget );
+                                                const auto Fit = FitSlopeComponent( Trial, pAxis, Moved, NewIndex, dblTolerance, fnDrift );
+
+                                                if ( Fit && fnFits( *Fit ) )
+                                                    return Fit;
+                                            }
+                                        }
+
+                                        return {};
+                                    } );
+
+    if ( FitSingle )
+        return FitSingle;
+
+    // Peter: Keep the last search to six pairs of corners. Just below
+    // one, a double has half the spacing it has above one. Check the
+    // rest of that same roundoff interval on the return trip too.
+    if ( Moved.size() > 4 || vecNormal.dblX == 0 || vecNormal.dblY == 0 || vecNormal.dblZ == 0 )
+        return {};
+
+    return fnSweep( [&]( Plane_t Trial ) -> std::optional<Plane_t>
+                    {
+                        if ( std::abs( Dot( Trial.vecNormal, Trial.vecNormal ) - 1 ) > ROUNDOFF )
+                            return {};
+
+                        const double dblDistance = Trial.dblDistance;
+                        constexpr double LIMIT = std::numeric_limits<double>::infinity();
+
+                        for ( double dblTarget : { dblDistance, LIMIT, -LIMIT } )
+                        {
+                            Trial.dblDistance = std::nextafter( dblDistance, dblTarget );
+
+                            if ( fnFits( Trial ) )
+                                return Trial;
+
+                            if ( auto Fit = FitSlopePair( Trial, pMajor, Moved, NewIndex, dblTolerance, fnDrift, fnFits ) )
+                                return Fit;
+                        }
+
+                        return {};
+                    },
+                    true );
+}
+
 double ResidualTolerance( const Plane_t &Plane, Vec3 vecPoint )
 {
     return ROUNDOFF * ( std::abs( Plane.dblDistance ) + DotMagnitude( Plane.vecNormal, vecPoint ) );
+}
+
+double HullTolerance( const Plane_t &Plane, Vec3 vecPoint, double dblExtent )
+{
+    return ResidualTolerance( Plane, vecPoint ) + ROUNDOFF * dblExtent;
+}
+
+// Peter: Moving a cut from large coordinates toward zero can expose rounding
+// in the original plane distances. Fit the distance to the intersection of
+// the rigid and stored-hull error bounds. Only project a shared vertex if
+// adjusting distances alone fails. Keep the original normals and incidence.
+void FitMovedPlanes( const CBrush &Original, span<const std::size_t> NewIndex, span<const double> NormalLengths, Vec3 vecTolerance,
+                     span<BrushFace_t> Faces, span<Vec3> Vertices, double dblExtent, bool bProject )
+{
+    // Peter: Leave room for rounding on the next projection. Acceptance
+    // always uses the unchanged hull, transform, texel and volume checks.
+    constexpr double TARGET = 0.9;
+
+    for ( std::size_t i = 0; i < Faces.size(); ++i )
+    {
+        const auto &Before = Original.Faces()[i];
+        auto &Plane = Faces[i].Plane;
+        const double dblRigid = DotMagnitude( Plane.vecNormal, vecTolerance );
+        const auto fnLimits = [&]( std::size_t iVertex )
+        {
+            const double dblExpected = Residual( Before.Plane, Original.Vertices()[iVertex] ) / NormalLengths[i];
+            const double dblLimit = TARGET * HullTolerance( Plane, Vertices[NewIndex[iVertex]], dblExtent );
+
+            return std::pair{ std::max( -dblLimit, dblExpected - dblRigid ), std::min( dblLimit, dblExpected + dblRigid ) };
+        };
+
+        double dblMin = -std::numeric_limits<double>::max();
+        double dblMax = -dblMin;
+
+        for ( auto iVertex : Before.Winding )
+        {
+            const auto [dblLow, dblHigh] = fnLimits( iVertex );
+            const double dblError = Residual( Plane, Vertices[NewIndex[iVertex]] );
+            dblMin = std::max( dblMin, dblError - dblHigh );
+            dblMax = std::min( dblMax, dblError - dblLow );
+        }
+
+        for ( auto vecPoint : Vertices )
+            dblMin = std::max( dblMin, Residual( Plane, vecPoint ) - TARGET * HullTolerance( Plane, vecPoint, dblExtent ) );
+
+        if ( dblMin > 0 || dblMax < 0 )
+            Plane.dblDistance += ( dblMin + dblMax ) * 0.5;
+
+        if ( !bProject )
+            continue;
+
+        for ( auto &vecPoint : Vertices )
+        {
+            const double dblError = Residual( Plane, vecPoint );
+
+            if ( dblError > TARGET * HullTolerance( Plane, vecPoint, dblExtent ) )
+                vecPoint = vecPoint - Plane.vecNormal * dblError;
+        }
+
+        for ( auto iVertex : Before.Winding )
+        {
+            auto &vecPoint = Vertices[NewIndex[iVertex]];
+            const auto [dblLow, dblHigh] = fnLimits( iVertex );
+            const double dblError = Residual( Plane, vecPoint );
+
+            if ( dblLow <= dblHigh && ( dblError < dblLow || dblError > dblHigh ) )
+                vecPoint = vecPoint + Plane.vecNormal * ( ( dblLow + dblHigh ) * 0.5 - dblError );
+        }
+    }
 }
 
 Vec3 Intersection( const Plane_t &A, const Plane_t &B, const Plane_t &C )
@@ -643,6 +1243,119 @@ double MeasureVolume( const vector<BrushFace_t> &Faces, const vector<Vec3> &Vert
     }
 
     return dblSixVolumes / 6;
+}
+
+// Peter: Rounding every coordinate to nearest can bias both sides of
+// a thin wall in opposite directions. Test the other bounding double on
+// up to four components. Only use this to propose coordinates. The entire
+// transform, including plane, winding, texture and volume checks, runs again.
+bool BalanceVolume( const CBrush &Brush, const CBrush &Moved, const BrushTransform_t &Transform, double dblExpected,
+                    span<const std::size_t> NewIndex, vector<Vec3> &Points )
+{
+    constexpr std::array Axes{ &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ };
+    vector<Vec3> Ordered( Points.size() );
+    vector<Vec3> Alternate;
+
+    for ( std::size_t i = 0; i < Points.size(); ++i )
+    {
+        Ordered[NewIndex[i]] = Points[i];
+        Alternate.push_back( PrecisePosition( Transform, Brush.Vertices()[i], true ) );
+    }
+
+    const auto fnToggle = [&]( std::size_t i )
+    {
+        const auto pAxis = Axes[i % Axes.size()];
+        const auto j = i / Axes.size();
+        std::swap( Ordered[NewIndex[j]].*pAxis, Alternate[j].*pAxis );
+    };
+
+    const auto n = Points.size() * Axes.size();
+    const auto fnError = [&]
+    {
+        return MeasureVolume( Moved.Faces(), Ordered ) - dblExpected;
+    };
+
+    const double dblInitial = fnError();
+    double dblBest = RIGID_TOLERANCE * dblExpected;
+    bool bImproved = false;
+
+    const auto fnConsider = [&]( double dblError )
+    {
+        if ( std::abs( dblError ) < dblBest )
+        {
+            dblBest = std::abs( dblError );
+            bImproved = true;
+
+            for ( std::size_t k = 0; k < Points.size(); ++k )
+                Points[k] = Ordered[NewIndex[k]];
+        }
+    };
+
+    struct Trial_t
+    {
+        double dblError;
+        std::size_t i;
+        std::size_t j;
+    };
+
+    vector<Trial_t> Trials;
+    Trials.reserve( n * ( n + 1 ) / 2 );
+
+    for ( std::size_t i = 0; i < n; ++i )
+    {
+        fnToggle( i );
+
+        for ( std::size_t j = i; j < n; ++j )
+        {
+            if ( j != i )
+                fnToggle( j );
+
+            const double dblError = fnError();
+
+            if ( std::isfinite( dblError ) )
+                Trials.push_back( { dblError, i, j } );
+
+            fnConsider( dblError );
+
+            if ( j != i )
+                fnToggle( j );
+        }
+
+        fnToggle( i );
+    }
+
+    if ( bImproved || !std::isfinite( dblInitial ) )
+        return bImproved;
+
+    // Peter: The opposite side of a thin wall can need another pair of
+    // rounding choices. Use the signed errors to find two candidates,
+    // then measure the combined hull because the errors need not add.
+    const auto fnPair = [&]( const Trial_t &Trial )
+    {
+        fnToggle( Trial.i );
+
+        if ( Trial.j != Trial.i )
+            fnToggle( Trial.j );
+    };
+
+    std::ranges::sort( Trials, {}, &Trial_t::dblError );
+
+    for ( const auto &Trial : Trials )
+    {
+        const auto It = std::ranges::lower_bound( Trials, dblInitial - Trial.dblError, {}, &Trial_t::dblError );
+        fnPair( Trial );
+
+        for ( auto Candidate = It == Trials.begin() ? It : std::prev( It ); Candidate != Trials.end() && Candidate <= It; ++Candidate )
+        {
+            fnPair( *Candidate );
+            fnConsider( fnError() );
+            fnPair( *Candidate );
+        }
+
+        fnPair( Trial );
+    }
+
+    return bImproved;
 }
 
 auto Coordinates( Vec3 vecP )
@@ -1142,7 +1855,7 @@ optional<CBrush> CBrush::BuildHull( span<const Vec3> Vertices, span<const BrushF
 
         const auto fnOnPlane = [&]( Vec3 vecPoint, bool bIncident )
         {
-            const auto dblTolerance = ResidualTolerance( *Plane, vecPoint ) + ROUNDOFF * dblExtent;
+            const auto dblTolerance = HullTolerance( *Plane, vecPoint, dblExtent );
             const auto dblError = Residual( *Plane, vecPoint );
 
             return std::isfinite( dblTolerance ) && std::isfinite( dblError ) && ( bIncident ? std::abs( dblError ) : dblError ) <= dblTolerance;
@@ -1271,6 +1984,59 @@ optional<CBrush> CBrush::Transformed( const BrushTransform_t &Transform, bool bT
         return *this;
     }
 
+    auto Result = TransformHull( Transform, bTextureLock, bAdjustTextureScale, {} );
+
+    if ( Result || m_Vertices.size() > MAX_BALANCED_VERTICES )
+        return Result;
+
+    // Peter: Rounding each endpoint to its nearest double can change
+    // the width of a narrow face. Try the other bounding values, then
+    // round consistently in one direction per axis across the hull.
+    vector<Vec3> Nearest;
+    vector<Vec3> Other;
+
+    for ( auto vecPoint : m_Vertices )
+    {
+        Nearest.push_back( PrecisePosition( Transform, vecPoint ) );
+        Other.push_back( PrecisePosition( Transform, vecPoint, true ) );
+    }
+
+    if ( Other == Nearest )
+        return {};
+
+    if ( auto Retry = TransformHull( Transform, bTextureLock, bAdjustTextureScale, Other ) )
+        return Retry;
+
+    vector<Vec3> Points = Nearest;
+
+    for ( unsigned int nMask = 0; nMask < 8; ++nMask )
+    {
+        unsigned int nBit = 1;
+
+        for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+        {
+            for ( std::size_t i = 0; i < Points.size(); ++i )
+            {
+                const double dblA = Nearest[i].*pAxis;
+                const double dblB = Other[i].*pAxis;
+                Points[i].*pAxis = ( nMask & nBit ) ? std::max( dblA, dblB ) : std::min( dblA, dblB );
+            }
+
+            nBit <<= 1;
+        }
+
+        if ( Points == Nearest || Points == Other )
+            continue;
+
+        if ( auto Retry = TransformHull( Transform, bTextureLock, bAdjustTextureScale, Points ) )
+            return Retry;
+    }
+
+    return {};
+}
+
+optional<CBrush> CBrush::TransformHull( const BrushTransform_t &Transform, bool bTextureLock, bool bAdjustTextureScale, span<const Vec3> Rounded ) const
+{
     const bool bTranslation = Transform == BrushTransform_t::Translation( Transform.vecOffset );
     const auto Basis = TransformBasis( Transform, m_dblVolume );
 
@@ -1280,7 +2046,12 @@ optional<CBrush> CBrush::Transformed( const BrushTransform_t &Transform, bool bT
     }
 
     const Vec3 vecOrigin = m_Vertices.front();
-    const Vec3 vecMovedOrigin = Transform.Apply( vecOrigin );
+    const auto fnMove = [&]( std::size_t i )
+    {
+        return Rounded.empty() ? Transform.Apply( m_Vertices[i] ) : Rounded[i];
+    };
+
+    const Vec3 vecMovedOrigin = fnMove( 0 );
     const Vec3 vecExtent = m_Bounds.vecMaxs - m_Bounds.vecMins;
     const Vec3 vecNewExtent{ DotMagnitude( { Transform.vecXAxis.dblX, Transform.vecYAxis.dblX, Transform.vecZAxis.dblX }, vecExtent ),
                              DotMagnitude( { Transform.vecXAxis.dblY, Transform.vecYAxis.dblY, Transform.vecZAxis.dblY }, vecExtent ),
@@ -1300,7 +2071,7 @@ optional<CBrush> CBrush::Transformed( const BrushTransform_t &Transform, bool bT
 
     for ( std::size_t iLoopIndex = 0; iLoopIndex < m_Vertices.size(); ++iLoopIndex )
     {
-        const Vec3 vecMoved = Transform.Apply( m_Vertices[iLoopIndex] );
+        const Vec3 vecMoved = fnMove( iLoopIndex );
 
         if ( !IsFinite( vecMoved ) || !fnFits( ( vecMoved - vecMovedOrigin ) - LinearPart( Transform, m_Vertices[iLoopIndex] - vecOrigin ) ) )
         {
@@ -1329,6 +2100,10 @@ optional<CBrush> CBrush::Transformed( const BrushTransform_t &Transform, bool bT
         Moved.m_Vertices.push_back( vecPosition );
     }
 
+    Moved.m_Bounds = MeasureBounds( Moved.m_Vertices );
+    const auto dblExtent = MaxComponent( Moved.m_Bounds.vecMaxs - Moved.m_Bounds.vecMins );
+    bool bAdjustedPlane = false;
+    std::array<double, MAX_FACES> NormalLengths;
     Moved.m_Faces = m_Faces;
     Moved.m_bSubdividedFaces = m_bSubdividedFaces;
 
@@ -1367,6 +2142,46 @@ optional<CBrush> CBrush::Transformed( const BrushTransform_t &Transform, bool bT
         }
 
         const double dblPlaneTolerance = DotMagnitude( Face.Plane.vecNormal, vecTolerance );
+
+        // Peter: Recentering can cancel most of a large plane distance.
+        // Recover its low bits from the translated corners. Every corner
+        // must still pass the original plane tolerance below.
+        if ( bTranslation )
+        {
+            double dblMin = std::numeric_limits<double>::max();
+            double dblMax = -dblMin;
+
+            for ( auto iIndex : Face.Winding )
+            {
+                const double dblBefore = Residual( OriginalPlane, m_Vertices[iIndex] );
+                const double dblAfter = Residual( Face.Plane, Moved.m_Vertices[NewIndex[iIndex]] );
+                dblMin = std::min( dblMin, dblAfter - dblBefore );
+                dblMax = std::max( dblMax, dblAfter - dblBefore );
+            }
+
+            if ( std::max( std::abs( dblMin ), std::abs( dblMax ) ) > dblPlaneTolerance )
+            {
+                Face.Plane.dblDistance += ( dblMin + dblMax ) * 0.5;
+
+                if ( !std::isfinite( Face.Plane.dblDistance ) )
+                    return {};
+
+                if ( m_Vertices.size() <= MAX_BALANCED_VERTICES &&
+                     std::ranges::any_of( Face.Winding, [&]( auto i )
+                                          {
+                                              return std::abs( Residual( Face.Plane, Moved.m_Vertices[NewIndex[i]] ) -
+                                                               Residual( OriginalPlane, m_Vertices[i] ) ) > dblPlaneTolerance;
+                                          } ) )
+                {
+                    if ( auto Fit = FitTranslatedPlane( OriginalPlane, Face.Plane, m_Vertices, Moved.m_Vertices, NewIndex, dblPlaneTolerance ) )
+                    {
+                        Face.Plane = *Fit;
+                        bAdjustedPlane = true;
+                    }
+                }
+            }
+        }
+
         const auto &OriginalTexture = m_Faces[iFaceIndex].Texture;
 
         if ( bTextureLock && bAdjustTextureScale )
@@ -1385,6 +2200,72 @@ optional<CBrush> CBrush::Transformed( const BrushTransform_t &Transform, bool bT
                 return {};
         }
 
+        NormalLengths[iFaceIndex] = dblNormalLength;
+    }
+
+    const auto fnPreciseVertices = [&]
+    {
+        vector<Vec3> Nearest;
+        Nearest.reserve( m_Vertices.size() );
+
+        for ( auto vecPoint : m_Vertices )
+            Nearest.push_back( PrecisePosition( Transform, vecPoint ) );
+
+        return Nearest;
+    };
+
+    const auto fnFitsHull = [&]
+    {
+        for ( const auto &Face : Moved.m_Faces )
+        {
+            for ( auto iIndex : Face.Winding )
+            {
+                const auto vecPoint = Moved.m_Vertices[NewIndex[iIndex]];
+
+                if ( std::abs( Residual( Face.Plane, vecPoint ) ) > HullTolerance( Face.Plane, vecPoint, dblExtent ) )
+                    return false;
+            }
+
+            for ( auto vecPoint : Moved.m_Vertices )
+                if ( Residual( Face.Plane, vecPoint ) > HullTolerance( Face.Plane, vecPoint, dblExtent ) )
+                    return false;
+        }
+
+        return true;
+    };
+
+    const bool bRefit = !fnFitsHull();
+
+    if ( bRefit )
+    {
+        constexpr int MAX_FIT_PASSES = 64;
+
+        for ( int iPass = 0; iPass < MAX_FIT_PASSES; ++iPass )
+        {
+            FitMovedPlanes( *this, NewIndex, NormalLengths, vecTolerance, Moved.m_Faces, Moved.m_Vertices, dblExtent, iPass != 0 );
+
+            if ( fnFitsHull() )
+                break;
+        }
+
+        for ( std::size_t i = 0; i < m_Vertices.size(); ++i )
+        {
+            const Vec3 vecPosition = Moved.m_Vertices[NewIndex[i]];
+
+            if ( !fnFits( vecPosition - fnMove( i ) ) ||
+                 !fnFits( ( vecPosition - Moved.m_Vertices[NewIndex.front()] ) - LinearPart( Transform, m_Vertices[i] - vecOrigin ) ) )
+                return {};
+        }
+    }
+
+    for ( std::size_t iFaceIndex = 0; iFaceIndex < Moved.m_Faces.size(); ++iFaceIndex )
+    {
+        auto &Face = Moved.m_Faces[iFaceIndex];
+        const auto &OriginalPlane = m_Faces[iFaceIndex].Plane;
+        const auto &OriginalTexture = m_Faces[iFaceIndex].Texture;
+        const auto &Texture = Face.Texture;
+        const double dblNormalLength = NormalLengths[iFaceIndex];
+        const double dblPlaneTolerance = DotMagnitude( Face.Plane.vecNormal, vecTolerance );
         const Vec2_t vecFirstTexel = OriginalTexture.Texels( m_Vertices[Face.Winding.front()] );
         Vec2_t vecTexelExtent{};
         Vec2_t vecTexelError{};
@@ -1413,10 +2294,26 @@ optional<CBrush> CBrush::Transformed( const BrushTransform_t &Transform, bool bT
             iIndex = NewIndex[iIndex];
         }
 
-        if ( vecTexelError.dblX > vecTexelExtent.dblX * RIGID_TOLERANCE || vecTexelError.dblY > vecTexelExtent.dblY * RIGID_TOLERANCE || !OrderWinding( Face, Moved.m_Vertices ) )
+        const auto fnLocked = [&]( double Vec2_t::*pComponent )
         {
-            return std::nullopt;
+            const double dblTolerance = vecTexelExtent.*pComponent * RIGID_TOLERANCE;
+
+            if ( vecTexelError.*pComponent <= dblTolerance )
+                return true;
+
+            return FitLockedAxis( m_Faces[iFaceIndex], m_Vertices, Face, Moved.m_Vertices, pComponent, dblTolerance, !bTranslation && !Rounded.empty() );
+        };
+
+        if ( bTextureLock && ( !fnLocked( &Vec2_t::dblX ) || !fnLocked( &Vec2_t::dblY ) ) )
+        {
+            if ( !bTranslation && Rounded.empty() )
+                return TransformHull( Transform, bTextureLock, bAdjustTextureScale, fnPreciseVertices() );
+
+            return {};
         }
+
+        if ( !OrderWinding( Face, Moved.m_Vertices ) )
+            return {};
 
         if ( !bTranslation && std::any_of( Moved.m_Vertices.begin(), Moved.m_Vertices.end(), [&]( Vec3 vecPoint )
                                            {
@@ -1429,16 +2326,37 @@ optional<CBrush> CBrush::Transformed( const BrushTransform_t &Transform, bool bT
         }
     }
 
-    if ( !bTranslation && !ClosedSurface( Moved.m_Faces, Moved.m_Vertices.size() ) )
+    if ( bAdjustedPlane || bRefit || !bTranslation || !Rounded.empty() )
     {
-        return {};
-    }
+        auto Checked = FromStoredHull( Moved.m_Vertices, Moved.m_Faces );
 
-    Moved.m_Bounds = MeasureBounds( Moved.m_Vertices );
-    Moved.m_dblVolume = MeasureVolume( Moved.m_Faces, Moved.m_Vertices );
+        if ( !Checked || Checked->HasSubdividedFaces() != m_bSubdividedFaces )
+            return {};
+
+        Moved = std::move( *Checked );
+    }
+    else
+    {
+        Moved.m_dblVolume = MeasureVolume( Moved.m_Faces, Moved.m_Vertices );
+    }
 
     if ( !std::isfinite( Moved.m_dblVolume ) || !( Moved.m_dblVolume > 0 ) || std::abs( Moved.m_dblVolume - Basis->dblVolume ) > RIGID_TOLERANCE * Basis->dblVolume )
     {
+        if ( !Rounded.empty() || !std::isfinite( Moved.m_dblVolume ) || Moved.m_dblVolume <= 0 )
+            return {};
+
+        auto Nearest = fnPreciseVertices();
+
+        if ( !bTranslation )
+        {
+            if ( auto Retry = TransformHull( Transform, bTextureLock, bAdjustTextureScale, Nearest ) )
+                return Retry;
+        }
+
+        // Peter: Bound the exceptional search to at most 3528 trial changes.
+        if ( !bRefit && Nearest.size() <= MAX_BALANCED_VERTICES && BalanceVolume( *this, Moved, Transform, Basis->dblVolume, NewIndex, Nearest ) )
+            return TransformHull( Transform, bTextureLock, bAdjustTextureScale, Nearest );
+
         return std::nullopt;
     }
 
