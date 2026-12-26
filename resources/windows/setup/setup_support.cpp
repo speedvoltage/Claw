@@ -180,13 +180,32 @@ extern "C" __declspec( dllexport ) BOOL WINAPI SafeEntry( LPCWSTR pszDirectory, 
     return bSafe;
 }
 
-extern "C" __declspec( dllexport ) DWORD WINAPI InstallForAllUsers( HWND hWizard, LPCWSTR pszSetup, LPCWSTR pszDirectory, DWORD *pExitCode )
+using ProgressCallback = void( WINAPI * )( int iFile, int iProgress );
+
+static UINT ProgressMessage()
 {
-    // Peter: Inno's ShellExec doesn't allow running Setup itself at the review page.
+    static const UINT ID = RegisterWindowMessageW( L"Claw.Editor.x64.Setup.Progress" );
+
+    return ID;
+}
+
+extern "C" __declspec( dllexport ) void WINAPI NotifyProgress( HWND hWizard, int iFile, int iProgress )
+{
+    WCHAR ClassName[64]{};
+
+    if ( ProgressMessage() && GetClassNameW( hWizard, ClassName, 64 ) && wcscmp( ClassName, L"TWizardForm" ) == 0 )
+        PostMessageW( hWizard, ProgressMessage(), static_cast<WPARAM>( iFile ), static_cast<LPARAM>( iProgress ) );
+}
+
+extern "C" __declspec( dllexport ) DWORD WINAPI InstallForAllUsers( HWND hWizard, LPCWSTR pszSetup, LPCWSTR pszDirectory, DWORD *pExitCode,
+                                                                    ProgressCallback fnProgress )
+{
+    // Peter: Inno's ShellExec doesn't allow running Setup itself from the options page.
     // Ask Windows for a handle so cancelling UAC and a failed install stay distinct.
     // https://jrsoftware.org/inno-setup/documentation/topic_isxfunc_shellexec.htm
     // https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-shellexecuteinfow
-    const auto strArguments = std::wstring( L"/ALLUSERS /SILENT /SUPPRESSMSGBOXES /NORESTART /Stage=Machine /DIR=\"" ) + pszDirectory + L"\"";
+    const auto strArguments = std::wstring( L"/ALLUSERS /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /Stage=Machine /Progress=" ) +
+                              std::to_wstring( HandleToLong( hWizard ) ) + L" /DIR=\"" + pszDirectory + L"\"";
     SHELLEXECUTEINFOW Info{};
     Info.cbSize = sizeof( Info );
     Info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
@@ -202,14 +221,19 @@ extern "C" __declspec( dllexport ) DWORD WINAPI InstallForAllUsers( HWND hWizard
     if ( !Info.hProcess )
         return ERROR_INVALID_HANDLE;
 
-    EnableWindow( hWizard, FALSE );
-
     while ( MsgWaitForMultipleObjects( 1, &Info.hProcess, FALSE, INFINITE, QS_ALLINPUT ) == WAIT_OBJECT_0 + 1 )
     {
         MSG Message;
 
         while ( PeekMessageW( &Message, nullptr, 0, 0, PM_REMOVE ) )
         {
+            // Peter: I only relay display values. The parent still checks the child exit code and installed files.
+            if ( Message.hwnd == hWizard && Message.message == ProgressMessage() && Message.message != 0 )
+            {
+                fnProgress( static_cast<int>( Message.wParam ), static_cast<int>( Message.lParam ) );
+                continue;
+            }
+
             TranslateMessage( &Message );
             DispatchMessageW( &Message );
         }
@@ -217,7 +241,6 @@ extern "C" __declspec( dllexport ) DWORD WINAPI InstallForAllUsers( HWND hWizard
 
     const auto nError = GetExitCodeProcess( Info.hProcess, pExitCode ) ? ERROR_SUCCESS : GetLastError();
     CloseHandle( Info.hProcess );
-    EnableWindow( hWizard, TRUE );
     SetForegroundWindow( hWizard );
 
     return nError;
