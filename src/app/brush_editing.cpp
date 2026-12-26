@@ -714,8 +714,15 @@ optional<EditResult> BrushEditing::TransformSelection( const BrushTransform_t &T
 
     auto Edit = m_Document.BeginEdit();
 
-    if ( !StageSelectionTransform( Edit, Transform, bLockProjection, bResizing && m_bScaleTextureLock, PointHandle ) )
+    QString strError;
+
+    if ( !StageSelectionTransform( Edit, Transform, bLockProjection, bResizing && m_bScaleTextureLock, PointHandle, strError ) )
+    {
+        if ( !strError.isEmpty() )
+            emit polygonNotice( strError );
+
         return {};
+    }
 
     auto ResultValue = m_Document.Commit( Edit );
 
@@ -731,8 +738,9 @@ optional<EditResult> BrushEditing::TransformSelection( const BrushTransform_t &T
 }
 
 bool BrushEditing::StageSelectionTransform( CBrushEdit &Edit, const BrushTransform_t &Transform, bool bLockProjection,
-                                            bool bAdjustTextureScale, optional<HandleMode> PointHandle ) const
+                                            bool bAdjustTextureScale, optional<HandleMode> PointHandle, QString &strError ) const
 {
+    strError.clear();
     std::map<ObjectID_t, BrushTransform_t> BrushTransforms;
 
     for ( auto ID : m_Selection )
@@ -745,7 +753,32 @@ bool BrushEditing::StageSelectionTransform( CBrushEdit &Edit, const BrushTransfo
         auto ResultValue = pBrush->Transformed( Transform, bLockProjection, bAdjustTextureScale );
 
         if ( !ResultValue )
+        {
+            const auto vecMin = pBrush->Bounds().vecMins;
+            bool bCollapsed = false;
+
+            for ( const auto &Face : pBrush->Faces() )
+            {
+                const auto &Points = pBrush->Vertices();
+                auto vecPrevious = Transform.Apply( Points[Face.Winding.back()] );
+
+                for ( auto iVertex : Face.Winding )
+                {
+                    const auto vecNext = Transform.Apply( Points[iVertex] );
+                    bCollapsed |= vecPrevious == vecNext;
+                    vecPrevious = vecNext;
+                }
+            }
+
+            const auto strReason = bCollapsed ? tr( "Two corners would coincide." ) : tr( "The geometry or texture projection failed the precision check." );
+            strError = tr( "Transform cancelled at brush near (%1, %2, %3). %4 Try a smaller move or transform the original brushes before cutting." )
+                           .arg( vecMin.dblX )
+                           .arg( vecMin.dblY )
+                           .arg( vecMin.dblZ )
+                           .arg( strReason );
+
             return false;
+        }
 
         Edit.Replace( ID, std::move( *ResultValue ) );
 
@@ -2758,7 +2791,7 @@ void BrushEditing::PreviewGizmoTransform( const BrushTransform_t &Transform, boo
     {
         auto Edit = m_Document.BeginEdit();
 
-        if ( !StageSelectionTransform( Edit, Transform, bLock, bScaling && bLock, PointHandle ) )
+        if ( !StageSelectionTransform( Edit, Transform, bLock, bScaling && bLock, PointHandle, Gesture.strTransformError ) )
         {
             // Peter: Keep the outline visible, but don't leave a previous edit available for release.
             Gesture.PendingEdit.reset();
@@ -3241,6 +3274,7 @@ void BrushEditing::Move( const ViewState_t &View, QSize Size, QPointF Pixel, Qt:
             Gesture.vecGizmoMotion = *GizmoHit - Gesture.vecPressWorld;
 
         Gesture.bGizmoSampleValid = true;
+        Gesture.strTransformError.clear();
     }
 
     if ( !Gesture.bMoved && ( Pixel - Gesture.PressPixel ).manhattanLength() < 3 )
@@ -3680,7 +3714,11 @@ void BrushEditing::Release( const ViewState_t &View, QSize Size, QPointF Pixel, 
         if ( !bCamera || !m_bWorldBuilding || !View.Preferences.bWorldBuilding || !Gesture.bGizmoSampleValid || ( bInside && bCheckPlane && !View.GizmoHit( Pixel, Size, Gesture.DragPlane ) ) ||
              ( Gesture.ActionValue != Action::Rotate && Pixel == Gesture.PressPixel ) )
         {
+            const auto strError = Gesture.strTransformError;
             Cancel();
+
+            if ( !strError.isEmpty() )
+                emit polygonNotice( strError );
 
             return;
         }

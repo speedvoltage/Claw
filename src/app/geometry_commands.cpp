@@ -690,9 +690,13 @@ void CMainWindow::InitializeGeometryCommands( QMenu *pMenu, QMenu *pAdditional )
     m_pCarve = MapAction( pMenu, "Carve", QKeySequence( "Ctrl+Shift+C" ), [this]( CMapWindow &Window )
                           {
                               auto &Map = *Window.Map();
+                              QString strReason;
 
-                              if ( !Map.Editing.CarveSelection( Map.Hidden ) )
-                                  statusBar()->showMessage( "The selection could not carve any visible brushes.", 5000 );
+                              if ( !Map.Editing.CarveSelection( Map.Hidden, &strReason ) )
+                              {
+                                  statusBar()->showMessage( strReason, 8000 );
+                                  LogMessage( strReason, QtInfoMsg );
+                              }
                           } );
 
     m_pHollow = MapAction( pMenu, "Make Hollow", QKeySequence( "Ctrl+Shift+H" ), [this]( CMapWindow &Window )

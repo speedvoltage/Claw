@@ -353,7 +353,7 @@ public:
     std::optional<Vec3> CameraClipMarker( const ViewState_t &View, QSize Size, QPointF Pixel, Qt::KeyboardModifiers Modifiers ) const;
     bool ConfirmClip();
     void ToggleClipDimensions();
-    bool CarveSelection( const std::set<ObjectID_t> &Hidden );
+    bool CarveSelection( const std::set<ObjectID_t> &Hidden, QString *pReason = nullptr );
     bool HollowSelection( double dblThickness );
     bool MergeSelection( QString *pReason = nullptr );
     bool DropSelection( const ViewState_t &View, bool bAlign );
@@ -475,7 +475,7 @@ private:
     void UpdateGizmoScale( const ViewState_t &View, QPointF Pixel, Vec3 vecHit, Qt::KeyboardModifiers Modifiers );
     bool CanScalePoint( const MapEntity_t &Entity ) const;
     bool StageSelectionTransform( CBrushEdit &Edit, const BrushTransform_t &Transform, bool bLockProjection,
-                                  bool bAdjustTextureScale, std::optional<HandleMode> PointHandle ) const;
+                                  bool bAdjustTextureScale, std::optional<HandleMode> PointHandle, QString &strError ) const;
 
     struct Gesture_t
     {
@@ -506,6 +506,7 @@ private:
         Vec3 vecGizmoMotion;
         bool bReanchorGizmo{};
         bool bGizmoSampleValid = true;
+        QString strTransformError;
         double dblShearOffset{};
         Vec3 vecAllowed;
         Vec3 vecPressWorld;

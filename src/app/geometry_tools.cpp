@@ -2105,16 +2105,33 @@ bool BrushEditing::ConfirmClip()
     return false;
 }
 
-bool BrushEditing::CarveSelection( const set<ObjectID_t> &Hidden )
+bool BrushEditing::CarveSelection( const set<ObjectID_t> &Hidden, QString *pReason )
 {
-    if ( m_Selection.empty() )
+    const auto fnFail = [pReason]( const QString &strReason )
+    {
+        if ( pReason )
+            *pReason = strReason;
+
         return false;
+    };
 
     vector<const CBrush *> CuttersValue;
 
     for ( const auto ID : m_Selection )
-        if ( !Hidden.contains( ID ) )
-            CuttersValue.push_back( m_Document.FindBrush( ID ) );
+    {
+        if ( Hidden.contains( ID ) )
+            continue;
+
+        const auto *pBrush = m_Document.FindBrush( ID );
+
+        if ( !pBrush )
+            return fnFail( tr( "A selected cutter no longer exists. Select the cutters again." ) );
+
+        CuttersValue.push_back( pBrush );
+    }
+
+    if ( CuttersValue.empty() )
+        return fnFail( tr( "Select at least one visible solid to carve with." ) );
 
     vector<BrushGeometryReplacement_t> Replacements;
     std::size_t iFragments{};
@@ -2129,8 +2146,10 @@ bool BrushEditing::CarveSelection( const set<ObjectID_t> &Hidden )
 
         auto Parts = CarveBrush( Brush, CuttersValue, m_strCurrentTexture, MAX_MAP_OBJECTS - iFragments );
 
-        if ( !Parts || Parts->size() > MAX_MAP_OBJECTS - iFragments )
-            return false;
+        if ( !Parts )
+            return fnFail( tr( "Carve could not split brush %1 into valid solids within the remaining budget of %2. Nothing changed." )
+                               .arg( ID.nNumber )
+                               .arg( MAX_MAP_OBJECTS - iFragments ) );
 
         if ( Parts->size() != 1 || Parts->front().Brush != Brush )
         {
@@ -2139,7 +2158,16 @@ bool BrushEditing::CarveSelection( const set<ObjectID_t> &Hidden )
         }
     }
 
-    return ApplyGeometry( std::move( Replacements ), false );
+    if ( Replacements.empty() )
+        return fnFail( tr( "The cutters do not intersect any other visible solids." ) );
+
+    if ( m_Document.Brushes().size() - Replacements.size() > MAX_MAP_OBJECTS - iFragments )
+        return fnFail( tr( "Carve would exceed the map limit of %1 solids. Try fewer cutters." ).arg( MAX_MAP_OBJECTS ) );
+
+    if ( !ApplyGeometry( std::move( Replacements ), false ) )
+        return fnFail( tr( "Carve could not apply the replacement solids and their face properties. Nothing changed." ) );
+
+    return true;
 }
 
 bool BrushEditing::HollowSelection( double dblThickness )
