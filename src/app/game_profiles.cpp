@@ -30,11 +30,14 @@
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSet>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QHeaderView>
 #include <QSpinBox>
+#include <QStyle>
 #include <QTableWidget>
 #include <QTabBar>
 #include <QTabWidget>
@@ -1262,6 +1265,24 @@ public:
         const auto Initial = std::ranges::find( m_Draft.Profiles, strID, &GameProfile_t::strID );
         RebuildProfiles( Initial == m_Draft.Profiles.end() ? 0 : int( Initial - m_Draft.Profiles.begin() ) );
         ApplyDialogStyle( *this );
+
+        const int iFrame = style()->pixelMetric( QStyle::PM_MdiSubWindowFrameWidth, nullptr, this );
+        const int iTitle = style()->pixelMetric( QStyle::PM_TitleBarHeight, nullptr, this );
+        const QSize Available = screen()->availableGeometry().size() - QSize( 2 * iFrame, 2 * iFrame + iTitle );
+        const QSize Preferred = sizeHint();
+
+        if ( Preferred.width() > Available.width() || Preferred.height() > Available.height() )
+        {
+            const int iTabs = pLayout->indexOf( m_pTabs );
+            auto *pScroll = new QScrollArea( this );
+            pScroll->setFrameShape( QFrame::NoFrame );
+            pScroll->setWidgetResizable( true );
+            pLayout->removeWidget( m_pTabs );
+            pScroll->setWidget( m_pTabs );
+            pLayout->insertWidget( iTabs, pScroll, 1 );
+            const int nScrollWidth = Preferred.height() > Available.height() ? style()->pixelMetric( QStyle::PM_ScrollBarExtent ) : 0;
+            resize( ( Preferred + QSize( nScrollWidth, 0 ) ).boundedTo( Available ) );
+        }
     }
 
     ~CGameProfileDialog() override

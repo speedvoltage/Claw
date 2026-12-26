@@ -16,6 +16,7 @@
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QScreen>
+#include <QScrollArea>
 #include <QStatusBar>
 #include <QStyle>
 #include <QVBoxLayout>
@@ -293,9 +294,27 @@ void CMainWindow::InitializeFaceInspector()
                  SetPreferences();
              } );
 
-    auto pLayout = new QVBoxLayout( m_pFaceSheet );
+    auto *pLayout = new QVBoxLayout( m_pFaceSheet );
     pLayout->setContentsMargins( 0, 0, 0, 0 );
-    pLayout->addWidget( m_pFaceInspector );
+    const int iFrame = style()->pixelMetric( QStyle::PM_MdiSubWindowFrameWidth, nullptr, m_pFaceSheet );
+    const int iTitle = style()->pixelMetric( QStyle::PM_TitleBarHeight, nullptr, m_pFaceSheet );
+    const int nHeight = screen()->availableGeometry().height() - 2 * iFrame - iTitle;
+    const QSize Preferred = m_pFaceInspector->sizeHint();
+
+    if ( Preferred.height() > nHeight )
+    {
+        auto *pScroll = new QScrollArea( m_pFaceSheet );
+        pScroll->setFrameShape( QFrame::NoFrame );
+        pScroll->setWidgetResizable( true );
+        pScroll->setWidget( m_pFaceInspector );
+        pScroll->setFixedSize( Preferred.width() + style()->pixelMetric( QStyle::PM_ScrollBarExtent ), nHeight );
+        pLayout->addWidget( pScroll );
+    }
+    else
+    {
+        pLayout->addWidget( m_pFaceInspector );
+    }
+
     pLayout->setSizeConstraint( QLayout::SetFixedSize );
 
     m_pFaceInspector->SetTextureModels( m_pTextureGroups->model(), m_pTextures->model() );
@@ -420,10 +439,13 @@ void CMainWindow::PlaceFaceSheet()
 
     QRect Workspace( m_pArea->mapToGlobal( QPoint{} ), m_pArea->size() );
     Workspace.adjust( Workspace.width() / 3, fontMetrics().height(), 0, 0 );
-    Workspace = Workspace.intersected( screen()->availableGeometry() );
-    m_pFaceSheet->move( QStyle::alignedRect( layoutDirection(), Qt::AlignHCenter | Qt::AlignTop,
-                                             m_pFaceSheet->size(), Workspace )
-                            .topLeft() );
+    const QRect Available = screen()->availableGeometry();
+    Workspace = Workspace.intersected( Available );
+    QPoint Position = QStyle::alignedRect( layoutDirection(), Qt::AlignHCenter | Qt::AlignTop, m_pFaceSheet->size(), Workspace ).topLeft();
+    const int iTitle = style()->pixelMetric( QStyle::PM_TitleBarHeight, nullptr, m_pFaceSheet );
+    const int iFrame = style()->pixelMetric( QStyle::PM_MdiSubWindowFrameWidth, nullptr, m_pFaceSheet );
+    Position.setY( std::max( Available.top(), std::min( Position.y(), Available.bottom() + 1 - m_pFaceSheet->height() - iTitle - 2 * iFrame ) ) );
+    m_pFaceSheet->move( Position );
 }
 
 void CMainWindow::SetMapTool( CMapWindow &Window, ViewTool Tool, bool bSeedFaceSelection )
