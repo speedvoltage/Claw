@@ -630,6 +630,20 @@ QString CRecoveryStore::Save( RecoveryMetadata_t Metadata, const MapFile_t &Snap
     if ( strBytes.empty() || strBytes.size() > MAX_MAP_FILE_BYTES )
         return "The recovery map is outside the supported size limits.";
 
+    // Peter: Check the actual recovery bytes before replacing the last good
+    // draft. An edited plane can be valid at its old coordinates only.
+    {
+        auto Decoded = ReadRecoveryPayload( strBytes );
+        auto pCopy = std::get_if<MapFile_t>( &Decoded );
+        CDocument Restored;
+
+        if ( !pCopy )
+            return QString( "The recovery map could not be reopened. %1" ).arg( QString::fromStdString( std::get<MapFileError_t>( Decoded ).strMessage ) );
+
+        if ( *pCopy != Snapshot || !ImportMap( std::move( *pCopy ), Restored ) )
+            return "The recovery map changed during verification. The previous draft was kept.";
+    }
+
     const QByteArrayView Payload( strBytes.data(), static_cast<qsizetype>( strBytes.size() ) );
 
     constexpr auto OWNER_PERMISSIONS = QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner;

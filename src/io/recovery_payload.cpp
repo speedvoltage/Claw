@@ -29,6 +29,7 @@ static_assert( MAX_MAP_FILE_BYTES <= std::numeric_limits<std::uint32_t>::max() )
 constexpr string_view SIGNATURE{ "PWMAP\x01" };
 constexpr string_view SOURCE_SIGNATURE{ "PWMAP\x02" };
 constexpr string_view WIDE_SIGNATURE{ "PWMAP\x03" };
+constexpr string_view REFERENCE_SIGNATURE{ "PWMAP\x04" };
 
 constexpr std::size_t POINT_BYTES = 3 * sizeof( double );
 constexpr std::size_t MIN_FACE_BYTES = 15 * sizeof( double ) + sizeof( std::uint32_t ) + 4;
@@ -82,6 +83,7 @@ struct PayloadFeatures_t
 {
     bool bSource{};
     bool bWide{};
+    bool bSamples{};
 };
 
 void InspectFeatures( const vector<MapObject_t> &Objects, std::size_t iDepth, PayloadFeatures_t &Features )
@@ -89,6 +91,7 @@ void InspectFeatures( const vector<MapObject_t> &Objects, std::size_t iDepth, Pa
     const auto fnInspect = [&]( const MapSolid_t &Solid )
     {
         Features.bSource |= !Solid.SourcePlanePoints.empty() || !Solid.RedundantPlanes.empty();
+        Features.bSamples |= bool( Solid.pJMFSamples );
 
         if ( const auto *pBrush = std::get_if<CBrush>( &Solid.Geometry ) )
             Features.bWide |= pBrush->Faces().size() > 128;
@@ -147,8 +150,29 @@ public:
         InspectFeatures( Snapshot.Objects, 0, Features );
         m_bWide = Features.bWide;
         m_bSourceFields = Features.bSource || m_bWide;
-        Append( m_bWide ? WIDE_SIGNATURE : m_bSourceFields ? SOURCE_SIGNATURE
-                                                           : SIGNATURE );
+        const bool bReferences = Snapshot.RMF && ( Snapshot.RMF->Cordon || std::ranges::any_of( Snapshot.RMF->Backgrounds, []( const auto &Image )
+                                                                                                {
+                                                                                                    return Image != MapBackground_t{};
+                                                                                                } ) );
+
+        // Peter: Preserve the previous encodings for maps without imported
+        // reference data. Background paths are text only, never opened here.
+        m_bSamples = Features.bSamples;
+
+        if ( bReferences || m_bSamples )
+        {
+            Append( REFERENCE_SIGNATURE );
+            Byte( m_bSourceFields );
+            Byte( m_bWide );
+            Byte( m_bSamples );
+            Byte( bReferences );
+        }
+        else
+        {
+            Append( m_bWide ? WIDE_SIGNATURE : m_bSourceFields ? SOURCE_SIGNATURE
+                                                               : SIGNATURE );
+        }
+
         Header( Snapshot.WorldHeader );
         Properties( TerrainWorldProperties( Snapshot ) );
         Objects( Snapshot.Objects, 0 );
@@ -159,6 +183,29 @@ public:
 
         if ( m_bSourceFields )
             Retained( Snapshot.RetainedBrushes );
+
+        if ( bReferences )
+        {
+            const auto &Data = *Snapshot.RMF;
+            Byte( Data.Cordon.has_value() );
+
+            if ( Data.Cordon )
+            {
+                Point( Data.Cordon->vecMins );
+                Point( Data.Cordon->vecMaxs );
+            }
+
+            for ( const auto &Image : Data.Backgrounds )
+            {
+                Text( Image.strPath );
+                Number( Image.dblScale );
+                Integer( Image.iBrightness );
+                Integer( Image.iFilter );
+                Integer( Image.iInvert );
+                Integer( Image.iX );
+                Integer( Image.iY );
+            }
+        }
 
         return std::move( m_strBytes );
     }
@@ -375,6 +422,31 @@ private:
 
             SourceFaces( Value.RedundantPlanes, CBrush::MAX_REDUNDANT_PLANES );
         }
+
+        if ( m_bSamples )
+        {
+            const auto &pSource = Value.pJMFSamples;
+            Byte( bool( pSource ) );
+
+            if ( !pSource )
+                return;
+
+            if ( pSource->Vertices.size() != iVertices || pSource->Supports.size() != iFaces )
+                Fail( "Invalid JMF sample count." );
+
+            for ( auto vecPoint : pSource->Vertices )
+                Point( vecPoint );
+
+            for ( const auto &Support : pSource->Supports )
+            {
+                if ( Support.iStart >= iVertices )
+                    Fail( "Invalid JMF loop start." );
+
+                Point( Support.Plane.vecNormal );
+                Number( Support.Plane.dblDistance );
+                GeometryIndex( Support.iStart );
+            }
+        }
     }
 
     void Entity( const MapEntity_t &Value )
@@ -509,6 +581,7 @@ private:
 
     bool m_bSourceFields{};
     bool m_bWide{};
+    bool m_bSamples{};
     std::string m_strBytes;
     std::size_t m_iObjectsLeft = MAX_MAP_OBJECTS;
     std::size_t m_iPropertiesLeft = MAX_MAP_PROPERTIES;
@@ -541,13 +614,29 @@ public:
         if ( m_strBytes.size() > MAX_MAP_FILE_BYTES )
             Fail( "Size limit exceeded." );
 
-        m_bWide = m_strBytes.starts_with( WIDE_SIGNATURE );
-        m_bSourceFields = m_bWide || m_strBytes.starts_with( SOURCE_SIGNATURE );
+        bool bReferences = false;
 
-        if ( !m_bSourceFields && !m_strBytes.starts_with( SIGNATURE ) )
-            Fail( "Invalid map payload signature." );
+        if ( m_strBytes.starts_with( REFERENCE_SIGNATURE ) )
+        {
+            m_iOffset = REFERENCE_SIGNATURE.size();
+            m_bSourceFields = Flag();
+            m_bWide = Flag();
+            m_bSamples = Flag();
+            bReferences = Flag();
 
-        m_iOffset = SIGNATURE.size();
+            if ( m_bWide && !m_bSourceFields )
+                Fail( "Invalid recovery geometry encoding." );
+        }
+        else
+        {
+            m_bWide = m_strBytes.starts_with( WIDE_SIGNATURE );
+            m_bSourceFields = m_bWide || m_strBytes.starts_with( SOURCE_SIGNATURE );
+
+            if ( !m_bSourceFields && !m_strBytes.starts_with( SIGNATURE ) )
+                Fail( "Invalid map payload signature." );
+
+            m_iOffset = SIGNATURE.size();
+        }
 
         MapFile_t ResultValue;
         ResultValue.WorldHeader = Header();
@@ -559,6 +648,26 @@ public:
 
         if ( m_bSourceFields )
             ResultValue.RetainedBrushes = Retained();
+
+        if ( bReferences )
+        {
+            if ( !ResultValue.RMF )
+                Fail( "Missing editor data for the reference images." );
+
+            if ( Flag() )
+            {
+                const auto vecMin = Point();
+                const auto vecMax = Point();
+
+                if ( vecMin.dblX >= vecMax.dblX || vecMin.dblY >= vecMax.dblY || vecMin.dblZ >= vecMax.dblZ )
+                    Fail( "Invalid cordon bounds." );
+
+                ResultValue.RMF->Cordon = Bounds_t{ vecMin, vecMax };
+            }
+
+            for ( auto &Image : ResultValue.RMF->Backgrounds )
+                Image = { Text(), Number(), Integer(), Integer(), Integer(), Integer(), Integer() };
+        }
 
         if ( Available() != 0 )
             Fail( "Unexpected trailing fields." );
@@ -817,6 +926,27 @@ private:
                     Fail( "A redundant source plane cuts through the brush." );
         }
 
+        if ( m_bSamples && Flag() )
+        {
+            MapJMFSamples_t Samples;
+            Samples.Vertices = Items( nVertexCount, [&]
+                                      {
+                                          return Point();
+                                      } );
+
+            Samples.Supports = Items( nFaceCount, [&]
+                                      {
+                                          const Plane_t Plane{ Point(), Number() };
+                                          const auto iStart = GeometryIndex();
+
+                                          if ( iStart >= nVertexCount )
+                                              Fail( "Invalid JMF loop start." );
+
+                                          return MapJMFSamples_t::Support_t{ Plane, iStart };
+                                      } );
+            ResultValue.pJMFSamples = std::make_shared<const MapJMFSamples_t>( std::move( Samples ) );
+        }
+
         return ResultValue;
     }
 
@@ -936,6 +1066,7 @@ private:
 
     bool m_bSourceFields{};
     bool m_bWide{};
+    bool m_bSamples{};
     string_view m_strBytes;
     std::size_t m_iOffset{};
     std::size_t m_iObjectsLeft = MAX_MAP_OBJECTS;

@@ -269,14 +269,25 @@ std::optional<QVector3D> MapCenter( Bounds_t Extents )
     return {};
 }
 
-void FileError( CMainWindow &Parent, const QString &strTitle, const QString &strPath, const QString &strDetail )
+bool FileError( CMainWindow &Parent, const QString &strTitle, const QString &strPath, const QString &strDetail, bool bOfferDraft = false )
 {
     Parent.LogMessage( strTitle + " - " + strPath + " - " + strDetail, QtCriticalMsg );
     QMessageBox Dialog( QMessageBox::Warning, strTitle, {}, QMessageBox::Ok, &Parent );
     Dialog.setTextFormat( Qt::PlainText );
     Dialog.setText( QDir::toNativeSeparators( strPath ) );
     Dialog.setInformativeText( strDetail );
+    QPushButton *pDraft = nullptr;
+
+    if ( bOfferDraft )
+    {
+        Dialog.setInformativeText( strDetail + QObject::tr( "\n\nYou can keep a local recovery draft. Discarding changes when you close will remove the draft." ) );
+        pDraft = Dialog.addButton( QObject::tr( "Autosave Now" ), QMessageBox::ActionRole );
+        Dialog.setDefaultButton( QMessageBox::Ok );
+    }
+
     Dialog.exec();
+
+    return pDraft && Dialog.clickedButton() == pDraft;
 }
 
 bool WriteFile( CMainWindow &Parent, const QString &strPath, const MapWriteResult &ResultValue )
@@ -862,6 +873,11 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
 
     const auto WrittenVersion = pMap->Document.Version();
     const auto Snapshot = SnapshotMap( pMap->Document );
+    const auto fnSaveError = [&]( const QString &strTitle, const QString &strReason )
+    {
+        if ( FileError( *this, strTitle, strPath, strReason, pMap->Document.IsModified() ) )
+            AutosaveDocuments( true, pMap.get() );
+    };
 
     if ( *Format == MapFormat::Map )
     {
@@ -885,7 +901,7 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
         {
             if ( !bImported && !pMap->bConvertedToMap )
             {
-                FileError( *this, "Cannot save map", strPath, "Save as RMF to retain editor data. Use Export MAP to write the game geometry." );
+                fnSaveError( tr( "Cannot save map" ), tr( "Save as RMF to retain editor data. Use Export MAP to write the game geometry." ) );
                 return false;
             }
 
@@ -909,6 +925,13 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
 
     if ( bCheckpoint )
         return WriteCheckpoint( strPath, ResultValue );
+
+    if ( const auto pError = std::get_if<MapFileError_t>( &ResultValue ) )
+    {
+        fnSaveError( tr( "Cannot write map file" ), QString::fromStdString( pError->strMessage ) );
+
+        return false;
+    }
 
     if ( !WriteFile( *this, strPath, ResultValue ) )
         return false;

@@ -99,7 +99,7 @@ private:
     QAction *m_pLoadBuildPointfile{};
     void InitializeRecoveryCommands( QMenu *pMenu );
     void ConfigureAutosave();
-    void AutosaveDocuments( bool bManual = false );
+    void AutosaveDocuments( bool bManual = false, const OpenMap_t *pOnlyMap = nullptr );
     void OpenRecoveryDrafts( bool bStartup );
     void FinishRecovery( OpenMap_t &Map, bool bRetainHistory = false );
     void RunMap( CMapWindow &Window );

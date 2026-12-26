@@ -161,14 +161,14 @@ void CMainWindow::ConfigureAutosave()
         m_AutosaveTimer.start( iInterval );
 }
 
-void CMainWindow::AutosaveDocuments( bool bManual )
+void CMainWindow::AutosaveDocuments( bool bManual, const OpenMap_t *pOnlyMap )
 {
     const auto Store = ConfiguredStore( m_Options );
     std::set<OpenMap_t *> Considered;
     QStringList Problems;
     int iSaved{};
 
-    for ( auto pWindow : Windows() )
+    for ( auto pWindow : Windows( pOnlyMap ) )
     {
         auto &Map = *pWindow->Map();
         const auto Version = Map.Document.Version();
