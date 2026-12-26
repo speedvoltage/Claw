@@ -319,6 +319,10 @@ struct BuildRunner::State_t
         Run.emplace( Run_t{} );
         Elapsed.start();
         Run->Plan = std::move( Plan );
+
+        if ( !Run->Plan.strInputWarning.isEmpty() )
+            Record( Run->Plan.strInputWarning + '\n' );
+
         ScheduleAdvance();
         NotifyTranscript();
 

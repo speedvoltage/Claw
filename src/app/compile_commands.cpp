@@ -677,6 +677,7 @@ void CMainWindow::RunMap( CMapWindow &Window )
     const bool bExportedInput = Options.Mode == CompileMode::Expert || Options.Normal.CSG != CompileCSGMode::Skip ||
                                 Options.Normal.bBSP || Options.Normal.VIS != CompileVISMode::Skip || Options.Normal.RAD != CompileRADMode::Skip;
     QMap<QString, QByteArray> StagedInputs;
+    QString strInputWarning;
 
     if ( bExportedInput )
     {
@@ -690,6 +691,7 @@ void CMainWindow::RunMap( CMapWindow &Window )
         }
 
         auto &Snapshot = std::get<MapFile_t>( Serialized );
+        strInputWarning = CompilerPrecisionWarning( Snapshot );
         const auto Wads = CompileWADPaths( Snapshot, pMap->TextureCatalog.ArchivePaths(),
                                            CompilerSolidHintWAD( Profile.strCSG.isEmpty() ? QString{} : Profile.ResourcePath( Profile.strCSG ), pMap->TextureCatalog ) );
 
@@ -836,6 +838,11 @@ void CMainWindow::RunMap( CMapWindow &Window )
             pProgram->Window = BuildWindowMode::Hidden;
         }
     }
+
+    Plan.Plan->strInputWarning = strInputWarning;
+
+    if ( !strInputWarning.isEmpty() )
+        LogMessage( strInputWarning, QtWarningMsg );
 
     m_pCompileOutput->Execute( std::move( *Plan.Plan ), strBSPCompiler,
                                [this, pOwner, bFullLighting, Version, pLighting, Paths, pInitialInputs, pDirectory, StagedInputs = std::move( StagedInputs ),

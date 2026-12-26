@@ -102,6 +102,7 @@ struct BuildPlan_t
     QList<BuildInputFile_t> InputFallbacks{};
     bool bBackgroundBake{};
     bool bRetainFullTranscript{};
+    QString strInputWarning{};
 };
 
 enum class BuildStatus

@@ -14,6 +14,7 @@ class CTextureCatalog;
 struct OpenMap_t;
 
 MapReadResult CompileMapSnapshot( const OpenMap_t &Map, bool bVisibleOnly, bool bIncludeBrushSources = false );
+QString CompilerPrecisionWarning( const MapFile_t &Snapshot );
 QString CompilerSolidHintWAD( const QString &strCSG, const CTextureCatalog &Catalog );
 QStringList CompileWADPaths( const MapFile_t &Snapshot, QStringList Archives, const QString &strSolidHintWAD );
 QString StageCompileWads( MapFile_t &Snapshot, const QDir &Staging, const QStringList &Archives,

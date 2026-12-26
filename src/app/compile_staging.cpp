@@ -16,6 +16,7 @@
 #include <QSaveFile>
 
 #include <algorithm>
+#include <cmath>
 
 namespace claw
 {
@@ -52,39 +53,39 @@ QStringList BuildPointfiles( const QString &strBase )
 namespace
 {
 
-bool UsesSolidHint( const std::vector<MapObject_t> &Objects )
+bool AnySolid( const std::vector<MapObject_t> &Objects, const auto &fnMatch )
 {
-    const auto fnSolidUsesHint = []( const MapSolid_t &Solid )
-    {
-        const auto *pBrush = std::get_if<CBrush>( &Solid.Geometry );
-
-        return pBrush && std::ranges::any_of( pBrush->Faces(), []( const BrushFace_t &Face )
-                                              {
-                                                  return QLatin1StringView( Face.Texture.strName.data(), qsizetype( Face.Texture.strName.size() ) )
-                                                             .compare( QLatin1StringView( "SOLIDHINT" ), Qt::CaseInsensitive ) == 0;
-                                              } );
-    };
-
     for ( const auto &Object : Objects )
     {
         if ( const auto *pSolid = std::get_if<MapSolid_t>( &Object.Data ) )
         {
-            if ( fnSolidUsesHint( *pSolid ) )
+            if ( fnMatch( *pSolid ) )
                 return true;
         }
         else if ( const auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
         {
-            if ( UsesSolidHint( pGroup->Objects ) )
+            if ( AnySolid( pGroup->Objects, fnMatch ) )
                 return true;
         }
         else if ( const auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
         {
-            if ( std::ranges::any_of( pEntity->Solids, fnSolidUsesHint ) )
+            if ( std::ranges::any_of( pEntity->Solids, fnMatch ) )
                 return true;
         }
     }
 
     return false;
+}
+
+bool UsesSolidHint( const MapSolid_t &Solid )
+{
+    const auto *pBrush = std::get_if<CBrush>( &Solid.Geometry );
+
+    return pBrush && std::ranges::any_of( pBrush->Faces(), []( const BrushFace_t &Face )
+                                          {
+                                              return QLatin1StringView( Face.Texture.strName.data(), qsizetype( Face.Texture.strName.size() ) )
+                                                         .compare( QLatin1StringView( "SOLIDHINT" ), Qt::CaseInsensitive ) == 0;
+                                          } );
 }
 
 QString CheckDuplicateWAD( const QDir &Staging, const QString &strFirstSource, const QString &strOtherSource )
@@ -133,6 +134,58 @@ QString CheckDuplicateWAD( const QDir &Staging, const QString &strFirstSource, c
 
 }
 
+QString CompilerPrecisionWarning( const MapFile_t &Snapshot )
+{
+    // Peter: Short edges can disappear when the compiler snaps planes.
+    // Report the first example. The exact limit varies by tool and angle.
+    constexpr double SHORT_EDGE = 1.0 / 32;
+    QString strWarning;
+    const auto fnCheck = [&]( const MapSolid_t &Solid )
+    {
+        const auto *pBrush = std::get_if<CBrush>( &Solid.Geometry );
+
+        if ( !pBrush )
+            return false;
+
+        const auto &Points = pBrush->Vertices();
+
+        for ( const auto &Face : pBrush->Faces() )
+        {
+            if ( Face.Winding.empty() )
+                continue;
+
+            auto iPrevious = Face.Winding.back();
+
+            for ( auto iVertex : Face.Winding )
+            {
+                const auto vecStart = Points[iPrevious];
+                const auto vecEdge = Points[iVertex] - vecStart;
+                const double dblSquared = Dot( vecEdge, vecEdge );
+
+                if ( dblSquared <= SHORT_EDGE * SHORT_EDGE )
+                {
+                    strWarning = QStringLiteral( "Warning: %1-unit edge near (%2, %3, %4). The compiler may reject this brush or lose a thin wall. "
+                                                 "Inspect the cut and check the compiled opening and collision." )
+                                     .arg( std::sqrt( dblSquared ) )
+                                     .arg( vecStart.dblX )
+                                     .arg( vecStart.dblY )
+                                     .arg( vecStart.dblZ );
+
+                    return true;
+                }
+
+                iPrevious = iVertex;
+            }
+        }
+
+        return false;
+    };
+
+    AnySolid( Snapshot.Objects, fnCheck );
+
+    return strWarning;
+}
+
 QString CompilerSolidHintWAD( const QString &strCSG, const CTextureCatalog &Catalog )
 {
     if ( strCSG.isEmpty() || Catalog.Find( "SOLIDHINT" ) )
@@ -153,7 +206,7 @@ QString CompilerSolidHintWAD( const QString &strCSG, const CTextureCatalog &Cata
 
 QStringList CompileWADPaths( const MapFile_t &Snapshot, QStringList Archives, const QString &strSolidHintWAD )
 {
-    if ( !strSolidHintWAD.isEmpty() && !Archives.contains( strSolidHintWAD ) && UsesSolidHint( Snapshot.Objects ) )
+    if ( !strSolidHintWAD.isEmpty() && !Archives.contains( strSolidHintWAD ) && AnySolid( Snapshot.Objects, UsesSolidHint ) )
         Archives.append( strSolidHintWAD );
 
     return Archives;
