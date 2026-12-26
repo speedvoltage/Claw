@@ -1,6 +1,7 @@
 #pragma once
 
 #include "map_metadata.h"
+#include "entity_names.h"
 
 #include <cstdint>
 #include <list>
@@ -131,6 +132,27 @@ public:
     const MapEntity_t *FindEntity( EntityId ID ) const;
     std::optional<EntityId> OwnerOf( ObjectID_t Brush ) const;
 
+    std::size_t UndoDepth() const
+    {
+        return m_UndoSteps.size();
+    }
+
+    std::size_t RedoDepth() const
+    {
+        return m_RedoSteps.size();
+    }
+
+    void SetEntityNameRules( EntityLinkSchema fnSchema, ManagerKeyResolver fnManagerKey )
+    {
+        m_fnLinkSchema = std::move( fnSchema );
+        m_fnManagerKey = std::move( fnManagerKey );
+    }
+
+    const std::string &LastNameError() const
+    {
+        return m_strNameError;
+    }
+
     bool CanUndo() const
     {
         return !m_UndoSteps.empty();
@@ -171,6 +193,11 @@ public:
 
 private:
     friend bool LoadMapGeometry( MapFile_t &Detached, CDocument &Fresh );
+    friend bool ImportMap( MapFile_t Detached, CDocument &Fresh );
+
+    EntityLinkSchema m_fnLinkSchema;
+    ManagerKeyResolver m_fnManagerKey;
+    std::string m_strNameError;
 
     struct Metadata_t
     {
@@ -214,7 +241,7 @@ private:
     CDocument( const CDocument &SourceValue, SnapshotTag_t );
 
     std::optional<EditResult> Commit( const CBrushEdit &Edit, MapFile_t *pMetadataCopy,
-                                      std::optional<DocumentVersion_t> ContinueReplacements = {} );
+                                      std::optional<DocumentVersion_t> ContinueReplacements, bool bImport = false );
     bool PrepareMetadata( const MapFile_t &SourceValue, HistoryStep_t &Step, std::uint64_t &iLastObject,
                           std::uint64_t &iLastEntity, std::vector<EntityId> &AddedEntities,
                           const std::map<ObjectID_t, ObjectID_t> &FragmentIDs ) const;

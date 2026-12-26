@@ -51,6 +51,9 @@ public:
             return bOk && std::isfinite( dblDelay ) && QSortFilterProxyModel::setData( IndexValue, Value, iRole );
         }
 
+        if ( EntityNameError( Value.toString().toStdString() ) )
+            return false;
+
         const auto strName = Value.toString().trimmed();
 
         if ( strName == data( IndexValue, Qt::EditRole ) )

@@ -789,6 +789,9 @@ std::optional<EditResult> DuplicateSelection( CDocument &Document, const std::se
             AssignEntityProperty( SourceValue, "targetname", strSourceName );
         }
 
+        if ( strSourceName.empty() || EntityNameError( strSourceName ) )
+            return {};
+
         const auto strName = Names.Next( std::move( strSourceName ) );
         AssignEntityProperty( *Copies.front(), "targetname", strName );
         AssignEntityProperty( SourceValue, PathLinkKey( SourceValue ), strName );
@@ -976,6 +979,12 @@ std::optional<EditResult> PastePrefabCopies( CDocument &Document, MapFile_t Sour
         return {};
 
     const auto vecPivot = ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5;
+    if ( !VisitMapEntities( SourceValue.Objects, [&]( const MapEntity_t &Entity )
+                            {
+                                return ChangedNameError( Entity, nullptr, Settings.fnSchema, Settings.fnManagerKey ).empty();
+                            } ) )
+        return {};
+
     const auto FirstCenter = FirstPasteCenter( *Bounds, Settings, vecViewportCenter );
 
     if ( !FirstCenter || !IsFinite( *FirstCenter ) || !IsFinite( vecPivot ) || !UseClipboardTextureOrigin( SourceValue, vecPivot ) )

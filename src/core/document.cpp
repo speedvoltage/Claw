@@ -365,8 +365,10 @@ optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, optional<Documen
 }
 
 optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, MapFile_t *pMetadataCopy,
-                                        optional<DocumentVersion_t> ContinueReplacements )
+                                        optional<DocumentVersion_t> ContinueReplacements, bool bImport )
 {
+    m_strNameError.clear();
+
     if ( Edit.m_Base != m_Version || ( Edit.m_Requests.empty() && !Edit.m_pMetadata ) )
     {
         return {};
@@ -562,6 +564,59 @@ optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, MapFile_t *pMeta
     if ( Edit.m_pMetadata && *Edit.m_pMetadata != Metadata() && !PrepareMetadata( *Edit.m_pMetadata, Step, nLastNumber, iLastEntity, AddedEntities, FragmentIDs ) )
     {
         return {};
+    }
+
+    // Peter: I preserve imported values for diagnostics and repair. New
+    // entities and changed links must be checked before publishing history.
+    if ( !bImport && Step.AlternateMetadata && *Step.AlternateMetadata )
+    {
+        const auto &Next = **Step.AlternateMetadata;
+
+        for ( const auto &[ID, pEntity] : Next.Entities )
+        {
+            const auto *pPrevious = FindEntity( ID );
+
+            if ( pPrevious && pPrevious->strClassName == pEntity->strClassName && pPrevious->Properties == pEntity->Properties )
+                continue;
+
+            m_strNameError = ChangedNameError( *pEntity, pPrevious, m_fnLinkSchema, m_fnManagerKey );
+
+            if ( !m_strNameError.empty() )
+                return {};
+        }
+
+        if ( Next.Map.RMF )
+        {
+            const auto &Paths = Next.Map.RMF->Paths;
+            const auto &Previous = Metadata().RMF;
+
+            for ( std::size_t iPath = 0; iPath < Paths.size(); ++iPath )
+            {
+                const auto *pOld = Previous && iPath < Previous->Paths.size() ? &Previous->Paths[iPath] : nullptr;
+
+                if ( pOld && *pOld == Paths[iPath] )
+                    continue;
+
+                m_strNameError = PathNameError( Paths[iPath], pOld, m_fnLinkSchema );
+
+                if ( !m_strNameError.empty() )
+                    return {};
+            }
+        }
+
+        if ( Next.Map.WorldProperties != Metadata().WorldProperties )
+        {
+            MapEntity_t World;
+            World.strClassName = "worldspawn";
+            World.Properties = Next.Map.WorldProperties;
+            MapEntity_t Previous;
+            Previous.strClassName = World.strClassName;
+            Previous.Properties = Metadata().WorldProperties;
+            m_strNameError = ChangedNameError( World, &Previous, m_fnLinkSchema );
+
+            if ( !m_strNameError.empty() )
+                return {};
+        }
     }
 
     if ( Step.Changes.empty() && !Step.AlternateMetadata )

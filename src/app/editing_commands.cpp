@@ -725,6 +725,28 @@ void CMainWindow::PasteSelection( CMapWindow &Window, bool bSpecial )
             SourceValue = std::move( pObjects->Entries.front().Map );
         }
 
+        std::string strNameError;
+        VisitMapEntities( SourceValue.Objects, [&]( const MapEntity_t &Entity )
+                          {
+                              strNameError = ChangedNameError( Entity, nullptr, [&M]( const MapEntity_t &Owner, std::string_view strKey )
+                                                               {
+                                                                   return M.FGDLinkRole( Owner, strKey );
+                                                               },
+                                                               [&M]( const MapEntity_t &Owner, std::string_view strKey )
+                                                               {
+                                                                   return M.ManagerTarget( Owner, strKey );
+                                                               } );
+
+                              return strNameError.empty();
+                          } );
+
+        if ( !strNameError.empty() )
+        {
+            statusBar()->showMessage( QString::fromStdString( strNameError ), 8000 );
+
+            return;
+        }
+
         PrefabPointBounds fnPointBounds;
 
         if ( bSpecial )

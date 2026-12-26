@@ -105,6 +105,8 @@ private:
 
 struct OpenMap_t
 {
+    OpenMap_t();
+
     CDocument Document;
     Bounds_t PointEntityBounds( const MapEntity_t &Entity ) const;
     bool PointEntityScalable( const MapEntity_t &Entity ) const;

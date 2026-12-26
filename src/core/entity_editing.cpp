@@ -299,7 +299,7 @@ bool AssignTargetNames( MapFile_t &Metadata, const std::map<EntityId, std::strin
     {
         const auto Location = LocateEntity( Metadata.Objects, ID );
 
-        if ( !Location || strName.empty() )
+        if ( !Location || strName.empty() || EntityNameError( strName ) )
             return false;
 
         auto &Entity = Location->Entity();

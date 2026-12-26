@@ -386,7 +386,7 @@ bool LoadMapGeometry( MapFile_t &Detached, CDocument &Fresh )
     auto Edit = Fresh.BeginEdit();
     Edit.SetMetadata( Detached );
 
-    return FinishImport( Fresh, Fresh.Commit( Edit, &Detached ) );
+    return FinishImport( Fresh, Fresh.Commit( Edit, &Detached, {}, true ) );
 }
 
 bool ImportMap( MapFile_t Detached, CDocument &Fresh )
@@ -404,7 +404,7 @@ bool ImportMap( MapFile_t Detached, CDocument &Fresh )
     auto Edit = Fresh.BeginEdit();
     Edit.SetMetadata( std::move( Detached ) );
 
-    return FinishImport( Fresh, Fresh.Commit( Edit ) );
+    return FinishImport( Fresh, Fresh.Commit( Edit, nullptr, {}, true ) );
 }
 
 optional<MapSolid_t> SnapshotSolid( const CDocument &Document, ObjectID_t ID )

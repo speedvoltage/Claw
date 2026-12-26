@@ -66,6 +66,19 @@ std::array<Vec3, nN> RingOffsets( const BrushTransform_t &Frame, double dblDista
 
 }
 
+EntityLinkRole FieldLinkRole( string_view strFieldType )
+{
+    const auto strType = FoldedEntityName( strFieldType );
+
+    if ( strType == "target_source" )
+        return EntityLinkRole::Name;
+
+    if ( strType == "target_destination" || strType == "target_generic" )
+        return EntityLinkRole::Target;
+
+    return EntityLinkRole::None;
+}
+
 void CFGDEntityIndex::Synchronize( const std::shared_ptr<const FGDCatalog_t> &pCatalog )
 {
     if ( m_pSource == pCatalog )
@@ -89,10 +102,8 @@ void CFGDEntityIndex::Synchronize( const std::shared_ptr<const FGDCatalog_t> &pC
 
         for ( const auto &Property : Definition.Properties )
         {
-            const auto strType = FoldedEntityName( Property.strType );
-
-            if ( strType == "target_source" || strType == "target_destination" || strType == "target_generic" )
-                Indexed.Links.emplace( FoldedEntityName( Property.strKey ), strType == "target_source" ? EntityLinkRole::Name : EntityLinkRole::Target );
+            if ( const auto Role = FieldLinkRole( Property.strType ); Role != EntityLinkRole::None )
+                Indexed.Links.emplace( FoldedEntityName( Property.strKey ), Role );
         }
     }
 }

@@ -36,6 +36,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QValidator>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -563,6 +564,30 @@ public:
         pPainter->drawLine( Option.rect.topRight(), Option.rect.bottomRight() );
         pPainter->restore();
     }
+};
+
+class CEntityNameValidator final : public QValidator
+{
+public:
+    explicit CEntityNameValidator( QLineEdit &Field )
+        : QValidator( &Field )
+    {
+    }
+
+    State validate( QString &strText, int & ) const override
+    {
+        m_pszError = EntityNameError( strText.toStdString() );
+
+        return m_pszError ? Invalid : Acceptable;
+    }
+
+    const char *Error() const
+    {
+        return m_pszError;
+    }
+
+private:
+    mutable const char *m_pszError = nullptr;
 };
 
 class CRawPropertyEditor final : public QStyledItemDelegate
@@ -1273,6 +1298,13 @@ private:
             {
                 for ( const auto &[strKey, strValue] : Changes )
                 {
+                    if ( const auto *pszError = EntityNameError( strValue ); pszError && LinkRole( *Document.FindEntity( ID ), strKey ) != EntityLinkRole::None )
+                    {
+                        ShowError( Text( strKey ) + " - " + QString::fromUtf8( pszError ) );
+
+                        return false;
+                    }
+
                     const auto Now = KeyValues( Document.FindEntity( ID )->Properties, strKey );
 
                     if ( Now != KeyValues( m_Baseline.at( ID ).Properties, strKey ) && ( Now.empty() || Now.back() != strValue ) )
@@ -1290,6 +1322,22 @@ private:
                 return false;
 
             auto Current = m_bWorld ? WorldEntity( Document ) : *Document.FindEntity( m_Original.ID );
+            const auto strNameError = ChangedNameError( *Replacement, &Current, [this]( const MapEntity_t &Entity, string_view strKey )
+                                                        {
+                                                            return m_LinkDefinitions.Role( m_pCatalog, Entity.strClassName, strKey );
+                                                        },
+                                                        [this]( const MapEntity_t &Entity, string_view strKey )
+                                                        {
+                                                            return ManagerTargetName( Entity, strKey, m_pDefinition );
+                                                        } );
+
+            if ( !strNameError.empty() )
+            {
+                ShowError( Text( strNameError ) );
+
+                return false;
+            }
+
             const auto &Base = m_Baseline.begin()->second;
 
             if ( !MergeField( Base.strClassName, Replacement->strClassName, Current.strClassName ) ||
@@ -1331,7 +1379,7 @@ private:
 
         if ( !ResultValue )
         {
-            ShowError( tr( "The property changes could not be applied to this map." ) );
+            ShowError( Document.LastNameError().empty() ? tr( "The property changes could not be applied to this map." ) : Text( Document.LastNameError() ) );
 
             return false;
         }
@@ -1585,6 +1633,13 @@ private:
 
                      if ( !pField || strValue.isNull() )
                          return;
+
+                     if ( LinkRole( m_Original, pField->strKey ) != EntityLinkRole::None )
+                     {
+                         Write( pField->strKey, strValue.toStdString() );
+
+                         return;
+                     }
 
                      if ( std::any_of( strValue.cbegin(), strValue.cend(), []( QChar Ch )
                                        {
@@ -1913,6 +1968,7 @@ private:
         m_pValuePages->setSizePolicy( QSizePolicy::Expanding, QSizePolicy::Fixed );
 
         m_pValue = new QLineEdit;
+        m_pNameValidator = CheckNameInput( *m_pValue, {} );
         m_pTargetSuggestions = AttachTargetCompleter( *m_pValue, {} );
         m_pValue->installEventFilter( this );
         PadEditorValue( *m_pValue );
@@ -1997,6 +2053,7 @@ private:
         m_pScheduleTable->setObjectName( "ManagerTargets" );
         m_pScheduleTable->setItemDelegateForColumn( 0, new CRawPropertyEditor( m_pScheduleTable, [this]( QLineEdit &Field, const QModelIndex & )
                                                                                {
+                                                                                   CheckNameInput( Field, tr( "multi_manager target" ) );
                                                                                    AttachTargetCompleter( Field, TargetNames() );
                                                                                } ) );
         m_pScheduleTable->setSelectionBehavior( QAbstractItemView::SelectRows );
@@ -2126,8 +2183,14 @@ private:
                                                           {
                                                               const auto strKey = Index.siblingAtColumn( 0 ).data().toString().toStdString();
 
-                                                              if ( ( Index.column() == 1 && LinkRole( m_Original, strKey ) == EntityLinkRole::Target ) ||
-                                                                   ( Index.column() == 0 && ManagerTargetName( m_Original, strKey, m_pDefinition ) ) )
+                                                              const auto Role = LinkRole( m_Original, strKey );
+                                                              const bool bManager = Index.column() == 0 && FoldedEntityName( m_Original.strClassName ) == "multi_manager";
+
+                                                              if ( bManager || ( Index.column() == 1 && Role != EntityLinkRole::None ) )
+                                                                  CheckNameInput( Field, bManager ? tr( "multi_manager target" ) : Text( strKey ) );
+
+                                                              if ( ( Index.column() == 1 && Role == EntityLinkRole::Target ) ||
+                                                                   ( bManager && ManagerTargetName( m_Original, strKey, m_pDefinition ) ) )
                                                                   AttachTargetCompleter( Field, TargetNames() );
                                                           } ) );
         m_pKeys->setSelectionBehavior( QAbstractItemView::SelectRows );
@@ -3010,6 +3073,26 @@ private:
         return {};
     }
 
+    CEntityNameValidator *CheckNameInput( QLineEdit &Field, const QString &strLabel )
+    {
+        auto *pValidator = new CEntityNameValidator( Field );
+        Field.setValidator( pValidator );
+        connect( &Field, &QLineEdit::inputRejected, this, [this, pValidator, strLabel]
+                 {
+                     if ( !pValidator->Error() )
+                         return;
+
+                     auto strField = strLabel;
+
+                     if ( strField.isEmpty() && SelectedField() )
+                         strField = Text( SelectedField()->strKey );
+
+                     ShowError( strField + " - " + QString::fromUtf8( pValidator->Error() ) );
+                 } );
+
+        return pValidator;
+    }
+
     const FGDProperty_t *SelectedField() const
     {
         const int iRow = CurrentFieldRow();
@@ -3288,10 +3371,16 @@ private:
                                            const auto strSuggestion = CEntityNameAllocator( std::move( Reserved ) ).Next( pEntity->strClassName );
                                            bool bOk = false;
                                            QPointer<CEntityPropertiesDialog> pGuard( this );
-                                           strName = QInputDialog::getText( this, tr( "Name picked entity" ), tr( "Target name" ), QLineEdit::Normal,
-                                                                            Text( strSuggestion ), &bOk )
-                                                         .trimmed()
-                                                         .toStdString();
+                                           QInputDialog Name( this );
+                                           Name.setWindowTitle( tr( "Name picked entity" ) );
+                                           Name.setLabelText( tr( "Target name" ) );
+                                           Name.setTextValue( Text( strSuggestion ) );
+
+                                           if ( auto *pField = Name.findChild<QLineEdit *>() )
+                                               CheckNameInput( *pField, tr( "Target name" ) );
+
+                                           bOk = Name.exec() == QDialog::Accepted;
+                                           strName = Name.textValue().trimmed().toStdString();
 
                                            if ( !pGuard || !bOk || strName.empty() || !isVisible() || !m_Target.Document.FindEntity( Picked ) )
                                                return;
@@ -3334,6 +3423,8 @@ private:
         const QSignalBlocker QuietValue( m_pValue );
         const QSignalBlocker QuietChoices( m_pChoices );
         const auto *pField = SelectedField();
+        const bool bLink = pField && LinkRole( m_Original, pField->strKey ) != EntityLinkRole::None;
+        m_pValue->setValidator( bLink ? m_pNameValidator : nullptr );
         const bool bSchedulePage = CurrentFieldRow() >= int( m_Defined.size() );
 
         if ( m_bModern )
@@ -3732,6 +3823,13 @@ private:
 
     bool Write( string_view strKey, const string &strValue, bool bAll = false )
     {
+        if ( const auto *pszError = EntityNameError( strValue ); pszError && LinkRole( m_Original, strKey ) != EntityLinkRole::None )
+        {
+            ShowError( Text( strKey ) + " - " + QString::fromUtf8( pszError ) );
+
+            return false;
+        }
+
         const auto strStoredKey = string( ReferenceKey( strKey ) );
 
         if ( !m_pModel->Write( strStoredKey, strValue, bAll ) )
@@ -3793,6 +3891,7 @@ private:
     QTableView *m_pKeys{};
     QListWidget *m_pFields{};
     QLineEdit *m_pValue{};
+    CEntityNameValidator *m_pNameValidator{};
     QStringListModel *m_pTargetSuggestions{};
     QComboBox *m_pChoices{};
     QPushButton *m_pBrowse{};

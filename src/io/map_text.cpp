@@ -2,6 +2,7 @@
 #include "editor_metadata.h"
 #include "terrain_groups.h"
 #include "core/entity_editing.h"
+#include "core/entity_names.h"
 #include "core/map_path_camera.h"
 #include "core/number_token.h"
 #include "source_plane.h"
@@ -1203,6 +1204,15 @@ private:
                     throw CMapTextError( "An entity spawnflags property differs from its stored RMF flags." );
 
                 bHasFlags = true;
+            }
+
+            if ( EntityNameError( strKey ) || EntityNameError( strValue ) )
+            {
+                MapEntity_t Owner;
+                Owner.strClassName = strClassName;
+                const auto strError = EntityPropertyError( Owner, strKey, strValue );
+
+                throw CMapTextError( Owner.strClassName + " - " + ( strError.empty() ? strKey + " contains a quote or control character unsupported by MAP." : strError ) );
             }
 
             Property( strKey, strValue );

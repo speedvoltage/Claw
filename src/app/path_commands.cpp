@@ -173,7 +173,9 @@ private:
             m_Draft = BevelPath( m_Corner.Controls, m_pRadius->value(), m_pSegments->value(), dblTolerance );
         auto strIssue = ValidatePath( m_Map, m_Draft, m_bCurve ? 0 : 3, m_Views.ActiveState().Preferences.nGridExtent );
 
-        if ( !IsLiteralEntityName( m_Corner.strBase ) )
+        if ( const auto *pszError = EntityNameError( m_Corner.strBase ) )
+            strIssue = QString::fromUtf8( pszError );
+        else if ( !IsLiteralEntityName( m_Corner.strBase ) )
             strIssue = tr( "Enter a literal base targetname." );
 
         if ( bAdaptive && m_Draft.dblDeviation > dblTolerance + 1e-10 )

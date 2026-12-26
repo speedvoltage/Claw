@@ -712,6 +712,8 @@ void CMainWindow::ConnectEntities( CMapWindow &Window )
 
         if ( Fields.currentIndex() < 0 )
             Notice.setText( "This source has no supported target field. Swap the entities." );
+        else if ( const auto *pszError = EntityNameError( pDestination->strName ) )
+            Notice.setText( tr( "Target name - %1" ).arg( QString::fromUtf8( pszError ) ) );
         else if ( pDestination->bShared )
             Notice.setText( "This name would activate several entities. Give the destination a unique name first." );
         else if ( !IsLiteralEntityName( pDestination->strName ) || pDestination->strName.size() > 254 )
@@ -781,6 +783,18 @@ void CMainWindow::ConnectEntities( CMapWindow &Window )
         RefreshDocument( Document, *Result );
     else
         statusBar()->showMessage( "Could not connect the entities. No changes were made.", 5000 );
+}
+
+OpenMap_t::OpenMap_t()
+{
+    Document.SetEntityNameRules( [this]( const MapEntity_t &Entity, string_view strKey )
+                                 {
+                                     return FGDLinkRole( Entity, strKey );
+                                 },
+                                 [this]( const MapEntity_t &Entity, string_view strKey )
+                                 {
+                                     return ManagerTarget( Entity, strKey );
+                                 } );
 }
 
 Bounds_t OpenMap_t::PointEntityBounds( const MapEntity_t &Entity ) const
@@ -1270,7 +1284,16 @@ void CMainWindow::ConfirmEntityDraft( OpenMap_t &Map )
                                                          {
                                                              return Map.FGDLinkRole( Value, strKey );
                                                          } ) );
-        AssignEntityProperty( Entity, "targetname", Names.Next( Entity.strClassName + "00" ) );
+        const auto strName = Names.Next( Entity.strClassName + "00" );
+
+        if ( strName.empty() )
+        {
+            statusBar()->showMessage( QString::fromUtf8( EntityNameError( Entity.strClassName ) ), 8000 );
+
+            return;
+        }
+
+        AssignEntityProperty( Entity, "targetname", strName );
     }
 
     if ( auto ResultValue = CreatePointEntity( Map.Document, std::move( Entity ), *Map.EntityDraft ) )

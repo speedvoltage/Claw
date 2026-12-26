@@ -11,6 +11,7 @@ namespace claw
 
 struct FGDClass_t;
 struct FGDCatalog_t;
+EntityLinkRole FieldLinkRole( std::string_view strFieldType );
 std::optional<std::string_view> ManagerTargetName( const MapEntity_t &Entity, std::string_view strKey, const FGDClass_t *pDefinition );
 
 class CFGDEntityIndex

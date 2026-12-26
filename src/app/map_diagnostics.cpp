@@ -332,17 +332,35 @@ QString IssueLevel( MapIssueKind Kind )
     }
 }
 
-void CheckProperties( MapCheckResults_t &Results, const MapProperties &Properties, MapIssueTarget Target, bool bManager )
+void CheckProperties( MapCheckResults_t &Results, const MapProperties &Properties, MapIssueTarget Target,
+                      const MapEntity_t *pEntity = nullptr, const FGDClass_t *pClass = nullptr )
 {
     QSet<QByteArray> Keys;
+    const bool bManager = pEntity && FoldedMapName( pEntity->strClassName ) == "multi_manager";
+    const EntityLinkSchema fnSchema = [pClass]( const MapEntity_t &, std::string_view strKey )
+    {
+        if ( pClass )
+            for ( const auto &Field : pClass->Properties )
+                if ( FoldedMapName( Field.strKey ) == FoldedMapName( strKey ) )
+                    return FieldLinkRole( Field.strType );
+
+        return EntityLinkRole::None;
+    };
+    const ManagerKeyResolver fnManager = [pClass]( const MapEntity_t &Entity, std::string_view strKey )
+    {
+        return ManagerTargetName( Entity, strKey, pClass );
+    };
 
     for ( std::size_t i = 0; i < Properties.size(); ++i )
     {
         const auto &[strKey, strValue] = Properties[i];
         const auto Key = FoldedMapName( strKey );
 
-        if ( strKey.empty() || strKey.find_first_of( "\"\r\n\0", 0, 4 ) != std::string::npos ||
-             strValue.find_first_of( "\"\r\n\0", 0, 4 ) != std::string::npos )
+        const auto strError = pEntity ? EntityPropertyError( *pEntity, strKey, strValue, fnSchema, fnManager ) : std::string{};
+
+        if ( !strError.empty() )
+            AddIssue( Results, MapIssueKind::InvalidProperty, Text( strError ), Target, i );
+        else if ( strKey.empty() || EntityNameError( strKey ) || EntityNameError( strValue ) )
             AddIssue( Results, MapIssueKind::InvalidProperty, QObject::tr( "Empty key or unsupported quote, line break or null in '%1'." ).arg( Text( strKey ) ), Target, i );
 
         if ( !bManager && Keys.contains( Key ) && Key != "origin" && Key != "wad" )
@@ -860,7 +878,12 @@ MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClas
         AddIssue( Results, MapIssueKind::CompileLimit, QObject::tr( "%1 potential brush models exceed the configured budget of %2. The compiler may merge some." ).arg( nModels ).arg( nModelLimit ) );
 
     const auto &World = Document.Metadata().WorldProperties;
-    CheckProperties( Results, World, {}, false );
+    CheckProperties( Results, World, {} );
+
+    if ( const auto &RMF = Document.Metadata().RMF )
+        for ( const auto &Path : RMF->Paths )
+            if ( const auto strError = PathNameError( Path, nullptr ); !strError.empty() )
+                AddIssue( Results, MapIssueKind::InvalidProperty, Text( Path.strName ) + " - " + Text( strError ), {} );
     QSet<QString> Archives;
 
     for ( const auto &strPath : Textures.ArchivePaths() )
@@ -898,7 +921,7 @@ MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClas
                       QObject::tr( "%1 has invalid or conflicting origin coordinates." ).arg( Text( pEntity->strClassName ) ), ID, Problem->Property );
 
         const auto pClass = pClasses ? pClasses->Find( pEntity->strClassName ) : nullptr;
-        CheckProperties( Results, pEntity->Properties, ID, FoldedMapName( pEntity->strClassName ) == "multi_manager" );
+        CheckProperties( Results, pEntity->Properties, ID, pEntity, pClass );
         CheckLinks( Results, *pEntity, pClass, Names, NamedClasses );
 
         if ( pProfile )

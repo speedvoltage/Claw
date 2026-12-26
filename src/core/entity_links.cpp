@@ -147,9 +147,104 @@ std::optional<string_view> ManagerTargetName( const MapEntity_t &Entity, string_
     return strTarget;
 }
 
+const char *EntityNameError( string_view strText )
+{
+    if ( strText.find( '"' ) != string_view::npos )
+        return "Entity names cannot contain double quotation marks (\").";
+
+    for ( const unsigned char iCharacter : strText )
+        if ( ( iCharacter < 32 && iCharacter != '\t' ) || iCharacter == 127 )
+            return "Entity names cannot contain line breaks or unsupported control characters.";
+
+    return nullptr;
+}
+
+string EntityPropertyError( const MapEntity_t &Entity, string_view strKey, string_view strValue,
+                            const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
+{
+    if ( const auto *pszError = EntityNameError( strValue ); pszError && GetEntityLinkRole( Entity, strKey, fnSchema ) != EntityLinkRole::None )
+        return string( strKey ) + " - " + pszError;
+
+    if ( const auto *pszError = EntityNameError( strKey ); pszError && ( fnManagerKey ? fnManagerKey( Entity, strKey ) : ManagerTargetName( Entity, strKey ) ) )
+        return string( "multi_manager target - " ) + pszError;
+
+    return {};
+}
+
+string ChangedNameError( const MapEntity_t &Entity, const MapEntity_t *pPrevious,
+                         const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
+{
+    std::map<std::pair<string, string>, std::size_t> Existing;
+    bool bIndexed = false;
+
+    for ( const auto &Property : Entity.Properties )
+    {
+        const auto strError = EntityPropertyError( Entity, Property.first, Property.second, fnSchema, fnManagerKey );
+
+        if ( strError.empty() )
+            continue;
+
+        // Peter: I count repeated fields so an unchanged legacy value can
+        // stay on its original entity without allowing a second copy.
+        if ( pPrevious && pPrevious->strClassName == Entity.strClassName )
+        {
+            if ( !bIndexed )
+            {
+                for ( const auto &Old : pPrevious->Properties )
+                    ++Existing[Old];
+
+                bIndexed = true;
+            }
+
+            auto &nRemaining = Existing[Property];
+
+            if ( nRemaining )
+            {
+                --nRemaining;
+                continue;
+            }
+        }
+
+        return Entity.strClassName + " - " + strError;
+    }
+
+    return {};
+}
+
+string PathNameError( const MapPath_t &Path, const MapPath_t *pPrevious, const EntityLinkSchema &fnSchema )
+{
+    if ( const auto *pszError = EntityNameError( Path.strName ); pszError && ( !pPrevious || Path.strName != pPrevious->strName ) )
+        return string( "Path name - " ) + pszError;
+
+    for ( std::size_t iNode = 0; iNode < Path.Nodes.size(); ++iNode )
+    {
+        const auto &Node = Path.Nodes[iNode];
+        const auto *pOld = pPrevious && iNode < pPrevious->Nodes.size() ? &pPrevious->Nodes[iNode] : nullptr;
+
+        if ( const auto *pszError = EntityNameError( Node.strNameOverride ); pszError && ( !pOld || Node.strNameOverride != pOld->strNameOverride ) )
+            return string( "Path node " ) + std::to_string( iNode + 1 ) + " - " + pszError;
+
+        MapEntity_t Entity;
+        Entity.strClassName = Path.strClassName;
+        Entity.Properties = Node.Properties;
+        MapEntity_t Old;
+
+        if ( pOld )
+        {
+            Old.strClassName = pPrevious->strClassName;
+            Old.Properties = pOld->Properties;
+        }
+
+        if ( auto strError = ChangedNameError( Entity, pOld ? &Old : nullptr, fnSchema ); !strError.empty() )
+            return "Path node " + std::to_string( iNode + 1 ) + " - " + strError;
+    }
+
+    return {};
+}
+
 bool IsLiteralEntityName( string_view strName )
 {
-    return !strName.empty() && strName.find_first_of( "!*$@" ) != 0 && strName.find_first_of( "\"\r\n" ) == string_view::npos;
+    return !strName.empty() && strName.find_first_of( "!*$@" ) != 0 && !EntityNameError( strName );
 }
 
 void ReserveEntityLinks( std::set<string> &Names, const MapEntity_t &Entity, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
@@ -193,6 +288,9 @@ std::set<string> ReservedLinkNames( const CDocument &Document, const EntityLinkS
 
 string CEntityNameAllocator::Next( string strBase )
 {
+    if ( EntityNameError( strBase ) )
+        return {};
+
     const auto iLast = strBase.find_last_not_of( "0123456789" );
     const auto iDigits = iLast == string::npos ? 0 : iLast + 1;
     auto strSuffix = strBase.substr( iDigits );
