@@ -1,10 +1,12 @@
 #include "brush_partition.h"
+#include "float_winding.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <numbers>
 #include <numeric>
 #include <optional>
@@ -119,6 +121,7 @@ struct Joint_t
     std::size_t iFace;
     std::size_t iNeighbor;
     Plane_t Plane;
+    bool bShared;
 };
 
 struct Sector_t
@@ -144,39 +147,100 @@ Vec3 FaceCenter( const CBrush &Brush, const BrushFace_t &Face )
     return vecCenter * ( 1.0 / Face.Winding.size() );
 }
 
-void JoinNeighbours( Pieces &Parts )
+using CutIndex = std::multimap<Plane_t, std::size_t, decltype( &PlaneLess )>;
+
+bool JoinNeighbour( Pieces &Parts, std::size_t i, const CutIndex &Cuts,
+                    vector<bool> &Consumed, std::size_t &nWork )
 {
-    // Peter: Bound the pair search when carving a large selection into one solid.
-    std::size_t nWork = 1024 * 1024;
+    const auto &Piece = Parts[i];
 
-    std::size_t i = 1;
-
-    while ( i < Parts.size() )
+    for ( std::size_t k = 0; k < Piece.SourceFaces.size(); ++k )
     {
-        std::size_t iNext = i + 1;
+        if ( Piece.SourceFaces[k] )
+            continue;
 
-        for ( std::size_t j = 0; j < i; ++j )
+        const auto [First, Last] = Cuts.equal_range( Flipped( Piece.Brush.Faces()[k].Plane ) );
+
+        for ( auto Match = First; Match != Last; ++Match )
         {
-            const auto nCost = Parts[i].Brush.Faces().size() * Parts[j].Brush.Faces().size();
+            const auto j = Match->second;
 
-            if ( nCost > nWork )
-                return;
+            if ( !nWork )
+                return false;
 
-            nWork -= nCost;
-            auto Joined = partition::JoinFragments( Parts[j], Parts[i] );
+            --nWork;
 
-            if ( !Joined )
+            if ( Consumed[j] || Parts[j].BatchGroup != Piece.BatchGroup )
                 continue;
 
-            Parts[j] = std::move( *Joined );
-            Parts.erase( Parts.begin() + i );
-            iNext = j;
+            const auto &A = Piece.Brush.Bounds();
+            const auto &B = Parts[j].Brush.Bounds();
 
-            break;
+            if ( std::ranges::any_of( COMPONENTS, [&]( auto C )
+                                      {
+                                          return A.vecMins.*C > B.vecMaxs.*C || B.vecMins.*C > A.vecMaxs.*C;
+                                      } ) )
+                continue;
+
+            const auto nCost = Piece.SourceFaces.size() * Parts[j].SourceFaces.size();
+
+            if ( nCost > nWork )
+                continue;
+
+            nWork -= nCost;
+            auto Joined = partition::JoinFragments( Parts[j], Piece );
+
+            if ( Joined )
+            {
+                Joined->BatchGroup = Piece.BatchGroup;
+                Parts[i] = std::move( *Joined );
+                Consumed[j] = true;
+
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+void JoinNeighbours( Pieces &Parts )
+{
+    // Peter: Only opposite cut planes can disappear. Index finished pieces
+    // once and revisit just the piece which grew after a successful join.
+    CutIndex Cuts( &PlaneLess );
+    vector<bool> Consumed( Parts.size() );
+    std::size_t nWork = 1024 * 1024;
+
+    for ( std::size_t i = 0; i < Parts.size() && nWork; ++i )
+    {
+        while ( JoinNeighbour( Parts, i, Cuts, Consumed, nWork ) )
+        {
         }
 
-        i = iNext;
+        for ( std::size_t k = 0; k < Parts[i].SourceFaces.size() && nWork; ++k )
+        {
+            --nWork;
+
+            if ( !Parts[i].SourceFaces[k] )
+                Cuts.emplace( Parts[i].Brush.Faces()[k].Plane, i );
+        }
     }
+
+    std::size_t nKept = 0;
+
+    for ( std::size_t i = 0; i < Parts.size(); ++i )
+    {
+        if ( Consumed[i] )
+            continue;
+
+        if ( nKept != i )
+            Parts[nKept] = std::move( Parts[i] );
+
+        ++nKept;
+    }
+
+    Parts.erase( Parts.begin() + nKept, Parts.end() );
 }
 
 bool MeetsPlane( const CBrush &Brush, const BrushFace_t &Face, Plane_t Plane, double dblRoundoff )
@@ -189,7 +253,7 @@ bool MeetsPlane( const CBrush &Brush, const BrushFace_t &Face, Plane_t Plane, do
     return Dot( Plane.vecNormal, Brush.Vertices()[iLow] ) <= Plane.dblDistance + dblRoundoff && Dot( Plane.vecNormal, Brush.Vertices()[iHigh] ) >= Plane.dblDistance - dblRoundoff;
 }
 
-bool FindRingJoints( Ring_t &Ring, Cutters CuttersValue, double &dblTolerance )
+bool FindRingJoints( Ring_t &Ring, Cutters CuttersValue, double &dblRoundoff )
 {
     struct EndFace_t
     {
@@ -211,8 +275,11 @@ bool FindRingJoints( Ring_t &Ring, Cutters CuttersValue, double &dblTolerance )
             Faces.push_back( { FaceCenter( Brush, Brush.Faces()[iF] ), iLoopIndex, iF } );
     }
 
-    dblTolerance = 8 * std::numeric_limits<float>::epsilon() * dblMagnitude;
-    const double dblRoundoff = 256 * std::numeric_limits<double>::epsilon() * dblMagnitude;
+    // Peter: Float precision only locates candidate neighbours. Authorize a
+    // common partition plane only at the precision of the live brush.
+    const double dblTolerance = 8 * std::numeric_limits<float>::epsilon() * dblMagnitude;
+    dblRoundoff = 256 * std::numeric_limits<double>::epsilon() * dblMagnitude;
+
     std::ranges::sort( Faces, {}, []( const EndFace_t &F )
                        {
                            return F.vecCenter.dblX;
@@ -253,8 +320,9 @@ bool FindRingJoints( Ring_t &Ring, Cutters CuttersValue, double &dblTolerance )
 
             const auto vecNormal = Plane_t{ Face.Plane.vecNormal - Opposite.Plane.vecNormal, 0 }.Unit()->vecNormal;
             const Plane_t Seam{ vecNormal, Dot( vecNormal, ( A->vecCenter + B->vecCenter ) * 0.5 ) };
-            Ring.Sectors[A->iSector].Joints.push_back( { A->iFace, B->iSector, Seam } );
-            Ring.Sectors[B->iSector].Joints.push_back( { B->iFace, A->iSector, Flipped( Seam ) } );
+            const bool bShared = Face.Plane == Flipped( Opposite.Plane );
+            Ring.Sectors[A->iSector].Joints.push_back( { A->iFace, B->iSector, Seam, bShared } );
+            Ring.Sectors[B->iSector].Joints.push_back( { B->iFace, A->iSector, Flipped( Seam ), bShared } );
         }
     }
 
@@ -351,8 +419,8 @@ optional<Ring_t> ClosedRing( Cutters CuttersValue )
         {
             const auto vecN = Joint.Plane.vecNormal;
             const auto vecNormal = Plane_t{ vecN - Ring.vecAxis * Dot( vecN, Ring.vecAxis ), 0 }.Unit()->vecNormal;
-            Joint.Plane = { vecNormal, Dot( vecNormal, Ring.vecOrigin ) };
             const auto &Face = Sector.pCutter->Faces()[Joint.iFace];
+            Joint.Plane = Joint.bShared ? Face.Plane : Plane_t{ vecNormal, Dot( vecNormal, Ring.vecOrigin ) };
 
             if ( !std::ranges::all_of( Face.Winding, [&]( std::size_t iLoopIndex )
                                        {
@@ -365,80 +433,14 @@ optional<Ring_t> ClosedRing( Cutters CuttersValue )
     return Ring;
 }
 
-optional<Plane_t> MatchingRimPlane( const CBrush &SourceValue, const Ring_t &Ring, const Joint_t &Joint, Vec3 vecRay,
-                                    double dblTolerance )
+Bounds_t RingBounds( const Ring_t &Ring )
 {
-    const auto fnOnSeam = [&]( Vec3 vecPoint )
-    {
-        return std::abs( Dot( Joint.Plane.vecNormal, vecPoint ) - Joint.Plane.dblDistance ) <= dblTolerance;
-    };
+    auto Bounds = Ring.Sectors.front().pCutter->Bounds();
 
-    for ( const auto &Face : SourceValue.Faces() )
-    {
-        if ( std::abs( Dot( Face.Plane.vecNormal, Joint.Plane.vecNormal ) ) >= 1 - 1e-10 &&
-             Dot( FaceCenter( SourceValue, Face ) - Ring.vecOrigin, vecRay ) > 0 &&
-             std::ranges::all_of( Face.Winding, [&]( std::size_t iLoopIndex )
-                                  {
-                                      return fnOnSeam( SourceValue.Vertices()[iLoopIndex] );
-                                  } ) )
-            return Dot( Face.Plane.vecNormal, Joint.Plane.vecNormal ) > 0 ? Face.Plane : Flipped( Face.Plane );
-    }
+    for ( const auto &Sector : Ring.Sectors )
+        Bounds.Include( Sector.pCutter->Bounds() );
 
-    for ( const auto &Face : SourceValue.Faces() )
-    {
-        for ( std::size_t iE = 0; iE < Face.Winding.size(); ++iE )
-        {
-            const auto iA = Face.Winding[iE];
-            const auto iB = Face.Winding[( iE + 1 ) % Face.Winding.size()];
-
-            if ( iA >= iB )
-                continue;
-
-            const auto vecFirst = SourceValue.Vertices()[iA];
-            const auto vecSecond = SourceValue.Vertices()[iB];
-            const auto vecEdge = vecSecond - vecFirst;
-
-            if ( Dot( vecFirst - Ring.vecOrigin, vecRay ) <= 0 || !fnOnSeam( vecFirst ) || !fnOnSeam( vecSecond ) ||
-                 Length( Cross( vecEdge, Ring.vecAxis ) ) > 1e-4 * Length( vecEdge ) )
-                continue;
-
-            auto vecNormal = Cross( vecEdge, vecFirst - Ring.vecOrigin );
-
-            if ( Dot( vecNormal, Joint.Plane.vecNormal ) < 0 )
-                vecNormal = vecNormal * -1;
-
-            if ( auto Plane = Plane_t{ vecNormal, Dot( vecNormal, vecFirst ) }.Unit() )
-                return Plane;
-        }
-    }
-
-    return {};
-}
-
-void AlignRimJoints( const CBrush &SourceValue, Ring_t &Ring )
-{
-    const double dblTolerance = 8 * std::numeric_limits<float>::epsilon() * std::max( { 1.0, Length( SourceValue.Bounds().vecMins ), Length( SourceValue.Bounds().vecMaxs ) } );
-
-    for ( std::size_t iLoopIndex = 0; iLoopIndex < Ring.Sectors.size(); ++iLoopIndex )
-    {
-        auto &Sector = Ring.Sectors[iLoopIndex];
-
-        for ( auto &Joint : Sector.Joints )
-        {
-            if ( iLoopIndex > Joint.iNeighbor )
-                continue;
-
-            const auto vecSpoke = FaceCenter( *Sector.pCutter, Sector.pCutter->Faces()[Joint.iFace] ) - Ring.vecOrigin;
-
-            if ( auto Fit = MatchingRimPlane( SourceValue, Ring, Joint, vecSpoke - Ring.vecAxis * Dot( vecSpoke, Ring.vecAxis ), dblTolerance ) )
-            {
-                Joint.Plane = *Fit;
-
-                const auto Mate = std::ranges::find( Ring.Sectors[Joint.iNeighbor].Joints, iLoopIndex, &Joint_t::iNeighbor );
-                Mate->Plane = Flipped( *Fit );
-            }
-        }
-    }
+    return Bounds;
 }
 
 vector<Plane_t> RingEnvelope( const CBrush &SourceValue, const Ring_t &Ring )
@@ -492,12 +494,7 @@ vector<Plane_t> RingEnvelope( const CBrush &SourceValue, const Ring_t &Ring )
 
     if ( !bFollowsRing )
     {
-        auto Bounds = Ring.Sectors.front().pCutter->Bounds();
-
-        for ( const auto &Sector : Ring.Sectors )
-            Bounds.Include( Sector.pCutter->Bounds() );
-
-        const auto Enclosure = BoxPlanes( Bounds );
+        const auto Enclosure = BoxPlanes( RingBounds( Ring ) );
         Planes.insert( Planes.end(), Enclosure.begin(), Enclosure.end() );
     }
 
@@ -535,166 +532,6 @@ Vec3 ProfileAnchor( const CBrush &Core, const Ring_t &Ring )
     return Ring.vecOrigin + Ring.vecAxis * dblLevel;
 }
 
-struct AxialContact_t
-{
-    Plane_t Plane;
-    double dblTolerance;
-    bool bTangent;
-};
-
-vector<AxialContact_t> AxialContacts( const CBrush &SourceValue, const Ring_t &Ring )
-{
-    const double dblTolerance = 4 * std::numeric_limits<float>::epsilon() * std::max( { 1.0, Length( SourceValue.Bounds().vecMins ), Length( SourceValue.Bounds().vecMaxs ) } );
-    const double dblRoundoff = dblTolerance * std::numeric_limits<float>::epsilon() * 64;
-    vector<AxialContact_t> Contacts;
-
-    for ( const auto &Face : SourceValue.Faces() )
-    {
-        const auto Plane = Face.Plane;
-
-        if ( std::abs( Dot( Plane.vecNormal, Ring.vecAxis ) ) < 1 - 1e-10 )
-            continue;
-
-        double dblLow = dblTolerance;
-        double dblHigh = -dblTolerance;
-        const bool bShared = std::ranges::all_of( Ring.Sectors, [&]( const Sector_t &Sector )
-                                                  {
-                                                      for ( const auto &Joint : Sector.Joints )
-                                                      {
-                                                          bool bMeets = false;
-
-                                                          for ( const auto iVertex : Sector.pCutter->Faces()[Joint.iFace].Winding )
-                                                          {
-                                                              const double dblOffset = Dot( Plane.vecNormal, Sector.pCutter->Vertices()[iVertex] ) - Plane.dblDistance;
-
-                                                              if ( std::abs( dblOffset ) <= dblTolerance )
-                                                              {
-                                                                  bMeets = true;
-                                                                  dblLow = std::min( dblLow, dblOffset );
-                                                                  dblHigh = std::max( dblHigh, dblOffset );
-                                                              }
-                                                          }
-
-                                                          if ( !bMeets )
-                                                              return false;
-                                                      }
-
-                                                      return true;
-                                                  } );
-
-        if ( bShared && dblLow <= dblRoundoff && dblHigh >= -dblRoundoff )
-        {
-            const bool bTangent = std::ranges::all_of( Ring.Sectors, [&]( const Sector_t &Sector )
-                                                       {
-                                                           return std::ranges::all_of( Sector.pCutter->Vertices(), [&]( Vec3 vecVertex )
-                                                                                       {
-                                                                                           return Dot( Plane.vecNormal, vecVertex ) - Plane.dblDistance <= dblTolerance;
-                                                                                       } );
-                                                       } );
-
-            Contacts.push_back( { Plane, dblTolerance, bTangent } );
-        }
-    }
-
-    return Contacts;
-}
-
-Vec3 ContactVertex( const Sector_t &Sector, std::size_t iVertex, const AxialContact_t &Contact,
-                    span<const Plane_t> Envelope )
-{
-    const auto vecOriginal = Sector.pCutter->Vertices()[iVertex];
-    const auto [vecNormal, dblDistance] = Contact.Plane;
-    auto vecPoint = vecOriginal + vecNormal * ( dblDistance - Dot( vecNormal, vecOriginal ) );
-
-    for ( const auto &Joint : Sector.Joints )
-    {
-        const auto &End = Sector.pCutter->Faces()[Joint.iFace].Winding;
-
-        if ( std::ranges::find( End, iVertex ) == End.end() )
-            continue;
-
-        const auto vecN = Joint.Plane.vecNormal;
-        const auto vecPerpendicular = vecN - vecNormal * Dot( vecNormal, vecN );
-        vecPoint = vecPoint + vecPerpendicular * ( ( Joint.Plane.dblDistance - Dot( vecN, vecPoint ) ) / Dot( vecN, vecPerpendicular ) );
-        const auto vecEdge = Cross( vecNormal, vecN );
-
-        for ( const auto P : Envelope )
-        {
-            const auto dblAcross = Dot( vecEdge, P.vecNormal );
-
-            if ( std::abs( dblAcross ) < 1e-5 || std::abs( Dot( P.vecNormal, vecOriginal ) - P.dblDistance ) > Contact.dblTolerance )
-                continue;
-
-            const auto vecCandidate = vecPoint + vecEdge * ( ( P.dblDistance - Dot( P.vecNormal, vecPoint ) ) / dblAcross );
-
-            if ( Length( vecCandidate - vecOriginal ) <= Contact.dblTolerance )
-                return vecCandidate;
-        }
-
-        break;
-    }
-
-    return vecPoint;
-}
-
-optional<Plane_t> ProfilePlane( const Sector_t &Sector, const BrushFace_t &Face,
-                                span<const AxialContact_t> Contacts, span<const Plane_t> Envelope )
-{
-    const auto &Cutter = *Sector.pCutter;
-    Plane_t ResultValue = Face.Plane;
-    bool bTangentFit = false;
-
-    for ( const auto &Contact : Contacts )
-    {
-        const auto Plane = Contact.Plane;
-        vector<Vec3> EdgeValue;
-        Vec3 vecRest;
-        std::size_t nCount = 0;
-        bool bEnters = false;
-
-        for ( const auto iLoopIndex : Face.Winding )
-        {
-            const auto vecV = Cutter.Vertices()[iLoopIndex];
-            const double dblOffset = Dot( Plane.vecNormal, vecV ) - Plane.dblDistance;
-
-            if ( std::abs( dblOffset ) <= Contact.dblTolerance )
-            {
-                EdgeValue.push_back( ContactVertex( Sector, iLoopIndex, Contact, Envelope ) );
-            }
-            else
-            {
-                vecRest = vecRest + vecV;
-                ++nCount;
-                bEnters |= dblOffset < 0;
-            }
-        }
-
-        if ( !bEnters )
-            return {};
-
-        if ( EdgeValue.size() != 2 || nCount == 0 || bTangentFit )
-            continue;
-
-        auto vecNormal = Cross( EdgeValue[1] - EdgeValue[0], vecRest * ( 1.0 / nCount ) - EdgeValue[0] );
-
-        if ( Dot( vecNormal, ResultValue.vecNormal ) < 0 )
-            vecNormal = vecNormal * -1;
-
-        const auto Fit = Plane_t{ vecNormal, Dot( vecNormal, EdgeValue[0] ) }.Unit();
-
-        if ( Fit && std::ranges::all_of( Face.Winding, [&]( std::size_t iLoopIndex )
-                                         {
-                                             return std::abs( Dot( Fit->vecNormal, Cutter.Vertices()[iLoopIndex] ) - Fit->dblDistance ) <= Contact.dblTolerance;
-                                         } ) )
-        {
-            ResultValue = *Fit;
-            bTangentFit = Contact.bTangent;
-        }
-    }
-
-    return ResultValue;
-}
-
 struct RadialProfile_t
 {
     vector<Plane_t> Planes;
@@ -702,8 +539,7 @@ struct RadialProfile_t
     std::size_t nOuterPlanes{};
 };
 
-RadialProfile_t RadialProfile( const Sector_t &Sector, const Ring_t &Ring, Vec3 vecAnchor,
-                               span<const AxialContact_t> Contacts, span<const Plane_t> Envelope )
+RadialProfile_t RadialProfile( const Sector_t &Sector, const Ring_t &Ring, Vec3 vecAnchor )
 {
     const auto &Cutter = *Sector.pCutter;
     const auto vecRadial = Plane_t{ ( Sector.Joints[0].Plane.vecNormal + Sector.Joints[1].Plane.vecNormal ) * -1, 0 }.Unit()->vecNormal;
@@ -724,12 +560,7 @@ RadialProfile_t RadialProfile( const Sector_t &Sector, const Ring_t &Ring, Vec3 
             continue;
 
         const auto &Face = Cutter.Faces()[iLoopIndex];
-        const auto Fit = ProfilePlane( Sector, Face, Contacts, Envelope );
-
-        if ( !Fit )
-            continue;
-
-        const auto P = *Fit;
+        const auto &P = Face.Plane;
         const double dblN = Dot( vecRadial, P.vecNormal );
         const int iSide = dblN < -1e-5 ? -1 : dblN > 1e-5 ? 1
                                                           : 0;
@@ -855,9 +686,9 @@ optional<InnerWall_t> InnerWall( const Sector_t &Sector, Vec3 vecOrigin, Vec3 ve
         Wall.Slopes.push_back( Line );
     }
 
-    const auto First = std::ranges::upper_bound( Wall.Slopes, dblBottom, {}, &WallSlope_t::dblStart );
+    const auto First = std::ranges::upper_bound( Wall.Slopes, dblBottom + dblTolerance, {}, &WallSlope_t::dblStart );
     Wall.Slopes.erase( Wall.Slopes.begin(), std::prev( First ) );
-    const auto Last = std::ranges::lower_bound( Wall.Slopes, dblTop, {}, &WallSlope_t::dblStart );
+    const auto Last = std::ranges::lower_bound( Wall.Slopes, dblTop - dblTolerance, {}, &WallSlope_t::dblStart );
     Wall.Slopes.erase( Last, Wall.Slopes.end() );
 
     return Wall;
@@ -975,17 +806,7 @@ optional<Pieces> WholeTiers( const BrushFragment_t &Core, const Ring_t &Ring,
             dblMagnitude = std::max( { dblMagnitude, std::abs( Bounds.vecMins.*pC ), std::abs( Bounds.vecMaxs.*pC ) } );
     }
 
-    const float flCoordinate = static_cast<float>( dblMagnitude );
-
-    if ( !std::isfinite( flCoordinate ) )
-        return {};
-
-    const double dblUlp = std::nextafter( flCoordinate, std::numeric_limits<float>::infinity() ) - double( flCoordinate );
-    const double dblTolerance = std::min( 2 * dblUlp, 1.0 / 1024 );
-
-    if ( 64 * std::numeric_limits<double>::epsilon() * dblMagnitude > dblTolerance )
-        return {};
-
+    const double dblTolerance = 256 * std::numeric_limits<double>::epsilon() * dblMagnitude;
     auto vecAxis = Ring.vecAxis;
     const double dblExtent = Length( Core.Brush.Bounds().vecMaxs - Core.Brush.Bounds().vecMins );
 
@@ -1324,6 +1145,19 @@ void SeparateBevels( optional<BrushFragment_t> Wedge, const RadialProfile_t &Pro
     const auto Outer = Remaining.last( Profile.nOuterPlanes );
     const auto Inner = Remaining.first( Remaining.size() - Outer.size() );
 
+    // Peter: A tilted cap can leave real material beyond an inner plane.
+    // Repartition only if no part of the existing rim would be clipped.
+    for ( const auto &Piece : Rim )
+    {
+        for ( const auto Plane : Inner )
+        {
+            const auto [dblMin, dblMax] = AxialRange( Piece.Brush, {}, Plane.vecNormal );
+
+            if ( dblMax > Plane.dblDistance + 256 * std::numeric_limits<double>::epsilon() * ( 1 + std::abs( dblMin ) + std::abs( dblMax ) ) )
+                return;
+        }
+    }
+
     if ( !Trim( Wedge, Inner, nullptr, strMaterial ) || !Wedge )
         return;
 
@@ -1337,14 +1171,13 @@ void SeparateBevels( optional<BrushFragment_t> Wedge, const RadialProfile_t &Pro
 }
 
 optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_t &Ring, std::string_view strMaterial,
-                            std::size_t nLimit )
+                            std::size_t nLimit, span<const Plane_t> Enclosure, bool bReverseRim = false )
 {
     optional<BrushFragment_t> Core{ SourceValue };
     Pieces PiecesValue;
     Pieces Island;
-    const auto Envelope = RingEnvelope( SourceValue.Brush, Ring );
 
-    if ( !Trim( Core, Envelope, &PiecesValue, strMaterial ) )
+    if ( !Trim( Core, Enclosure, &PiecesValue, strMaterial ) )
         return {};
 
     if ( !Core )
@@ -1353,7 +1186,6 @@ optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_t &Ri
     double dblSectorVolume = 0;
     bool bChanged = false;
     vector<RadialProfile_t> Profiles;
-    const auto Contacts = AxialContacts( SourceValue.Brush, Ring );
     const auto vecAnchor = ProfileAnchor( Core->Brush, Ring );
     const bool bCanJoin = Ring.Sectors.size() + Core->Brush.Faces().size() + 2 <= CBrush::MAX_HALF_SPACES;
 
@@ -1361,7 +1193,7 @@ optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_t &Ri
     {
         auto Wedge = Core;
         const auto &Cutter = *Sector.pCutter;
-        Profiles.push_back( RadialProfile( Sector, Ring, vecAnchor, Contacts, Envelope ) );
+        Profiles.push_back( RadialProfile( Sector, Ring, vecAnchor ) );
         const auto &Profile = Profiles.back();
 
         if ( Profile.Planes.empty() )
@@ -1385,6 +1217,9 @@ optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_t &Ri
             continue;
 
         vector<Plane_t> Planes( std::next( Profile.Planes.begin() ), Profile.Planes.end() );
+        if ( bReverseRim )
+            std::reverse( Planes.end() - Profile.nOuterPlanes, Planes.end() );
+
         auto Outside = partition::SubtractConvex( *Wedge, Cutter, std::move( Planes ), strMaterial );
 
         if ( !Outside )
@@ -1404,7 +1239,8 @@ optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_t &Ri
 
         if ( Rim.size() > 1 && Profile.nOuterPlanes > 1 )
         {
-            SeparateBevels( std::move( Wedge ), Profile, Ring.vecAxis, strMaterial, Rim );
+            if ( !bReverseRim )
+                SeparateBevels( std::move( Wedge ), Profile, Ring.vecAxis, strMaterial, Rim );
 
             // Peter: The outside of a rounded cut is concave. Keep the solids
             // convex and let the mapper pick the whole section in Groups mode.
@@ -1438,6 +1274,51 @@ optional<Pieces> RadialCut( const BrushFragment_t &SourceValue, const Ring_t &Ri
     return PiecesValue;
 }
 
+optional<double> OpeningVolume( const BrushFragment_t &Core, const AxialProfile_t &Profile, std::string_view strMaterial )
+{
+    if ( Core.Brush.Faces().size() + Profile.Sides.size() <= CBrush::MAX_FACES )
+    {
+        auto Removed = optional{ Core };
+
+        if ( !Trim( Removed, Profile.Sides, nullptr, strMaterial ) )
+            return {};
+
+        return Removed ? Removed->Brush.Volume() : 0.0;
+    }
+
+    // Peter: Two end caps can take the temporary opening past the face limit
+    // even though each wall is simple. Measure it in two halves, without
+    // introducing a divider into the editable pieces.
+    const auto &Cutter = *Profile.pBrush;
+    const auto vecMiddle = ( Cutter.Bounds().vecMins + Cutter.Bounds().vecMaxs ) * 0.5;
+    const auto vecSide = Cross( Profile.Caps.front().vecNormal, Profile.Sides.front().vecNormal );
+    const Plane_t Divider{ vecSide, Dot( vecMiddle, vecSide ) };
+    vector<FacePlane_t> Planes;
+
+    for ( const auto *pBrush : { &Core.Brush, &Cutter } )
+        for ( const auto &Face : pBrush->Faces() )
+            Planes.push_back( { Face.Plane, Face.Texture } );
+
+    double dblVolume = 0;
+
+    for ( const auto Plane : { Divider, Flipped( Divider ) } )
+    {
+        Planes.push_back( { Plane, TextureProjection_t::ForNormal( Plane.vecNormal ) } );
+        HalfSpaceIntersection_t Result;
+        const auto Half = CBrush::FromHalfSpaces( Planes, Result );
+
+        if ( !Half && !Result.bBoundedWithoutVolume )
+            return {};
+
+        if ( Half )
+            dblVolume += Half->Volume();
+
+        Planes.pop_back();
+    }
+
+    return dblVolume;
+}
+
 optional<Pieces> AxialCut( const BrushFragment_t &Source, const AxialProfile_t &Profile, std::string_view strMaterial )
 {
     if ( !Overlaps( Source.Brush.Bounds(), Profile.pBrush->Bounds() ) )
@@ -1449,12 +1330,12 @@ optional<Pieces> AxialCut( const BrushFragment_t &Source, const AxialProfile_t &
     if ( !Trim( Core, Profile.Caps, &Outside, strMaterial ) || !Core )
         return {};
 
-    auto Removed = Core;
-
-    if ( !Trim( Removed, Profile.Sides, nullptr, strMaterial ) )
-        return {};
+    const auto Removed = OpeningVolume( *Core, Profile, strMaterial );
 
     if ( !Removed )
+        return {};
+
+    if ( *Removed == 0 )
         return Pieces{ Source };
 
     // Peter: Measuring along the cut axis keeps both rims lined up,
@@ -1462,7 +1343,7 @@ optional<Pieces> AxialCut( const BrushFragment_t &Source, const AxialProfile_t &
     auto Walls = PartitionSides( *Core, Profile.Sides, strMaterial, Profile.Caps.front().vecNormal, &Profile );
     const double dblVolume = Core->Brush.Volume();
 
-    if ( !Walls || std::abs( TotalVolume( *Walls ) + Removed->Brush.Volume() - dblVolume ) > 1e-8 * dblVolume )
+    if ( !Walls || std::abs( TotalVolume( *Walls ) + *Removed - dblVolume ) > 1e-8 * dblVolume )
         return {};
 
     std::ranges::move( *Walls, std::back_inserter( Outside ) );
@@ -1526,6 +1407,27 @@ optional<Pieces> BoundaryCut( const BrushFragment_t &Source, const CBrush &Cutte
     const auto vecInside = OpeningCenter( Opening, Source.Brush, bShared );
     Pieces Parts;
 
+    // Peter: A cap belongs to the host. Beyond the opening wall, its plane
+    // already bounds this wedge. Only edges between two walls need a seam.
+    vector<std::pair<std::size_t, std::size_t>> CapEdges;
+
+    for ( std::size_t i = 0; i < Opening.Faces().size(); ++i )
+    {
+        if ( Removed->SourceFaces[i] )
+            continue;
+
+        const auto &Winding = Opening.Faces()[i].Winding;
+        auto iPrevious = Winding.back();
+
+        for ( auto iVertex : Winding )
+        {
+            CapEdges.emplace_back( iVertex, iPrevious );
+            iPrevious = iVertex;
+        }
+    }
+
+    std::ranges::sort( CapEdges );
+
     // Peter: Each ray from inside a convex opening leaves through one face.
     // Extend its edges through that same inside point to give neighbouring
     // walls a shared seam instead of extending each plane across the block.
@@ -1536,11 +1438,18 @@ optional<Pieces> BoundaryCut( const BrushFragment_t &Source, const CBrush &Cutte
 
         const auto &Face = Opening.Faces()[i];
         const auto vecCenter = FaceCenter( Opening, Face );
-        vector<Plane_t> Planes{ Flipped( Face.Plane ) };
+        vector<Plane_t> Planes;
+        Planes.reserve( Face.Winding.size() + 1 );
         auto iPrevious = Face.Winding.back();
 
         for ( const auto iVertex : Face.Winding )
         {
+            if ( std::ranges::binary_search( CapEdges, std::pair{ iPrevious, iVertex } ) )
+            {
+                iPrevious = iVertex;
+                continue;
+            }
+
             const auto vecA = Vertices[std::min( iPrevious, iVertex )];
             const auto vecB = Vertices[std::max( iPrevious, iVertex )];
             auto vecNormal = Cross( vecB - vecA, vecInside - vecA );
@@ -1548,15 +1457,25 @@ optional<Pieces> BoundaryCut( const BrushFragment_t &Source, const CBrush &Cutte
             if ( Dot( vecNormal, vecCenter - vecA ) > 0 )
                 vecNormal = vecNormal * -1;
 
-            const auto Seam = Plane_t{ vecNormal, Dot( vecNormal, vecA ) }.Unit();
+            auto Seam = Plane_t{ vecNormal, Dot( vecNormal, vecA ) }.Unit();
 
             if ( !Seam )
                 return {};
+
+            // Peter: All three points can share an exact grid coordinate.
+            // Scaling and dividing it by the edge length can otherwise give
+            // adjacent seams different distances on the same axial plane.
+            for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+                if ( vecA.*pAxis == vecB.*pAxis && vecA.*pAxis == vecInside.*pAxis )
+                    Seam->dblDistance = Seam->vecNormal.*pAxis * ( vecA.*pAxis );
 
             Planes.push_back( *Seam );
             iPrevious = iVertex;
         }
 
+        // Peter: Establish the seam on the host first. Otherwise a rounded
+        // wall crossing can be cut twice at the same enclosure corner.
+        Planes.push_back( Flipped( Face.Plane ) );
         optional<BrushFragment_t> Part{ Source };
 
         if ( !Trim( Part, Planes, nullptr, strMaterial ) )
@@ -1572,6 +1491,32 @@ optional<Pieces> BoundaryCut( const BrushFragment_t &Source, const CBrush &Cutte
         return {};
 
     return Parts;
+}
+
+// Peter: An enclosure can split the retained end of an angled trim.
+// This only chooses the cut order. Subtraction still tests every plane.
+bool SingleWallTrim( const CBrush &Source, const CBrush &Cutter )
+{
+    bool bExposed = false;
+
+    for ( const auto &Face : Cutter.Faces() )
+    {
+        const auto [vecNormal, dblDistance] = Face.Plane;
+
+        for ( auto vecPoint : Source.Vertices() )
+        {
+            if ( Dot( vecNormal, vecPoint ) <= dblDistance )
+                continue;
+
+            if ( bExposed )
+                return false;
+
+            bExposed = true;
+            break;
+        }
+    }
+
+    return bExposed;
 }
 
 bool OrthogonalFaces( const CBrush &Brush )
@@ -1621,6 +1566,310 @@ optional<Bounds_t> CutEnclosure( const Bounds_t &Host, Bounds_t Bounds, bool bAl
     return Bounds;
 }
 
+double ShortestEdge( const Pieces &Parts )
+{
+    double dblShortestSquared = std::numeric_limits<double>::max();
+
+    for ( const auto &Part : Parts )
+    {
+        const auto &Vertices = Part.Brush.Vertices();
+
+        for ( const auto &Face : Part.Brush.Faces() )
+        {
+            auto iPrevious = Face.Winding.back();
+
+            for ( auto iVertex : Face.Winding )
+            {
+                if ( iVertex > iPrevious )
+                {
+                    const auto vecEdge = Vertices[iVertex] - Vertices[iPrevious];
+                    dblShortestSquared = std::min( dblShortestSquared, Dot( vecEdge, vecEdge ) );
+                }
+
+                iPrevious = iVertex;
+            }
+        }
+    }
+
+    return std::sqrt( dblShortestSquared );
+}
+
+struct SeamQuality_t
+{
+    std::size_t nShortEdges{};
+    double dblSmallestArea = std::numeric_limits<double>::max();
+    bool bCollapsed{};
+};
+
+SeamQuality_t MeasureSeams( const Pieces &Parts, double dblGoal )
+{
+    SeamQuality_t Quality;
+
+    for ( const auto &Part : Parts )
+    {
+        const auto &Points = Part.Brush.Vertices();
+
+        for ( const auto &Face : Part.Brush.Faces() )
+        {
+            const auto vecBase = Points[Face.Winding.front()];
+            auto iPrevious = Face.Winding.back();
+            auto vecPrevious = binary::FloatPoint( Points[iPrevious] );
+            auto vecLastEdge = vecPrevious - binary::FloatPoint( Points[Face.Winding[Face.Winding.size() - 2]] );
+            Vec3 vecArea;
+
+            for ( auto iVertex : Face.Winding )
+            {
+                const auto vecA = Points[iPrevious];
+                const auto vecB = Points[iVertex];
+                vecArea = vecArea + Cross( vecA - vecBase, vecB - vecBase );
+
+                if ( iVertex > iPrevious )
+                    Quality.nShortEdges += Length( vecB - vecA ) < dblGoal;
+
+                const auto vecRounded = binary::FloatPoint( vecB );
+                const auto vecEdge = vecRounded - vecPrevious;
+                Quality.bCollapsed |= !( Dot( Cross( vecLastEdge, vecEdge ), Face.Plane.vecNormal ) > 0 );
+                vecLastEdge = vecEdge;
+                vecPrevious = vecRounded;
+                iPrevious = iVertex;
+            }
+
+            Quality.dblSmallestArea = std::min( Quality.dblSmallestArea, 0.5 * Length( vecArea ) );
+        }
+    }
+
+    return Quality;
+}
+
+double MinimumSpan( const Pieces &Parts );
+
+vector<Plane_t> ThroughWalls( const CBrush &Source, const CBrush &Cutter )
+{
+    const auto &Faces = Cutter.Faces();
+    const auto nWalls = Faces.size() - 2;
+
+    if ( nWalls < 3 || Cutter.Vertices().size() != 2 * nWalls )
+        return {};
+
+    const auto fnCovers = [&]( const BrushFace_t &Face )
+    {
+        return Face.Winding.size() == nWalls && std::ranges::all_of( Source.Vertices(), [&]( Vec3 vecPoint )
+                                                                     {
+                                                                         return Dot( Face.Plane.vecNormal, vecPoint ) < Face.Plane.dblDistance;
+                                                                     } );
+    };
+
+    for ( const auto &Cap : Faces )
+    {
+        if ( !fnCovers( Cap ) )
+            continue;
+
+        // Peter: Opposite caps must bracket the entire source. Every other
+        // face must connect an edge on each cap, in the same cyclic order.
+        const auto Other = std::ranges::find_if( Faces, [&]( const auto &Face )
+                                                 {
+                                                     return Face.Plane.vecNormal == Cap.Plane.vecNormal * -1 && fnCovers( Face );
+                                                 } );
+
+        if ( Other == Faces.end() )
+            continue;
+
+        vector<Plane_t> Walls;
+
+        for ( auto iVertex : Cap.Winding )
+        {
+            const auto Wall = std::ranges::find_if( Faces, [&]( const BrushFace_t &Face )
+                                                    {
+                                                        const auto &Loop = Face.Winding;
+
+                                                        if ( Loop.size() != 4 )
+                                                            return false;
+
+                                                        const auto It = std::ranges::find( Loop, iVertex );
+
+                                                        if ( It == Loop.end() )
+                                                            return false;
+
+                                                        const auto i = std::size_t( It - Loop.begin() );
+                                                        const auto &End = Other->Winding;
+                                                        const auto iPrevious = Cap.Winding[( Walls.size() + nWalls - 1 ) % nWalls];
+
+                                                        return Loop[( i + 1 ) % 4] == iPrevious &&
+                                                               std::ranges::find( End, Loop[( i + 2 ) % 4] ) != End.end() &&
+                                                               std::ranges::find( End, Loop[( i + 3 ) % 4] ) != End.end();
+                                                    } );
+
+            if ( Wall == Faces.end() )
+                return {};
+
+            Walls.push_back( Wall->Plane );
+        }
+
+        return Walls;
+    }
+
+    return {};
+}
+
+// Peter: From outside a convex cross section the visible walls form
+// one continuous run. Each exterior point lies beyond its last visible
+// wall and behind the next. Stop each strip at that next wall.
+Pieces ThroughStrips( const BrushFragment_t &Source, span<const Plane_t> Walls, std::string_view strMaterial )
+{
+    Pieces Parts;
+    auto Previous = Walls.back();
+
+    for ( auto Wall : Walls )
+    {
+        optional<BrushFragment_t> Part{ Source };
+
+        if ( !Trim( Part, std::array{ Flipped( Previous ), Wall }, nullptr, strMaterial ) )
+            return {};
+
+        if ( Part )
+            Parts.push_back( std::move( *Part ) );
+
+        Previous = Wall;
+    }
+
+    return Parts;
+}
+
+void ReviewThroughCut( const BrushFragment_t &Source, const CBrush &Cutter, std::string_view strMaterial, Pieces &Parts )
+{
+    auto Walls = ThroughWalls( Source.Brush, Cutter );
+
+    if ( Walls.empty() )
+        return;
+
+    const auto Before = MeasureSeams( Parts, binary::MAX_POSITION_DRIFT );
+    const double dblVolume = TotalVolume( Parts );
+    const double dblSpan = MinimumSpan( Parts );
+
+    // Peter: Try both strip directions first. Then start a conventional
+    // subtraction at each wall in turn, walking around the opening.
+    for ( std::size_t i = 0; i < 2 + 2 * Walls.size(); ++i )
+    {
+        Pieces Alternative;
+
+        if ( i < 2 )
+        {
+            std::ranges::reverse( Walls );
+            Alternative = ThroughStrips( Source, Walls, strMaterial );
+        }
+        else
+        {
+            if ( i == 2 + Walls.size() )
+                std::ranges::reverse( Walls );
+
+            std::ranges::rotate( Walls, std::next( Walls.begin() ) );
+            optional<BrushFragment_t> Core{ Source };
+
+            if ( !Trim( Core, Walls, &Alternative, strMaterial ) || !Core )
+                continue;
+        }
+
+        if ( Alternative.size() < 2 || Alternative.size() > Parts.size() || ShortestEdge( Alternative ) < binary::MAX_POSITION_DRIFT ||
+             MinimumSpan( Alternative ) < std::min( 1.0, dblSpan ) || std::abs( TotalVolume( Alternative ) - dblVolume ) > 1e-8 * dblVolume )
+            continue;
+
+        const auto After = MeasureSeams( Alternative, binary::MAX_POSITION_DRIFT );
+
+        if ( !After.bCollapsed && After.dblSmallestArea >= Before.dblSmallestArea )
+        {
+            Parts = std::move( Alternative );
+
+            return;
+        }
+    }
+}
+
+void ReviewEnclosure( const BrushFragment_t &Source, const CBrush &Cutter, std::string_view strMaterial, Pieces &Parts )
+{
+    // Peter: A box around the opening can just graze an existing corner.
+    // Use the short edge only to rank layouts. A real narrow gap must survive
+    // every ordering of the same cutter planes.
+    const auto vecSize = Cutter.Bounds().vecMaxs - Cutter.Bounds().vecMins;
+    const double dblGoal = std::min( { 1.0, vecSize.dblX / 128, vecSize.dblY / 128, vecSize.dblZ / 128 } );
+    double dblBest = ShortestEdge( Parts );
+
+    if ( dblBest >= dblGoal )
+        return;
+
+    const double dblVolume = TotalVolume( Parts );
+    double dblSpan = std::min( dblGoal, MinimumSpan( Parts ) );
+    auto Planes = FacePlanes( Cutter );
+    const auto nAttempts = std::min<std::size_t>( 12, Planes.size() );
+
+    for ( std::size_t i = 0; i < nAttempts && dblBest < dblGoal; ++i )
+    {
+        auto Alternative = partition::SubtractConvex( Source, Cutter, Planes, strMaterial );
+        std::ranges::rotate( Planes, std::next( Planes.begin() ) );
+
+        if ( !Alternative || Alternative->empty() || Alternative->size() > Parts.size() ||
+             ( Alternative->size() == 1 && Alternative->front().Brush == Source.Brush ) ||
+             std::abs( TotalVolume( *Alternative ) - dblVolume ) > 1e-8 * dblVolume )
+            continue;
+
+        const double dblLength = ShortestEdge( *Alternative );
+        const double dblNewSpan = std::min( dblGoal, MinimumSpan( *Alternative ) );
+
+        // Peter: A short edge on a full-sized brush is preferable to a
+        // separate shaving. Compare thickness first up to the search goal.
+        if ( dblNewSpan > dblSpan || ( dblNewSpan == dblSpan && dblLength > dblBest ) )
+        {
+            dblBest = dblLength;
+            dblSpan = dblNewSpan;
+            Parts = std::move( *Alternative );
+        }
+    }
+
+    // Peter: Equally thick layouts can differ at a nearly straight corner.
+    // Try the opposite plane order if rounding a turn would flatten it.
+    if ( dblBest < binary::MAX_POSITION_DRIFT && Planes.size() <= nAttempts && MeasureSeams( Parts, binary::MAX_POSITION_DRIFT ).bCollapsed )
+    {
+        std::ranges::reverse( Planes );
+
+        for ( std::size_t i = 0; i < nAttempts; ++i )
+        {
+            auto Alternative = partition::SubtractConvex( Source, Cutter, Planes, strMaterial );
+            std::ranges::rotate( Planes, std::next( Planes.begin() ) );
+
+            if ( !Alternative || Alternative->size() < 2 || Alternative->size() > Parts.size() ||
+                 std::abs( TotalVolume( *Alternative ) - dblVolume ) > 1e-8 * dblVolume ||
+                 MinimumSpan( *Alternative ) < dblSpan || ShortestEdge( *Alternative ) < dblBest )
+                continue;
+
+            if ( !MeasureSeams( *Alternative, binary::MAX_POSITION_DRIFT ).bCollapsed )
+            {
+                Parts = std::move( *Alternative );
+
+                return;
+            }
+        }
+    }
+
+    if ( dblBest >= dblGoal || OrthogonalFaces( Cutter ) )
+        return;
+
+    // Peter: A wall extended past the opening can shave a triangular face
+    // off a distant corner. Try seams from the opening itself. Avoid trading
+    // that triangle for extra short edges or corners that coincide in float.
+    auto Alternative = BoundaryCut( Source, Cutter, strMaterial );
+
+    if ( !Alternative || Alternative->size() < 2 || Alternative->size() > Parts.size() ||
+         std::abs( TotalVolume( *Alternative ) - dblVolume ) > 1e-8 * dblVolume || MinimumSpan( *Alternative ) <= MinimumSpan( Parts ) )
+        return;
+
+    // Peter: Count edges within the binary formats' maximum position error
+    // separately from the much larger scale used to trigger the search.
+    const auto Before = MeasureSeams( Parts, binary::MAX_POSITION_DRIFT );
+    const auto After = MeasureSeams( *Alternative, binary::MAX_POSITION_DRIFT );
+
+    if ( !After.bCollapsed && After.nShortEdges <= Before.nShortEdges && After.dblSmallestArea > Before.dblSmallestArea )
+        Parts = std::move( *Alternative );
+}
+
 optional<Pieces> LocalizedCut( const BrushFragment_t &Source, const CBrush &Cutter, std::string_view strMaterial, bool bAligned )
 {
     Pieces Outside;
@@ -1650,6 +1899,10 @@ optional<Pieces> LocalizedCut( const BrushFragment_t &Source, const CBrush &Cutt
 
     std::ranges::move( *Parts, std::back_inserter( Outside ) );
 
+    // Peter: Bound the extra split work on high-sided primitives.
+    if ( Enclosure && Outside.size() > 1 && Cutter.Faces().size() <= 32 )
+        ReviewEnclosure( Source, Cutter, strMaterial, Outside );
+
     return Outside;
 }
 
@@ -1667,6 +1920,98 @@ double MinimumSpan( const Pieces &Parts )
     }
 
     return dblSmallest;
+}
+
+void ReviewRing( const BrushFragment_t &Source, const Ring_t &Ring, std::string_view strMaterial, Pieces &Parts,
+                 std::size_t nFragmentLimit, bool bEnclosed )
+{
+    // Peter: The box around a tilted ring can leave a thin strip at a cap.
+    // Try both bevel orders without the box. If the box failed to clip,
+    // the forward order already supplied the fallback.
+    const auto dblVolume = TotalVolume( Parts );
+    const auto nLimit = Parts.size();
+    constexpr double GOAL = binary::MAX_POSITION_DRIFT;
+
+    for ( bool bReverse : { false, true } )
+    {
+        if ( !bReverse && !bEnclosed )
+            continue;
+
+        auto Alternative = RadialCut( Source, Ring, strMaterial, nLimit, {}, bReverse );
+
+        if ( !Alternative || Alternative->empty() || std::abs( TotalVolume( *Alternative ) - dblVolume ) > 1e-8 * dblVolume )
+            continue;
+
+        const auto Before = MeasureSeams( Parts, GOAL );
+        const auto After = MeasureSeams( *Alternative, GOAL );
+        const double dblSpan = std::min( GOAL, MinimumSpan( Parts ) );
+        const double dblNewSpan = std::min( GOAL, MinimumSpan( *Alternative ) );
+
+        // Peter: Ignore roundoff-sized differences when ranking the span.
+        const bool bThicker = dblNewSpan - dblSpan > 1e-8 * dblSpan;
+
+        if ( ( bThicker && After.dblSmallestArea > Before.dblSmallestArea ) ||
+             ( dblNewSpan == GOAL && dblSpan < GOAL ) ||
+             ( dblNewSpan == GOAL && After.dblSmallestArea > Before.dblSmallestArea && ShortestEdge( *Alternative ) > ShortestEdge( Parts ) ) )
+            Parts = std::move( *Alternative );
+    }
+
+    // Peter: A radial seam can graze a distant corner of the source. Stop it
+    // halfway across the clear space outside the ring. Allow up to two
+    // extra pieces only if both the shortest edge and smallest face improve.
+    const auto Before = MeasureSeams( Parts, GOAL );
+
+    if ( !Before.bCollapsed )
+        return;
+
+    const auto Host = Source.Brush.Bounds();
+    const auto dblEdge = ShortestEdge( Parts );
+    const auto dblSpan = MinimumSpan( Parts );
+    const auto dblRoundoff = 8 * std::numeric_limits<double>::epsilon() * Length( Host.vecMaxs - Host.vecMins );
+
+    // Peter: Keep an already thin layout unless its smallest edge is
+    // at the rounding scale of the source. Never discard the thin piece.
+    if ( dblSpan < GOAL && dblEdge > dblRoundoff )
+        return;
+
+    const auto Bounds = RingBounds( Ring );
+    const auto nBudget = std::min( nFragmentLimit, Parts.size() + 2 );
+
+    for ( std::size_t i = 0; i < COMPONENTS.size(); ++i )
+    {
+        if ( std::abs( Dot( AXES[i], Ring.vecAxis ) ) > 0.5 )
+            continue;
+
+        const auto C = COMPONENTS[i];
+        vector<Plane_t> Planes;
+
+        if ( Bounds.vecMaxs.*C + 2 < Host.vecMaxs.*C )
+            Planes.push_back( { AXES[i], std::midpoint( Bounds.vecMaxs.*C, Host.vecMaxs.*C ) } );
+
+        if ( Bounds.vecMins.*C - 2 > Host.vecMins.*C )
+            Planes.push_back( { AXES[i] * -1, -std::midpoint( Bounds.vecMins.*C, Host.vecMins.*C ) } );
+
+        if ( Planes.empty() )
+            continue;
+
+        for ( bool bReverse : { false, true } )
+        {
+            auto Alternative = RadialCut( Source, Ring, strMaterial, nBudget, Planes, bReverse );
+
+            if ( !Alternative || Alternative->empty() || std::abs( TotalVolume( *Alternative ) - dblVolume ) > 1e-8 * dblVolume )
+                continue;
+
+            const auto After = MeasureSeams( *Alternative, GOAL );
+
+            if ( After.nShortEdges < Before.nShortEdges && After.dblSmallestArea > 2 * Before.dblSmallestArea &&
+                 ShortestEdge( *Alternative ) > 2 * dblEdge && MinimumSpan( *Alternative ) >= std::min( dblSpan, 1.0 ) * ( 1 - 1e-8 ) )
+            {
+                Parts = std::move( *Alternative );
+
+                return;
+            }
+        }
+    }
 }
 
 Pieces CutterRegions( const BrushFragment_t &Source, Cutters Nearby, std::string_view strMaterial )
@@ -1726,14 +2071,65 @@ Pieces CutterRegions( const BrushFragment_t &Source, Cutters Nearby, std::string
     return Outside;
 }
 
-optional<Pieces> CutSelection( Pieces Parts, Cutters Nearby, std::string_view strMaterial,
-                               std::size_t nLimit, bool bEndsFirst )
+// Peter: A near-parallel split may be ill-conditioned until another face has
+// shortened the piece. Only change the order, never the cutter half-spaces.
+optional<Pieces> SubtractPiece( const BrushFragment_t &Piece, const CBrush &Cutter, vector<Plane_t> Planes,
+                                std::string_view strMaterial )
 {
+    const auto nAttempts = std::min<std::size_t>( 12, Planes.size() );
+
+    for ( std::size_t i = 0; i < nAttempts; ++i )
+    {
+        if ( auto Parts = partition::SubtractConvex( Piece, Cutter, Planes, strMaterial ) )
+            return Parts;
+
+        if ( !i && partition::Separated( Piece.Brush, Cutter ) )
+            return Pieces{ Piece };
+
+        std::ranges::rotate( Planes, std::next( Planes.begin() ) );
+    }
+
+    return {};
+}
+
+enum class CutOrder
+{
+    Boundary,
+    Ends,
+    InsideOut,
+    OutsideIn,
+    Reverse,
+    Direct
+};
+
+optional<Pieces> CutSelection( Pieces Parts, Cutters Nearby, std::string_view strMaterial,
+                               std::size_t nLimit, CutOrder Order )
+{
+    const bool bEndsFirst = Order == CutOrder::Ends;
+    const bool bDirect = Order != CutOrder::Boundary && !bEndsFirst;
+    auto Envelope = Nearby.front()->Bounds();
+
+    for ( const auto *pBrush : Nearby )
+        Envelope.Include( pBrush->Bounds() );
+
+    const auto vecMiddle = ( Envelope.vecMins + Envelope.vecMaxs ) * 0.5;
+
     for ( const auto pCutter : Nearby )
     {
         auto Planes = FacePlanes( *pCutter );
 
-        if ( bEndsFirst )
+        if ( Order == CutOrder::InsideOut || Order == CutOrder::OutsideIn )
+        {
+            std::ranges::stable_sort( Planes, {}, [&]( Plane_t Plane )
+                                      {
+                                          const auto dblRadius = Plane.dblDistance - Dot( Plane.vecNormal, vecMiddle );
+
+                                          return Order == CutOrder::InsideOut ? dblRadius : -std::abs( dblRadius );
+                                      } );
+        }
+        else if ( Order == CutOrder::Reverse )
+            std::ranges::reverse( Planes );
+        else if ( bEndsFirst )
         {
             const auto &Bounds = pCutter->Bounds();
             const auto vecCenter = ( Bounds.vecMins + Bounds.vecMaxs ) * 0.5;
@@ -1745,28 +2141,39 @@ optional<Pieces> CutSelection( Pieces Parts, Cutters Nearby, std::string_view st
 
         // Peter: Right-angled faces already give straight cuts that can
         // continue across a joint between two neighbouring cutters.
-        const auto Profile = AxialProfile( *pCutter );
-        const bool bShared = std::ranges::any_of( Nearby, [&]( const auto *pOther )
-                                                  {
-                                                      return pOther != pCutter && Overlaps( pCutter->Bounds(), pOther->Bounds() );
-                                                  } );
-        const bool bProject = ( !bEndsFirst || !bShared ) && !OrthogonalFaces( *pCutter );
+        const auto Profile = bDirect ? std::nullopt : AxialProfile( *pCutter );
+        const bool bShared = !bDirect && std::ranges::any_of( Nearby, [&]( const auto *pOther )
+                                                              {
+                                                                  return pOther != pCutter && Overlaps( pCutter->Bounds(), pOther->Bounds() );
+                                                              } );
+        const bool bProject = !bDirect && ( !bEndsFirst || !bShared ) && !OrthogonalFaces( *pCutter );
         Pieces Updated;
+        Updated.reserve( Parts.size() );
 
-        for ( const auto &Piece : Parts )
+        for ( auto &Piece : Parts )
         {
+            // Peter: This pass owns the pieces. Move disjoint ones through
+            // without copying their face loops and textures for each cutter.
+            if ( !Overlaps( Piece.Brush.Bounds(), pCutter->Bounds() ) )
+            {
+                if ( Updated.size() >= nLimit )
+                    return {};
+
+                Updated.push_back( std::move( Piece ) );
+                continue;
+            }
+
             optional<Pieces> Carved;
 
-            if ( Profile )
+            if ( bDirect && partition::Separated( Piece.Brush, *pCutter ) )
+                Carved = Pieces{ Piece };
+            else if ( Profile )
                 Carved = AxialCut( Piece, *Profile, strMaterial );
             else if ( bProject )
                 Carved = BoundaryCut( Piece, *pCutter, strMaterial, bShared );
 
             if ( !Carved )
-                Carved = partition::SubtractConvex( Piece, *pCutter, Planes, strMaterial );
-
-            if ( !Carved && partition::Separated( Piece.Brush, *pCutter ) )
-                Carved = Pieces{ Piece };
+                Carved = SubtractPiece( Piece, *pCutter, Planes, strMaterial );
 
             if ( !Carved || !Append( Updated, std::move( *Carved ), nLimit ) )
                 return {};
@@ -1810,24 +2217,61 @@ optional<vector<BrushFragment_t>> CarveBrush( const CBrush &SourceValue, Cutters
     if ( Nearby.empty() )
         return Pieces{ std::move( Original ) };
 
-    auto Ring = ClosedRing( CuttersValue );
+    if ( Nearby.size() > 1 )
+    {
+        // Peter: Nested tools have the same union as their enclosing box.
+        // Require all six actual supports before using the bounds as geometry.
+        auto Bounds = Nearby.front()->Bounds();
+
+        for ( const auto *pBrush : Nearby )
+            Bounds.Include( pBrush->Bounds() );
+
+        const auto Planes = BoxPlanes( Bounds );
+        const auto Box = std::ranges::find_if( Nearby, [&]( const auto *pBrush )
+                                               {
+                                                   return pBrush->Faces().size() == Planes.size() &&
+                                                          std::ranges::all_of( Planes, [&]( Plane_t Plane )
+                                                                               {
+                                                                                   return std::ranges::find( pBrush->Faces(), Plane, &BrushFace_t::Plane ) != pBrush->Faces().end();
+                                                                               } );
+                                               } );
+
+        if ( Box != Nearby.end() )
+            Nearby = { *Box };
+    }
+
+    auto Ring = Nearby.size() > 1 ? ClosedRing( CuttersValue ) : std::nullopt;
 
     if ( !Ring && Nearby.size() != CuttersValue.size() )
         Ring = ClosedRing( Nearby );
 
     if ( Ring )
     {
-        AlignRimJoints( SourceValue, *Ring );
+        const auto Enclosure = RingEnvelope( Original.Brush, *Ring );
+        auto ResultValue = RadialCut( Original, *Ring, strMaterial, nFragmentLimit, Enclosure );
+        const bool bEnclosed = ResultValue && !Enclosure.empty();
 
-        if ( auto ResultValue = RadialCut( Original, *Ring, strMaterial, nFragmentLimit ) )
+        if ( !ResultValue && !Enclosure.empty() )
+            ResultValue = RadialCut( Original, *Ring, strMaterial, nFragmentLimit, {} );
+
+        if ( ResultValue )
+        {
+            if ( Ring->Sectors.size() <= 32 && !ResultValue->empty() && ShortestEdge( *ResultValue ) < binary::MAX_POSITION_DRIFT )
+                ReviewRing( Original, *Ring, strMaterial, *ResultValue, nFragmentLimit, bEnclosed );
+
             return ResultValue;
+        }
     }
 
     if ( Nearby.size() == 1 )
     {
         const auto &Cutter = *Nearby.front();
-        const auto Profile = AxialProfile( Cutter );
         optional<Pieces> Parts;
+
+        if ( SingleWallTrim( SourceValue, Cutter ) )
+            Parts = partition::SubtractConvex( Original, Cutter, FacePlanes( Cutter ), strMaterial );
+
+        const auto Profile = Parts ? std::nullopt : AxialProfile( Cutter );
 
         if ( Profile && !Profile->StraightCenter )
             Parts = AxialCut( Original, *Profile, strMaterial );
@@ -1835,17 +2279,31 @@ optional<vector<BrushFragment_t>> CarveBrush( const CBrush &SourceValue, Cutters
         if ( !Parts )
             Parts = LocalizedCut( Original, Cutter, strMaterial, Profile.has_value() );
 
+        // Peter: Clipping an enclosure first can leave nearly coincident points.
+        // Retry on the original solid before giving up on a valid intersection.
+        if ( !Parts )
+            Parts = partition::SubtractConvex( Original, Cutter, FacePlanes( Cutter ), strMaterial );
+
         if ( !Parts && partition::Separated( SourceValue, Cutter ) )
             return Pieces{ std::move( Original ) };
 
         if ( !Parts || Parts->size() > nFragmentLimit )
             return {};
 
+        // Peter: Check the chosen partition, including the fallback used
+        // when an enclosure could not be clipped. Bound the work to two
+        // strip orders and two starts per wall on small cutters.
+        constexpr std::size_t MAX_THROUGH_WALLS = 12;
+
+        if ( Parts->size() >= 2 && Cutter.Faces().size() <= MAX_THROUGH_WALLS + 2 && ShortestEdge( *Parts ) < binary::MAX_POSITION_DRIFT )
+            ReviewThroughCut( Original, Cutter, strMaterial, *Parts );
+
         return Parts;
     }
 
     // Peter: Cutting a box around each separate brush splits the neighbours at
     // unrelated coordinates. Cut on the actual faces and rejoin convex neighbours.
+    const auto InputOrder = Nearby;
     std::ranges::stable_sort( Nearby, {}, []( const CBrush *pBrush )
                               {
                                   const auto &[A, B] = pBrush->Bounds();
@@ -1866,12 +2324,12 @@ optional<vector<BrushFragment_t>> CarveBrush( const CBrush &SourceValue, Cutters
         if ( bReverse )
             std::ranges::reverse( Nearby );
 
-        for ( const bool bEndsFirst : { false, true } )
+        for ( const auto Order : { CutOrder::Boundary, CutOrder::Ends } )
         {
-            auto Parts = CutSelection( Regions, Nearby, strMaterial, nFragmentLimit, bEndsFirst );
+            auto Parts = CutSelection( Regions, Nearby, strMaterial, nFragmentLimit, Order );
 
             if ( !Parts && Regions.size() > 1 )
-                Parts = CutSelection( { Original }, Nearby, strMaterial, nFragmentLimit, bEndsFirst );
+                Parts = CutSelection( { Original }, Nearby, strMaterial, nFragmentLimit, Order );
 
             if ( !Parts )
                 continue;
@@ -1889,7 +2347,38 @@ optional<vector<BrushFragment_t>> CarveBrush( const CBrush &SourceValue, Cutters
         }
     }
 
-    return Best;
+    if ( Best )
+        return Best;
+
+    // Peter: Projections and enclosures are optional. Start over on the uncut
+    // source if a loaded joint cannot be constructed in either direction.
+    Nearby = InputOrder;
+
+    for ( int i = 0; i < 2; ++i )
+    {
+        if ( auto Parts = CutSelection( { Original }, Nearby, strMaterial, nFragmentLimit, CutOrder::InsideOut ) )
+            return Parts;
+
+        std::ranges::reverse( Nearby );
+    }
+
+    std::ranges::stable_sort( Nearby, {}, []( const auto *pBrush )
+                              {
+                                  return pBrush->Bounds().vecMins.dblX;
+                              } );
+
+    for ( const auto Order : { CutOrder::InsideOut, CutOrder::OutsideIn, CutOrder::Direct, CutOrder::Reverse } )
+    {
+        for ( int i = 0; i < 2; ++i )
+        {
+            std::ranges::reverse( Nearby );
+
+            if ( auto Parts = CutSelection( { Original }, Nearby, strMaterial, nFragmentLimit, Order ) )
+                return Parts;
+        }
+    }
+
+    return {};
 }
 
 }

@@ -756,7 +756,23 @@ optional<BrushFragment_t> partition::JoinFragments( const BrushFragment_t &First
 
         auto Joined = CBrush::FromPlanes( Planes );
 
-        if ( !Joined || Joined->Faces().size() != Sources.size() || !EqualVolume( Joined->Volume(), A.Volume() + B.Volume() ) )
+        if ( !Joined || Joined->Faces().size() != Sources.size() )
+            return {};
+
+        // Peter: Rebuilding the hull normalizes each support again. Keep the
+        // original equation shared by both sides of a cut, even after several
+        // joins. Validate the rebuilt corners against those exact supports.
+        if ( !std::ranges::equal( Joined->Faces(), Planes, {}, &BrushFace_t::Plane, &FacePlane_t::Plane ) )
+        {
+            auto Faces = Joined->Faces();
+
+            for ( std::size_t k = 0; k < Faces.size(); ++k )
+                Faces[k].Plane = Planes[k].Plane;
+
+            Joined = CBrush::FromStoredHull( Joined->Vertices(), Faces );
+        }
+
+        if ( !Joined || !EqualVolume( Joined->Volume(), A.Volume() + B.Volume() ) )
             return {};
 
         return BrushFragment_t{ std::move( *Joined ), std::move( Sources ) };
