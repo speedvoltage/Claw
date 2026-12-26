@@ -81,6 +81,10 @@ MapSolid_t DetachSolid( const MapSolid_t &SourceValue, const CBrush &Brush, bool
 
     Copy.pEntityTerrain = SourceValue.pEntityTerrain;
 
+    if ( SourceValue.pJMFSamples && SourceValue.pJMFSamples->Vertices.size() == Brush.Vertices().size() &&
+         SourceValue.pJMFSamples->Supports.size() == Brush.Faces().size() )
+        Copy.pJMFSamples = SourceValue.pJMFSamples;
+
     if ( SourceValue.SourcePlanePoints.size() == Brush.Faces().size() )
         Copy.SourcePlanePoints = SourceValue.SourcePlanePoints;
 

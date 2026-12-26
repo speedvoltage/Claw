@@ -1,4 +1,7 @@
 #include "map_file.h"
+#include "map_import.h"
+#include "source_plane.h"
+#include "opening_check.h"
 #include "core/entity_editing.h"
 #include "core/entity_links.h"
 #include "core/number_token.h"
@@ -7,6 +10,7 @@
 #include <bit>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <set>
 #include <sstream>
 
@@ -54,6 +58,165 @@ Vec3 Angles( const MapProperties &Fields )
         return vecAngles;
 
     return { 0, ParseFiniteNumber<double>( Property( Fields, "angle" ) ).value_or( 0 ), 0 };
+}
+
+// Peter: A readable JMF can still have a collapsed corner or a rotated
+// bevel. Match corners by the planes that meet there, then check every loop
+// and its projection against the encoded and decoded positions.
+bool MatchesJMF( const CBrush &Brush, const CBrush &Copy, std::span<const Vec3> Points,
+                 const binary::CornerFaces &Incident, std::size_t &iFace )
+{
+    if ( Brush.Faces().size() != Copy.Faces().size() )
+        return false;
+
+    const auto Corners = binary::MatchCorners( Incident, Copy );
+
+    if ( Corners.empty() )
+        return false;
+
+    const double dblTolerance = std::min( binary::PositionTolerance( Brush ), binary::PositionTolerance( Copy ) );
+    std::vector<Vec3> Loop;
+
+    for ( iFace = 0; iFace < Brush.Faces().size(); ++iFace )
+    {
+        const auto &From = Brush.Faces()[iFace];
+        const auto &To = Copy.Faces()[iFace];
+        const auto &Texture = To.Texture;
+
+        if ( !binary::ConvexWinding( From, Points ) || From.Texture.strName != Texture.strName ||
+             std::abs( From.Texture.dblRotation - Texture.dblRotation ) > binary::MAX_ANGLE_DRIFT ||
+             binary::Length( From.Plane.vecNormal - To.Plane.vecNormal ) > binary::MAX_NORMAL_DRIFT ||
+             Dot( To.Plane.vecNormal, Cross( Texture.vecUAxis, Texture.vecVAxis ) ) == 0 )
+            return false;
+
+        Loop.clear();
+
+        for ( auto iVertex : From.Winding )
+        {
+            const auto vecPoint = Brush.Vertices()[iVertex];
+            Loop.push_back( vecPoint );
+            const auto Before = From.Texture.Texels( vecPoint );
+
+            for ( auto vecRounded : { Points[iVertex], Copy.Vertices()[Corners[iVertex]] } )
+            {
+                const auto After = Texture.Texels( vecRounded );
+
+                if ( !( binary::MaxComponent( vecRounded - vecPoint ) <= dblTolerance &&
+                        std::abs( After.dblX - Before.dblX ) <= binary::MAX_TEXEL_DRIFT &&
+                        std::abs( After.dblY - Before.dblY ) <= binary::MAX_TEXEL_DRIFT ) )
+                    return false;
+            }
+        }
+
+        if ( !MapWindingMatches( Loop, Copy.Vertices(), To, dblTolerance ) )
+            return false;
+    }
+
+    return true;
+}
+
+// Peter: Nearest rounding can turn a convex corner inward. Try only
+// the other bounding float on one component, keeping the closest fit.
+bool RestoreTurn( const CBrush &Brush, const BrushFace_t &Face, std::vector<Vec3> &Points )
+{
+    double dblBest = std::numeric_limits<double>::max();
+    std::size_t iBest = 0;
+    Vec3 vecBest;
+
+    for ( auto i : Face.Winding )
+    {
+        const auto vecExact = Brush.Vertices()[i];
+        const auto vecRounded = Points[i];
+
+        for ( auto C : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+        {
+            if ( vecRounded.*C == vecExact.*C )
+                continue;
+
+            Points[i].*C = binary::OtherFloat( vecRounded.*C, vecExact.*C );
+            const double dblError = std::abs( Points[i].*C - vecExact.*C );
+
+            if ( dblError < dblBest && binary::ConvexWinding( Face, Points ) )
+            {
+                dblBest = dblError;
+                iBest = i;
+                vecBest = Points[i];
+            }
+
+            Points[i] = vecRounded;
+        }
+    }
+
+    if ( dblBest == std::numeric_limits<double>::max() )
+        return false;
+
+    Points[iBest] = vecBest;
+
+    return true;
+}
+
+// Peter: Rounding a quad can leave a shared tip off the triangle used
+// to read its plane. Try starting there without changing any samples.
+std::vector<MapJMFSamples_t::Support_t> AnchorSharedTips( const CBrush &Brush, const binary::CornerFaces &Incident,
+                                                          std::span<const Vec3> Points, std::optional<std::size_t> iAnchor = {} )
+{
+    std::vector<MapJMFSamples_t::Support_t> Supports;
+    std::vector<Vec3> Loop;
+    bool bChanged = false;
+
+    for ( const auto &Face : Brush.Faces() )
+    {
+        Supports.push_back( { Face.Plane, 0 } );
+
+        if ( Face.Winding.size() <= 3 )
+            continue;
+
+        Loop.clear();
+
+        for ( auto iVertex : Face.Winding )
+            Loop.push_back( Points[iVertex] );
+
+        const auto Triangle = FaceTriangle( Loop );
+
+        for ( std::size_t i = 1; i < Loop.size(); ++i )
+        {
+            const auto iVertex = Face.Winding[i];
+            const bool bAnchor = iAnchor ? iVertex == *iAnchor : Incident[iVertex].size() > 3 && std::ranges::find( Triangle, Loop[i] ) == Triangle.end();
+
+            if ( bAnchor )
+            {
+                Supports.back().iStart = i;
+                bChanged = true;
+                break;
+            }
+        }
+    }
+
+    if ( !bChanged )
+        Supports.clear();
+
+    return Supports;
+}
+
+// Peter: Only replace an accepted result if every corresponding corner
+// agrees at double precision, including the tips of very thin brushes.
+bool SameDecodedCorners( const CBrush &First, const CBrush &Second )
+{
+    const auto Corners = binary::MatchCorners( binary::IncidentFaces( First ), Second );
+
+    if ( Corners.empty() )
+        return false;
+
+    for ( std::size_t i = 0; i < Corners.size(); ++i )
+    {
+        const auto vecPoint = First.Vertices()[i];
+        const double dblScale = std::max( 1.0, binary::MaxComponent( vecPoint ) );
+
+        if ( binary::MaxComponent( vecPoint - Second.Vertices()[Corners[i]] ) > 64 * std::numeric_limits<double>::epsilon() * dblScale )
+            return false;
+    }
+
+    return true;
 }
 
 // Peter: JMF lists groups before the world, then stores world brushes and each brush entity separately.
@@ -177,6 +340,14 @@ public:
             Entity( *Record.pEntity, Record.iGroup, false );
 
         // Peter: Check the float32 boundary before publishing the file. A rejected solid aborts the export.
+        std::string strOpening;
+
+        if ( auto strIssue = m_Openings.Check( strOpening ); !strIssue.empty() )
+            return MapFileError_t{ "JMF export verification failed. " + strIssue };
+
+        if ( !strOpening.empty() )
+            m_Warnings.insert( strOpening );
+
         std::vector<std::string> Notices;
         const auto Copy = ReadJMF( m_strData, &Notices );
 
@@ -378,6 +549,133 @@ private:
         }
     }
 
+    std::optional<CBrush> TryWinding( const CBrush &Brush, const binary::CornerFaces &Incident, std::size_t iStart,
+                                      std::span<const Vec3> Points, std::span<const MapJMFSamples_t::Support_t> Supports )
+    {
+        m_strData.resize( iStart );
+        Faces( Brush, Points, Supports );
+        bool bAdjusted = false;
+        auto Copy = ReopenJMFFaces( std::string_view( m_strData ).substr( iStart ), Brush.Faces().size(), bAdjusted );
+        std::size_t iFace = 0;
+
+        if ( !Copy || bAdjusted || !MatchesJMF( Brush, *Copy, Points, Incident, iFace ) )
+            return {};
+
+        return Copy;
+    }
+
+    std::optional<CBrush> FitThickness( const CBrush &Brush, const binary::CornerFaces &Incident, std::size_t iStart )
+    {
+        const auto vecExtent = Brush.Bounds().vecMaxs - Brush.Bounds().vecMins;
+        auto pAxis = &Vec3::dblZ;
+
+        for ( auto pOther : { &Vec3::dblX, &Vec3::dblY } )
+            if ( vecExtent.*pOther < vecExtent.*pAxis )
+                pAxis = pOther;
+
+        // Peter: Rounding a shallow tip to the nearer float can erase
+        // most of its height. Keep the existing record unless one
+        // bounding sample also restores the volume on a fresh decode.
+        const auto strOriginal = m_strData.substr( iStart );
+        auto Points = binary::RoundedCorners( Brush, 0 );
+
+        for ( std::size_t i = 0; i < Points.size(); ++i )
+        {
+            const double dblExact = Brush.Vertices()[i].*pAxis;
+            const double dblRounded = Points[i].*pAxis;
+
+            if ( dblExact == dblRounded )
+                continue;
+
+            Points[i].*pAxis = binary::OtherFloat( dblRounded, dblExact );
+            auto Trial = TryWinding( Brush, Incident, iStart, Points, {} );
+
+            if ( Trial && std::abs( Trial->Volume() - Brush.Volume() ) <= binary::VOLUME_NOTICE * Brush.Volume() )
+                return Trial;
+
+            Points[i].*pAxis = dblRounded;
+        }
+
+        m_strData.resize( iStart );
+        m_strData += strOriginal;
+
+        return {};
+    }
+
+    std::optional<CBrush> RetryCorners( const CBrush &Brush, const binary::CornerFaces &Incident, std::size_t iStart,
+                                        const CBrush &First )
+    {
+        const auto Corners = binary::MatchCorners( Incident, First );
+
+        if ( Corners.empty() )
+            return {};
+
+        auto Points = binary::RoundedCorners( Brush, 0 );
+
+        for ( const auto &Face : Brush.Faces() )
+        {
+            if ( !binary::ConvexWinding( Face, Points ) )
+            {
+                if ( !RestoreTurn( Brush, Face, Points ) )
+                    return {};
+
+                return TryWinding( Brush, Incident, iStart, Points, {} );
+            }
+        }
+
+        const auto Supports = AnchorSharedTips( Brush, Incident, Points );
+
+        if ( !Supports.empty() )
+        {
+            if ( auto Copy = TryWinding( Brush, Incident, iStart, Points, Supports ) )
+                return Copy;
+        }
+
+        // Peter: Almost parallel faces can amplify the rounding on a
+        // different corner. Anchor the most displaced point itself.
+        std::size_t iWorst = 0;
+        double dblWorst = 0;
+
+        for ( std::size_t i = 0; i < Corners.size(); ++i )
+        {
+            const double dblGap = binary::MaxComponent( Brush.Vertices()[i] - First.Vertices()[Corners[i]] );
+
+            if ( dblGap > dblWorst )
+            {
+                dblWorst = dblGap;
+                iWorst = i;
+            }
+        }
+
+        if ( dblWorst <= binary::PositionTolerance( Brush ) )
+            return {};
+
+        const auto Starts = AnchorSharedTips( Brush, Incident, Points, iWorst );
+
+        if ( !Starts.empty() && Starts != Supports )
+        {
+            if ( auto Copy = TryWinding( Brush, Incident, iStart, Points, Starts ) )
+                return Copy;
+        }
+
+        const auto vecRounded = Points[iWorst];
+        const auto vecExact = Brush.Vertices()[iWorst];
+
+        for ( auto C : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+        {
+            if ( vecRounded.*C == vecExact.*C )
+                continue;
+
+            Points[iWorst] = vecRounded;
+            Points[iWorst].*C = binary::OtherFloat( vecRounded.*C, vecExact.*C );
+
+            if ( auto Copy = TryWinding( Brush, Incident, iStart, Points, {} ) )
+                return Copy;
+        }
+
+        return {};
+    }
+
     void Solid( const MapSolid_t &Value, int iGroup )
     {
         const auto pBrush = std::get_if<CBrush>( &Value.Geometry );
@@ -402,8 +700,127 @@ private:
         Membership( Value.Header, iGroup );
         Count( pBrush->Faces().size() );
 
-        for ( const auto &Face : pBrush->Faces() )
+        const auto iStart = m_strData.size();
+        const auto Incident = binary::IncidentFaces( *pBrush );
+        const double dblTolerance = binary::PositionTolerance( *pBrush );
+        std::vector<Vec3> Previous;
+        std::size_t iFace = pBrush->Faces().size();
+        bool bAdjusted = false;
+
+        // Peter: Reuse the old samples only if decoding reproduces the
+        // live brush exactly. Moving or editing a face invalidates this
+        // shortcut, even when the change is below one float step.
+        if ( const auto &pSource = Value.pJMFSamples;
+             pSource && pSource->Vertices.size() == pBrush->Vertices().size() && pSource->Supports.size() == pBrush->Faces().size() )
         {
+            Faces( *pBrush, pSource->Vertices, pSource->Supports );
+            const auto Rebuilt = ReopenJMFFaces( std::string_view( m_strData ).substr( iStart ), pBrush->Faces().size(), bAdjusted );
+
+            if ( Rebuilt && *Rebuilt == *pBrush && MatchesJMF( *pBrush, *Rebuilt, pSource->Vertices, Incident, iFace ) )
+            {
+                m_Openings.Record( *pBrush, *Rebuilt );
+
+                return;
+            }
+
+            m_strData.resize( iStart );
+        }
+
+        std::optional<CBrush> First;
+
+        for ( double dblFraction : { 0.0, 1.0 / 32, 1.0 / 16, 1.0 / 8, 1.0 / 4, 1.0 / 2, 1.0 / 64, 3.0 / 32, 3.0 / 16, 3.0 / 8, 5.0 / 8, 3.0 / 4, 7.0 / 8 } )
+        {
+            auto Points = binary::RoundedCorners( *pBrush, dblFraction * dblTolerance );
+
+            if ( Previous == Points )
+                continue;
+
+            m_strData.resize( iStart );
+            Faces( *pBrush, Points );
+            auto Rebuilt = ReopenJMFFaces( std::string_view( m_strData ).substr( iStart ), pBrush->Faces().size(), bAdjusted );
+
+            if ( Rebuilt && MatchesJMF( *pBrush, *Rebuilt, Points, Incident, iFace ) )
+            {
+                if ( bAdjusted && pBrush->Faces().size() <= 32 )
+                {
+                    const auto Supports = AnchorSharedTips( *pBrush, Incident, Points );
+
+                    if ( !Supports.empty() )
+                    {
+                        auto Retry = TryWinding( *pBrush, Incident, iStart, Points, Supports );
+
+                        if ( Retry && SameDecodedCorners( *Rebuilt, *Retry ) )
+                            Rebuilt = std::move( Retry );
+                        else
+                        {
+                            m_strData.resize( iStart );
+                            Faces( *pBrush, Points );
+                        }
+                    }
+                }
+
+                if ( Points.size() <= 16 && pBrush->Faces().size() <= 32 &&
+                     std::abs( Rebuilt->Volume() - pBrush->Volume() ) > binary::VOLUME_NOTICE * pBrush->Volume() )
+                {
+                    if ( auto Trial = FitThickness( *pBrush, Incident, iStart ) )
+                        Rebuilt = std::move( Trial );
+                }
+
+                m_Openings.Record( *pBrush, *Rebuilt );
+
+                return;
+            }
+
+            if ( dblFraction == 0 )
+                First = std::move( Rebuilt );
+
+            Previous = std::move( Points );
+        }
+
+        // Peter: Limit the extra work to small solids. After all ordinary
+        // samples fail, try at most two cyclic starts and three coordinates.
+        if ( First && pBrush->Vertices().size() <= 16 )
+        {
+            if ( auto Retry = RetryCorners( *pBrush, Incident, iStart, *First ) )
+            {
+                m_Openings.Record( *pBrush, *Retry );
+
+                return;
+            }
+        }
+
+        if ( const auto Points = binary::FitWindingTurns( *pBrush ); !Points.empty() )
+        {
+            auto Retry = TryWinding( *pBrush, Incident, iStart, Points, {} );
+
+            if ( !Retry )
+            {
+                const auto Supports = AnchorSharedTips( *pBrush, Incident, Points );
+
+                if ( !Supports.empty() )
+                    Retry = TryWinding( *pBrush, Incident, iStart, Points, Supports );
+            }
+
+            if ( Retry && std::abs( Retry->Volume() - pBrush->Volume() ) <= binary::VOLUME_NOTICE * pBrush->Volume() )
+            {
+                m_Openings.Record( *pBrush, *Retry );
+
+                return;
+            }
+        }
+
+        const auto vecLocation = pBrush->Bounds().vecMins;
+        const auto strFace = iFace < pBrush->Faces().size() ? std::format( ", face {}", iFace + 1 ) : std::string{};
+        throw MapFileError_t{ std::format( "JMF byte {}, brush near ({:g}, {:g}, {:g}){}: float32 cannot preserve the corners, planes or texture projection. "
+                                           "Check short edges or save an editable MAP copy.",
+                                           iStart, vecLocation.dblX, vecLocation.dblY, vecLocation.dblZ, strFace ) };
+    }
+
+    void Faces( const CBrush &Brush, std::span<const Vec3> Points, std::span<const MapJMFSamples_t::Support_t> Source = {} )
+    {
+        for ( std::size_t i = 0; i < Brush.Faces().size(); ++i )
+        {
+            const auto &Face = Brush.Faces()[i];
             const auto &Texture = Face.Texture;
 
             if ( Texture.strName.size() > 63 || Texture.strName.find( '\0' ) != std::string::npos )
@@ -421,16 +838,19 @@ private:
             Bytes( std::string( 20, 0 ) );
             Bytes( Texture.strName );
             Bytes( std::string( 64 - Texture.strName.size(), 0 ) );
-            const auto vecNormal = Face.Plane.vecNormal;
+            const auto &Plane = Source.empty() ? Face.Plane : Source[i].Plane;
+            const auto vecNormal = Plane.vecNormal;
             Point( vecNormal );
-            Number( Face.Plane.dblDistance );
+            Number( Plane.dblDistance );
             Int( std::abs( vecNormal.dblX ) == 1 ? 0 : std::abs( vecNormal.dblY ) == 1 ? 1
                                                    : std::abs( vecNormal.dblZ ) == 1   ? 2
                                                                                        : 3 );
 
-            for ( auto i : Face.Winding )
+            const auto iStart = Source.empty() ? 0 : Source[i].iStart;
+
+            for ( std::size_t j = 0; j < Face.Winding.size(); ++j )
             {
-                const auto vecPoint = pBrush->Vertices()[i];
+                const auto vecPoint = Points[Face.Winding[( iStart + j ) % Face.Winding.size()]];
                 Point( vecPoint );
                 const auto UV = Texture.Texels( vecPoint );
                 Number( UV.dblX );
@@ -440,6 +860,7 @@ private:
         }
     }
 
+    binary::COpeningCheck m_Openings;
     std::string m_strData;
     std::vector<GroupRecord_t> m_Groups;
     std::vector<SolidRecord_t> m_World;

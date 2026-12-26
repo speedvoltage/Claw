@@ -1,11 +1,14 @@
 #include "map_import.h"
 #include "source_plane.h"
+#include "core/float_winding.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <format>
 #include <limits>
+#include <map>
 #include <set>
 
 namespace claw
@@ -21,10 +24,7 @@ double Distance( Vec3 vecA, Vec3 vecB )
     return std::sqrt( Dot( vecDelta, vecDelta ) );
 }
 
-Vec3 FloatPoint( Vec3 vecPoint )
-{
-    return { float( vecPoint.dblX ), float( vecPoint.dblY ), float( vecPoint.dblZ ) };
-}
+using binary::FloatPoint;
 
 // Peter: A real short edge must also appear on its neighbour. Only coalesce unmatched
 // adjacent samples for the fit, then check every original sample at strict precision.
@@ -224,7 +224,9 @@ bool ReadBoundary( const std::vector<ImportFace_t> &Faces, Boundary_t &Boundary,
 // Peter: A warped quad cannot be represented by one Claw plane. Move its shared
 // corners towards the plane through the loop's mean, using the whole area vector.
 // Apply corrections together so adjacent faces keep the same edge endpoints.
-bool FitSharedCorners( Boundary_t &Boundary, int nPasses, double dblMomentum )
+using FixedAxis_t = std::pair<std::size_t, double Vec3::*>;
+
+bool FitSharedCorners( Boundary_t &Boundary, int nPasses, double dblMomentum, std::span<const FixedAxis_t> Fixed = {} )
 {
     std::vector<Vec3> Corrections( Boundary.Corners.size() );
 
@@ -266,6 +268,9 @@ bool FitSharedCorners( Boundary_t &Boundary, int nPasses, double dblMomentum )
                 Corrections[i] = Corrections[i] - vecArea * ( Dot( vecDelta, vecArea ) / dblAreaSquared );
             }
         }
+
+        for ( const auto &[iCorner, pAxis] : Fixed )
+            Corrections[iCorner].*pAxis = 0;
 
         bool bChanged = false;
 
@@ -571,29 +576,518 @@ std::optional<CBrush> BuildCandidate( MapImport_t &Data, const Boundary_t &Bound
     return Data.BuildBrush( Planes );
 }
 
+bool SameLoops( const std::vector<ImportFace_t> &Faces, const CBrush &Brush, double dblTolerance )
+{
+    if ( Brush.Faces().size() != Faces.size() )
+        return false;
+
+    for ( std::size_t i = 0; i < Faces.size(); ++i )
+        if ( !MapWindingMatches( Faces[i].Points, Brush.Vertices(), Brush.Faces()[i], dblTolerance ) )
+            return false;
+
+    return true;
+}
+
+// Peter: An offset error moves the intersection furthest where the three
+// normals are nearly dependent. Use those shared corners as anchors before
+// trying the ordinary plane fits. A tip with four supports is overdetermined.
+std::vector<double> CornerStability( const Boundary_t &Boundary, const std::vector<FacePlane_t> &Planes )
+{
+    std::vector<std::vector<Vec3>> Normals( Boundary.Corners.size() );
+
+    for ( std::size_t i = 0; i < Planes.size(); ++i )
+        for ( auto iCorner : Boundary.Loops[i] )
+            Normals[iCorner].push_back( Planes[i].Plane.vecNormal );
+
+    std::vector<double> Stability;
+
+    for ( const auto &Axes : Normals )
+        Stability.push_back( Axes.size() == 3 ? std::abs( Dot( Axes[0], Cross( Axes[1], Axes[2] ) ) ) : 0.0 );
+
+    return Stability;
+}
+
+// Peter: At a nearly parallel joint, subtracting two large plane offsets
+// can move the intersection far along a short bevel. Make the joint the
+// local origin and require its exact incident faces in the rebuilt hull.
+std::optional<CBrush> FitAtCorner( MapImport_t &Data, const Boundary_t &Boundary,
+                                   std::vector<FacePlane_t> Planes, std::size_t iCorner )
+{
+    const auto vecOrigin = Boundary.Corners[iCorner].Center();
+    std::vector<std::size_t> Supports;
+
+    for ( std::size_t i = 0; i < Planes.size(); ++i )
+    {
+        auto &Plane = Planes[i].Plane;
+        const auto &Loop = Boundary.Loops[i];
+
+        if ( std::ranges::find( Loop, iCorner ) != Loop.end() )
+        {
+            Plane.dblDistance = 0;
+            Supports.push_back( i );
+        }
+        else
+            Plane.dblDistance -= Dot( Plane.vecNormal, vecOrigin );
+    }
+
+    auto Local = Data.BuildBrush( Planes );
+
+    if ( !Local || Local->Faces().size() != Planes.size() )
+        return {};
+
+    const auto Incident = binary::IncidentFaces( *Local );
+    const auto Joint = std::ranges::find( Incident, Supports );
+
+    if ( Joint == Incident.end() )
+        return {};
+
+    auto Points = Local->Vertices();
+    auto Faces = Local->Faces();
+    Points[std::size_t( Joint - Incident.begin() )] = {};
+
+    for ( auto &vecPoint : Points )
+        vecPoint = vecPoint + vecOrigin;
+
+    for ( auto &Face : Faces )
+        Face.Plane.dblDistance += Dot( Face.Plane.vecNormal, vecOrigin );
+
+    return CBrush::FromStoredHull( Points, Faces );
+}
+
+// Peter: Use each tip as a common point on all its incident planes.
+// With two tips remove the normal component along their shared edge.
+// Three tips determine the plane without needing the cached normal.
+bool AnchorJunctions( Plane_t &Plane, std::span<const Vec3> Points )
+{
+    auto vecNormal = Plane.vecNormal;
+
+    if ( Points.size() == 2 )
+    {
+        const auto vecEdge = Points[1] - Points[0];
+        const double dblLengthSquared = Dot( vecEdge, vecEdge );
+
+        if ( !( dblLengthSquared > 0 ) )
+            return false;
+
+        vecNormal = vecNormal - vecEdge * ( Dot( vecNormal, vecEdge ) / dblLengthSquared );
+    }
+    else if ( Points.size() == 3 )
+    {
+        vecNormal = Cross( Points[1] - Points[0], Points[2] - Points[0] );
+
+        if ( Dot( vecNormal, Plane.vecNormal ) < 0 )
+            vecNormal = vecNormal * -1;
+    }
+
+    const auto Fitted = Plane_t{ vecNormal, Dot( vecNormal, Points.front() ) }.Unit();
+
+    if ( !Fitted || Distance( Fitted->vecNormal, Plane.vecNormal ) > binary::MAX_NORMAL_DRIFT * 0.5 )
+        return false;
+
+    Plane = *Fitted;
+
+    return true;
+}
+
+std::optional<CBrush> FitJunctions( MapImport_t &Data, const std::vector<ImportFace_t> &Faces, const Boundary_t &Boundary,
+                                    const std::vector<FacePlane_t> &Planes, std::span<const double> Corrections, double dblTolerance )
+{
+    const auto Stability = CornerStability( Boundary, Planes );
+
+    if ( std::ranges::find( Stability, 0.0 ) == Stability.end() )
+        return {};
+
+    auto iWeakest = Stability.size();
+
+    for ( std::size_t i = 0; i < Stability.size(); ++i )
+        if ( Stability[i] > 0 && ( iWeakest == Stability.size() || Stability[i] < Stability[iWeakest] ) )
+            iWeakest = i;
+
+    for ( auto iExtra : { Stability.size(), iWeakest } )
+    {
+        auto Candidate = Planes;
+
+        for ( std::size_t i = 0; i < Planes.size(); ++i )
+        {
+            auto &Plane = Candidate[i].Plane;
+            std::array<Vec3, 3> Tips;
+            std::size_t nTips{};
+
+            for ( auto iCorner : Boundary.Loops[i] )
+            {
+                if ( Stability[iCorner] == 0 || iCorner == iExtra )
+                    Tips[nTips++] = Boundary.Corners[iCorner].Center();
+
+                if ( nTips == Tips.size() )
+                    break;
+            }
+
+            if ( nTips == 0 )
+                Plane.dblDistance += Corrections[i];
+            else if ( !AnchorJunctions( Plane, std::span( Tips ).first( nTips ) ) )
+                return {};
+        }
+
+        auto Brush = Data.BuildBrush( Candidate );
+
+        if ( Brush && !Brush->HasSubdividedFaces() && SameLoops( Faces, *Brush, dblTolerance * 0.5 ) )
+            return Brush;
+
+        if ( iWeakest == Stability.size() )
+            break;
+    }
+
+    return {};
+}
+
+bool IsAxialNormal( Vec3 vecNormal )
+{
+    return ( vecNormal.dblX != 0 ) + ( vecNormal.dblY != 0 ) + ( vecNormal.dblZ != 0 ) == 1;
+}
+
+// Peter: At a shallow tip the rounded triangle can give a wrong
+// thickness. Trust its slope only if two samples pin it exactly and
+// the reconstructed solid encodes every original plane and point.
+std::optional<CBrush> FitAxialTip( MapImport_t &Data, const std::vector<ImportFace_t> &Faces,
+                                   const std::vector<FacePlane_t> &Planes, const CBrush &Brush, double dblTolerance )
+{
+    int nAxial = 0;
+
+    for ( std::size_t i = 0; i < Planes.size(); ++i )
+    {
+        if ( Distance( Planes[i].Plane.vecNormal, Brush.Faces()[i].Plane.vecNormal ) > binary::MAX_NORMAL_DRIFT )
+            return {};
+
+        const auto &Plane = *Faces[i].Plane;
+        const auto n = Plane.vecNormal;
+
+        if ( IsAxialNormal( n ) )
+        {
+            ++nAxial;
+            continue;
+        }
+
+        if ( std::ranges::count_if( Faces[i].Points, [&]( Vec3 vecPoint )
+                                    {
+                                        return Dot( n, vecPoint ) == Plane.dblDistance;
+                                    } ) != 2 )
+            return {};
+    }
+
+    if ( nAxial != 3 )
+        return {};
+
+    auto Fitted = Data.BuildBrush( Planes );
+
+    if ( !Fitted || !SameLoops( Faces, *Fitted, dblTolerance * 0.5 ) ||
+         std::abs( Fitted->Volume() - Brush.Volume() ) <= binary::VOLUME_NOTICE * Brush.Volume() )
+        return {};
+
+    auto Rounded = Fitted->Vertices();
+
+    for ( auto &vecPoint : Rounded )
+        vecPoint = FloatPoint( vecPoint );
+
+    for ( std::size_t i = 0; i < Faces.size(); ++i )
+    {
+        const auto &Face = Fitted->Faces()[i];
+
+        if ( FloatPoint( Face.Plane.vecNormal ) != Faces[i].Plane->vecNormal ||
+             std::abs( Face.Plane.dblDistance ) > std::numeric_limits<float>::max() ||
+             static_cast<float>( Face.Plane.dblDistance ) != Faces[i].Plane->dblDistance ||
+             !MapWindingMatches( Faces[i].Points, Rounded, Face, 0 ) )
+            return {};
+    }
+
+    return Fitted;
+}
+
+// Peter: Rounding a short edge to float can swing the plane through its
+// corners. Use stored normals only if every sample supports its plane.
+std::optional<CBrush> FitNormals( MapImport_t &Data, const std::vector<ImportFace_t> &Faces, double dblTolerance,
+                                  const CBrush *pBrush, const Boundary_t *pBoundary )
+{
+    std::vector<FacePlane_t> Planes;
+    std::vector<double> Corrections;
+    bool bRetry = !pBrush;
+
+    for ( const auto &Face : Faces )
+    {
+        const auto Plane = Face.Plane->Unit();
+
+        if ( !Plane )
+            return {};
+
+        double dblSum = 0;
+
+        for ( auto vecPoint : Face.Points )
+        {
+            const double dblError = Dot( Plane->vecNormal, vecPoint ) - Plane->dblDistance;
+
+            if ( std::abs( dblError ) > dblTolerance )
+                return {};
+
+            dblSum += dblError;
+        }
+
+        if ( pBrush )
+        {
+            const auto &Current = pBrush->Faces()[Planes.size()];
+            const double dblSwing = Distance( Current.Plane.vecNormal, Plane->vecNormal );
+
+            if ( pBoundary )
+                bRetry |= dblSwing > binary::MAX_NORMAL_DRIFT;
+            else
+                bRetry |= dblSwing > binary::MAX_NORMAL_DRIFT * 0.5 || !MapWindingMatches( Face.Points, pBrush->Vertices(), Current, dblTolerance * 0.25 );
+        }
+
+        Planes.push_back( { *Plane, Face.Texture } );
+        Corrections.push_back( dblSum / Face.Points.size() );
+    }
+
+    if ( !bRetry )
+    {
+        if ( pBrush && !pBoundary && Planes.size() == 4 )
+            return FitAxialTip( Data, Faces, Planes, *pBrush, dblTolerance );
+
+        return {};
+    }
+
+    if ( pBrush && pBoundary )
+        return FitJunctions( Data, Faces, *pBoundary, Planes, Corrections, dblTolerance );
+
+    if ( !pBoundary )
+    {
+        for ( double dblWeight : { 1.0, 0.0, 0.5 } )
+        {
+            auto Candidate = Planes;
+
+            for ( std::size_t i = 0; i < Planes.size(); ++i )
+                Candidate[i].Plane.dblDistance += Corrections[i] * dblWeight;
+
+            auto Fitted = Data.BuildBrush( Candidate );
+
+            if ( Fitted && SameLoops( Faces, *Fitted, dblTolerance * 0.5 ) )
+                return Fitted;
+        }
+
+        return {};
+    }
+
+    const auto Stability = CornerStability( *pBoundary, Planes );
+    const auto Weakest = std::ranges::min_element( Stability );
+    std::vector<FacePlane_t> Previous;
+
+    // Peter: These cutoffs choose which corners to anchor. The acceptance
+    // budget stays fixed for every attempt.
+    for ( double dblThreshold : { 0.0001, 0.01, 0.5, 1.1 } )
+    {
+        auto Candidate = Planes;
+        bool bAnchored = false;
+
+        for ( std::size_t i = 0; i < Planes.size(); ++i )
+        {
+            auto &Plane = Candidate[i].Plane;
+            const auto iAnchor = *std::ranges::min_element( pBoundary->Loops[i], {}, [&]( auto k )
+                                                            {
+                                                                return Stability[k];
+                                                            } );
+
+            if ( Stability[iAnchor] < dblThreshold )
+            {
+                Plane.dblDistance = Dot( Plane.vecNormal, pBoundary->Corners[iAnchor].Center() );
+                bAnchored = true;
+            }
+            else
+                Plane.dblDistance += Corrections[i];
+        }
+
+        if ( !bAnchored || std::ranges::equal( Previous, Candidate, {}, &FacePlane_t::Plane, &FacePlane_t::Plane ) )
+            continue;
+
+        auto Fitted = Data.BuildBrush( Candidate );
+
+        if ( Fitted && SameLoops( Faces, *Fitted, dblTolerance * 0.5 ) )
+            return Fitted;
+
+        if ( *Weakest < 0.0001 )
+        {
+            Fitted = FitAtCorner( Data, *pBoundary, Candidate, std::size_t( Weakest - Stability.begin() ) );
+
+            if ( Fitted && !Fitted->HasSubdividedFaces() && SameLoops( Faces, *Fitted, dblTolerance * 0.5 ) )
+                return Fitted;
+        }
+
+        Previous = std::move( Candidate );
+    }
+
+    return {};
+}
+
+// Peter: Intersecting rounded planes independently can split a shared
+// tip. Keep the saved incidence graph and validate the whole convex hull
+// after fitting each joint once for all the faces that meet there.
+std::optional<CBrush> FitBoundary( MapImport_t &Data, const std::vector<ImportFace_t> &Faces, const Boundary_t &Boundary )
+{
+    if ( Faces.size() > 64 )
+        return {};
+
+    double dblExtent = 1;
+
+    for ( const auto &Corner : Boundary.Corners )
+    {
+        if ( Corner.Bounds.vecMins != Corner.Bounds.vecMaxs )
+            return {};
+
+        dblExtent = std::max( dblExtent, binary::MaxComponent( Corner.Center() ) );
+    }
+
+    const double dblTolerance = std::min( binary::MAX_POSITION_DRIFT, 8 * std::numeric_limits<float>::epsilon() * dblExtent );
+
+    if ( Faces.size() <= 32 )
+    {
+        if ( auto Fitted = FitNormals( Data, Faces, dblTolerance, nullptr, &Boundary ) )
+            return Fitted;
+    }
+
+    const auto fnProject = [&]( std::span<const FixedAxis_t> Fixed ) -> std::optional<CBrush>
+    {
+        auto Projected = Boundary;
+
+        for ( int nPasses : { 0, 64, 960, 3072 } )
+        {
+            if ( nPasses && !FitSharedCorners( Projected, nPasses, nPasses == 64 ? 0.0 : 0.9, Fixed ) )
+                break;
+
+            std::vector<Vec3> Vertices;
+            std::vector<BrushFace_t> Supports;
+
+            for ( const auto &Corner : Projected.Corners )
+                Vertices.push_back( Corner.Center() );
+
+            for ( std::size_t i = 0; i < Faces.size(); ++i )
+            {
+                std::vector<Vec3> Loop;
+
+                for ( auto iVertex : Projected.Loops[i] )
+                    Loop.push_back( Vertices[iVertex] );
+
+                const auto Raw = MapFacePlane( FaceTriangle( Loop ) );
+                auto Plane = Raw ? Raw->Unit() : std::nullopt;
+
+                if ( !Plane )
+                    break;
+
+                if ( Dot( Plane->vecNormal, Boundary.vecCenter ) > Plane->dblDistance )
+                    *Plane = { Plane->vecNormal * -1, -Plane->dblDistance };
+
+                Supports.push_back( { *Plane, Faces[i].Texture, Projected.Loops[i] } );
+            }
+
+            if ( Supports.size() != Faces.size() )
+                continue;
+
+            auto Brush = CBrush::FromStoredHull( Vertices, Supports );
+
+            if ( Brush && !Brush->HasSubdividedFaces() && SameLoops( Faces, *Brush, dblTolerance * 0.5 ) )
+            {
+                // Peter: A short triangle can fit every position but disagree
+                // with its stored normal. Only retry that angular mismatch.
+                if ( Faces.size() <= 32 )
+                    if ( auto Fitted = FitNormals( Data, Faces, dblTolerance, &*Brush, &Boundary ) )
+                        return Fitted;
+
+                return Brush;
+            }
+        }
+
+        return {};
+    };
+
+    auto Result = fnProject( {} );
+
+    if ( !Result || Faces.size() > 32 )
+        return Result;
+
+    const auto fnAligned = [&]( const CBrush &Brush )
+    {
+        for ( std::size_t i = 0; i < Faces.size(); ++i )
+            if ( Distance( Brush.Faces()[i].Plane.vecNormal, Faces[i].Plane->vecNormal ) > binary::MAX_NORMAL_DRIFT )
+                return false;
+
+        return true;
+    };
+
+    if ( fnAligned( *Result ) )
+        return Result;
+
+    // Peter: Fitting a broad face can tip a narrow triangle next to it.
+    // Retry with the axial coordinates shared by the plane and every
+    // recorded corner fixed. Only keep a fit that restores all normals.
+    std::vector<FixedAxis_t> Fixed;
+
+    for ( std::size_t i = 0; i < Faces.size(); ++i )
+    {
+        const auto &Plane = *Faces[i].Plane;
+        const auto n = Plane.vecNormal;
+
+        for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+        {
+            if ( std::abs( n.*pAxis ) == 1 && IsAxialNormal( n ) &&
+                 std::ranges::all_of( Faces[i].Points, [&]( Vec3 vecPoint )
+                                      {
+                                          return vecPoint.*pAxis * ( n.*pAxis ) == Plane.dblDistance;
+                                      } ) )
+            {
+                for ( auto iVertex : Boundary.Loops[i] )
+                    Fixed.emplace_back( iVertex, pAxis );
+            }
+        }
+    }
+
+    if ( !Fixed.empty() )
+    {
+        if ( auto Retry = fnProject( Fixed ); Retry && fnAligned( *Retry ) )
+            return Retry;
+    }
+
+    return Result;
+}
+
 MapResult<MapSolid_t> ResolveBrush( MapImport_t &Data, const std::vector<ImportFace_t> &Original,
                                     const MapObjectHeader_t &Header, std::string &strAdjustment )
 {
-    auto Result = Data.Solid( Original, Header );
+    auto Result = Data.Solid( Original, Header, true );
     const auto pSolid = std::get_if<MapSolid_t>( &Result );
     const bool bStrict = pSolid != nullptr;
 
-    // Peter: Keep a strict match. If it introduced short edges at shared corners,
-    // prefer an equally close brush with the original edge graph.
+    bool bRefine = false;
+
     if ( pSolid )
     {
         const auto &Brush = std::get<CBrush>( pSolid->Geometry );
+
+        if ( auto Fitted = FitNormals( Data, Original, binary::PositionTolerance( Brush ), &Brush, nullptr ) )
+            return MapSolid_t{ std::move( *Fitted ), Header, {} };
+
         bool bSplit = false;
+        const double dblTolerance = binary::PositionTolerance( Brush ) * 0.25;
 
         for ( std::size_t i = 0; i < Original.size(); ++i )
+        {
             bSplit |= Original[i].Points.size() != Brush.Faces()[i].Winding.size();
+            bRefine |= Distance( Brush.Faces()[i].Plane.vecNormal, Original[i].Plane->vecNormal ) > binary::MAX_NORMAL_DRIFT;
+            bRefine |= !MapWindingMatches( Original[i].Points, Brush.Vertices(), Brush.Faces()[i], dblTolerance );
+        }
 
-        if ( !bSplit )
+        if ( !bRefine )
             return Result;
 
         // Peter: If no closer fit preserves the original loops, report the
         // validated result's split or merged samples in the Messages pane.
-        strAdjustment = "Matched all face boundaries within 1/128 unit per axis. The corner count changed on one or more faces.";
+        if ( bSplit )
+            strAdjustment = "Matched all face boundaries within 1/128 unit per axis. The corner count changed on one or more faces.";
+        bRefine = !bSplit;
     }
 
     Boundary_t Boundary;
@@ -613,10 +1107,31 @@ MapResult<MapSolid_t> ResolveBrush( MapImport_t &Data, const std::vector<ImportF
         }
     }
 
+    if ( Joined.empty() )
+    {
+        if ( auto Fitted = FitBoundary( Data, Original, Boundary ) )
+        {
+            strAdjustment.clear();
+
+            return MapSolid_t{ std::move( *Fitted ), Header, {} };
+        }
+    }
+
     const auto &Faces = Joined.empty() ? Original : Joined;
     double dblBest = std::numeric_limits<double>::infinity();
     std::string strFailure;
     Boundary_t Projected;
+
+    if ( bRefine )
+    {
+        Agreement_t Baseline;
+        const auto &Brush = std::get<CBrush>( pSolid->Geometry );
+
+        if ( !Joined.empty() || !Measure( Boundary, Original, Original, Brush, Baseline, strReason, false ) )
+            return Result;
+
+        dblBest = Baseline.dblDistance;
+    }
 
     for ( auto Candidate : { Source::Vertices, Source::Shared, Source::Aligned, Source::Fitted, Source::Stored, Source::Mixed,
                              Source::Projected, Source::Precise } )
@@ -625,7 +1140,7 @@ MapResult<MapSolid_t> ResolveBrush( MapImport_t &Data, const std::vector<ImportF
 
         if ( bProjected )
         {
-            if ( std::isfinite( dblBest ) || !Joined.empty() )
+            if ( ( std::isfinite( dblBest ) && !bRefine ) || !Joined.empty() )
                 break;
 
             // Peter: Prefer anchors that survive float32 export. Four or more shared
@@ -682,6 +1197,88 @@ MapResult<MapSolid_t> ResolveBrush( MapImport_t &Data, const std::vector<ImportF
     return Result;
 }
 
+// Peter: Only retain a coherent single sample per vertex. A brush with
+// split corners or stale plane data must use the normal conversion path.
+void RememberSamples( MapImport_t &Data, MapSolid_t &Solid, const std::vector<ImportFace_t> &Faces )
+{
+    const auto &Brush = std::get<CBrush>( Solid.Geometry );
+
+    if ( Brush.Faces().size() != Faces.size() )
+        return;
+
+    std::map<std::array<double, 3>, std::vector<std::size_t>> Corners;
+
+    for ( std::size_t i = 0; i < Faces.size(); ++i )
+    {
+        if ( Faces[i].Points.size() != Brush.Faces()[i].Winding.size() )
+            return;
+
+        for ( auto p : Faces[i].Points )
+            Corners[{ p.dblX, p.dblY, p.dblZ }].push_back( i );
+    }
+
+    if ( Corners.size() != Brush.Vertices().size() )
+        return;
+
+    const auto Incident = binary::IncidentFaces( Brush );
+    const double dblLimit = binary::PositionTolerance( Brush );
+    MapJMFSamples_t Samples;
+    Samples.Vertices.resize( Corners.size() );
+    bool bDifferent = false;
+
+    for ( const auto &[Position, Indices] : Corners )
+    {
+        const auto It = std::ranges::find( Incident, Indices );
+
+        if ( It == Incident.end() )
+            return;
+
+        const auto i = std::size_t( It - Incident.begin() );
+        const Vec3 vecPoint{ Position[0], Position[1], Position[2] };
+
+        if ( binary::MaxComponent( vecPoint - Brush.Vertices()[i] ) > dblLimit )
+            return;
+
+        Samples.Vertices[i] = vecPoint;
+        bDifferent |= FloatPoint( Brush.Vertices()[i] ) != vecPoint;
+    }
+
+    for ( std::size_t i = 0; i < Faces.size(); ++i )
+    {
+        const auto &Face = Brush.Faces()[i];
+        const auto &Points = Faces[i].Points;
+        const auto Plane = Faces[i].Plane->Unit();
+
+        if ( !Plane || Distance( Plane->vecNormal, Face.Plane.vecNormal ) > binary::MAX_NORMAL_DRIFT )
+            return;
+
+        const auto It = std::ranges::find( Face.Winding, Points.front(), [&]( auto j )
+                                           {
+                                               return Samples.Vertices[j];
+                                           } );
+
+        if ( It == Face.Winding.end() )
+            return;
+
+        const auto iStart = std::size_t( It - Face.Winding.begin() );
+
+        for ( std::size_t j = 0; j < Points.size(); ++j )
+            if ( Samples.Vertices[Face.Winding[( iStart + j ) % Points.size()]] != Points[j] ||
+                 std::abs( Dot( Plane->vecNormal, Points[j] ) - Plane->dblDistance ) > dblLimit )
+                return;
+
+        bDifferent |= iStart != 0 || FloatPoint( Face.Plane.vecNormal ) != Faces[i].Plane->vecNormal ||
+                      std::abs( Face.Plane.dblDistance ) > std::numeric_limits<float>::max() || static_cast<float>( Face.Plane.dblDistance ) != Faces[i].Plane->dblDistance;
+        Samples.Supports.push_back( { *Faces[i].Plane, iStart } );
+    }
+
+    if ( bDifferent )
+    {
+        Data.Charge( sizeof( Samples ) + sizeof( Vec3 ) * Samples.Vertices.size() + sizeof( MapJMFSamples_t::Support_t ) * Samples.Supports.size() );
+        Solid.pJMFSamples = std::make_shared<const MapJMFSamples_t>( std::move( Samples ) );
+    }
+}
+
 // Peter: The on-disk magic is JHMF. Version 122 adds three background records before the group table.
 // https://github.com/pwitvoet/mess/blob/master/MESS/Formats/JMF/JmfFormat.cs
 class CJMFReader
@@ -690,6 +1287,24 @@ public:
     explicit CJMFReader( std::string_view strBytes )
         : m_strBytes( strBytes )
     {
+    }
+
+    std::optional<CBrush> ReopenFaces( std::size_t nFaces, bool &bAdjusted )
+    {
+        std::vector<ImportFace_t> Faces;
+
+        for ( std::size_t i = 0; i < nFaces; ++i )
+            Faces.push_back( Face() );
+
+        std::string strAdjustment;
+        auto Result = ResolveBrush( m_Data, Faces, {}, strAdjustment );
+        bAdjusted = !strAdjustment.empty();
+        auto pSolid = std::get_if<MapSolid_t>( &Result );
+
+        if ( !pSolid || m_iOffset != m_strBytes.size() )
+            return {};
+
+        return std::move( std::get<CBrush>( pSolid->Geometry ) );
     }
 
     MapReadResult Read( std::vector<std::string> *pWarnings )
@@ -1198,6 +1813,7 @@ private:
             }
 
             auto &Solid = std::get<MapSolid_t>( Result );
+            RememberSamples( m_Data, Solid, Faces );
 
             if ( bWorld )
                 Members( iBrushGroup ).push_back( { std::move( Solid ) } );
@@ -1227,6 +1843,11 @@ private:
     int m_iHidden{};
 };
 
+}
+
+std::optional<CBrush> ReopenJMFFaces( std::string_view strBytes, std::size_t nFaces, bool &bAdjusted )
+{
+    return CJMFReader( strBytes ).ReopenFaces( nFaces, bAdjusted );
 }
 
 MapReadResult ReadJMF( std::string_view strBytes, std::vector<std::string> *pWarnings )

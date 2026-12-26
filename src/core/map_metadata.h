@@ -92,6 +92,25 @@ struct TerrainGroupRange_t
     bool operator==( const TerrainGroupRange_t & ) const = default;
 };
 
+// Peter: Repeatedly fitting a plane to rounded vertices can move both
+// sides of a seam. Keep just the original geometric samples. The writer
+// checks them against the live brush before reusing them.
+struct MapJMFSamples_t
+{
+    struct Support_t
+    {
+        Plane_t Plane;
+        std::size_t iStart;
+
+        bool operator==( const Support_t & ) const = default;
+    };
+
+    std::vector<Vec3> Vertices;
+    std::vector<Support_t> Supports;
+
+    bool operator==( const MapJMFSamples_t & ) const = default;
+};
+
 struct MapSolid_t
 {
     std::variant<CBrush, ObjectID_t> Geometry;
@@ -103,10 +122,14 @@ struct MapSolid_t
 
     // Peter: Entity solids cannot contain groups. Their pieces share one immutable patch until the next stroke.
     std::shared_ptr<const TerrainGroupRange_t> pEntityTerrain{};
+    std::shared_ptr<const MapJMFSamples_t> pJMFSamples{};
 
     bool operator==( const MapSolid_t &Other ) const
     {
         if ( pEntityTerrain != Other.pEntityTerrain && ( !pEntityTerrain || !Other.pEntityTerrain || *pEntityTerrain != *Other.pEntityTerrain ) )
+            return false;
+
+        if ( pJMFSamples != Other.pJMFSamples && ( !pJMFSamples || !Other.pJMFSamples || *pJMFSamples != *Other.pJMFSamples ) )
             return false;
 
         return Geometry == Other.Geometry && Header == Other.Header && FaceFields == Other.FaceFields && RedundantPlanes == Other.RedundantPlanes && SourcePlanePoints == Other.SourcePlanePoints;

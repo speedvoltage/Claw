@@ -8,6 +8,7 @@ namespace claw
 {
 
 bool ValidMapUTF8( std::string_view strBytes );
+std::optional<CBrush> ReopenJMFFaces( std::string_view strBytes, std::size_t nFaces, bool &bAdjusted );
 
 struct ImportFace_t
 {
@@ -37,7 +38,7 @@ struct MapImport_t
 
     // Peter: Only errors returned after a complete solid record allow recovery.
     // Invalid record lengths and exhausted budgets still abort the read.
-    MapResult<MapSolid_t> Solid( const std::vector<ImportFace_t> &Faces, MapObjectHeader_t Header );
+    MapResult<MapSolid_t> Solid( const std::vector<ImportFace_t> &Faces, MapObjectHeader_t Header, bool bMatchNormal = false );
     MapFile_t Finish( std::vector<std::string> *pWarnings );
 };
 

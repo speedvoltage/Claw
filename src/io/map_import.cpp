@@ -291,7 +291,7 @@ bool MatchesBoundary( const std::vector<Vec3> &Points, const CBrush &Brush, cons
     return false;
 }
 
-MapResult<MapSolid_t> MapImport_t::Solid( const std::vector<ImportFace_t> &Faces, MapObjectHeader_t Header )
+MapResult<MapSolid_t> MapImport_t::Solid( const std::vector<ImportFace_t> &Faces, MapObjectHeader_t Header, bool bMatchNormal )
 {
     const auto nFaces = Faces.size();
 
@@ -320,7 +320,29 @@ MapResult<MapSolid_t> MapImport_t::Solid( const std::vector<ImportFace_t> &Faces
 
     for ( const auto &Face : Faces )
     {
-        const auto Triangle = FaceTriangle( Face.Points );
+        auto Triangle = FaceTriangle( Face.Points );
+
+        // Peter: Opposite corners can give equally strong triangles. A tiny
+        // tilt on one can split an edge in a later cut. Break a float32 tie
+        // with the stored normal only when three actual corners support it.
+        if ( bMatchNormal && Face.Plane && Face.Plane->vecNormal != Vec3{} && Face.Points.size() > 3 )
+        {
+            const auto vecBase = Triangle[1] - Triangle[0];
+            const auto vecArea = Cross( Triangle[2] - Triangle[0], vecBase );
+            const double dblMinimum = Dot( vecArea, vecArea ) * ( 1 - 8 * std::numeric_limits<float>::epsilon() );
+
+            for ( auto vecPoint : Face.Points )
+            {
+                const auto vecOther = Cross( vecPoint - Triangle[0], vecBase );
+
+                if ( dblMinimum > 0 && std::abs( Dot( vecOther, vecArea ) ) >= dblMinimum && Cross( vecOther, Face.Plane->vecNormal ) == Vec3{} )
+                {
+                    Triangle[2] = vecPoint;
+                    break;
+                }
+            }
+        }
+
         const auto Plane = MapFacePlane( Triangle );
         auto Unit = Plane ? Plane->Unit() : std::nullopt;
 
