@@ -897,7 +897,15 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
         }
     }
 
-    const auto ResultValue = *Format == MapFormat::RMF ? WriteRMF( Snapshot ) : WriteMap( Snapshot, MapTextPurpose::Editable );
+    std::string strNotice;
+    const auto ResultValue = *Format == MapFormat::RMF ? WriteRMF( Snapshot, strNotice ) : WriteMap( Snapshot, MapTextPurpose::Editable );
+
+    if ( !strNotice.empty() && std::holds_alternative<std::string>( ResultValue ) )
+    {
+        if ( QMessageBox::warning( this, tr( "Check RMF precision" ), QString::fromStdString( strNotice ),
+                                   QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel ) != QMessageBox::Save )
+            return false;
+    }
 
     if ( bCheckpoint )
         return WriteCheckpoint( strPath, ResultValue );

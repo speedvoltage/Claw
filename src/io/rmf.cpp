@@ -3,6 +3,7 @@
 #include "editor_metadata.h"
 #include "terrain_groups.h"
 #include "source_plane.h"
+#include "opening_check.h"
 
 #include <algorithm>
 #include <array>
@@ -31,11 +32,19 @@ namespace
 static_assert( sizeof( float ) == sizeof( std::uint32_t ) && std::numeric_limits<float>::is_iec559 );
 
 constexpr float RMF_VERSION = 2.2f;
+constexpr double MAX_INTERCEPT = 65536;
+constexpr double SLOPE_SPAN = MAX_INTERCEPT / 8;
 constexpr string_view CAMERA_TAG{ "DOCINFO\0", 8 };
 constexpr std::size_t POINT_BYTES = 12;
-constexpr double MAX_POSITION_DRIFT = 1.0 / 128;
-constexpr double MAX_TEXEL_DRIFT = 1.0 / 32;
-constexpr double MAX_ANGLE_DRIFT = 1.0 / 128;
+using binary::MAX_POSITION_DRIFT;
+using binary::MAX_TEXEL_DRIFT;
+using binary::MAX_ANGLE_DRIFT;
+using binary::MAX_NORMAL_DRIFT;
+using binary::MaxComponent;
+using binary::PositionTolerance;
+using binary::Length;
+using binary::FloatPoint;
+using binary::RoundedCorners;
 
 struct RMFFailure_t
 {
@@ -57,18 +66,6 @@ bool ReserveBudget( std::size_t &iUsed, std::size_t iAmount, std::size_t nLimit 
     return true;
 }
 
-double MaxComponent( Vec3 vecPoint )
-{
-    return std::max( { std::abs( vecPoint.dblX ), std::abs( vecPoint.dblY ), std::abs( vecPoint.dblZ ) } );
-}
-
-double PositionTolerance( const CBrush &Brush )
-{
-    const double dblScale = std::max( { 1.0, MaxComponent( Brush.Bounds().vecMins ), MaxComponent( Brush.Bounds().vecMaxs ) } );
-
-    return std::min( MAX_POSITION_DRIFT, 8.0 * std::numeric_limits<float>::epsilon() * dblScale );
-}
-
 struct StoredFace_t
 {
     TextureProjection_t Texture;
@@ -77,7 +74,12 @@ struct StoredFace_t
     array<Vec3, 3> PlanePoints;
 };
 
-std::optional<CBrush> ConstructBrush( std::span<const StoredFace_t> Faces )
+Vec3 AnchorNormal( const array<Vec3, 3> &Points )
+{
+    return Cross( Points[2] - Points[0], Points[1] - Points[0] );
+}
+
+Vec3 WindingCenter( std::span<const StoredFace_t> Faces )
 {
     Vec3 vecCenter;
     std::size_t nPointCount{};
@@ -90,7 +92,20 @@ std::optional<CBrush> ConstructBrush( std::span<const StoredFace_t> Faces )
         nPointCount += Face.PolygonValue.size();
     }
 
-    vecCenter = vecCenter * ( 1.0 / double( nPointCount ) );
+    return vecCenter * ( 1.0 / double( nPointCount ) );
+}
+
+enum class Orientation
+{
+    Center,
+    Clockwise,
+    Source
+};
+
+std::optional<CBrush> ConstructBrush( std::span<const StoredFace_t> Faces, Orientation Direction = Orientation::Center,
+                                      std::span<const BrushFace_t> Source = {} )
+{
+    const auto vecCenter = Direction == Orientation::Center ? WindingCenter( Faces ) : Vec3{};
 
     vector<FacePlane_t> Definitions;
     Definitions.reserve( Faces.size() );
@@ -98,12 +113,24 @@ std::optional<CBrush> ConstructBrush( std::span<const StoredFace_t> Faces )
     for ( const auto &Face : Faces )
     {
         const auto &P = Face.PlanePoints;
-        auto vecNormal = Cross( P[2] - P[0], P[1] - P[0] );
+        auto vecNormal = AnchorNormal( P );
 
         if ( vecNormal == Vec3{} )
             return {};
 
-        if ( Dot( vecNormal, vecCenter - P[0] ) > 0 )
+        bool bReverse;
+
+        if ( Direction == Orientation::Source )
+            bReverse = Dot( vecNormal, Source[Definitions.size()].Plane.vecNormal ) < 0;
+        else if ( Direction == Orientation::Clockwise )
+        {
+            const auto &Points = Face.PolygonValue;
+            bReverse = Dot( vecNormal, Cross( Points[2] - Points[0], Points[1] - Points[0] ) ) < 0;
+        }
+        else
+            bReverse = Dot( vecNormal, vecCenter - P[0] ) > 0;
+
+        if ( bReverse )
             vecNormal = vecNormal * -1;
 
         Definitions.push_back( { { vecNormal, Dot( vecNormal, P[0] ) }, Face.Texture } );
@@ -171,22 +198,14 @@ std::optional<CBrush> ConstructBrush( std::span<const StoredFace_t> Faces )
     return CBrush::FromStoredHull( Hull->Vertices(), FacetsValue );
 }
 
-using CornerFaces = vector<vector<std::size_t>>;
+using binary::CornerFaces;
+using binary::IncidentFaces;
 
-CornerFaces IncidentFaces( const CBrush &Brush )
-{
-    CornerFaces ResultValue( Brush.Vertices().size() );
-
-    for ( std::size_t iLoopIndex = 0; iLoopIndex < Brush.Faces().size(); ++iLoopIndex )
-        for ( auto iCorner : Brush.Faces()[iLoopIndex].Winding )
-            ResultValue[iCorner].push_back( iLoopIndex );
-
-    return ResultValue;
-}
-
-vector<int> PlaneAnchorPriorities( const CBrush &Brush, const CornerFaces &Incident )
+vector<int> PlaneAnchorPriorities( const CBrush &Brush, const CornerFaces &Incident, std::size_t &iWeakest )
 {
     vector<int> Priorities;
+    double dblSmallest = std::numeric_limits<double>::max();
+    iWeakest = Incident.size();
 
     for ( const auto &Faces : Incident )
     {
@@ -202,6 +221,12 @@ vector<int> PlaneAnchorPriorities( const CBrush &Brush, const CornerFaces &Incid
             };
 
             const double dblDeterminant = std::abs( Dot( fnNormal( 0 ), Cross( fnNormal( 1 ), fnNormal( 2 ) ) ) );
+            if ( dblDeterminant < dblSmallest )
+            {
+                dblSmallest = dblDeterminant;
+                iWeakest = Priorities.size();
+            }
+
             Priorities.push_back( dblDeterminant < 1.0 / 128 ? 1 : 0 );
         }
     }
@@ -209,21 +234,9 @@ vector<int> PlaneAnchorPriorities( const CBrush &Brush, const CornerFaces &Incid
     return Priorities;
 }
 
-double Length( Vec3 vecDirection )
-{
-    return std::hypot( vecDirection.dblX, vecDirection.dblY, vecDirection.dblZ );
-}
-
-constexpr double MAX_NORMAL_DRIFT = MAX_ANGLE_DRIFT * std::numbers::pi / 180;
-
 array<Vec3, 3> ConsecutiveAnchors( std::span<const Vec3> PolygonValue, std::size_t iStart )
 {
     return { PolygonValue[iStart], PolygonValue[( iStart + 1 ) % PolygonValue.size()], PolygonValue[( iStart + 2 ) % PolygonValue.size()] };
-}
-
-Vec3 AnchorNormal( const array<Vec3, 3> &Points )
-{
-    return Cross( Points[2] - Points[0], Points[1] - Points[0] );
 }
 
 std::size_t BestWindingStart( std::span<const Vec3> PolygonValue, std::optional<Vec3> Outward = {} )
@@ -247,57 +260,306 @@ std::size_t BestWindingStart( std::span<const Vec3> PolygonValue, std::optional<
     return iStart;
 }
 
-Vec3 FloatPoint( Vec3 vecP )
+// Peter: Residual adds the X term last. If a tip crosses a power of
+// two, the spacing between X values doubles. A rounded slope can then
+// leave a width which cannot survive a translation across that edge.
+bool LostTipWidth( const CBrush &Brush, const CBrush &Rebuilt )
 {
-    const auto fnComponent = []( double dblValue ) -> double
-    {
-        if ( std::abs( dblValue ) > std::numeric_limits<float>::max() )
-            return std::copysign( std::numeric_limits<double>::infinity(), dblValue );
+    const auto &Bounds = Brush.Bounds();
+    const double dblNear = std::min( std::abs( Bounds.vecMins.dblX ), std::abs( Bounds.vecMaxs.dblX ) );
+    const double dblFar = std::max( std::abs( Bounds.vecMins.dblX ), std::abs( Bounds.vecMaxs.dblX ) );
+    if ( !( dblNear > 0 ) || std::ilogb( dblNear ) == std::ilogb( dblFar ) )
+        return false;
 
-        return static_cast<float>( dblValue );
-    };
-
-    return { fnComponent( vecP.dblX ), fnComponent( vecP.dblY ), fnComponent( vecP.dblZ ) };
+    const auto dblStep = std::nextafter( dblFar, std::numeric_limits<double>::infinity() ) - dblFar;
+    const auto &After = Rebuilt.Bounds();
+    return std::remainder( Bounds.vecMaxs.dblX - Bounds.vecMins.dblX, 2 * dblStep ) == 0 &&
+           std::remainder( After.vecMaxs.dblX - After.vecMins.dblX, dblStep ) != 0;
 }
 
-vector<Vec3> RoundedCorners( const CBrush &Brush, double dblSeparation )
+// Peter: Keep an exact edge through the X intercept. Span the slope
+// to the next float and use the free coordinate for the remainder.
+// Both half-spans must fit the coarser spacing. Accept this plane
+// only if the reader will recover every original corner exactly.
+bool FitTipEdge( const CBrush &Brush, vector<StoredFace_t> &Faces )
 {
     const auto &Vertices = Brush.Vertices();
-    vector<Vec3> Directions( Vertices.size() );
-    vector<bool> NearEdge( Vertices.size() );
 
-    if ( dblSeparation > 0 )
+    for ( std::size_t iFace = 0; iFace < Faces.size(); ++iFace )
     {
-        const double dblThreshold = 2 * PositionTolerance( Brush );
-
-        for ( const auto &Face : Brush.Faces() )
+        const auto &Face = Brush.Faces()[iFace];
+        if ( Face.Winding.size() != 3 || SourcePlaneMatches( Faces[iFace].PlanePoints, Face.Plane ) )
+            continue;
+        for ( std::size_t i = 0; i < 3; ++i )
         {
-            for ( std::size_t iLoopIndex = 0; iLoopIndex < Face.Winding.size(); ++iLoopIndex )
-            {
-                const auto iA = Face.Winding[iLoopIndex];
-                const auto iB = Face.Winding[( iLoopIndex + 1 ) % Face.Winding.size()];
-                const auto vecEdge = Vertices[iB] - Vertices[iA];
-                const auto dblDistance = Length( vecEdge );
+            const auto vecA = Vertices[Face.Winding[i]];
+            const auto vecB = Vertices[Face.Winding[( i + 1 ) % 3]];
+            const auto vecC = Vertices[Face.Winding[( i + 2 ) % 3]];
+            if ( vecA.dblX != vecB.dblX || vecC.dblX == vecA.dblX || vecA.dblY != -vecB.dblY || vecA.dblZ != -vecB.dblZ ||
+                 FloatPoint( vecA ) != vecA || FloatPoint( vecC ) == vecC )
+                continue;
 
-                if ( dblDistance < dblThreshold )
-                    NearEdge[iA] = true;
-                else
-                    Directions[iA] = Directions[iA] + vecEdge * ( 1.0 / dblDistance );
+            const auto vecNormal = Cross( vecB - vecA, vecC - vecA );
+            if ( vecNormal.dblY == 0 || vecNormal.dblZ == 0 || std::abs( vecNormal.dblX ) != MaxComponent( vecNormal ) )
+                continue;
+
+            const auto pFirst = std::abs( vecNormal.dblY ) >= std::abs( vecNormal.dblZ ) ? &Vec3::dblY : &Vec3::dblZ;
+            const auto pOther = pFirst == &Vec3::dblY ? &Vec3::dblZ : &Vec3::dblY;
+            const float flTarget = vecC.dblX > vecA.dblX ? float( MAX_INTERCEPT ) : -float( MAX_INTERCEPT );
+            Vec3 vecPoint;
+            vecPoint.dblX = std::nextafter( float( vecA.dblX ), flTarget );
+            if ( std::abs( vecPoint.dblX - vecA.dblX ) < std::abs( vecC.dblX - vecA.dblX ) )
+                continue;
+
+            const double dblHeight = ( vecA.dblX - vecPoint.dblX ) * vecNormal.dblX;
+            const double dblAlong = dblHeight / ( vecNormal.*pFirst );
+            if ( !( std::abs( dblAlong ) <= MAX_INTERCEPT ) )
+                continue;
+            vecPoint.*pFirst = float( dblAlong );
+            const double dblRest = std::fma( -( vecPoint.*pFirst ), vecNormal.*pFirst, dblHeight ) / ( vecNormal.*pOther );
+            if ( !( std::abs( dblRest ) <= MAX_INTERCEPT ) )
+                continue;
+            vecPoint.*pOther = float( dblRest );
+
+            array Points{ vecA, vecB, vecPoint };
+            const auto Plane = MapFacePlane( Points );
+
+            if ( !Plane )
+                continue;
+            if ( Dot( Plane->vecNormal, Face.Plane.vecNormal ) < 0 )
+                std::swap( Points[0], Points[1] );
+
+            Faces[iFace].PlanePoints = Points;
+            return true;
+        }
+    }
+    return false;
+}
+
+enum class AnchorFit
+{
+    Ordinary,
+    Compensate,
+    Refine
+};
+
+// Peter: Rounding three corners independently can give the same shared
+// plane two different slopes. Use the axis intercepts to keep adjacent
+// solids on the same support, including when their windings differ.
+array<Vec3, 3> SharedPlanePoints( Plane_t Plane, const array<Vec3, 3> &Corners, double dblSpan = 0, AnchorFit Fit = AnchorFit::Ordinary )
+{
+    const bool bCompensate = Fit != AnchorFit::Ordinary;
+    const bool bRefine = Fit == AnchorFit::Refine;
+    const auto [vecNormal, dblDistance] = Plane;
+    array Axes{ &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ };
+    std::ranges::sort( Axes, std::greater{}, [&]( auto pAxis )
+                       {
+                           return std::abs( vecNormal.*pAxis );
+                       } );
+
+    const auto [pMajor, pMiddle, pMinor] = Axes;
+    constexpr double ROUNDOFF = 64 * std::numeric_limits<double>::epsilon();
+
+    // Peter: Keep the original triangle if float storage left it on the
+    // face. Normalizing the same slope twice can differ by a few ulps.
+    const auto fnOnPlane = [&]( Vec3 vecPoint )
+    {
+        const double dblScale = std::abs( dblDistance ) + MaxComponent( vecPoint );
+        return std::abs( Dot( vecNormal, vecPoint ) - dblDistance ) <= ROUNDOFF * dblScale;
+    };
+
+    const bool bFlat = std::abs( vecNormal.*pMiddle ) <= ROUNDOFF;
+
+    // Peter: If a short edge rounded to one point, even an axial face
+    // needs a triangle independent of its stored polygon.
+    const bool bCollapsed = bCompensate && AnchorNormal( Corners ) == Vec3{};
+
+    if ( !bCollapsed && ( bFlat || ( !bRefine && std::ranges::all_of( Corners, fnOnPlane ) ) ) )
+        return Corners;
+
+    constexpr double ANCHOR_SPAN = 128;
+    array<Vec3, 3> Points{};
+
+    if ( bRefine && !bFlat )
+    {
+        if ( std::abs( dblDistance ) > MAX_INTERCEPT * std::abs( vecNormal.*pMiddle ) )
+            dblSpan = SLOPE_SPAN;
+        else if ( std::abs( dblDistance ) <= ROUNDOFF * ANCHOR_SPAN )
+            dblSpan = ANCHOR_SPAN;
+    }
+
+    if ( bFlat )
+    {
+        if ( vecNormal.*pMiddle != 0 || std::abs( dblDistance ) > MAX_INTERCEPT )
+            return Corners;
+
+        Points[0].*pMajor = float( dblDistance / ( vecNormal.*pMajor ) );
+        Points[1] = Points[0];
+        Points[2] = Points[0];
+        Points[1].*pMiddle = ANCHOR_SPAN;
+        Points[2].*pMinor = ANCHOR_SPAN;
+    }
+    else if ( dblSpan != 0 )
+    {
+        // Peter: A nearly level wall can have an intercept outside the
+        // anchor range. Span the face instead. Choose a representable
+        // height first and solve for the position along the slope.
+        const double dblHeight = vecNormal.*pMajor;
+        const double dblSlope = vecNormal.*pMiddle;
+
+        for ( std::size_t i = 0; i < Points.size(); ++i )
+        {
+            auto &Point = Points[i];
+            Point.*pMinor = i == 2 ? dblSpan : 0;
+            const double dblBase = std::fma( -( vecNormal.*pMinor ), Point.*pMinor, dblDistance );
+            const double dblValue = std::fma( -dblSlope, i == 1 ? dblSpan : 0, dblBase ) / dblHeight;
+
+            if ( std::abs( dblValue ) > MAX_INTERCEPT )
+                return Corners;
+
+            float flValue = static_cast<float>( dblValue );
+
+            if ( i == 1 && flValue == Points[0].*pMajor )
+                flValue = std::nextafter( flValue, -std::copysign( static_cast<float>( MAX_INTERCEPT ), static_cast<float>( dblSlope * dblHeight * dblSpan ) ) );
+
+            Point.*pMajor = flValue;
+            const double dblAlong = std::fma( -dblHeight, Point.*pMajor, dblBase ) / dblSlope;
+
+            if ( std::abs( dblAlong ) > MAX_INTERCEPT )
+                return Corners;
+
+            Point.*pMiddle = static_cast<float>( dblAlong );
+
+            // Peter: The first two anchors have a free coordinate. Absorb
+            // the remaining height error there so a shallow plane still
+            // intersects the other faces at the intended corners.
+            if ( bCompensate && i != 2 && std::abs( vecNormal.*pMinor ) > ROUNDOFF )
+            {
+                const double dblRest = std::fma( -dblSlope, Point.*pMiddle, std::fma( -dblHeight, Point.*pMajor, dblDistance ) );
+                const double dblMinor = dblRest / ( vecNormal.*pMinor );
+
+                if ( std::abs( dblMinor ) < std::abs( dblSpan ) / 8 )
+                    Point.*pMinor = static_cast<float>( dblMinor );
+            }
+        }
+    }
+    else if ( std::abs( dblDistance ) <= ROUNDOFF * ANCHOR_SPAN )
+    {
+        if ( std::abs( vecNormal.*pMinor ) > ROUNDOFF )
+            return Corners;
+
+        // Peter: At the origin the intercepts coincide. Span the free axis
+        // and use the same slope for both orientations of the shared edge.
+        Points[0].*pMajor = float( dblDistance / ( vecNormal.*pMajor ) );
+        Points[1].*pMiddle = ANCHOR_SPAN;
+        Points[1].*pMajor = float( ( dblDistance - ANCHOR_SPAN * ( vecNormal.*pMiddle ) ) / ( vecNormal.*pMajor ) );
+        Points[2] = Points[0];
+        Points[2].*pMinor = ANCHOR_SPAN;
+    }
+    else
+    {
+        for ( std::size_t i = 0; i < Axes.size(); ++i )
+        {
+            const auto pAxis = Axes[i];
+            auto &Point = Points[i];
+
+            if ( std::abs( vecNormal.*pAxis ) <= ROUNDOFF )
+            {
+                Point = Points[0];
+                Point.*pAxis = ANCHOR_SPAN;
+
+                continue;
+            }
+
+            double dblIntercept = dblDistance / ( vecNormal.*pAxis );
+
+            // Peter: With two good intercepts we can put the last anchor
+            // on a parallel section and solve for both other coordinates.
+            if ( std::abs( dblIntercept ) > MAX_INTERCEPT )
+            {
+                if ( !bRefine || i != 2 )
+                    return Corners;
+
+                dblIntercept = SLOPE_SPAN;
+            }
+
+            // Peter: Carry the float rounding residual in the other two
+            // coordinates instead of shifting the plane by that amount.
+            const auto pSecond = i == 0 ? pMiddle : pMajor;
+            const auto pThird = i == 2 ? pMiddle : pMinor;
+            Point.*pAxis = float( dblIntercept );
+            const double dblError = std::fma( -( vecNormal.*pAxis ), Point.*pAxis, dblDistance );
+            Point.*pSecond = float( dblError / ( vecNormal.*pSecond ) );
+
+            if ( std::abs( vecNormal.*pThird ) > ROUNDOFF )
+                Point.*pThird = float( std::fma( -( vecNormal.*pSecond ), Point.*pSecond, dblError ) / ( vecNormal.*pThird ) );
+        }
+    }
+
+    for ( const auto vecPoint : Points )
+        if ( !IsFinite( vecPoint ) || MaxComponent( vecPoint ) > MAX_INTERCEPT )
+            return Corners;
+
+    const auto Support = MapFacePlane( Points );
+
+    if ( !Support )
+        return Corners;
+
+    if ( Dot( Support->vecNormal, vecNormal ) < 0 )
+        std::swap( Points[1], Points[2] );
+
+    return Points;
+}
+
+// Peter: Independent intercepts can split a corner where four or more
+// faces meet. Keep those corners common, then span the rest of each
+// plane with distant points to avoid amplifying roundoff on a short edge.
+array<Vec3, 3> JunctionPlanePoints( const BrushFace_t &Face, std::span<const Vec3> Corners,
+                                    const CornerFaces &Incident, std::size_t iWeakest )
+{
+    array<Vec3, 3> Result{};
+    std::size_t nFixed{};
+
+    for ( auto iCorner : Face.Winding )
+    {
+        if ( Incident[iCorner].size() > 3 || iCorner == iWeakest )
+            Result[nFixed++] = Corners[iCorner];
+
+        if ( nFixed == Result.size() )
+            break;
+    }
+
+    if ( nFixed < Result.size() )
+    {
+        const auto Points = SharedPlanePoints( Face.Plane, { Corners[Face.Winding[2]], Corners[Face.Winding[1]], Corners[Face.Winding[0]] } );
+
+        if ( nFixed == 0 )
+            return Points;
+
+        double dblBestArea{};
+
+        for ( std::size_t i = 0; i < Points.size(); ++i )
+        {
+            auto TriangleValue = Result;
+
+            if ( nFixed == 1 )
+                TriangleValue[1] = Points[( i + 1 ) % Points.size()];
+
+            TriangleValue[2] = Points[i];
+            const double dblArea = Length( AnchorNormal( TriangleValue ) );
+
+            if ( dblArea > dblBestArea )
+            {
+                dblBestArea = dblArea;
+                Result = TriangleValue;
             }
         }
     }
 
-    vector<Vec3> ResultValue;
-    ResultValue.reserve( Vertices.size() );
+    if ( Dot( AnchorNormal( Result ), Face.Plane.vecNormal ) < 0 )
+        std::swap( Result[1], Result[2] );
 
-    for ( std::size_t iLoopIndex = 0; iLoopIndex < Vertices.size(); ++iLoopIndex )
-    {
-        const double dblSize = Length( Directions[iLoopIndex] );
-        const auto vecOffset = NearEdge[iLoopIndex] && dblSize > 0 ? Directions[iLoopIndex] * ( dblSeparation / dblSize ) : Vec3{};
-        ResultValue.push_back( FloatPoint( Vertices[iLoopIndex] + vecOffset ) );
-    }
-
-    return ResultValue;
+    return Result;
 }
 
 array<Vec3, 3> ConditionedPlane( const BrushFace_t &Face, std::span<const Vec3> Vertices,
@@ -375,6 +637,92 @@ array<Vec3, 3> ConditionedPlane( const BrushFace_t &Face, std::span<const Vec3> 
     return ResultValue;
 }
 
+// Peter: Several faces can meet at a single corner on a rotated sphere.
+// Rounding each latitude independently can split that corner. Describe
+// each support by its intercept on the polar axis and two spokes from
+// the widest ring. The decoded hull still has to match every corner.
+bool RadialAnchors( const CBrush &Brush, double Vec3::*pAxis, std::span<StoredFace_t> Faces )
+{
+    const auto fnProject = [&]( Vec3 vecPoint )
+    {
+        vecPoint.*pAxis = 0;
+        return vecPoint;
+    };
+
+    const auto &Vertices = Brush.Vertices();
+    const auto [Low, High] = std::ranges::minmax_element( Vertices, {}, pAxis );
+    const auto vecCenter = fnProject( *Low );
+
+    if ( vecCenter != fnProject( *High ) )
+        return false;
+
+    const auto Widest = std::ranges::max_element( Vertices, {}, [&]( Vec3 vecPoint )
+                                                  {
+                                                      return Length( fnProject( vecPoint ) - vecCenter );
+                                                  } );
+    vector<Vec3> Rim;
+
+    for ( auto vecPoint : Vertices )
+        if ( vecPoint.*pAxis == ( *Widest ).*pAxis )
+            Rim.push_back( fnProject( vecPoint ) );
+
+    if ( Rim.size() < 3 || std::ranges::find( Rim, vecCenter ) != Rim.end() )
+        return false;
+
+    for ( std::size_t i = 0; i < Faces.size(); ++i )
+    {
+        const auto &Face = Brush.Faces()[i];
+        const auto [vecNormal, dblDistance] = Face.Plane;
+
+        if ( vecNormal.*pAxis == 0 )
+            return false;
+
+        auto &Points = Faces[i].PlanePoints;
+        Points[0] = vecCenter;
+        std::size_t nUsed = 1;
+
+        for ( auto iVertex : Face.Winding )
+        {
+            const auto vecSpoke = fnProject( Vertices[iVertex] ) - vecCenter;
+
+            if ( vecSpoke == Vec3{} )
+                continue;
+
+            const auto vecAnchor = *std::ranges::max_element( Rim, {}, [&]( Vec3 vecPoint )
+                                                              {
+                                                                  const auto vecRay = vecPoint - vecCenter;
+                                                                  return Dot( vecRay, vecSpoke ) / Length( vecRay );
+                                                              } );
+
+            if ( std::find( Points.begin(), Points.begin() + nUsed, vecAnchor ) != Points.begin() + nUsed )
+                continue;
+
+            if ( nUsed == Points.size() )
+                return false;
+
+            Points[nUsed++] = vecAnchor;
+        }
+
+        if ( nUsed != Points.size() )
+            return false;
+
+        for ( auto &vecPoint : Points )
+        {
+            vecPoint.*pAxis = ( dblDistance - Dot( vecNormal, vecPoint ) ) / ( vecNormal.*pAxis );
+
+            if ( !IsFinite( vecPoint ) || MaxComponent( vecPoint ) > MAX_INTERCEPT )
+                return false;
+
+            vecPoint = binary::FloatPoint( vecPoint );
+        }
+
+        if ( Dot( AnchorNormal( Points ), vecNormal ) < 0 )
+            std::swap( Points[1], Points[2] );
+    }
+
+    return true;
+}
+
 bool PlanesAgree( const CBrush &SourceValue, const CBrush &Rebuilt, double dblTolerance )
 {
     for ( std::size_t iLoopIndex = 0; iLoopIndex < SourceValue.Faces().size(); ++iLoopIndex )
@@ -393,25 +741,170 @@ bool PlanesAgree( const CBrush &SourceValue, const CBrush &Rebuilt, double dblTo
     return true;
 }
 
-bool StoreRoundedWindings( const CBrush &SourceValue, const CornerFaces &Incident, const CBrush &Rebuilt, std::span<StoredFace_t> Stored )
+vector<Vec3> RoundedPolygon( const CBrush &Brush, const BrushFace_t &Face )
+{
+    vector<Vec3> PolygonValue;
+    PolygonValue.reserve( Face.Winding.size() );
+
+    for ( auto Corner = Face.Winding.rbegin(); Corner != Face.Winding.rend(); ++Corner )
+        PolygonValue.push_back( FloatPoint( Brush.Vertices()[*Corner] ) );
+
+    return PolygonValue;
+}
+
+// Peter: Cap the coordinated rounding search at 3^6 height choices.
+constexpr std::size_t MAX_CACHE_CORNERS = 6;
+
+// Peter: On a thin solid the rounded endpoints can coincide. A single
+// change can also put the cached centre outside the face planes. Try
+// nearest and adjacent floats together along the narrowest dimension.
+// The same corner, texture, turn and orientation checks apply throughout.
+template <class Store>
+bool TryThinCache( const CBrush &Brush, double dblTolerance, bool &bReversed, const Store &fnStore )
+{
+    const auto vecExtent = Brush.Bounds().vecMaxs - Brush.Bounds().vecMins;
+    const array Axes{ &Vec3::dblZ, &Vec3::dblX, &Vec3::dblY };
+    const auto pAxis = *std::ranges::min_element( Axes, {}, [&]( auto pComponent )
+                                                  {
+                                                      return vecExtent.*pComponent;
+                                                  } );
+
+    if ( vecExtent.*pAxis > 2 * dblTolerance )
+        return false;
+
+    const auto Rounded = RoundedCorners( Brush, 0 );
+    const auto &Exact = Brush.Vertices();
+    auto Points = Rounded;
+    std::size_t nChoices = 1;
+
+    for ( std::size_t i = 0; i < Points.size(); ++i )
+        nChoices *= 3;
+
+    for ( std::size_t iChoice = 1; iChoice < nChoices; ++iChoice )
+    {
+        auto nDigits = iChoice;
+
+        for ( std::size_t i = 0; i < Points.size(); ++i )
+        {
+            const double dblValue = Rounded[i].*pAxis;
+            const auto iStep = nDigits % 3;
+            Points[i].*pAxis = iStep ? binary::OtherFloat( dblValue, Exact[i].*pAxis, iStep == 1 ) : dblValue;
+            nDigits /= 3;
+        }
+
+        bReversed = false;
+
+        if ( fnStore( Points ) )
+            return true;
+
+        // Peter: Only a remaining centre ambiguity needs a lateral step.
+        if ( !bReversed )
+            continue;
+
+        for ( auto pSide : Axes )
+        {
+            if ( pSide == pAxis )
+                continue;
+
+            for ( std::size_t i = 0; i < Points.size(); ++i )
+            {
+                const double dblValue = Rounded[i].*pSide;
+
+                for ( bool bTowards : { true, false } )
+                {
+                    Points[i].*pSide = binary::OtherFloat( dblValue, Exact[i].*pSide, bTowards );
+
+                    if ( fnStore( Points ) )
+                        return true;
+                }
+
+                Points[i].*pSide = dblValue;
+            }
+        }
+    }
+
+    return false;
+}
+
+// Peter: A small absolute change on a narrow face can consume its entire
+// texture span. Require the extra fit to preserve even the short dimensions
+// to the same relative precision as a rigid edit.
+bool PreservesSpans( const CBrush &Brush, const CBrush &Rebuilt, std::span<const std::size_t> Correspondence )
+{
+    constexpr double RELATIVE = 1e-10;
+
+    if ( std::abs( Rebuilt.Volume() - Brush.Volume() ) > RELATIVE * Brush.Volume() )
+        return false;
+
+    // Peter: Keep the original fit if the entire solid lies within
+    // the combined rounding range of two opposing boundaries. A tiny
+    // shift there can prevent a later move from preserving thickness.
+    const double dblRange = 2 * PositionTolerance( Brush );
+
+    for ( const auto &Face : Brush.Faces() )
+    {
+        const auto fnNear = [&]( Vec3 vecPoint )
+        {
+            return Face.Plane.dblDistance - Dot( Face.Plane.vecNormal, vecPoint ) <= dblRange;
+        };
+
+        if ( std::ranges::all_of( Brush.Vertices(), fnNear ) )
+            return false;
+    }
+
+    const Vec3 vecExtent = Brush.Bounds().vecMaxs - Brush.Bounds().vecMins;
+
+    for ( std::size_t i = 0; i < Correspondence.size(); ++i )
+    {
+        const Vec3 vecNew = Rebuilt.Vertices()[Correspondence[i]];
+        const Vec3 vecDelta = vecNew - Brush.Vertices()[i];
+
+        for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+        {
+            if ( vecNew.*pAxis != 0 && float( vecNew.*pAxis ) == 0 )
+                return false;
+
+            if ( std::abs( vecDelta.*pAxis ) > RELATIVE * ( vecExtent.*pAxis ) )
+                return false;
+        }
+    }
+
+    for ( const auto &Face : Brush.Faces() )
+    {
+        for ( auto pAxis : { &Vec2_t::dblX, &Vec2_t::dblY } )
+        {
+            double dblLow = std::numeric_limits<double>::max();
+            double dblHigh = -dblLow;
+            double dblError = 0;
+
+            for ( auto i : Face.Winding )
+            {
+                const double dblBefore = Face.Texture.Texels( Brush.Vertices()[i] ).*pAxis;
+                const double dblAfter = Face.Texture.Texels( Rebuilt.Vertices()[Correspondence[i]] ).*pAxis;
+                dblLow = std::min( dblLow, dblBefore );
+                dblHigh = std::max( dblHigh, dblBefore );
+                dblError = std::max( dblError, std::abs( dblAfter - dblBefore ) );
+            }
+
+            if ( dblError > RELATIVE * ( dblHigh - dblLow ) )
+                return false;
+        }
+    }
+
+    return true;
+}
+
+bool StoreRoundedWindings( const CBrush &SourceValue, const CornerFaces &Incident, const CBrush &Rebuilt, std::span<StoredFace_t> Stored, bool bFitCache = false, bool bRefine = false )
 {
     const double dblTolerance = std::min( PositionTolerance( SourceValue ), PositionTolerance( Rebuilt ) );
 
     if ( SourceValue.Vertices().size() != Rebuilt.Vertices().size() || !PlanesAgree( SourceValue, Rebuilt, dblTolerance ) )
         return false;
 
-    const auto Target = IncidentFaces( Rebuilt );
-    vector<std::size_t> Correspondence;
+    const auto Correspondence = binary::MatchCorners( Incident, Rebuilt );
 
-    for ( const auto &Faces : Incident )
-    {
-        const auto Found = std::ranges::find( Target, Faces );
-
-        if ( Found == Target.end() )
-            return false;
-
-        Correspondence.push_back( std::size_t( Found - Target.begin() ) );
-    }
+    if ( Correspondence.empty() || ( bRefine && !PreservesSpans( SourceValue, Rebuilt, Correspondence ) ) )
+        return false;
 
     const auto fnMatches = [&]( std::span<const Vec3> Points )
     {
@@ -437,32 +930,21 @@ bool StoreRoundedWindings( const CBrush &SourceValue, const CornerFaces &Inciden
     if ( !fnMatches( Rebuilt.Vertices() ) )
         return false;
 
-    for ( double dblFraction : { 0.0, 1.0 / 32, 1.0 / 16, 1.0 / 8, 1.0 / 4, 1.0 / 2 } )
+    bool bReversed = false;
+    const auto fnStore = [&]( std::span<const Vec3> Points )
     {
-        const auto Points = RoundedCorners( Rebuilt, dblFraction * dblTolerance );
-
         if ( !fnMatches( Points ) )
-            continue;
-
-        bool bConvex = true;
+            return false;
 
         for ( const auto &Face : Rebuilt.Faces() )
         {
-            for ( std::size_t iLoopIndex = 0; iLoopIndex < Face.Winding.size(); ++iLoopIndex )
-            {
-                const auto iInnerIndex = ( iLoopIndex + 1 ) % Face.Winding.size();
-                const auto vecA = Points[Face.Winding[iLoopIndex]];
-                const auto vecB = Points[Face.Winding[iInnerIndex]];
-                bConvex &= MaxComponent( vecA - Rebuilt.Vertices()[Face.Winding[iLoopIndex]] ) <= dblTolerance;
+            if ( !binary::ConvexWinding( Face, Points ) )
+                return false;
 
-                for ( std::size_t iThirdIndex = 0; iThirdIndex < Face.Winding.size(); ++iThirdIndex )
-                    if ( iThirdIndex != iLoopIndex && iThirdIndex != iInnerIndex )
-                        bConvex &= Dot( Cross( vecB - vecA, Points[Face.Winding[iThirdIndex]] - vecA ), Face.Plane.vecNormal ) > 0;
-            }
+            for ( auto iVertex : Face.Winding )
+                if ( MaxComponent( Points[iVertex] - Rebuilt.Vertices()[iVertex] ) > dblTolerance )
+                    return false;
         }
-
-        if ( !bConvex )
-            continue;
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < Stored.size(); ++iLoopIndex )
         {
@@ -477,8 +959,79 @@ bool StoreRoundedWindings( const CBrush &SourceValue, const CornerFaces &Inciden
             std::rotate( PolygonValue.begin(), PolygonValue.begin() + iStart, PolygonValue.end() );
         }
 
+        // Peter: Check the exact winding order that the reader will sum.
+        // On a thin wedge, rounding just one height can flip a support.
+        const auto vecCenter = WindingCenter( Stored );
+
+        for ( std::size_t i = 0; i < Stored.size(); ++i )
+        {
+            const auto &PointsValue = Stored[i].PlanePoints;
+            const auto vecNormal = AnchorNormal( PointsValue );
+
+            if ( ( Dot( vecNormal, vecCenter - PointsValue[0] ) > 0 ) != ( Dot( vecNormal, Rebuilt.Faces()[i].Plane.vecNormal ) < 0 ) )
+            {
+                bReversed = true;
+
+                return false;
+            }
+        }
+
         return true;
+    };
+
+    for ( double dblFraction : { 0.0, 1.0 / 32, 1.0 / 16, 1.0 / 8, 1.0 / 4, 1.0 / 2 } )
+        if ( fnStore( RoundedCorners( Rebuilt, dblFraction * dblTolerance ) ) )
+            return true;
+
+    // Peter: Reuse the same choices when the stored supports already
+    // reproduce every point, including on the next save after reopening.
+    bFitCache = bFitCache || ( Correspondence.size() <= MAX_CACHE_CORNERS && Rebuilt.Vertices() == SourceValue.Vertices() );
+
+    if ( Correspondence.size() > MAX_CACHE_CORNERS && Correspondence.size() <= 16 &&
+         std::abs( Rebuilt.Volume() - SourceValue.Volume() ) <= binary::VOLUME_NOTICE * SourceValue.Volume() )
+    {
+        const auto Points = binary::FitWindingTurns( Rebuilt );
+
+        if ( !Points.empty() && fnStore( Points ) )
+            return true;
     }
+
+    if ( !bReversed && !bFitCache )
+        return false;
+
+    // Peter: Try the other bounding float for a single coordinate.
+    // The usual corner, texture and convexity checks still apply.
+    if ( Correspondence.size() <= 16 )
+    {
+        auto Points = RoundedCorners( Rebuilt, 0 );
+
+        for ( std::size_t i = 0; i < Points.size(); ++i )
+        {
+            const auto vecRounded = Points[i];
+            const auto vecExact = Rebuilt.Vertices()[i];
+
+            for ( auto pAxis : { &Vec3::dblZ, &Vec3::dblX, &Vec3::dblY } )
+            {
+                if ( vecRounded.*pAxis == vecExact.*pAxis )
+                    continue;
+
+                Points[i].*pAxis = binary::OtherFloat( vecRounded.*pAxis, vecExact.*pAxis );
+
+                if ( fnStore( Points ) )
+                    return true;
+
+                Points[i] = vecRounded;
+            }
+        }
+    }
+
+    if ( bFitCache && Correspondence.size() <= MAX_CACHE_CORNERS &&
+         TryThinCache( Rebuilt, dblTolerance, bReversed, fnStore ) )
+        return true;
+
+    // Peter: Later anchor attempts need the original cache.
+    for ( std::size_t i = 0; i < Stored.size(); ++i )
+        Stored[i].PolygonValue = RoundedPolygon( SourceValue, SourceValue.Faces()[i] );
 
     return false;
 }
@@ -1233,6 +1786,18 @@ private:
             Stored.push_back( Face( nSize ) );
 
         auto Brush = ConstructBrush( Stored );
+
+        // Peter: A thin solid's rounded winding center can be outside an
+        // anchor plane. Only trust clockwise loops if the entire closed
+        // cache matches the reconstructed corners, incidence and turns.
+        if ( !Brush && m_flVersion == RMF_VERSION && ReserveBudget( m_iPlaneWork, nSize * nSize * nSize, MAX_MAP_PLANE_WORK ) )
+        {
+            auto Alternative = ConstructBrush( Stored, Orientation::Clockwise );
+
+            if ( Alternative && SharedCacheMatches( Stored, *Alternative ) )
+                Brush = std::move( Alternative );
+        }
+
         vector<MapFaceFields_t> Fields;
         Fields.reserve( nSize );
         const auto fnFirstMismatch = [&]( std::span<const Vec3> Vertices, double dblTolerance )
@@ -1450,7 +2015,41 @@ std::optional<std::int32_t> ParseFlags( string_view strText )
 class CRMFWriter
 {
 public:
-    std::string Write( const MapFile_t &Map )
+    std::string Write( const MapFile_t &Map, std::string &strNotice )
+    {
+        auto strBytes = Serialize( Map, strNotice );
+
+        if ( strNotice.empty() || !m_Openings.HasMovedEdge() )
+            return strBytes;
+
+        // Peter: Keep the first bytes and their warning together unless
+        // the whole map passes the second fit without any warning.
+        CRMFWriter Retry;
+        Retry.m_bRefine = true;
+        Retry.m_iPlaneWork = m_iPlaneWork;
+        std::string strAlternativeNotice;
+
+        try
+        {
+            auto strAlternative = Retry.Serialize( Map, strAlternativeNotice );
+
+            if ( strAlternativeNotice.empty() )
+            {
+                strNotice.clear();
+
+                return strAlternative;
+            }
+        }
+        catch ( const RMFFailure_t & )
+        {
+            return strBytes;
+        }
+
+        return strBytes;
+    }
+
+private:
+    std::string Serialize( const MapFile_t &Map, std::string &strNotice )
     {
         RequireSolidGeometry( Map.RetainedBrushes );
         const MapRMFData_t Empty;
@@ -1465,6 +2064,10 @@ public:
         Prefixed( "CMapWorld" );
         Header( Map.WorldHeader );
         Objects( Map.Objects, 0 );
+
+        if ( auto strIssue = m_Openings.Check( strNotice ); !strIssue.empty() )
+            Fail( strIssue );
+
         Prefixed( "worldspawn" );
         Raw( Editor.WorldClassFields );
         Integer( Map.RMF ? Editor.iWorldSpawnFlags : DerivedFlags( Map.WorldProperties ) );
@@ -1482,7 +2085,6 @@ public:
         return std::move( m_strBytes );
     }
 
-private:
     [[noreturn]] void Fail( string_view strReason ) const
     {
         FailAt( m_strBytes.size(), strReason );
@@ -1747,7 +2349,7 @@ private:
         for ( auto Corner = Face.Winding.rbegin(); Corner != Face.Winding.rend(); ++Corner )
             PolygonValue.push_back( Narrowed( Brush.Vertices()[*Corner] ) );
 
-        auto Points = PlanePoints( PolygonValue );
+        auto Points = SharedPlanePoints( Face.Plane, PlanePoints( PolygonValue ) );
 
         if ( Dot( Cross( Points[2] - Points[0], Points[1] - Points[0] ), Face.Plane.vecNormal ) <= 0 )
             Points = {};
@@ -1925,6 +2527,26 @@ private:
             EmitFace( Face );
     }
 
+    bool TryExactTip( const CBrush &Brush, const CBrush &Fit, const CornerFaces &Incident, vector<StoredFace_t> &Faces )
+    {
+        if ( Faces.size() != 4 || Brush.Vertices().size() != 4 || !LostTipWidth( Brush, Fit ) )
+            return false;
+
+        auto Tip = Faces;
+
+        if ( !FitTipEdge( Brush, Tip ) || !ReserveBudget( m_iPlaneWork, Faces.size() * Faces.size() * Faces.size(), MAX_MAP_PLANE_WORK ) )
+            return false;
+
+        const auto Exact = ConstructBrush( Tip, Orientation::Source, Brush.Faces() );
+
+        if ( !Exact || !std::ranges::equal( Brush.Vertices(), Exact->Vertices() ) || !StoreRoundedWindings( Brush, Incident, *Exact, Tip, true ) )
+            return false;
+
+        Faces = std::move( Tip );
+        m_Openings.Record( Brush, *Exact );
+        return true;
+    }
+
     bool PrepareSolidWindings( const CBrush &Brush, vector<StoredFace_t> &Faces )
     {
         const auto fnSharePlaneAnchors = [&]
@@ -1942,14 +2564,84 @@ private:
                     }
         };
 
-        fnSharePlaneAnchors();
-        const auto Rounded = ConstructBrush( Faces );
         const auto Incident = IncidentFaces( Brush );
+        const bool bRefine = m_bRefine && !std::ranges::equal( Faces, Brush.Faces(), []( const auto &Stored, const auto &Face )
+                                                               {
+                                                                   return SourcePlaneMatches( Stored.PlanePoints, Face.Plane );
+                                                               } );
 
-        if ( Rounded && StoreRoundedWindings( Brush, Incident, *Rounded, Faces ) )
+        const auto fnTryAnchors = [&]( bool bRetry, bool bFitCache = false )
+        {
+            if ( bRetry && !ReserveBudget( m_iPlaneWork, Faces.size() * Faces.size() * Faces.size(), MAX_MAP_PLANE_WORK ) )
+                Fail( "brush geometry budget exceeded" );
+
+            fnSharePlaneAnchors();
+            const auto Rebuilt = ConstructBrush( Faces, Orientation::Source, Brush.Faces() );
+
+            if ( !Rebuilt || !StoreRoundedWindings( Brush, Incident, *Rebuilt, Faces, bFitCache, bRefine ) )
+                return false;
+
+            const double dblChange = std::abs( Rebuilt->Volume() - Brush.Volume() );
+
+            // Peter: Very shallow slopes can amplify the rounding of an
+            // intercept. Try spanning the slope before reporting the loss.
+            if ( dblChange > binary::VOLUME_NOTICE * Brush.Volume() && Faces.size() <= 16 && !Brush.HasSubdividedFaces() &&
+                 ReserveBudget( m_iPlaneWork, Faces.size() * Faces.size() * Faces.size(), MAX_MAP_PLANE_WORK ) )
+            {
+                auto Alternative = Faces;
+
+                for ( std::size_t i = 0; i < Faces.size(); ++i )
+                    Alternative[i].PlanePoints = SharedPlanePoints( Brush.Faces()[i].Plane, Faces[i].PlanePoints, SLOPE_SPAN );
+
+                const auto Fit = ConstructBrush( Alternative, Orientation::Source, Brush.Faces() );
+
+                if ( Fit && std::abs( Fit->Volume() - Brush.Volume() ) < dblChange && StoreRoundedWindings( Brush, Incident, *Fit, Alternative ) )
+                {
+                    if ( !bRefine && TryExactTip( Brush, *Fit, Incident, Faces ) )
+                        return true;
+
+                    Faces = std::move( Alternative );
+                    m_Openings.Record( Brush, *Fit );
+
+                    return true;
+                }
+            }
+
+            m_Openings.Record( Brush, *Rebuilt );
+
+            return true;
+        };
+
+        if ( bRefine )
+        {
+            if ( Brush.HasSubdividedFaces() || Faces.size() > 16 || Brush.Vertices().size() > 16 )
+                return false;
+
+            for ( std::size_t i = 0; i < Faces.size(); ++i )
+                Faces[i].PlanePoints = SharedPlanePoints( Brush.Faces()[i].Plane, PlanePoints( Faces[i].PolygonValue ), 0, AnchorFit::Refine );
+
+            return fnTryAnchors( false, true );
+        }
+
+        if ( fnTryAnchors( false ) )
             return true;
 
-        const auto Priorities = PlaneAnchorPriorities( Brush, Incident );
+        const bool bHasJunction = std::ranges::any_of( Incident, []( const auto &Set )
+                                                       {
+                                                           return Set.size() > 3;
+                                                       } );
+
+        if ( !Brush.HasSubdividedFaces() && bHasJunction )
+        {
+            for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+            {
+                if ( RadialAnchors( Brush, pAxis, Faces ) && fnTryAnchors( true ) )
+                    return true;
+            }
+        }
+
+        std::size_t iWeakest{};
+        const auto Priorities = PlaneAnchorPriorities( Brush, Incident, iWeakest );
         const auto dblTolerance = PositionTolerance( Brush );
         const auto dblSpan = std::max( 1.0, MaxComponent( Brush.Bounds().vecMaxs - Brush.Bounds().vecMins ) );
         const auto dblAngularStep = dblTolerance / ( 2 * dblSpan );
@@ -1963,16 +2655,48 @@ private:
                 for ( std::size_t iLoopIndex = 0; iLoopIndex < Faces.size(); ++iLoopIndex )
                     Faces[iLoopIndex].PlanePoints = ConditionedPlane( Brush.Faces()[iLoopIndex], Corners, Priorities, dblTolerance, dblSpan, dblTilt );
 
-                fnSharePlaneAnchors();
-
-                if ( !ReserveBudget( m_iPlaneWork, Faces.size() * Faces.size() * Faces.size(), MAX_MAP_PLANE_WORK ) )
-                    Fail( "brush geometry budget exceeded" );
-
-                const auto Rebuilt = ConstructBrush( Faces );
-
-                if ( Rebuilt && StoreRoundedWindings( Brush, Incident, *Rebuilt, Faces ) )
+                if ( fnTryAnchors( true ) )
                     return true;
             }
+        }
+
+        for ( std::size_t i = 0; i < Faces.size(); ++i )
+            Faces[i].PlanePoints = SharedPlanePoints( Brush.Faces()[i].Plane, PlanePoints( Faces[i].PolygonValue ), SLOPE_SPAN );
+
+        if ( fnTryAnchors( true ) )
+            return true;
+
+        // Peter: A shallow slope can round differently on either side
+        // of the origin. Keep junctions on their shared anchors.
+        if ( Faces.size() <= 16 && !bHasJunction && !Brush.HasSubdividedFaces() )
+        {
+            for ( double dblReach : { SLOPE_SPAN, SLOPE_SPAN * 2, SLOPE_SPAN * 4, -SLOPE_SPAN, -SLOPE_SPAN * 2, -SLOPE_SPAN * 4 } )
+            {
+                for ( std::size_t i = 0; i < Faces.size(); ++i )
+                    Faces[i].PlanePoints = SharedPlanePoints( Brush.Faces()[i].Plane, PlanePoints( Faces[i].PolygonValue ), dblReach, AnchorFit::Compensate );
+
+                if ( fnTryAnchors( true, true ) )
+                    return true;
+            }
+        }
+
+        if ( !bHasJunction || Brush.HasSubdividedFaces() )
+            return false;
+
+        const auto Corners = RoundedCorners( Brush, 0 );
+
+        // Peter: Try the shared tips first. A nearly dependent triple of
+        // planes may also need its intersection pinned to the same sample.
+        for ( auto iExtra : { Incident.size(), iWeakest } )
+        {
+            for ( std::size_t i = 0; i < Faces.size(); ++i )
+                Faces[i].PlanePoints = JunctionPlanePoints( Brush.Faces()[i], Corners, Incident, iExtra );
+
+            if ( fnTryAnchors( true ) )
+                return true;
+
+            if ( iWeakest == Incident.size() )
+                break;
         }
 
         return false;
@@ -2015,6 +2739,8 @@ private:
 
     std::string m_strBytes;
     std::size_t m_iObjectsWritten{};
+    bool m_bRefine{};
+    binary::COpeningCheck m_Openings;
     std::size_t m_iSolidsWritten{};
     std::size_t m_iPropertiesWritten{};
     std::size_t m_iPathNodesWritten{};
@@ -2057,11 +2783,20 @@ MapReadResult ReadRecoveredRMF( string_view strBytes, MapRecovery_t &Recovery )
 
 MapWriteResult WriteRMF( const MapFile_t &Map )
 {
+    std::string strNotice;
+
+    return WriteRMF( Map, strNotice );
+}
+
+MapWriteResult WriteRMF( const MapFile_t &Map, std::string &strNotice )
+{
+    strNotice.clear();
+
     try
     {
         const auto Encoded = EncodeEditorMetadata( Map );
 
-        return CRMFWriter().Write( Encoded ? *Encoded : Map );
+        return CRMFWriter().Write( Encoded ? *Encoded : Map, strNotice );
     }
     catch ( RMFFailure_t &Failure )
     {

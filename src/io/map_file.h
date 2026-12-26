@@ -61,5 +61,6 @@ MapReadResult ReadRMF( std::string_view strBytes );
 MapReadResult ReadRecoveredRMF( std::string_view strBytes, MapRecovery_t &Recovery );
 MapWriteResult WriteJMF( const MapFile_t &Map, std::vector<std::string> &Warnings );
 MapWriteResult WriteRMF( const MapFile_t &Map );
+MapWriteResult WriteRMF( const MapFile_t &Map, std::string &strNotice );
 
 }
