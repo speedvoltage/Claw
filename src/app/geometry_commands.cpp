@@ -108,7 +108,7 @@ public:
         auto pContents = new QWidget;
         m_pLayout = new QVBoxLayout( pContents );
         m_pLayout->setContentsMargins( 0, 0, 0, 0 );
-        m_pLayout->setSpacing( 0 );
+        m_pLayout->setSpacing( ROW_GAP );
         m_pLayout->setAlignment( Qt::AlignTop );
         setWidget( pContents );
 
@@ -132,7 +132,7 @@ public:
         return *m_pForm;
     }
 
-    void Bind( BrushEditing *pEditing, BlockShape Shape, QPushButton *pCreate, QPushButton *pCancel )
+    void Bind( BrushEditing *pEditing, BlockShape Shape, QLabel *pCountLabel, QPushButton *pCreate, QPushButton *pCancel )
     {
         if ( m_pEditing == pEditing && m_Shape == Shape && m_pPage )
             return;
@@ -170,6 +170,19 @@ public:
 
         if ( Shape != BlockShape::Text && Shape != BlockShape::Polygon && Shape != BlockShape::Torus && Shape != BlockShape::CurvedRamp && Shape != BlockShape::CurvedStairs )
             AddDimensions( *pForm, *pEditing );
+
+        if ( pCountLabel )
+        {
+            auto Labels = m_pPage->findChildren<QLabel *>( QString(), Qt::FindDirectChildrenOnly );
+            Labels.append( pCountLabel );
+            int nWidth = 0;
+
+            for ( auto *pLabel : Labels )
+                nWidth = std::max( nWidth, pLabel->sizeHint().width() );
+
+            for ( auto *pLabel : Labels )
+                pLabel->setMinimumWidth( nWidth );
+        }
 
         for ( auto pField : m_pPage->findChildren<QAbstractSpinBox *>() )
         {
@@ -476,10 +489,10 @@ private:
         ArchParameters_t S;
         S.bStretchToBounds = Editing.ArchParameters().bStretchToBounds;
         auto pSegments = GetIntegerField( Form, tr( "Segments" ), "ArchSegments", 1, int( CBrush::MAX_FACES ), int( S.nSegments ) );
-        auto pWall = GetDecimalField( Form, tr( "Wall" ), "ArchWallThickness", S.dblWallThickness, -DISTANCE_LIMIT, DISTANCE_LIMIT );
+        auto pWall = GetDecimalField( Form, tr( "Width" ), "ArchWallThickness", S.dblWallThickness, -DISTANCE_LIMIT, DISTANCE_LIMIT );
         pWall->setToolTip( tr( "Positive thickness extends inward. Negative thickness extends outward." ) );
         auto pStart = GetDecimalField( Form, tr( "Start (°)" ), "ArchStartDegrees", S.dblStartDegrees, -360, 360 );
-        auto pSweep = GetDecimalField( Form, tr( "Sweep (°)" ), "ArchSweepDegrees", S.dblSweepDegrees, -360, 360 );
+        auto pSweep = GetDecimalField( Form, tr( "Arc (°)" ), "ArchSweepDegrees", S.dblSweepDegrees, -360, 360 );
         auto pRise = GetDecimalField( Form, tr( "Rise / step" ), "ArchRisePerSegment", S.dblRisePerSegment, -DISTANCE_LIMIT, DISTANCE_LIMIT );
         auto pStretch = new QCheckBox( tr( "Stretch to bounds" ) );
         pStretch->setObjectName( "ArchStretchToBounds" );
@@ -963,7 +976,9 @@ void CMainWindow::UpdatePrimitiveControls( OpenMap_t *pMap )
     const bool bSphere = Shape == BlockShape::Sphere;
     const auto Detail = bSphere ? pMap->Editing.GetSphereDetail() : SphereDetail::Sides;
     const bool bShowSides = Shape == BlockShape::Cylinder || Shape == BlockShape::Spike || Shape == BlockShape::Rock || bSphere;
+    const bool bShowCountLabel = bShowSides && !bSphere;
     auto &Fields = m_pPrimitivePanel->Form();
+    auto *pCountLabel = static_cast<QLabel *>( Fields.labelForField( m_pPrimitiveSides ) );
     Fields.setRowVisible( m_pSphereCountMode, bSphere );
 
     if ( bSphere )
@@ -994,17 +1009,17 @@ void CMainWindow::UpdatePrimitiveControls( OpenMap_t *pMap )
         }
 
         const auto strLabel = Shape == BlockShape::Rock ? tr( "Faces" ) : tr( "Sides" );
-        static_cast<QLabel *>( Fields.labelForField( m_pPrimitiveSides ) )->setText( strLabel );
+        pCountLabel->setText( strLabel );
         m_pPrimitiveSides->setAccessibleName( bSphere ? m_pSphereCountMode->currentText() : strLabel );
     }
 
     Fields.setRowVisible( m_pPrimitiveSides, bShowSides );
-    Fields.labelForField( m_pPrimitiveSides )->setVisible( bShowSides && !bSphere );
+    pCountLabel->setVisible( bShowCountLabel );
     const bool bActive = bBuilding && Shape != BlockShape::Prefab;
     m_pObjectForm->setRowVisible( m_pPrimitivePanel, bActive );
     m_pObjectForm->setRowVisible( m_pReturnToBlock, bActive );
     m_pObjectForm->setRowVisible( m_pPrimitiveButtons, bActive );
-    m_pPrimitivePanel->Bind( bActive ? &pMap->Editing : nullptr, Shape,
+    m_pPrimitivePanel->Bind( bActive ? &pMap->Editing : nullptr, Shape, bShowCountLabel ? pCountLabel : nullptr,
                              m_pPrimitiveButtons->findChild<QPushButton *>( "CreatePrimitive" ),
                              m_pPrimitiveButtons->findChild<QPushButton *>( "CancelPrimitive" ) );
 }
