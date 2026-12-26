@@ -7,6 +7,7 @@
 #include "point_entity_view.h"
 #include "texture_catalog.h"
 
+#include <QByteArray>
 #include <QMdiSubWindow>
 #include <QFileSystemWatcher>
 #include <QString>
@@ -132,6 +133,7 @@ struct OpenMap_t
     bool bHistoryDisabled{};
     QString strTitle;
     QString strFilePath;
+    QByteArray SavedFileHash;
     bool bSalvaged{};
     bool bConvertedToMap{};
     std::optional<CameraView> LastCameraView;

@@ -291,6 +291,43 @@ bool FileError( CMainWindow &Parent, const QString &strTitle, const QString &str
     return pDraft && Dialog.clickedButton() == pDraft;
 }
 
+bool ConfirmMapReplacement( CMainWindow &Parent, const OpenMap_t &Map, const QString &strPath )
+{
+    if ( Map.SavedFileHash.isEmpty() || !SameFile( Map.strFilePath, strPath ) )
+        return true;
+
+    const QFileInfo Target( strPath );
+    const bool bExists = Target.exists();
+
+    if ( bExists )
+    {
+        QFile File( strPath );
+        QCryptographicHash Hash( QCryptographicHash::Sha256 );
+
+        if ( !Target.isFile() || !File.open( QIODevice::ReadOnly ) || File.size() > qint64( MAX_MAP_FILE_BYTES ) ||
+             !Hash.addData( &File ) || File.error() != QFileDevice::NoError )
+        {
+            FileError( Parent, QObject::tr( "Cannot write map file" ), strPath,
+                       QObject::tr( "Claw cannot check the current file for changes. Use Save As to save a separate copy." ) );
+
+            return false;
+        }
+
+        if ( Hash.result() == Map.SavedFileHash )
+            return true;
+    }
+    else if ( !Target.dir().exists() )
+    {
+        return true;
+    }
+
+    const auto strQuestion = bExists ? QObject::tr( "%1 changed outside Claw. Replace the version on disk?" )
+                                     : QObject::tr( "%1 was moved or deleted outside Claw. Recreate it here?" );
+
+    return QMessageBox::warning( &Parent, QObject::tr( "Map changed on disk" ), strQuestion.arg( Target.fileName() ),
+                                 QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel ) == QMessageBox::Save;
+}
+
 bool WriteFile( CMainWindow &Parent, const QString &strPath, const MapWriteResult &ResultValue )
 {
     if ( const auto *pError = std::get_if<MapFileError_t>( &ResultValue ) )
@@ -580,6 +617,9 @@ void CMainWindow::OpenMapFile( const QString &strPath )
     auto pMap = std::make_shared<OpenMap_t>();
     pMap->strTitle = QFileInfo( strFilePath ).fileName();
     pMap->strFilePath = strFilePath;
+
+    if ( !ImportedFormat( Format ) )
+        pMap->SavedFileHash = QCryptographicHash::hash( BytesValue, QCryptographicHash::Sha256 );
 
     if ( !ImportMap( std::get<MapFile_t>( std::move( Parsed ) ), pMap->Document ) )
     {
@@ -938,9 +978,11 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
         return false;
     }
 
-    if ( !WriteFile( *this, strPath, ResultValue ) )
+    if ( !ConfirmMapReplacement( *this, *pMap, strPath ) || !WriteFile( *this, strPath, ResultValue ) )
         return false;
 
+    const auto &strBytes = std::get<std::string>( ResultValue );
+    pMap->SavedFileHash = QCryptographicHash::hash( QByteArrayView( strBytes.data(), qsizetype( strBytes.size() ) ), QCryptographicHash::Sha256 );
     const bool bNewDestination = strPath != pMap->strFilePath;
 
     if ( pMap->Document.MarkSaved( WrittenVersion ) )
