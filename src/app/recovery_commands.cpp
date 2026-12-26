@@ -121,6 +121,9 @@ void CMainWindow::InitializeRecoveryCommands( QMenu *pMenu )
     QTimer::singleShot( 0, this, [this]
                         {
                             OpenRecoveryDrafts( true );
+
+                            if ( m_Settings.value( "Setup/profiles" ).toString() == "pending" )
+                                EditProfiles();
                         } );
 }
 

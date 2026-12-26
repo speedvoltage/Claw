@@ -3,15 +3,63 @@
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QLockFile>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 
 namespace claw
 {
 
 namespace
 {
+
+QString g_strPortableData;
+
+QString ApplySetupChoices( const QString &strDirectory )
+{
+    const auto strRequest = QDir( strDirectory ).filePath( "claw-first-run.txt" );
+    QFile Request( strRequest );
+
+    if ( strDirectory.isEmpty() || !Request.exists() )
+        return {};
+
+    if ( !Request.open( QIODevice::ReadOnly | QIODevice::Text ) || Request.size() > 256 )
+        return QObject::tr( "Cannot read the setup choices in %1." ).arg( strRequest );
+
+    const auto strID = QString::fromLatin1( Request.readLine().trimmed() );
+    const auto strTheme = QString::fromLatin1( Request.readLine().trimmed() );
+    const auto strProfiles = Request.readLine().trimmed();
+    Request.close();
+
+    if ( strID.isEmpty() || ( strTheme != "keep" && strTheme != "light" && strTheme != "dark" && strTheme != "steam-olive" ) ||
+         ( strProfiles != "keep" && strProfiles != "pending" ) )
+        return QObject::tr( "Invalid setup choices in %1." ).arg( strRequest );
+
+    auto Settings = OpenEditorSettings();
+
+    // Peter: A crash between saving the choices and removing the request must
+    // not reset a later theme change or reopen a skipped profile dialog.
+    if ( Settings.value( "Setup/request" ).toString() != strID )
+    {
+        if ( strTheme != "keep" )
+            Settings.setValue( "Options/theme", strTheme );
+
+        if ( strProfiles == "pending" )
+            Settings.setValue( "Setup/profiles", "pending" );
+
+        Settings.setValue( "Setup/request", strID );
+        Settings.sync();
+
+        if ( Settings.status() != QSettings::NoError )
+            return QObject::tr( "Cannot save setup choices to %1. Check write access and try again." ).arg( Settings.fileName() );
+    }
+
+    Request.remove();
+
+    return {};
+}
 
 void IncludeRecovery( QVariantMap &Values, const QString &strDirectory )
 {
@@ -133,8 +181,16 @@ QString ImportSettings( const QString &strPreviousOrganization, bool bScoped )
 
 }
 
+QString PortableDataDirectory()
+{
+    return g_strPortableData;
+}
+
 QSettings OpenEditorSettings()
 {
+    if ( !g_strPortableData.isEmpty() )
+        return QSettings( QDir( g_strPortableData ).filePath( "Editor.ini" ), QSettings::IniFormat );
+
     return QSettings( QSettings::defaultFormat(), QSettings::UserScope, "Claw", "Editor" );
 }
 
@@ -145,6 +201,7 @@ QString InitializeApplicationIdentity( QApplication &Application )
     Application.setApplicationName( "Claw" );
     Application.setDesktopFileName( "claw" );
 
+    g_strPortableData.clear();
     auto strRoot = qEnvironmentVariable( "CLAW_SETTINGS_ROOT" );
 
     if ( strRoot.isEmpty() )
@@ -159,9 +216,32 @@ QString InitializeApplicationIdentity( QApplication &Application )
 
         QSettings::setDefaultFormat( QSettings::IniFormat );
         QSettings::setPath( QSettings::IniFormat, QSettings::UserScope, strRoot );
+
+        return ImportSettings( strPreviousOrganization, true );
     }
 
-    return ImportSettings( strPreviousOrganization, !strRoot.isEmpty() );
+    const QDir Program( Application.applicationDirPath() );
+
+    if ( Program.exists( "claw.portable" ) )
+    {
+        const QDir Data( Program.filePath( "data" ) );
+        const QFileInfo Folder( Data.path() );
+        const QFileInfo File( Data.filePath( "Editor.ini" ) );
+        QTemporaryFile Probe( Data.filePath( ".write-test-XXXXXX" ) );
+
+        if ( Folder.isSymLink() || Folder.isJunction() || File.isSymLink() || !Program.mkpath( "data" ) ||
+             !Probe.open() || ( File.exists() && ( !File.isFile() || !File.isWritable() ) ) )
+            return QObject::tr( "Claw cannot save portable settings in %1. Move this copy to a writable folder." ).arg( Data.path() );
+
+        g_strPortableData = Data.path();
+
+        return ApplySetupChoices( g_strPortableData );
+    }
+
+    if ( const auto strError = ImportSettings( strPreviousOrganization, false ); !strError.isEmpty() )
+        return strError;
+
+    return ApplySetupChoices( QStandardPaths::writableLocation( QStandardPaths::AppLocalDataLocation ) );
 }
 
 }

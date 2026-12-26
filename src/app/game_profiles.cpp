@@ -1269,6 +1269,11 @@ public:
         disconnect( m_pFGD->model(), nullptr, this, nullptr );
     }
 
+    void AllowSkip()
+    {
+        m_pButtons->button( QDialogButtonBox::Cancel )->setText( tr( "Skip" ) );
+    }
+
     QPushButton *ApplyButton() const
     {
         return m_pButtons->button( QDialogButtonBox::Apply );
@@ -1794,9 +1799,12 @@ void SaveGameProfiles( QSettings &Settings, const GameProfiles_t &Profiles )
     Settings.setValue( SETTINGS_KEY, QVariantMap{ { "defaultId", Profiles.strDefaultID }, { "profiles", Entries }, { "wadFiles", Profiles.WADFiles } } );
 }
 
-bool EditGameProfiles( QWidget &Parent, GameProfiles_t &Profiles )
+bool EditGameProfiles( QWidget &Parent, GameProfiles_t &Profiles, bool bFirstRun )
 {
     CGameProfileDialog Dialog( Parent, Profiles );
+
+    if ( bFirstRun )
+        Dialog.AllowSkip();
 
     if ( Dialog.exec() != QDialog::Accepted )
         return false;

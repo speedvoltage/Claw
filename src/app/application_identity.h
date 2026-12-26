@@ -7,6 +7,7 @@ class QApplication;
 namespace claw
 {
 
+QString PortableDataDirectory();
 QSettings OpenEditorSettings();
 QString InitializeApplicationIdentity( QApplication &Application );
 

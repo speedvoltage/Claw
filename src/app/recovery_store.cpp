@@ -1,5 +1,7 @@
 #include "recovery_store.h"
 
+#include "application_identity.h"
+#include "io/map_document.h"
 #include "io/recovery_payload.h"
 
 #include <QByteArrayView>
@@ -63,7 +65,10 @@ struct EnvelopeError_t
 
 QString DefaultDirectory()
 {
-    const auto strBase = QStandardPaths::writableLocation( QStandardPaths::AppLocalDataLocation );
+    auto strBase = PortableDataDirectory();
+
+    if ( strBase.isEmpty() )
+        strBase = QStandardPaths::writableLocation( QStandardPaths::AppLocalDataLocation );
 
     return strBase.isEmpty() ? QString{} : QDir( strBase ).filePath( "recovery" );
 }

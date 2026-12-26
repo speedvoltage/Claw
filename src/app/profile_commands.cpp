@@ -408,8 +408,17 @@ void CMainWindow::ChooseMapProfile( CMapWindow &Window )
 
 void CMainWindow::EditProfiles()
 {
-    if ( EditGameProfiles( *this, m_GameProfiles ) )
+    const bool bPending = m_Settings.value( "Setup/profiles" ).toString() == "pending";
+    const bool bAccepted = EditGameProfiles( *this, m_GameProfiles, bPending );
+
+    if ( bAccepted )
         ApplyProfiles();
+
+    if ( bPending )
+    {
+        m_Settings.setValue( "Setup/profiles", bAccepted ? "configured" : "skipped" );
+        m_Settings.sync();
+    }
 }
 
 void CMainWindow::ApplyProfiles()
