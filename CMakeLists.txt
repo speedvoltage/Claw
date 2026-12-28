@@ -270,6 +270,19 @@ if(MSVC)
 endif()
 target_link_libraries(claw PRIVATE claw-shell)
 
+if(CMAKE_GENERATOR MATCHES "^Visual Studio")
+    set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT claw)
+    set_target_properties(claw PROPERTIES
+        VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:claw>"
+        VS_DEBUGGER_ENVIRONMENT "PATH=$<TARGET_FILE_DIR:Qt6::Core>;%PATH%")
+
+    # Peter: I list headers on the startup project so Solution Explorer can show
+    # the whole tree without changing which headers Qt processes in claw-shell.
+    file(GLOB_RECURSE solution_headers CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h")
+    target_sources(claw PRIVATE ${solution_headers})
+    source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src" PREFIX "Header Files" FILES ${solution_headers})
+endif()
+
 if(WIN32)
     add_dependencies(claw claw-reporter)
     set_target_properties(claw PROPERTIES OUTPUT_NAME Claw)
