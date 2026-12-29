@@ -101,11 +101,147 @@ bool ValidConfiguration( const QJsonObject &Data )
            !Data.value( "layout" ).toObject().contains( "qtDockAndToolbarState" );
 }
 
+bool SameFileContents( const QString &strA, const QString &strB )
+{
+    QFile A( strA );
+    QFile B( strB );
+
+    if ( !SafeFile( strA ) || !SafeFile( strB ) || !A.open( QIODevice::ReadOnly ) || !B.open( QIODevice::ReadOnly ) || A.size() != B.size() )
+        return false;
+
+    while ( !A.atEnd() )
+    {
+        const auto Bytes = A.read( 65536 );
+
+        if ( Bytes.isEmpty() || B.read( Bytes.size() ) != Bytes )
+            return false;
+    }
+
+    return B.atEnd() && A.error() == QFile::NoError && B.error() == QFile::NoError;
+}
+
+QString Archive( const QDir &Directory, const QStringList &Files )
+{
+    const auto strRoot = Directory.filePath( "MigrationBackup" );
+    const QFileInfo Root( strRoot );
+
+    if ( Root.isSymLink() || Root.isJunction() || !Directory.mkpath( "MigrationBackup" ) )
+        return {};
+
+    QTemporaryDir Folder( QDir( strRoot ).filePath( "settings-XXXXXX" ) );
+
+    if ( !Folder.isValid() )
+        return {};
+
+    for ( const auto &strName : Files )
+    {
+        const auto strPath = Directory.filePath( strName );
+        const auto strCopy = Folder.filePath( strName );
+
+        if ( !SafeFile( strPath ) || !QFile::copy( strPath, strCopy ) || !SameFileContents( strPath, strCopy ) )
+            return {};
+    }
+
+    Folder.setAutoRemove( false );
+
+    return Folder.path();
+}
+
+bool ValidBars( const QByteArray &Bars )
+{
+    if ( Bars.isEmpty() || Bars.size() > MAX_STATE_BYTES )
+        return false;
+
+    // Peter: I let Qt validate the old bytes on an empty window before using
+    // them on the editor. The old JSON wrapper version is independent of Qt's.
+    // https://doc.qt.io/qt-6/qmainwindow.html#restoreState
+    QMainWindow Probe;
+
+    return Probe.restoreState( Bars, 2 ) || Probe.restoreState( Bars, 1 );
+}
+
+QByteArray ReadWindowState( const QDir &Directory )
+{
+    const auto strPath = Directory.filePath( "WindowState.bin" );
+    QByteArray Bytes;
+
+    if ( !QFileInfo::exists( strPath ) )
+        return {};
+
+    const auto nDigest = QCryptographicHash::hashLength( DIGEST );
+
+    if ( ReadBytes( strPath, Bytes, MAX_STATE_BYTES + nDigest ) && Bytes.size() > nDigest )
+    {
+        const auto Check = Bytes.right( nDigest );
+        Bytes.chop( nDigest );
+
+        if ( QCryptographicHash::hash( Bytes, DIGEST ) == Check && ValidBars( Bytes ) )
+            return Bytes;
+    }
+
+    qWarning( "Cannot restore WindowState.bin. Using the default docks and toolbars." );
+
+    return {};
+}
+
+bool WriteWindowState( const QDir &Directory, const QByteArray &Original, const QByteArray &Bars )
+{
+    const auto strPath = Directory.filePath( "WindowState.bin" );
+
+    if ( !SafeFile( strPath ) || ( !Bars.isEmpty() && !ValidBars( Bars ) ) )
+        return false;
+
+    if ( QFileInfo::exists( strPath ) )
+    {
+        const auto Current = ReadWindowState( Directory );
+
+        if ( Current != Original )
+            return false;
+
+        if ( Current.isEmpty() && Archive( Directory, { "WindowState.bin" } ).isEmpty() )
+            return false;
+    }
+    else if ( !Original.isEmpty() )
+        return false;
+
+    if ( Bars.isEmpty() )
+        return !QFileInfo::exists( strPath ) || QFile::remove( strPath );
+
+    QSaveFile File( strPath );
+    const auto Check = QCryptographicHash::hash( Bars, DIGEST );
+
+    return File.open( QIODevice::WriteOnly ) && File.write( Bars ) == Bars.size() &&
+           File.write( Check ) == Check.size() && File.commit();
+}
+
+QByteArray ExtractWindowState( QJsonObject &Layout )
+{
+    const auto Wrapper = Layout.take( "qtDockAndToolbarState" ).toObject();
+
+    if ( Wrapper.value( "version" ).toInt() != 1 )
+        return {};
+
+    const auto Text = Wrapper.value( "base64" ).toString();
+
+    if ( Text.size() > 2 * MAX_STATE_BYTES )
+        return {};
+
+    const auto Result = QByteArray::fromBase64Encoding( Text.toLatin1(), QByteArray::AbortOnBase64DecodingErrors );
+
+    return Result && ValidBars( Result.decoded ) ? Result.decoded : QByteArray{};
+}
+
 }
 
 bool ReadConfiguration( const QString &strPath, QJsonObject &Data )
 {
     return ReadObject( strPath, Data ) && ValidConfiguration( Data );
+}
+
+void SaveWindowState( const QString &strDirectory, const QByteArray &Original, const QByteArray &Bars )
+{
+    if ( !WriteWindowState( QDir( strDirectory ), Original, Bars ) )
+        qWarning( "Could not update WindowState.bin. Your preferences are saved separately." );
 }
 
 }
