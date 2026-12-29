@@ -68,7 +68,26 @@ class COpeningCheck
             return dblMax;
         };
 
-        return fnOuter( A ) + fnOuter( B ) < 0;
+        // Peter: Each support includes a three-component dot product and
+        // a reconstructed plane. Bound double roundoff here, independently
+        // of the much larger float spacing used by the output format.
+        const auto fnScale = []( const Wall_t &Wall )
+        {
+            const auto &Bounds = Wall.pBrush->Bounds();
+            const auto n = Wall.pFace->Plane.vecNormal;
+            const auto a = Bounds.vecMins;
+            const auto b = Bounds.vecMaxs;
+
+            return std::abs( n.dblX ) * std::max( std::abs( a.dblX ), std::abs( b.dblX ) ) +
+                   std::abs( n.dblY ) * std::max( std::abs( a.dblY ), std::abs( b.dblY ) ) +
+                   std::abs( n.dblZ ) * std::max( std::abs( a.dblZ ), std::abs( b.dblZ ) );
+        };
+
+        const double dblScale = std::max( { fnScale( A ), fnScale( B ), std::abs( A.pFace->Plane.dblDistance ), std::abs( B.pFace->Plane.dblDistance ) } );
+        const double dblNoise = 16 * std::numeric_limits<double>::epsilon() * dblScale;
+        const double dblGap = -A.pFace->Plane.dblDistance - B.pFace->Plane.dblDistance;
+
+        return dblGap > dblNoise && -fnOuter( A ) - fnOuter( B ) > dblNoise;
     }
 
 public:
