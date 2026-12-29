@@ -192,6 +192,7 @@ bool ReadableValue( const QVariant &Value )
     switch ( Value.typeId() )
     {
     case QMetaType::UnknownType:
+    case QMetaType::Nullptr:
     case QMetaType::Bool:
     case QMetaType::Int:
     case QMetaType::UInt:
