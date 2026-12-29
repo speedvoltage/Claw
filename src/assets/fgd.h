@@ -3,6 +3,7 @@
 #include "core/geometry.h"
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -23,6 +24,20 @@ enum class FGDClassKind
     Point,
     Solid
 };
+enum class FGDClassFlag
+{
+    Angle,
+    Light,
+    Path,
+    Radius,
+    Alpha,
+    Flare,
+    Spline,
+    NoScale,
+    EccentricFix,
+    Count
+};
+
 enum class FGDVisualHelper
 {
     Sprite,
@@ -95,6 +110,20 @@ struct FGDClass_t
     std::optional<FGDVisualHelper> VisualHelper;
     bool bOriginHelper{};
     bool bStrict{};
+    std::bitset<static_cast<std::size_t>( FGDClassFlag::Count )> EditorFlags{};
+    std::optional<Vec3> Offset{};
+    std::optional<std::string> Group{};
+    std::optional<std::string> Shape{};
+    std::optional<std::string> Particle{};
+    std::optional<std::string> Instance{};
+    std::optional<Vec3> BobParameters{};
+    std::optional<Vec3> AlternateBobParameters{};
+    bool bNode{};
+
+    bool HasFlag( FGDClassFlag Flag ) const
+    {
+        return EditorFlags.test( static_cast<std::size_t>( Flag ) );
+    }
 };
 
 enum class FGDAutoMatch
@@ -124,6 +153,8 @@ struct FGDCatalog_t
     std::vector<FGDClass_t> Classes;
     std::vector<FGDDiagnostic_t> Diagnostics;
     std::vector<FGDAutoGroup_t> AutoGroups;
+    std::vector<FGDClass_t> ClassGroups{};
+    std::int64_t nRequiredWorldSize{};
 
     const FGDClass_t *Find( std::string_view strName ) const;
 };
@@ -132,6 +163,6 @@ using FGDReadFile = std::function<std::optional<std::string>( const std::filesys
 using FGDReadResult = std::variant<FGDCatalog_t, FGDDiagnostic_t>;
 
 std::string_view FGDValueError( const FGDProperty_t &Field, std::string_view strValue );
-FGDReadResult ReadFGDCatalog( std::span<const std::filesystem::path> Roots, const FGDReadFile &fnReadFile );
+FGDReadResult ReadFGDCatalog( std::span<const std::filesystem::path> Roots, const FGDReadFile &fnReadFile, int nWorldSize = 8192 );
 
 }

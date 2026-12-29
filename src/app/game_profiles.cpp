@@ -316,7 +316,8 @@ FGDReadResult LoadProfileClasses( const GameProfile_t &Profile )
                                    return {};
 
                                return BytesValue.toStdString();
-                           } );
+                           },
+                           Profile.Engine == GameEngine::Xash3D ? 65536 : 8192 );
 }
 
 namespace

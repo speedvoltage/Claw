@@ -406,6 +406,20 @@ void overlayHint( optional<T> &Target, const optional<T> &Incoming )
 
 void OverlayHints( FGDClass_t &Target, const FGDClass_t &Incoming )
 {
+    Target.EditorFlags |= Incoming.EditorFlags;
+    overlayHint( Target.Offset, Incoming.Offset );
+    overlayHint( Target.Group, Incoming.Group );
+    overlayHint( Target.Shape, Incoming.Shape );
+    overlayHint( Target.Particle, Incoming.Particle );
+    overlayHint( Target.Instance, Incoming.Instance );
+    Target.bNode |= Incoming.bNode;
+
+    if ( Incoming.BobParameters )
+    {
+        Target.BobParameters = Incoming.BobParameters;
+        Target.AlternateBobParameters = Incoming.AlternateBobParameters;
+    }
+
     overlayHint( Target.Bounds, Incoming.Bounds );
     overlayHint( Target.Color, Incoming.Color );
     overlayHint( Target.Studio, Incoming.Studio );
@@ -462,7 +476,7 @@ std::size_t HintBytes( const FGDClass_t &Definition )
 {
     std::size_t nBytes{};
 
-    for ( const auto *pHint : { &Definition.Studio, &Definition.Sprite, &Definition.IconSprite, &Definition.SequenceName } )
+    for ( const auto *pHint : { &Definition.Studio, &Definition.Sprite, &Definition.IconSprite, &Definition.SequenceName, &Definition.Group, &Definition.Shape, &Definition.Particle, &Definition.Instance } )
         if ( *pHint )
             nBytes += ( *pHint )->size();
 
@@ -475,8 +489,8 @@ std::size_t HintBytes( const FGDClass_t &Definition )
 class CReader
 {
 public:
-    explicit CReader( const FGDReadFile &fnReadFile )
-        : m_fnReadFile( fnReadFile )
+    CReader( const FGDReadFile &fnReadFile, int nWorldSize )
+        : m_fnReadFile( fnReadFile ), m_nWorldSize( nWorldSize )
     {
     }
 
@@ -595,8 +609,20 @@ private:
             else if ( strDirective == "mapsize" )
             {
                 SourceValue.Expect( TokenKind::Open, "Expected '(' after @mapsize." );
-                SourceValue.SkipHelper( Location );
-                Warn( Location, "The FGD @mapsize directive does not set Claw map bounds." );
+                const auto iLow = SourceValue.Numeric<int>( "Expected the lower @mapsize coordinate." );
+                SourceValue.Expect( TokenKind::Comma, "Expected ',' between @mapsize coordinates." );
+                const auto iHigh = SourceValue.Numeric<int>( "Expected the upper @mapsize coordinate." );
+                SourceValue.Expect( TokenKind::Close, "Expected ')' after @mapsize." );
+
+                if ( iHigh <= iLow )
+                    Fail( Location, "The @mapsize range must increase." );
+
+                const auto nSize = std::int64_t( iHigh ) - iLow;
+                m_Catalog.nRequiredWorldSize = std::max( m_Catalog.nRequiredWorldSize, nSize );
+
+                if ( nSize > m_nWorldSize )
+                    Warn( Location, "FGD @mapsize requires a world size of " + std::to_string( nSize ) +
+                                        " or larger. This profile uses " + std::to_string( m_nWorldSize ) + '.' );
             }
             else
             {
@@ -606,12 +632,28 @@ private:
                     KindValue = FGDClassKind::Base;
                 else if ( strDirective == "pointclass" )
                     KindValue = FGDClassKind::Point;
-                else if ( strDirective == "solidclass" )
+                else if ( strDirective == "groupclass" )
+                {
+                    if ( ++m_nDeclarationCount > MAX_DECLARATIONS )
+                        Fail( Location, "The FGD class count exceeds the limit." );
+
+                    m_Catalog.ClassGroups.push_back( Declaration( SourceValue, FGDClassKind::Base, Location, bStrict ) );
+                    continue;
+                }
+                else if ( strDirective == "solidclass" || strDirective == "worldclass" )
                     KindValue = FGDClassKind::Solid;
                 else
                     Fail( Location, "Unsupported FGD directive @" + strDirective + '.' );
 
-                AddClass( Declaration( SourceValue, KindValue, Location, bStrict ) );
+                auto Definition = Declaration( SourceValue, KindValue, Location, bStrict );
+
+                if ( strDirective == "worldclass" && !Equivalent( Definition.strName, "worldspawn" ) )
+                {
+                    Warn( Location, "Using world class " + Definition.strName + " for worldspawn." );
+                    Definition.strName = "worldspawn";
+                }
+
+                AddClass( std::move( Definition ) );
             }
         }
 
@@ -703,6 +745,13 @@ private:
         else
         {
             const auto &Previous = m_Catalog.Classes[*Slot].Location;
+
+            if ( Previous.File == Definition.Location.File )
+            {
+                Warn( Definition.Location, "Duplicate FGD class " + Definition.strName + " keeps its first declaration at line " + std::to_string( Previous.iLine ) + '.' );
+                return;
+            }
+
             Warn( Definition.Location, "FGD class " + Definition.strName + " replaces its declaration in " +
                                            Previous.File.generic_string() + " at line " + std::to_string( Previous.iLine ) + '.' );
             m_Catalog.Classes[*Slot] = std::move( Definition );
@@ -756,9 +805,9 @@ private:
         return ResultValue;
     }
 
-    Vec3 SizeVector( CSource &SourceValue )
+    Vec3 HelperVector( CSource &SourceValue )
     {
-        constexpr auto REQUIREMENT = "An FGD size needs three finite coordinates per vector.";
+        constexpr auto REQUIREMENT = "Expected three finite coordinates in the FGD vector.";
 
         return { SourceValue.Numeric<double>( REQUIREMENT ), SourceValue.Numeric<double>( REQUIREMENT ), SourceValue.Numeric<double>( REQUIREMENT ) };
     }
@@ -777,18 +826,79 @@ private:
                     Fail( Location, "An FGD class has too many base classes." );
 
                 Definition.Bases.push_back( SourceValue.Word( "Expected a base classname." ) );
-            } while ( SourceValue.Take( TokenKind::Comma ) );
+            } while ( SourceValue.Take( TokenKind::Comma ) || ( !Definition.bStrict && SourceValue.At( TokenKind::Word ) ) );
+        }
+        else if ( strName == "flags" )
+        {
+            constexpr string_view NAMES[] = { "angle", "light", "path", "radius", "alpha", "flare", "spline", "noscale", "eccentricfix" };
+            static_assert( std::size( NAMES ) == static_cast<std::size_t>( FGDClassFlag::Count ) );
+
+            while ( !SourceValue.At( TokenKind::Close ) )
+            {
+                const auto Site = SourceValue.Location();
+                const auto strFlag = SourceValue.ReadValue();
+                const auto Found = std::ranges::find( NAMES, Folded( strFlag ) );
+
+                if ( Found == std::end( NAMES ) )
+                    Warn( Site, "Unknown FGD class flag " + strFlag + '.' );
+                else
+                    Definition.EditorFlags.set( Found - std::begin( NAMES ) );
+
+                SourceValue.Take( TokenKind::Comma );
+            }
+        }
+        else if ( strName == "offset" )
+        {
+            Definition.Offset = HelperVector( SourceValue );
+        }
+        else if ( strName == "node" )
+        {
+            Definition.bNode = true;
+        }
+        else if ( strName == "group" || strName == "shape" || strName == "particle" || strName == "instance" )
+        {
+            const bool bOptional = strName == "particle" || strName == "instance";
+            auto strValue = bOptional && SourceValue.At( TokenKind::Close ) ? string{} : SourceValue.ReadValue();
+
+            if ( strName == "group" )
+                Definition.Group = std::move( strValue );
+            else if ( strName == "particle" )
+                Definition.Particle = std::move( strValue );
+            else if ( strName == "instance" )
+                Definition.Instance = std::move( strValue );
+            else
+                Definition.Shape = std::move( strValue );
+        }
+        else if ( strName == "bobparms" )
+        {
+            Definition.BobParameters = HelperVector( SourceValue );
+            Definition.AlternateBobParameters.reset();
+
+            if ( SourceValue.Take( TokenKind::Comma ) )
+                Definition.AlternateBobParameters = HelperVector( SourceValue );
         }
         else if ( strName == "size" )
         {
-            const auto vecFirst = SizeVector( SourceValue );
-            const auto Bounds = SourceValue.Take( TokenKind::Comma ) ? Bounds_t{ vecFirst, SizeVector( SourceValue ) }
+            const auto vecFirst = HelperVector( SourceValue );
+            const auto Bounds = SourceValue.Take( TokenKind::Comma ) ? Bounds_t{ vecFirst, HelperVector( SourceValue ) }
                                                                      : Bounds_t{ vecFirst * -0.5, vecFirst * 0.5 };
 
-            if ( Bounds.vecMins.dblX >= Bounds.vecMaxs.dblX || Bounds.vecMins.dblY >= Bounds.vecMaxs.dblY || Bounds.vecMins.dblZ >= Bounds.vecMaxs.dblZ )
+            const auto vecExtent = Bounds.vecMaxs - Bounds.vecMins;
+
+            if ( !IsFinite( vecExtent ) || vecExtent.dblX < 0 || vecExtent.dblY < 0 || vecExtent.dblZ < 0 || vecExtent == Vec3{} )
                 Fail( Location, "FGD size bounds must increase along each axis." );
 
-            Definition.Bounds = Bounds;
+            if ( vecExtent.dblX == 0 || vecExtent.dblY == 0 || vecExtent.dblZ == 0 )
+            {
+                if ( Definition.bStrict )
+                    Fail( Location, "FGD size bounds must increase along each axis." );
+
+                Warn( Location, "Flat FGD size. Using inherited or default bounds for picking." );
+            }
+            else
+            {
+                Definition.Bounds = Bounds;
+            }
         }
         else if ( strName == "color" )
         {
@@ -908,8 +1018,12 @@ private:
 
             const auto strType = Folded( Field.strType );
 
-            if ( !( ( ( strType == "studio" || strType == "model" ) && Field.strExtension == "mdl" ) ||
-                    ( strType == "sprite" && Field.strExtension == "spr" ) ) )
+            if ( Field.strExtension.empty() || Field.strExtension.size() > 32 ||
+                 Field.strExtension.find_first_not_of( "abcdefghijklmnopqrstuvwxyz0123456789_-" ) != string::npos )
+                SourceValue.Error( "Expected a file extension after the property type." );
+
+            if ( strType != "studio" && strType != "model" && strType != "sprite" && strType != "sound" &&
+                 strType != "script" && strType != "string" && strType != "file" )
                 Warn( SourceValue.Location(), "Unsupported asset extension for " + Field.strKey + ". The stored value remains editable." );
         }
 
@@ -942,12 +1056,12 @@ private:
         ResultValue.strDescription = OptionalField( SourceValue ).value_or( "" );
 
         if ( SourceValue.Take( TokenKind::Equal ) )
-            Options( SourceValue, ResultValue );
+            Options( SourceValue, ResultValue, bStrict );
 
         return ResultValue;
     }
 
-    void Options( CSource &SourceValue, FGDProperty_t &Property )
+    void Options( CSource &SourceValue, FGDProperty_t &Property, bool bStrict )
     {
         const bool bFlags = Equivalent( Property.strType, "flags" );
 
@@ -972,8 +1086,11 @@ private:
             {
                 const auto Bit = ParseFiniteNumber<std::uint32_t>( strValue );
 
-                if ( !Bit || !std::has_single_bit( *Bit ) )
+                if ( !Bit || !*Bit || ( bStrict && !std::has_single_bit( *Bit ) ) )
                     Fail( Location, "An FGD flag must use a single unsigned 32-bit mask bit." );
+
+                if ( !std::has_single_bit( *Bit ) )
+                    Warn( Location, "Combined flag mask " + strValue + " in " + Property.strKey + " changes several bits together." );
 
                 const auto Selected = OptionalField( SourceValue );
                 const auto Checked = Selected ? ParseFiniteNumber<unsigned>( *Selected ) : optional<unsigned>{ 0 };
@@ -1059,7 +1176,15 @@ private:
             const auto Found = m_Bindings.find( Folded( strBase ) );
 
             if ( Found == m_Bindings.end() )
-                Fail( Definition.Location, "FGD class " + Definition.strName + " has an unknown base named " + strBase + '.' );
+            {
+                auto strProblem = "FGD class " + Definition.strName + " has an unknown base named " + strBase + '.';
+
+                if ( Definition.bStrict )
+                    Fail( Definition.Location, std::move( strProblem ) );
+
+                Warn( Definition.Location, std::move( strProblem ) );
+                continue;
+            }
 
             const auto &BindingValue = Found->second;
             const auto iParent = BindingValue.Base ? *BindingValue.Base : *BindingValue.Entity;
@@ -1083,6 +1208,15 @@ private:
         for ( const auto &Property : Definition.Properties )
             OverlayProperty( Effective.Properties, PropertyIndex, Property, Definition.Location );
 
+        Definition.EditorFlags = Effective.EditorFlags;
+        Definition.Offset = Effective.Offset;
+        Definition.Group = std::move( Effective.Group );
+        Definition.Shape = std::move( Effective.Shape );
+        Definition.Particle = std::move( Effective.Particle );
+        Definition.Instance = std::move( Effective.Instance );
+        Definition.BobParameters = Effective.BobParameters;
+        Definition.AlternateBobParameters = Effective.AlternateBobParameters;
+        Definition.bNode = Effective.bNode;
         Definition.Bounds = std::move( Effective.Bounds );
         Definition.Color = std::move( Effective.Color );
         Definition.Studio = std::move( Effective.Studio );
@@ -1103,6 +1237,7 @@ private:
     }
 
     const FGDReadFile &m_fnReadFile;
+    int m_nWorldSize;
     FGDCatalog_t m_Catalog;
     SourceSet m_Active;
     std::map<string, ClassBinding_t> m_Bindings;
@@ -1210,11 +1345,11 @@ const FGDClass_t *FGDCatalog_t::Find( string_view strName ) const
     return pBase;
 }
 
-FGDReadResult ReadFGDCatalog( std::span<const std::filesystem::path> Roots, const FGDReadFile &fnReadFile )
+FGDReadResult ReadFGDCatalog( std::span<const std::filesystem::path> Roots, const FGDReadFile &fnReadFile, int nWorldSize )
 {
     try
     {
-        return CReader( fnReadFile ).Read( Roots );
+        return CReader( fnReadFile, nWorldSize ).Read( Roots );
     }
     catch ( FGDFailure_t &Rejected )
     {
