@@ -10,6 +10,11 @@
 namespace claw
 {
 
+struct MipTexture_t;
+
+QImage TextureThumbnail( const MipTexture_t &Texture, QSize Size );
+QImage ReadWADThumbnail( const QString &strPath, const QString &strName, QSize Size );
+
 struct CatalogTexture_t
 {
     QString strName;

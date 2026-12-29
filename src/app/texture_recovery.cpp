@@ -35,28 +35,6 @@ struct RecoveryTexture_t
     QPixmap Thumbnail;
 };
 
-QPixmap Thumbnail( const MipTexture_t &Texture )
-{
-    const auto Size = QSize( int( Texture.nWidth ), int( Texture.nHeight ) ).scaled( 48, 48, Qt::KeepAspectRatio ).expandedTo( { 1, 1 } );
-    QImage Image( Size, QImage::Format_ARGB32 );
-
-    for ( int y = 0; y < Size.height(); ++y )
-    {
-        const auto iRow = y * Texture.nHeight / Size.height() * Texture.nWidth;
-
-        for ( int x = 0; x < Size.width(); ++x )
-        {
-            const auto iPixel = iRow + x * Texture.nWidth / Size.width();
-            const auto iIndex = static_cast<unsigned char>( Texture.strPixels[iPixel] );
-            const auto pColor = reinterpret_cast<const unsigned char *>( Texture.strPalette.data() ) + 3 * iIndex;
-            const auto Color = iIndex == 255 && Texture.strName.front() == '{' ? 0u : qRgb( pColor[0], pColor[1], pColor[2] );
-            Image.setPixel( x, y, Color );
-        }
-    }
-
-    return QPixmap::fromImage( Image );
-}
-
 class CTextureRecovery final : public QDialog
 {
 public:
@@ -328,7 +306,8 @@ void CTextureRecovery::Add( const QByteArray &Bytes, const QString &strSource, b
 
         if ( !Texture.strMip.empty() )
         {
-            Record.Thumbnail = Thumbnail( Texture );
+            const auto Size = Record.Size.scaled( 48, 48, Qt::KeepAspectRatio ).expandedTo( { 1, 1 } );
+            Record.Thumbnail = QPixmap::fromImage( TextureThumbnail( Texture, Size ) );
             Record.Mip = QByteArray( Texture.strMip.data(), Texture.strMip.size() );
 
             // Peter: WAD lookup uses the directory entry. Older archives can

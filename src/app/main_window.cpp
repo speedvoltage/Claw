@@ -3218,7 +3218,9 @@ void CMainWindow::UpdateNullIcon( const OpenMap_t *pMap )
 {
     const auto *pTexture = pMap ? pMap->TextureCatalog.Find( "NULL" ) : nullptr;
 
-    if ( !pTexture )
+    // Peter: I use the bundled icon until a map is open. Looking up one toolbar
+    // tile can otherwise decode the entire compiler WAD on every startup.
+    if ( pMap && !pTexture )
     {
         QStringList Directories;
         const auto fnAddCompiler = [&]( const GameProfile_t &Profile )
@@ -3227,7 +3229,7 @@ void CMainWindow::UpdateNullIcon( const OpenMap_t *pMap )
                 Directories.append( QFileInfo( Profile.ResourcePath( Profile.strCSG ) ).absolutePath() );
         };
 
-        if ( const auto *pActive = m_GameProfiles.Find( pMap ? pMap->strProfileID : m_GameProfiles.strDefaultID ) )
+        if ( const auto *pActive = m_GameProfiles.Find( pMap->strProfileID ) )
             fnAddCompiler( *pActive );
 
         for ( const auto &Profile : m_GameProfiles.Profiles )
@@ -3244,17 +3246,10 @@ void CMainWindow::UpdateNullIcon( const OpenMap_t *pMap )
             {
                 for ( const auto *pszFile : { "sdhlt.wad", "zhlt.wad" } )
                 {
-                    CTextureCatalog Tools;
+                    m_ToolNullImage = ReadWADThumbnail( QDir( strDirectory ).filePath( pszFile ), "NULL", { 16, 16 } );
 
-                    if ( !Tools.AddWAD( QDir( strDirectory ).filePath( pszFile ) ).isEmpty() )
-                        continue;
-
-                    if ( const auto *pTile = Tools.Find( "NULL" ) )
-                    {
-                        m_ToolNullImage = pTile->Image.scaled( 16, 16, Qt::IgnoreAspectRatio, Qt::FastTransformation );
-
+                    if ( !m_ToolNullImage.isNull() )
                         break;
-                    }
                 }
 
                 if ( !m_ToolNullImage.isNull() )
@@ -3263,7 +3258,11 @@ void CMainWindow::UpdateNullIcon( const OpenMap_t *pMap )
         }
     }
 
-    const auto &Image = pTexture ? pTexture->Image : m_ToolNullImage;
+    QImage Image;
+
+    if ( pMap )
+        Image = pTexture ? pTexture->Image : m_ToolNullImage;
+
     const auto iKey = Image.cacheKey();
 
     if ( iKey == m_iNullTextureKey )

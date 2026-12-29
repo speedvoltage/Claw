@@ -8,10 +8,65 @@
 #include <QFile>
 #include <QFileInfo>
 
+#include <new>
 #include <numeric>
 
 namespace claw
 {
+
+QImage TextureThumbnail( const MipTexture_t &Texture, QSize Size )
+{
+    if ( Size.isEmpty() || Texture.strMip.empty() )
+        return {};
+
+    QImage Image( Size, QImage::Format_ARGB32 );
+
+    if ( Image.isNull() )
+        return {};
+
+    for ( int y = 0; y < Size.height(); ++y )
+    {
+        const auto iRow = y * Texture.nHeight / Size.height() * Texture.nWidth;
+
+        for ( int x = 0; x < Size.width(); ++x )
+        {
+            const auto iPixel = iRow + x * Texture.nWidth / Size.width();
+            const auto iIndex = static_cast<unsigned char>( Texture.strPixels[iPixel] );
+            const auto pColor = reinterpret_cast<const unsigned char *>( Texture.strPalette.data() ) + 3 * iIndex;
+            const auto Color = iIndex == 255 && Texture.strName.front() == '{' ? 0u : qRgb( pColor[0], pColor[1], pColor[2] );
+            Image.setPixel( x, y, Color );
+        }
+    }
+
+    return Image;
+}
+
+QImage ReadWADThumbnail( const QString &strPath, const QString &strName, QSize Size )
+{
+    try
+    {
+        const auto Bytes = ReadAssetBytes( strPath, MAX_WAD_BYTES );
+        const auto Parsed = ReadWADIndex( { Bytes.constData(), static_cast<std::size_t>( Bytes.size() ) } );
+        const auto *pIndex = std::get_if<TextureIndex_t>( &Parsed );
+
+        if ( !pIndex )
+            return {};
+
+        for ( const auto &Texture : pIndex->Textures )
+        {
+            const auto Name = QLatin1StringView( Texture.strName.data(), qsizetype( Texture.strName.size() ) );
+
+            if ( strName.compare( Name, Qt::CaseInsensitive ) == 0 )
+                return TextureThumbnail( Texture, Size );
+        }
+    }
+    catch ( const std::bad_alloc & )
+    {
+        DiagnosticEvent( "Insufficient memory for toolbar texture" );
+    }
+
+    return {};
+}
 
 QString CTextureCatalog::AddWAD( const QString &strPath, WADSource SourceValue )
 {
@@ -66,6 +121,7 @@ QStringList CTextureCatalog::ReloadWads( const QStringList &Paths )
 }
 
 QString CTextureCatalog::LoadArchive( const QString &strCanonical )
+try
 {
     DiagnosticEvent( "Load texture archive" );
     constexpr std::size_t MAX_DECODED = 384 * 1024 * 1024;
@@ -73,12 +129,13 @@ QString CTextureCatalog::LoadArchive( const QString &strCanonical )
     if ( m_Archives.size() == 32 )
         return "The map can load up to 32 texture archives.";
 
-    const auto BytesValue = ReadAssetBytes( strCanonical, MAX_WAD_BYTES );
+    auto BytesValue = ReadAssetBytes( strCanonical, MAX_WAD_BYTES );
 
     if ( BytesValue.isEmpty() )
         return QStringLiteral( "Cannot read texture archive %1 or it exceeds the WAD size limit." ).arg( strCanonical );
 
     auto Parsed = ReadWAD3( { BytesValue.constData(), static_cast<std::size_t>( BytesValue.size() ) } );
+    BytesValue.clear();
 
     if ( const auto *pError = std::get_if<WADError_t>( &Parsed ) )
         return QString::fromStdString( pError->strMessage );
@@ -104,10 +161,11 @@ QString CTextureCatalog::LoadArchive( const QString &strCanonical )
 
     Archive.Textures.reserve( Decoded.Textures.size() );
 
-    for ( const auto &Texture : Decoded.Textures )
+    // Peter: I release each decoded buffer once the image owns its pixels.
+    // Keeping both copies of a large WAD can exhaust memory during map open.
+    for ( auto &Texture : Decoded.Textures )
     {
-        const QImage SourceValue( Texture.RGBAValue.data(), int( Texture.nWidth ), int( Texture.nHeight ), QImage::Format_RGBA8888 );
-        auto Image = SourceValue.copy();
+        auto Image = QImage( Texture.RGBAValue.data(), int( Texture.nWidth ), int( Texture.nHeight ), QImage::Format_RGBA8888 ).copy();
 
         if ( Image.isNull() )
             return "Could not allocate the texture images.";
@@ -124,11 +182,19 @@ QString CTextureCatalog::LoadArchive( const QString &strCanonical )
         }
 
         Archive.Textures.push_back( { strName, strCanonical, std::move( Image ), std::move( Decal ) } );
+        Texture = {};
     }
 
     m_Archives.insert( strCanonical, std::move( Archive ) );
+    DiagnosticEvent( "Texture archive loaded" );
 
     return {};
+}
+catch ( const std::bad_alloc & )
+{
+    DiagnosticEvent( "Insufficient memory for texture archive" );
+
+    return QStringLiteral( "Not enough memory to load this texture archive." );
 }
 
 void CTextureCatalog::RemoveWAD( const QString &strPath )
