@@ -592,9 +592,7 @@ private:
                 else
                     Fail( Location, "Unsupported FGD directive @" + strDirective + '.' );
 
-                auto Definition = Declaration( SourceValue, KindValue, Location );
-                Definition.bStrict = bStrict;
-                AddClass( std::move( Definition ) );
+                AddClass( Declaration( SourceValue, KindValue, Location, bStrict ) );
             }
         }
 
@@ -692,10 +690,11 @@ private:
         }
     }
 
-    FGDClass_t Declaration( CSource &SourceValue, FGDClassKind KindValue, const FGDLocation_t &Location )
+    FGDClass_t Declaration( CSource &SourceValue, FGDClassKind KindValue, const FGDLocation_t &Location, bool bStrict )
     {
         FGDClass_t ResultValue;
         ResultValue.KindValue = KindValue;
+        ResultValue.bStrict = bStrict;
         ResultValue.Location = Location;
 
         while ( !SourceValue.Take( TokenKind::Equal ) )
@@ -705,12 +704,26 @@ private:
         ResultValue.strTitle = OptionalField( SourceValue ).value_or( "" );
         ResultValue.strDescription = OptionalField( SourceValue ).value_or( "" );
         SourceValue.Expect( TokenKind::List, "Expected '[' before FGD properties." );
+
+        if ( SourceValue.Take( TokenKind::EndList ) )
+        {
+            const auto Site = SourceValue.Location();
+
+            if ( bStrict || !SourceValue.Take( TokenKind::List ) )
+                return ResultValue;
+
+            if ( !SourceValue.At( TokenKind::Word ) )
+                Fail( Site, "Expected a property after the empty FGD property list." );
+
+            Warn( Site, "FGD class " + ResultValue.strName + " has an extra empty list. Using the following properties." );
+        }
+
         std::set<string> Keys;
 
         while ( !SourceValue.Take( TokenKind::EndList ) )
         {
             const auto Site = SourceValue.Location();
-            auto Field = Property( SourceValue );
+            auto Field = Property( SourceValue, bStrict );
 
             if ( !Keys.insert( Folded( Field.strKey ) ).second )
                 Warn( Site, "A later FGD declaration of " + Field.strKey + " takes precedence." );
@@ -862,32 +875,50 @@ private:
         return {};
     }
 
-    FGDProperty_t Property( CSource &SourceValue )
+    void PropertyType( CSource &SourceValue, FGDProperty_t &Field )
+    {
+        SourceValue.Expect( TokenKind::Open, "Expected '(' before the FGD property type." );
+        Field.strType = SourceValue.Word( "Expected an FGD property type." );
+
+        if ( SourceValue.Take( TokenKind::Colon ) )
+        {
+            Field.strExtension = Folded( SourceValue.ReadValue() );
+
+            if ( Field.strExtension.starts_with( '.' ) )
+                Field.strExtension.erase( 0, 1 );
+
+            const auto strType = Folded( Field.strType );
+
+            if ( !( ( ( strType == "studio" || strType == "model" ) && Field.strExtension == "mdl" ) ||
+                    ( strType == "sprite" && Field.strExtension == "spr" ) ) )
+                Warn( SourceValue.Location(), "Unsupported asset extension for " + Field.strKey + ". The stored value remains editable." );
+        }
+
+        SourceValue.Expect( TokenKind::Close, "Expected ')' after the FGD property type." );
+    }
+
+    FGDProperty_t Property( CSource &SourceValue, bool bStrict )
     {
         if ( ++m_nPropertyCount > MAX_PROPERTIES )
             SourceValue.Error( "The FGD property count exceeds the limit." );
 
         FGDProperty_t ResultValue;
         ResultValue.strKey = SourceValue.Word( "Expected an FGD property key or ']'." );
-        SourceValue.Expect( TokenKind::Open, "Expected '(' before the FGD property type." );
-        ResultValue.strType = SourceValue.Word( "Expected an FGD property type." );
 
-        if ( SourceValue.Take( TokenKind::Colon ) )
+        if ( !bStrict && SourceValue.At( TokenKind::Colon ) )
         {
-            ResultValue.strExtension = Folded( SourceValue.ReadValue() );
-
-            if ( ResultValue.strExtension.starts_with( '.' ) )
-                ResultValue.strExtension.erase( 0, 1 );
-
-            const auto strType = Folded( ResultValue.strType );
-
-            if ( !( ( ( strType == "studio" || strType == "model" ) && ResultValue.strExtension == "mdl" ) ||
-                    ( strType == "sprite" && ResultValue.strExtension == "spr" ) ) )
-                Warn( SourceValue.Location(), "Unsupported asset extension for " + ResultValue.strKey + ". The stored value remains editable." );
+            const auto Site = SourceValue.Location();
+            SourceValue.Take( TokenKind::Colon );
+            ResultValue.strLabel = SourceValue.Quoted( "Expected a quoted label for an untyped FGD property." );
+            ResultValue.strType = "string";
+            Warn( Site, "FGD property " + ResultValue.strKey + " has no type. Treating it as text." );
+        }
+        else
+        {
+            PropertyType( SourceValue, ResultValue );
+            ResultValue.strLabel = OptionalField( SourceValue ).value_or( "" );
         }
 
-        SourceValue.Expect( TokenKind::Close, "Expected ')' after the FGD property type." );
-        ResultValue.strLabel = OptionalField( SourceValue ).value_or( "" );
         ResultValue.DefaultValue = OptionalField( SourceValue );
         ResultValue.strDescription = OptionalField( SourceValue ).value_or( "" );
 

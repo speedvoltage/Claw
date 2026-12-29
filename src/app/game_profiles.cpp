@@ -256,6 +256,14 @@ QStringList GameProfile_t::LightDefinitionFiles( const QString &strSourcePath, c
     return UniqueLightPaths( Sources.Global + ( UsesValveRAD() ? ExplicitFiles + Sources.Map : Sources.Map + ExplicitFiles ) );
 }
 
+static QString DefinitionPath( const GameProfile_t &Profile, const QString &strFile )
+{
+    const QFileInfo Info( Profile.ResourcePath( strFile ) );
+    const auto strCanonical = Info.canonicalFilePath();
+
+    return strCanonical.isEmpty() ? Info.absoluteFilePath() : strCanonical;
+}
+
 FGDReadResult LoadProfileClasses( const GameProfile_t &Profile )
 {
     std::vector<std::filesystem::path> Roots;
@@ -263,9 +271,7 @@ FGDReadResult LoadProfileClasses( const GameProfile_t &Profile )
 
     for ( const auto &strFile : Profile.FGDFiles )
     {
-        const QFileInfo Info( Profile.ResourcePath( strFile ) );
-        const auto strCanonical = Info.canonicalFilePath();
-        const auto strPath = strCanonical.isEmpty() ? Info.absoluteFilePath() : strCanonical;
+        const auto strPath = DefinitionPath( Profile, strFile );
         Roots.emplace_back( strPath.toStdU16String() );
         Directories.append( QFileInfo( strPath ).absolutePath() );
     }
@@ -1470,13 +1476,48 @@ private:
     {
         m_pPointClass->InvalidateChoices();
         m_pBrushClass->InvalidateChoices();
+
+        if ( m_bClassError )
+            m_pError->hide();
     }
 
     QStringList ClassNames( FGDClassKind KindValue )
     {
         StoreActive();
-        const auto ResultValue = LoadProfileClasses( m_Draft.Profiles[m_iActive] );
+        const auto &Profile = m_Draft.Profiles[m_iActive];
+        auto ResultValue = LoadProfileClasses( Profile );
         QStringList Names;
+
+        if ( const auto *pError = std::get_if<FGDDiagnostic_t>( &ResultValue ) )
+        {
+            const auto &Location = pError->Location;
+            const auto strPath = QString::fromStdU16String( Location.File.generic_u16string() );
+            ShowError( tr( "Class suggestions incomplete. Check %1 (line %2, column %3). %4" )
+                           .arg( QFileInfo( strPath ).fileName() )
+                           .arg( Location.iLine )
+                           .arg( Location.iColumn )
+                           .arg( QString::fromStdString( pError->strMessage ) ) );
+            m_bClassError = true;
+
+            // Peter: I only retry suggestions when the error identifies a top-level file.
+            // The profile and the map still use the full, ordered list of definitions.
+            if ( Profile.FGDFiles.size() > 1 )
+            {
+                auto Remaining = Profile;
+                const auto nRemoved = Remaining.FGDFiles.removeIf( [&]( const QString &strFile )
+                                                                   {
+                                                                       return DefinitionPath( Profile, strFile ) == strPath;
+                                                                   } );
+
+                if ( nRemoved && !Remaining.FGDFiles.isEmpty() )
+                    ResultValue = LoadProfileClasses( Remaining );
+            }
+        }
+        else if ( m_bClassError )
+        {
+            m_pError->hide();
+            m_bClassError = false;
+        }
 
         if ( const auto *pCatalog = std::get_if<FGDCatalog_t>( &ResultValue ) )
         {
@@ -1765,6 +1806,7 @@ private:
 
     void ShowError( const QString &strMessage )
     {
+        m_bClassError = false;
         m_pError->setText( strMessage );
         m_pError->show();
     }
@@ -1790,6 +1832,7 @@ private:
     COrderedFiles *m_pGlobalWads{};
     QPushButton *m_pRemove{};
     QLabel *m_pError{};
+    bool m_bClassError{};
     std::array<QLineEdit *, 4> m_CompilerFields{};
     QList<std::pair<QString GameProfile_t::*, QLineEdit *>> m_PathFields;
 };
