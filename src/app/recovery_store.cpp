@@ -65,7 +65,7 @@ struct EnvelopeError_t
 
 QString DefaultDirectory()
 {
-    auto strBase = PortableDataDirectory();
+    auto strBase = LocalDataDirectory();
 
     if ( strBase.isEmpty() )
         strBase = QStandardPaths::writableLocation( QStandardPaths::AppLocalDataLocation );

@@ -8,7 +8,7 @@
 #include <QMainWindow>
 #include <QImage>
 #include <QPointer>
-#include <QSettings>
+#include "editor_settings.h"
 #include <QTimer>
 
 #include <array>
@@ -287,8 +287,7 @@ private:
     void ShowHelp();
     void ShowOptions();
 
-    QSettings m_Settings;
-    QSettings m_Layout;
+    CEditorSettings &m_Settings;
     QTimer m_AutosaveTimer;
     QString m_strActiveAutosaveDirectory;
     int m_nActiveAutosaveIterations{};

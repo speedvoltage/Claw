@@ -94,8 +94,10 @@ add_library(claw-shell STATIC
     src/platform/resource_file.cpp
     src/app/main_window.cpp
     src/app/application_identity.cpp
-    src/app/portable_ini.cpp
-    src/app/portable_layout.cpp
+    src/app/editor_settings.cpp
+    src/app/settings_storage.cpp
+    src/app/settings_json.cpp
+    src/app/legacy_settings.cpp
     src/app/build_options.cpp
     src/app/build_runner.cpp
     src/app/steam_game_launch.cpp

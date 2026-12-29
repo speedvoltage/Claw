@@ -33,7 +33,6 @@
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QSpinBox>
-#include <QSettings>
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -1507,15 +1506,15 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
     auto pLayout = new QVBoxLayout( &Dialog );
     auto pLimits = new QHBoxLayout;
     pLayout->addLayout( pLimits );
-    auto Settings = OpenEditorSettings();
-    const auto strKey = "Diagnostics/" + ( pProfile ? StoredProfileID( Settings, pProfile->strID ) : QStringLiteral( "default" ) ) + "/";
+    auto &Settings = EditorSettings();
+    const auto strKey = "Diagnostics/" + ( pProfile ? pProfile->strID : QStringLiteral( "default" ) ) + "/";
     const bool bXash = pProfile && pProfile->Engine == GameEngine::Xash3D;
     const auto fnLimit = [&]( const QString &strName, const QString &strLabel, int nDefault )
     {
         auto pField = new QSpinBox;
         pField->setRange( 0, int( MAX_MAP_OBJECTS ) );
         pField->setSpecialValueText( QObject::tr( "Off" ) );
-        pField->setValue( Settings.value( strKey + strName, nDefault ).toInt() );
+        pField->setValue( Settings.Value( strKey + strName, nDefault ).toInt() );
         pField->setToolTip( QObject::tr( "Advisory source counts. Adjust for this profile's compiler or use zero to disable." ) );
         pLimits->addWidget( new QLabel( strLabel ) );
         pLimits->addWidget( pField );
@@ -1742,8 +1741,8 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
                       } );
     QObject::connect( pRecheck, &QPushButton::clicked, &Dialog, [&]
                       {
-                          Settings.setValue( strKey + "entities", pEntities->value() );
-                          Settings.setValue( strKey + "models", pModels->value() );
+                          Settings.SetValue( strKey + "entities", pEntities->value() );
+                          Settings.SetValue( strKey + "models", pModels->value() );
                           fnRefresh();
                       } );
     QObject::connect( pIssues, &QListWidget::currentRowChanged, &Dialog, fnUpdateButtons );

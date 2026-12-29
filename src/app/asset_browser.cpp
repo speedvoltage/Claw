@@ -26,7 +26,6 @@
 #include <QPointer>
 #include <QScreen>
 #include <QSet>
-#include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSplitter>
@@ -337,7 +336,7 @@ public:
             pSizeLabel->setBuddy( pSize );
             pSize->setRange( AssetGallery::MIN_TILE_WIDTH, AssetGallery::MAX_TILE_WIDTH );
             pSize->setPageStep( 24 );
-            pSize->setValue( OpenEditorSettings().value( m_strPrefix + "tileWidth", AssetGallery::DEFAULT_TILE_WIDTH ).toInt() );
+            pSize->setValue( EditorSettings().Value( m_strPrefix + "tileWidth", AssetGallery::DEFAULT_TILE_WIDTH ).toInt() );
             m_pGallery->SetTileWidth( pSize->value() );
             connect( pSize, &QSlider::valueChanged, m_pGallery, &AssetGallery::SetTileWidth );
             pSizeRow->addWidget( pSizeLabel );
@@ -404,15 +403,15 @@ public:
                  } );
 
         auto pCurrentItem = ReplaceEntries( Scan( Profile, KindValue, BindingValue, strExtension ), QDir::fromNativeSeparators( strCurrent.trimmed() ) );
-        auto Prefs = OpenEditorSettings();
-        restoreGeometry( OpenLayoutSettings().value( m_strPrefix + ( m_Kind == AssetKind::Model ? "wideGeometry" : "geometry" ) ).toByteArray() );
-        m_pRecursive->setChecked( Prefs.value( m_strPrefix + "recursive", true ).toBool() );
-        const auto strPreviousFolder = Prefs.value( m_strPrefix + "folder" ).toString();
+        auto &Prefs = EditorSettings();
+        RestoreWindowGeometry( *this, Prefs.Value( m_strPrefix + ( m_Kind == AssetKind::Model ? "wideGeometry" : "geometry" ) ) );
+        m_pRecursive->setChecked( Prefs.Value( m_strPrefix + "recursive", true ).toBool() );
+        const auto strPreviousFolder = Prefs.Value( m_strPrefix + "folder" ).toString();
 
         if ( !pCurrentItem )
         {
-            m_pFilter->setText( Prefs.value( m_strPrefix + "filter" ).toString() );
-            const int iSourceIndex = m_pSources->findData( Prefs.value( m_strPrefix + "root" ).toString() );
+            m_pFilter->setText( Prefs.Value( m_strPrefix + "filter" ).toString() );
+            const int iSourceIndex = m_pSources->findData( Prefs.Value( m_strPrefix + "root" ).toString() );
             m_pSources->setCurrentIndex( std::max( 0, iSourceIndex ) );
 
             if ( m_Directories.contains( strPreviousFolder ) )
@@ -453,15 +452,15 @@ public:
 
         m_Audition.m_fnStatusChanged = {};
 
-        auto Prefs = OpenEditorSettings();
-        OpenLayoutSettings().setValue( m_strPrefix + ( m_Kind == AssetKind::Model ? "wideGeometry" : "geometry" ), saveGeometry() );
-        Prefs.setValue( m_strPrefix + "filter", m_pFilter->text() );
-        Prefs.setValue( m_strPrefix + "folder", m_pFolders->currentItem()->data( 0, Qt::UserRole ).toString() );
-        Prefs.setValue( m_strPrefix + "root", m_pSources->currentData() );
-        Prefs.setValue( m_strPrefix + "recursive", m_pRecursive->isChecked() );
+        auto &Prefs = EditorSettings();
+        Prefs.SetValue( m_strPrefix + ( m_Kind == AssetKind::Model ? "wideGeometry" : "geometry" ), WindowGeometry( *this ) );
+        Prefs.SetValue( m_strPrefix + "filter", m_pFilter->text() );
+        Prefs.SetValue( m_strPrefix + "folder", m_pFolders->currentItem()->data( 0, Qt::UserRole ).toString() );
+        Prefs.SetValue( m_strPrefix + "root", m_pSources->currentData() );
+        Prefs.SetValue( m_strPrefix + "recursive", m_pRecursive->isChecked() );
 
         if ( m_pThumbnailSize )
-            Prefs.setValue( m_strPrefix + "tileWidth", m_pThumbnailSize->value() );
+            Prefs.SetValue( m_strPrefix + "tileWidth", m_pThumbnailSize->value() );
     }
 
     const Entry_t *Chosen() const
@@ -678,14 +677,14 @@ private:
         auto pVolume = new QSlider( Qt::Horizontal );
         pVolume->setObjectName( "SoundVolume" );
         pVolume->setRange( 0, 100 );
-        pVolume->setValue( OpenEditorSettings().value( m_strPrefix + "volume", 85 ).toInt() );
+        pVolume->setValue( EditorSettings().Value( m_strPrefix + "volume", 85 ).toInt() );
         m_Audition.SetVolume( pVolume->value() );
         pGain->addWidget( pVolume );
         pLayout->addLayout( pGain );
 
         m_pAutoPlay = new QCheckBox( tr( "Preview on selection" ) );
         m_pAutoPlay->setObjectName( "SoundAutoPlay" );
-        m_pAutoPlay->setChecked( OpenEditorSettings().value( m_strPrefix + "autoplay", false ).toBool() );
+        m_pAutoPlay->setChecked( EditorSettings().Value( m_strPrefix + "autoplay", false ).toBool() );
         pLayout->addWidget( m_pAutoPlay );
 
         m_pSoundInfo = new QLabel;
@@ -717,11 +716,11 @@ private:
         connect( pVolume, &QSlider::valueChanged, this, [this]( int iValue )
                  {
                      m_Audition.SetVolume( iValue );
-                     OpenEditorSettings().setValue( m_strPrefix + "volume", iValue );
+                     EditorSettings().SetValue( m_strPrefix + "volume", iValue );
                  } );
         connect( m_pAutoPlay, &QCheckBox::toggled, this, [this]( bool bOn )
                  {
-                     OpenEditorSettings().setValue( m_strPrefix + "autoplay", bOn );
+                     EditorSettings().SetValue( m_strPrefix + "autoplay", bOn );
 
                      if ( bOn && m_pSoundPlay->isEnabled() )
                          m_Audition.Play( Recordings() );

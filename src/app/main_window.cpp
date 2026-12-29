@@ -369,7 +369,7 @@ void CMainWindow::SetToolbarIcon( QAction *pAction, const char *pszName )
 }
 
 CMainWindow::CMainWindow()
-    : m_Settings( OpenEditorSettings() ), m_Layout( OpenLayoutSettings() )
+    : m_Settings( EditorSettings() )
 {
     installEventFilter( this );
     setWindowTitle( "Claw" );
@@ -525,7 +525,7 @@ CMainWindow::CMainWindow()
                                 m_pBuildingBar->setVisible( m_Options.Views.bWorldBuilding );
                                 m_pSidebar->Restore( {} );
                                 resizeDocks( { m_pTextureDock }, { CLASSIC_SIDEBAR_WIDTH }, Qt::Horizontal );
-                                m_Layout.remove( "Layout/faceProperties" );
+                                m_Settings.Remove( "Layout/faceProperties" );
 
                                 if ( m_pFaceSheet->isVisible() )
                                     PlaceFaceSheet();
@@ -536,20 +536,25 @@ CMainWindow::CMainWindow()
                             } );
 
     DiagnosticEvent( "Restore main window layout" );
-    const auto SavedBars = m_Layout.value( "Layout/bars" ).toByteArray();
+    const auto SavedBars = m_Settings.Value( "Layout/bars" ).toByteArray();
 
     if ( !SavedBars.isEmpty() && !restoreState( SavedBars, DOCK_STATE_VERSION ) )
+    {
         m_bCheckLegacySidebarWidth = restoreState( SavedBars, 1 );
+
+        if ( !m_bCheckLegacySidebarWidth )
+            restoreState( ClassicBars, DOCK_STATE_VERSION );
+    }
 
     UpdateFaceSheetVisibility( nullptr );
     SeparateDockTools();
-    m_pSidebar->Restore( ReadSettingsRecord( m_Settings, "Layout/sidebarHeights" ).toMap() );
-    m_pStatusVisible->setChecked( m_Settings.value( "Layout/status", true ).toBool() );
+    m_pSidebar->Restore( m_Settings.Value( "Layout/sidebarHeights" ).toMap() );
+    m_pStatusVisible->setChecked( m_Settings.Value( "Layout/status", true ).toBool() );
     statusBar()->setVisible( m_pStatusVisible->isChecked() );
 
     // Peter: I restore maximization last because Qt can defer a hidden maximized
     // window's dock layout until show(), keeping pointers to items we just replaced.
-    restoreGeometry( m_Layout.value( "Layout/geometry" ).toByteArray() );
+    RestoreWindowGeometry( *this, m_Settings.Value( "Layout/geometry" ) );
     UpdatePanels();
     UpdateActions();
     UpdateStatus();
@@ -720,7 +725,7 @@ CMapWindow *CMainWindow::AddMapWindow( const std::shared_ptr<OpenMap_t> &pMap,
 
     for ( int iLoopIndex = 0; Siblings.isEmpty() && iLoopIndex < pViews->PaneCount(); ++iLoopIndex )
     {
-        const auto Saved = m_Settings.value( fnPaneModeKey( iLoopIndex ) ).toList();
+        const auto Saved = m_Settings.Value( fnPaneModeKey( iLoopIndex ) ).toList();
 
         if ( Saved.size() != 2 )
             continue;
@@ -743,13 +748,13 @@ CMapWindow *CMainWindow::AddMapWindow( const std::shared_ptr<OpenMap_t> &pMap,
              } );
     connect( pViews, &MapViews::paneModeChosen, this, [this, fnPaneModeKey]( int iIndex, Projection ProjectionValue, DisplayMode Mode )
              {
-                 m_Settings.setValue( fnPaneModeKey( iIndex ), QVariantList{ int( ProjectionValue ), int( Mode ) } );
+                 m_Settings.SetValue( fnPaneModeKey( iIndex ), QVariantList{ int( ProjectionValue ), int( Mode ) } );
              } );
 
     if ( Siblings.isEmpty() )
     {
         SetArchStretch( pMap->Editing, m_Options.bStretchArches );
-        pMap->Editing.SetReturnToBlock( m_Settings.value( "Options/returnToBlock", false ).toBool() );
+        pMap->Editing.SetReturnToBlock( m_Settings.Value( "Options/returnToBlock", false ).toBool() );
         connect( &pMap->Editing, &BrushEditing::primitiveReset, this, [this, pOwner = pMap.get()]
                  {
                      if ( const auto *pActive = CurrentMapWindow(); pActive && pActive->Map().get() == pOwner )
@@ -1045,7 +1050,7 @@ bool CMainWindow::ShowMap( const std::shared_ptr<OpenMap_t> &pMap )
         auto pWindow = AddMapWindow( pMap, std::nullopt );
         pWindow->resize( m_pArea->viewport()->size() );
         pWindow->showMaximized();
-        pWindow->Views()->RestoreSplitterState( m_Layout.value( "Layout/splitters" ).toByteArray() );
+        pWindow->Views()->RestoreSplitterState( m_Settings.Value( "Layout/splitters" ).toByteArray() );
         m_pArea->setActiveSubWindow( pWindow );
     }
 
@@ -1141,7 +1146,7 @@ static bool BuildRoom( CDocument &Document, int nWidth, int nLength, int nHeight
 
 bool CMainWindow::PrepareNewRoom( CDocument &Document, MapCamera_t &Camera )
 {
-    if ( !m_Options.bShowRoomDialog && !m_Settings.value( "Room/create", false ).toBool() )
+    if ( !m_Options.bShowRoomDialog && !m_Settings.Value( "Room/create", false ).toBool() )
         return true;
 
     QDialog Dialog( this );
@@ -1161,7 +1166,7 @@ bool CMainWindow::PrepareNewRoom( CDocument &Document, MapCamera_t &Camera )
         auto pValue = new QSpinBox;
         pValue->setObjectName( "Room" + strAxis );
         pValue->setRange( strAxis == "Z" ? 74 : 34, 8160 );
-        pValue->setValue( m_Settings.value( "Room/" + strAxis, nDefault ).toInt() );
+        pValue->setValue( m_Settings.Value( "Room/" + strAxis, nDefault ).toInt() );
         pValue->setToolTip( tr( "Inside dimension in map units. The minimum leaves room for a standing player. Walls are 16 units thick." ) );
         pAxes->addRow( strAxis + ":", pValue );
 
@@ -1170,7 +1175,7 @@ bool CMainWindow::PrepareNewRoom( CDocument &Document, MapCamera_t &Camera )
 
     const auto fnTexture = [&]( const QString &strName, const QString &strDefault )
     {
-        auto pName = new QLineEdit( m_Settings.value( "Room/" + strName, strDefault ).toString() );
+        auto pName = new QLineEdit( m_Settings.Value( "Room/" + strName, strDefault ).toString() );
         pName->setObjectName( "Room" + strName );
         pName->setMinimumWidth( 165 );
         pMaterials->addRow( strName + ":", pName );
@@ -1185,7 +1190,7 @@ bool CMainWindow::PrepareNewRoom( CDocument &Document, MapCamera_t &Camera )
     auto pCeiling = fnTexture( "Ceiling", "C2A4E_W1" );
     auto pFloor = fnTexture( "Floor", "C1A0_LABFLRC" );
     auto pNull = new QCheckBox( tr( "Apply NULL to backfaces" ) );
-    pNull->setChecked( m_Settings.value( "Room/null", true ).toBool() );
+    pNull->setChecked( m_Settings.Value( "Room/null", true ).toBool() );
     pMaterials->addRow( pNull );
     auto pSkip = new QCheckBox( tr( "Don't show this dialog again" ) );
     pSkip->setToolTip( tr( "Repeat this choice on new maps. Restore the prompt in Options > General." ) );
@@ -1235,19 +1240,19 @@ bool CMainWindow::PrepareNewRoom( CDocument &Document, MapCamera_t &Camera )
         return false;
 
     const bool bCreate = Dialog.result() == QDialog::Accepted;
-    m_Settings.setValue( "Room/create", bCreate );
+    m_Settings.SetValue( "Room/create", bCreate );
     m_Options.bShowRoomDialog = !pSkip->isChecked();
-    m_Settings.setValue( "Options/showRoomDialog", m_Options.bShowRoomDialog );
+    m_Settings.SetValue( "Options/showRoomDialog", m_Options.bShowRoomDialog );
 
     if ( bCreate )
     {
         for ( auto pAxis : { pX, pY, pZ } )
-            m_Settings.setValue( "Room/" + pAxis->objectName().mid( 4 ), pAxis->value() );
+            m_Settings.SetValue( "Room/" + pAxis->objectName().mid( 4 ), pAxis->value() );
 
         for ( auto pField : { pWall, pCeiling, pFloor } )
-            m_Settings.setValue( "Room/" + pField->objectName().mid( 4 ), pField->text().trimmed() );
+            m_Settings.SetValue( "Room/" + pField->objectName().mid( 4 ), pField->text().trimmed() );
 
-        m_Settings.setValue( "Room/null", pNull->isChecked() );
+        m_Settings.SetValue( "Room/null", pNull->isChecked() );
 
         const double dblEye = std::min( 64.0, pZ->value() * 0.5 );
         Camera = { { -pX->value() * 0.4, -pY->value() * 0.4, dblEye }, { 0, 0, dblEye } };
@@ -2419,7 +2424,7 @@ void CMainWindow::InitializeMenus()
     InitializeTerrainBrushControls( pPanelLayout );
     connect( m_pTerrainPanel, &QDialog::rejected, this, [this]
              {
-                 m_Layout.setValue( "Layout/terrainPanel", m_pTerrainPanel->saveGeometry() );
+                 m_Settings.SetValue( "Layout/terrainPanel", WindowGeometry( *m_pTerrainPanel ) );
 
                  if ( auto pWindow = CurrentMapWindow(); pWindow && pWindow->Map()->Tool == ViewTool::Terrain )
                      SetMapTool( *pWindow, ViewTool::Selection );
@@ -2799,11 +2804,11 @@ void CMainWindow::InitializeBars()
 
     m_pRandomYaw = new QCheckBox( tr( "Random Yaw" ) );
     m_pRandomYaw->setObjectName( "RandomYaw" );
-    m_pRandomYaw->setChecked( m_Settings.value( "Options/randomPointYaw", false ).toBool() );
+    m_pRandomYaw->setChecked( m_Settings.Value( "Options/randomPointYaw", false ).toBool() );
     pObjectForm->addRow( m_pRandomYaw );
     connect( m_pRandomYaw, &QCheckBox::toggled, this, [this]( bool bEnabled )
              {
-                 m_Settings.setValue( "Options/randomPointYaw", bEnabled );
+                 m_Settings.SetValue( "Options/randomPointYaw", bEnabled );
              } );
 
     InitializePrimitiveControls( pObjectForm );
@@ -2921,7 +2926,7 @@ void CMainWindow::UpdateFaceSheetVisibility( const OpenMap_t *pMap )
 
     if ( bTerrain && m_pTerrainPanel->isHidden() )
     {
-        if ( !m_pTerrainPanel->restoreGeometry( m_Layout.value( "Layout/terrainPanel" ).toByteArray() ) )
+        if ( !RestoreWindowGeometry( *m_pTerrainPanel, m_Settings.Value( "Layout/terrainPanel" ) ) )
         {
             m_pTerrainPanel->adjustSize();
             const QRect Workspace( m_pArea->mapToGlobal( QPoint{} ), m_pArea->size() );
@@ -2935,7 +2940,7 @@ void CMainWindow::UpdateFaceSheetVisibility( const OpenMap_t *pMap )
     }
     else if ( !bTerrain && !m_pTerrainPanel->isHidden() )
     {
-        m_Layout.setValue( "Layout/terrainPanel", m_pTerrainPanel->saveGeometry() );
+        m_Settings.SetValue( "Layout/terrainPanel", WindowGeometry( *m_pTerrainPanel ) );
         m_pTerrainPanel->hide();
     }
 
@@ -2966,7 +2971,7 @@ void CMainWindow::UpdateFaceSheetVisibility( const OpenMap_t *pMap )
     }
     else if ( !bEditingFaces && !m_pFaceSheet->isHidden() )
     {
-        m_Layout.setValue( "Layout/faceProperties", m_pFaceSheet->saveGeometry() );
+        m_Settings.SetValue( "Layout/faceProperties", WindowGeometry( *m_pFaceSheet ) );
         m_pFaceSheet->hide();
     }
 }
@@ -3136,7 +3141,7 @@ void CMainWindow::UpdateActions()
     auto pToggle = m_pBuildingBar->toggleViewAction();
 
     if ( bBuilding && !pToggle->isVisible() )
-        m_pBuildingBar->setVisible( m_Settings.value( "Layout/buildingBarVisible", true ).toBool() );
+        m_pBuildingBar->setVisible( m_Settings.Value( "Layout/buildingBarVisible", true ).toBool() );
     else if ( !bBuilding )
         m_pBuildingBar->hide();
 
@@ -3261,7 +3266,7 @@ void CMainWindow::UpdateActions()
 
     m_pAutosize->setEnabled( !pW->Independent() );
     m_pMaximize->setEnabled( !pW->Independent() );
-    m_pLoadLayout->setEnabled( m_Layout.contains( "Layout/windows" ) );
+    m_pLoadLayout->setEnabled( m_Settings.Contains( "Layout/windows" ) );
 
     if ( auto pTool = m_Tools.at( static_cast<std::size_t>( M.Tool ) ) )
         pTool->setChecked( true );
@@ -3752,7 +3757,7 @@ bool CMainWindow::CanClose( CMapWindow &Window )
     }
 
     if ( !Window.Independent() )
-        m_Layout.setValue( "Layout/splitters", Window.Views()->SplitterState() );
+        m_Settings.SetValue( "Layout/splitters", Window.Views()->SplitterState() );
 
     return true;
 }
@@ -3794,21 +3799,22 @@ void CMainWindow::closeEvent( QCloseEvent *pEvent )
     {
         if ( !pWindow->Independent() )
         {
-            m_Layout.setValue( "Layout/splitters", pWindow->Views()->SplitterState() );
+            m_Settings.SetValue( "Layout/splitters", pWindow->Views()->SplitterState() );
 
             if ( pWindow == CurrentMapWindow() )
                 break;
         }
     }
 
-    m_Layout.setValue( "Layout/geometry", saveGeometry() );
+    m_Settings.SetValue( "Layout/geometry", WindowGeometry( *this ) );
     UpdateFaceSheetVisibility( nullptr );
-    m_Layout.setValue( "Layout/bars", saveState( DOCK_STATE_VERSION ) );
-    WriteSettingsRecord( m_Settings, "Layout/sidebarHeights", m_pSidebar->Heights() );
-    m_Settings.setValue( "Layout/status", m_pStatusVisible->isChecked() );
+    m_Settings.SetValue( "Layout/bars", saveState( DOCK_STATE_VERSION ) );
+    m_Settings.SetValue( "Layout/sidebarHeights", m_pSidebar->Heights() );
+    m_Settings.SetValue( "Layout/status", m_pStatusVisible->isChecked() );
     m_bQuitting = true;
     m_pArea->closeAllSubWindows();
     m_bQuitting = false;
+    m_Settings.Sync();
     QMainWindow::closeEvent( pEvent );
 }
 
@@ -3828,7 +3834,7 @@ void CMainWindow::ShowOptions()
                          bBuilding = m_Options.Views.bWorldBuilding;
 
                          if ( !bBuilding )
-                             m_Settings.setValue( "Layout/buildingBarVisible", !m_pBuildingBar->isHidden() );
+                             m_Settings.SetValue( "Layout/buildingBarVisible", !m_pBuildingBar->isHidden() );
                      }
 
                      if ( bMultiple != m_Options.bMultipleObjectProperties )

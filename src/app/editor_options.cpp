@@ -20,7 +20,6 @@
 #include <QPushButton>
 #include <QColorDialog>
 #include <limits>
-#include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
@@ -376,7 +375,7 @@ static ViewColors_t ReadColors( const QVariantList &Values )
     return Colors;
 }
 
-bool EditorOptions_t::EditViewColors( QWidget *pParent, QSettings &Settings )
+bool EditorOptions_t::EditViewColors( QWidget *pParent, CEditorSettings &Settings )
 {
     QDialog Dialog( pParent );
     Dialog.setWindowTitle( QObject::tr( "Viewport Colours" ) );
@@ -386,7 +385,7 @@ bool EditorOptions_t::EditViewColors( QWidget *pParent, QSettings &Settings )
     pNames->setEditable( true );
     pNames->setInsertPolicy( QComboBox::NoInsert );
     pNames->lineEdit()->setPlaceholderText( QObject::tr( "Preset name" ) );
-    auto Presets = ReadSettingsRecord( Settings, "Options/colourPresets" ).toMap();
+    auto Presets = Settings.Value( "Options/colourPresets" ).toMap();
     pNames->addItems( Presets.keys() );
     pNames->setCurrentIndex( -1 );
     pPresets->addWidget( pNames, 1 );
@@ -491,24 +490,24 @@ bool EditorOptions_t::EditViewColors( QWidget *pParent, QSettings &Settings )
     if ( Dialog.exec() != QDialog::Accepted )
         return false;
 
-    WriteSettingsRecord( Settings, "Options/colourPresets", Presets );
+    Settings.SetValue( "Options/colourPresets", Presets );
     Views.Colors = Colors;
     Views.CameraColor = Camera;
 
     return true;
 }
 
-void EditorOptions_t::Load( QSettings &Settings )
+void EditorOptions_t::Load( CEditorSettings &Settings )
 {
-    if ( Settings.value( "Options/previewLighting" ).toBool() )
+    if ( Settings.Value( "Options/previewLighting" ).toBool() )
     {
         const auto fnMigrate = [&]( const QString &strKey, bool bCameraByDefault )
         {
-            const auto Prior = Settings.value( strKey ).toList();
+            const auto Prior = Settings.Value( strKey ).toList();
 
             if ( ( Prior.isEmpty() && bCameraByDefault ) ||
                  ( Prior.size() == 2 && Prior[0].toInt() == int( Projection::Camera ) && Prior[1].toInt() != int( DisplayMode::Wireframe ) ) )
-                Settings.setValue( strKey, QVariantList{ int( Projection::Camera ), int( DisplayMode::LightingPreview ) } );
+                Settings.SetValue( strKey, QVariantList{ int( Projection::Camera ), int( DisplayMode::LightingPreview ) } );
         };
 
         fnMigrate( "Layout/independentMode", true );
@@ -517,176 +516,176 @@ void EditorOptions_t::Load( QSettings &Settings )
             fnMigrate( QString( "Layout/paneModes/%1" ).arg( iLoopIndex ), iLoopIndex == 0 );
     }
 
-    Settings.remove( "Options/previewLighting" );
+    Settings.Remove( "Options/previewLighting" );
     LoadShortcuts( Settings, Shortcuts );
-    Settings.beginGroup( "Options" );
-    Theme = Settings.value( "darkMode", false ).toBool() ? EditorTheme::Dark : EditorTheme::Light;
-    const auto strThemeKey = Settings.value( "theme" ).toString();
+    Theme = Settings.Value( "Options/darkMode", false ).toBool() ? EditorTheme::Dark : EditorTheme::Light;
+    const auto strThemeKey = Settings.Value( "Options/theme" ).toString();
 
     for ( const auto &Choice : THEMES )
         if ( strThemeKey == Choice.pszKey )
             Theme = Choice.Theme;
 
-    bIndependentWindows = Settings.value( "independentWindows", bIndependentWindows ).toBool();
-    bLoadWindowPositions = Settings.value( "loadWindowPositions", bLoadWindowPositions ).toBool();
-    bMultipleObjectProperties = Settings.value( "multipleObjectProperties", bMultipleObjectProperties ).toBool();
-    bShowRoomDialog = Settings.value( "showRoomDialog", bShowRoomDialog ).toBool();
-    bModernEntityProperties = Settings.value( "modernEntityProperties", bModernEntityProperties ).toBool();
+    bIndependentWindows = Settings.Value( "Options/independentWindows", bIndependentWindows ).toBool();
+    bLoadWindowPositions = Settings.Value( "Options/loadWindowPositions", bLoadWindowPositions ).toBool();
+    bMultipleObjectProperties = Settings.Value( "Options/multipleObjectProperties", bMultipleObjectProperties ).toBool();
+    bShowRoomDialog = Settings.Value( "Options/showRoomDialog", bShowRoomDialog ).toBool();
+    bModernEntityProperties = Settings.Value( "Options/modernEntityProperties", bModernEntityProperties ).toBool();
 
-    bStretchArches = Settings.value( "stretchArches", bStretchArches ).toBool();
-    bFaceAlignedNewTextures = Settings.value( "faceAlignedNewTextures", bFaceAlignedNewTextures ).toBool();
-    nHistoryLength = std::clamp( Settings.value( "historyLength", nHistoryLength ).toInt(), 1, 1000 );
+    bStretchArches = Settings.Value( "Options/stretchArches", bStretchArches ).toBool();
+    bFaceAlignedNewTextures = Settings.Value( "Options/faceAlignedNewTextures", bFaceAlignedNewTextures ).toBool();
+    const auto fnRange = [&]( const QString &strKey, int iDefault, int iMin, int iMax )
+    {
+        const int iValue = Settings.Value( strKey, iDefault ).toInt();
 
-    bAutosaveEnabled = Settings.value( "autosaveEnabled", bAutosaveEnabled ).toBool();
-    nAutosaveMinutes = std::clamp( Settings.value( "autosaveMinutes", nAutosaveMinutes ).toInt(), 1, 120 );
-    strAutosaveDirectory = Settings.value( "autosaveDirectory" ).toString();
-    nAutosaveIterations = std::clamp( Settings.value( "autosaveIterations", nAutosaveIterations ).toInt(), 1, 1000 );
-    nAutosaveMegabytes = std::clamp( Settings.value( "autosaveMegabytes", nAutosaveMegabytes ).toInt(), 1, 1048576 );
+        return iValue >= iMin && iValue <= iMax ? iValue : iDefault;
+    };
 
-    Views.bLiveEntityPreview = Settings.value( "liveEntityPreview", true ).toBool();
-    Views.bShowEntitySprites = Settings.value( "showEntitySprites", true ).toBool();
-    Views.bShowBeams = Settings.value( "showBeams", true ).toBool();
-    Views.bAnimateModels = Settings.value( "animateModels", true ).toBool();
-    Views.bShowUV = Settings.value( "showUV", false ).toBool();
-    Views.bVertexUVLock = Settings.value( "vertexUVLock", false ).toBool();
-    Views.bSnapToVertex = Settings.value( "snapToVertex", false ).toBool();
-    Views.bShowGizmo = Settings.value( "showGizmo", true ).toBool();
-    Views.bShowHandles = Settings.value( "showHandles", false ).toBool();
-    Views.bSelectThrough = Settings.value( "selectThrough", false ).toBool();
-    Views.bLocalAxes = Settings.value( "localAxes", false ).toBool();
-    Views.bAxisX = Settings.value( "axisX", false ).toBool();
-    Views.bAxisY = Settings.value( "axisY", false ).toBool();
-    Views.bAxisZ = Settings.value( "axisZ", false ).toBool();
-    Views.bSnapToEdge = Settings.value( "snapToEdge", false ).toBool();
-    Views.Colors = ReadColors( ReadSettingsRecord( Settings, "viewportColours" ).toList() );
-    if ( Settings.contains( "cameraBackground" ) )
-        Views.CameraColor = ReadSettingsRecord( Settings, "cameraBackground" ).value<QColor>();
+    nHistoryLength = fnRange( "Options/historyLength", nHistoryLength, 1, 1000 );
+
+    bAutosaveEnabled = Settings.Value( "Options/autosaveEnabled", bAutosaveEnabled ).toBool();
+    nAutosaveMinutes = fnRange( "Options/autosaveMinutes", nAutosaveMinutes, 1, 120 );
+    strAutosaveDirectory = Settings.Value( "Options/autosaveDirectory" ).toString();
+    nAutosaveIterations = fnRange( "Options/autosaveIterations", nAutosaveIterations, 1, 1000 );
+    nAutosaveMegabytes = fnRange( "Options/autosaveMegabytes", nAutosaveMegabytes, 1, 1048576 );
+
+    Views.bLiveEntityPreview = Settings.Value( "Options/liveEntityPreview", true ).toBool();
+    Views.bShowEntitySprites = Settings.Value( "Options/showEntitySprites", true ).toBool();
+    Views.bShowBeams = Settings.Value( "Options/showBeams", true ).toBool();
+    Views.bAnimateModels = Settings.Value( "Options/animateModels", true ).toBool();
+    Views.bShowUV = Settings.Value( "Options/showUV", false ).toBool();
+    Views.bVertexUVLock = Settings.Value( "Options/vertexUVLock", false ).toBool();
+    Views.bSnapToVertex = Settings.Value( "Options/snapToVertex", false ).toBool();
+    Views.bShowGizmo = Settings.Value( "Options/showGizmo", true ).toBool();
+    Views.bShowHandles = Settings.Value( "Options/showHandles", false ).toBool();
+    Views.bSelectThrough = Settings.Value( "Options/selectThrough", false ).toBool();
+    Views.bLocalAxes = Settings.Value( "Options/localAxes", false ).toBool();
+    Views.bAxisX = Settings.Value( "Options/axisX", false ).toBool();
+    Views.bAxisY = Settings.Value( "Options/axisY", false ).toBool();
+    Views.bAxisZ = Settings.Value( "Options/axisZ", false ).toBool();
+    Views.bSnapToEdge = Settings.Value( "Options/snapToEdge", false ).toBool();
+    Views.Colors = ReadColors( Settings.Value( "Options/viewportColours" ).toList() );
+    if ( Settings.Contains( "Options/cameraBackground" ) )
+        Views.CameraColor = Settings.Value( "Options/cameraBackground" ).value<QColor>();
 
     if ( !Views.CameraColor.isValid() )
         Views.CameraColor = ViewPreferences_t{}.CameraColor;
 
-    const int nExtent = Settings.value( "gridExtent", 4096 ).toInt();
+    const int nExtent = Settings.Value( "Options/gridExtent", 4096 ).toInt();
     Views.nGridExtent = nExtent > 0 ? nExtent : 4096;
-    Views.bShowModels2D = Settings.value( "showModels2D", true ).toBool();
+    Views.bShowModels2D = Settings.Value( "Options/showModels2D", true ).toBool();
 
-    Views.bTransparentToolTextures = Settings.value( "transparentToolTextures", Views.bTransparentToolTextures ).toBool();
-    Views.bBrushEntityOpacity = Settings.value( "brushEntityOpacity", Views.bBrushEntityOpacity ).toBool();
-    Views.bShowHintSkip = Settings.value( "showHintSkip", Views.bShowHintSkip ).toBool();
-    Views.bShowTriggers = Settings.value( "showTriggers", Views.bShowTriggers ).toBool();
-    Views.bShowClip = Settings.value( "showClip", Views.bShowClip ).toBool();
-    Views.bTransparentNullFaces = Settings.value( "transparentNullFaces", false ).toBool();
-    Views.bShowNullFaces = Settings.value( "showNullFaces", Views.bShowNullFaces ).toBool();
-    Views.bPreviewSky = Settings.value( "previewSky", Views.bPreviewSky ).toBool();
-    Views.bAnimateMaterials = Settings.value( "animateMaterials", Views.bAnimateMaterials ).toBool();
-    Views.bSelectionOutline = Settings.value( "selectionOutline", Views.bSelectionOutline ).toBool();
+    Views.bTransparentToolTextures = Settings.Value( "Options/transparentToolTextures", Views.bTransparentToolTextures ).toBool();
+    Views.bBrushEntityOpacity = Settings.Value( "Options/brushEntityOpacity", Views.bBrushEntityOpacity ).toBool();
+    Views.bShowHintSkip = Settings.Value( "Options/showHintSkip", Views.bShowHintSkip ).toBool();
+    Views.bShowTriggers = Settings.Value( "Options/showTriggers", Views.bShowTriggers ).toBool();
+    Views.bShowClip = Settings.Value( "Options/showClip", Views.bShowClip ).toBool();
+    Views.bTransparentNullFaces = Settings.Value( "Options/transparentNullFaces", false ).toBool();
+    Views.bShowNullFaces = Settings.Value( "Options/showNullFaces", Views.bShowNullFaces ).toBool();
+    Views.bPreviewSky = Settings.Value( "Options/previewSky", Views.bPreviewSky ).toBool();
+    Views.bAnimateMaterials = Settings.Value( "Options/animateMaterials", Views.bAnimateMaterials ).toBool();
+    Views.bSelectionOutline = Settings.Value( "Options/selectionOutline", Views.bSelectionOutline ).toBool();
 
-    Views.bScaleTextureLock = Settings.value( "scaleTextureLock", Views.bScaleTextureLock ).toBool();
-    Views.bTextureLock = Settings.value( "textureLock", Views.bTextureLock ).toBool();
-    Views.bGroupWhileIgnoring = Settings.value( "groupWhileIgnoring", Views.bGroupWhileIgnoring ).toBool();
-    Views.bSelectByHandles = Settings.value( "selectByHandles", Views.bSelectByHandles ).toBool();
-    const int nSize = Settings.value( "newMapGridSize", nNewMapGridSize ).toInt();
+    Views.bScaleTextureLock = Settings.Value( "Options/scaleTextureLock", Views.bScaleTextureLock ).toBool();
+    Views.bTextureLock = Settings.Value( "Options/textureLock", Views.bTextureLock ).toBool();
+    Views.bGroupWhileIgnoring = Settings.Value( "Options/groupWhileIgnoring", Views.bGroupWhileIgnoring ).toBool();
+    Views.bSelectByHandles = Settings.Value( "Options/selectByHandles", Views.bSelectByHandles ).toBool();
+    const int nSize = Settings.Value( "Options/newMapGridSize", nNewMapGridSize ).toInt();
 
     if ( std::ranges::find( NEW_MAP_GRID_SIZES, nSize ) != NEW_MAP_GRID_SIZES.end() )
         nNewMapGridSize = nSize;
 
     for ( const auto Option : OPTIONS_2_D )
-        Views.*Option.pMember = Settings.value( Option.pszKey, Views.*Option.pMember ).toBool();
+        Views.*Option.pMember = Settings.Value( QStringLiteral( "Options/" ) + Option.pszKey, Views.*Option.pMember ).toBool();
 
     for ( const auto Option : OPTIONS_3_D )
-        Views.*Option.pMember = Settings.value( Option.pszKey, Views.*Option.pMember ).toBool();
+        Views.*Option.pMember = Settings.Value( QStringLiteral( "Options/" ) + Option.pszKey, Views.*Option.pMember ).toBool();
 
     for ( const auto Option : GRID_OPTIONS )
-        Views.*Option.pMember = std::clamp( Settings.value( Option.pszKey, Views.*Option.pMember ).toInt(),
-                                            Option.iMinimum, Option.iMaximum );
+        Views.*Option.pMember = fnRange( QStringLiteral( "Options/" ) + Option.pszKey, Views.*Option.pMember,
+                                         Option.iMinimum, Option.iMaximum );
 
     for ( const auto Option : DECIMAL_OPTIONS )
     {
         bool bValid = false;
-        const auto dblValue = Settings.value( Option.pszKey, Views.*Option.pMember ).toDouble( &bValid );
+        const auto dblValue = Settings.Value( QStringLiteral( "Options/" ) + Option.pszKey, Views.*Option.pMember ).toDouble( &bValid );
 
-        if ( bValid && std::isfinite( dblValue ) )
-            Views.*Option.pMember = std::clamp( dblValue, Option.dblMinimum, Option.dblMaximum );
+        if ( bValid && dblValue >= Option.dblMinimum && dblValue <= Option.dblMaximum )
+            Views.*Option.pMember = dblValue;
     }
-
-    Settings.endGroup();
 }
 
-void EditorOptions_t::Save( QSettings &Settings ) const
+void EditorOptions_t::Save( CEditorSettings &Settings ) const
 {
     SaveShortcuts( Settings, Shortcuts );
-    Settings.beginGroup( "Options" );
-
     for ( const auto &Choice : THEMES )
         if ( Theme == Choice.Theme )
-            Settings.setValue( "theme", Choice.pszKey );
+            Settings.SetValue( "Options/theme", Choice.pszKey );
 
-    Settings.remove( "darkMode" );
-    Settings.setValue( "independentWindows", bIndependentWindows );
-    Settings.setValue( "loadWindowPositions", bLoadWindowPositions );
-    Settings.setValue( "multipleObjectProperties", bMultipleObjectProperties );
-    Settings.setValue( "showRoomDialog", bShowRoomDialog );
-    Settings.setValue( "modernEntityProperties", bModernEntityProperties );
+    Settings.Remove( "Options/darkMode" );
+    Settings.SetValue( "Options/independentWindows", bIndependentWindows );
+    Settings.SetValue( "Options/loadWindowPositions", bLoadWindowPositions );
+    Settings.SetValue( "Options/multipleObjectProperties", bMultipleObjectProperties );
+    Settings.SetValue( "Options/showRoomDialog", bShowRoomDialog );
+    Settings.SetValue( "Options/modernEntityProperties", bModernEntityProperties );
 
-    Settings.setValue( "stretchArches", bStretchArches );
-    Settings.setValue( "faceAlignedNewTextures", bFaceAlignedNewTextures );
-    Settings.setValue( "newMapGridSize", nNewMapGridSize );
-    Settings.setValue( "historyLength", nHistoryLength );
+    Settings.SetValue( "Options/stretchArches", bStretchArches );
+    Settings.SetValue( "Options/faceAlignedNewTextures", bFaceAlignedNewTextures );
+    Settings.SetValue( "Options/newMapGridSize", nNewMapGridSize );
+    Settings.SetValue( "Options/historyLength", nHistoryLength );
 
-    Settings.setValue( "autosaveEnabled", bAutosaveEnabled );
-    Settings.setValue( "autosaveMinutes", nAutosaveMinutes );
-    Settings.setValue( "autosaveDirectory", strAutosaveDirectory );
-    Settings.setValue( "autosaveIterations", nAutosaveIterations );
-    Settings.setValue( "autosaveMegabytes", nAutosaveMegabytes );
+    Settings.SetValue( "Options/autosaveEnabled", bAutosaveEnabled );
+    Settings.SetValue( "Options/autosaveMinutes", nAutosaveMinutes );
+    Settings.SetValue( "Options/autosaveDirectory", strAutosaveDirectory );
+    Settings.SetValue( "Options/autosaveIterations", nAutosaveIterations );
+    Settings.SetValue( "Options/autosaveMegabytes", nAutosaveMegabytes );
 
-    Settings.setValue( "liveEntityPreview", Views.bLiveEntityPreview );
-    Settings.setValue( "showEntitySprites", Views.bShowEntitySprites );
-    Settings.setValue( "showBeams", Views.bShowBeams );
-    Settings.setValue( "animateModels", Views.bAnimateModels );
-    Settings.setValue( "showUV", Views.bShowUV );
-    Settings.setValue( "vertexUVLock", Views.bVertexUVLock );
-    Settings.setValue( "snapToVertex", Views.bSnapToVertex );
-    Settings.setValue( "showGizmo", Views.bShowGizmo );
-    Settings.setValue( "showHandles", Views.bShowHandles );
-    Settings.setValue( "selectThrough", Views.bSelectThrough );
-    Settings.setValue( "localAxes", Views.bLocalAxes );
-    Settings.setValue( "axisX", Views.bAxisX );
-    Settings.setValue( "axisY", Views.bAxisY );
-    Settings.setValue( "axisZ", Views.bAxisZ );
-    Settings.setValue( "snapToEdge", Views.bSnapToEdge );
-    WriteSettingsRecord( Settings, "viewportColours", ColorValues( Views.Colors ) );
-    WriteSettingsRecord( Settings, "cameraBackground", Views.CameraColor );
-    Settings.setValue( "gridExtent", Views.nGridExtent );
-    Settings.setValue( "showModels2D", Views.bShowModels2D );
+    Settings.SetValue( "Options/liveEntityPreview", Views.bLiveEntityPreview );
+    Settings.SetValue( "Options/showEntitySprites", Views.bShowEntitySprites );
+    Settings.SetValue( "Options/showBeams", Views.bShowBeams );
+    Settings.SetValue( "Options/animateModels", Views.bAnimateModels );
+    Settings.SetValue( "Options/showUV", Views.bShowUV );
+    Settings.SetValue( "Options/vertexUVLock", Views.bVertexUVLock );
+    Settings.SetValue( "Options/snapToVertex", Views.bSnapToVertex );
+    Settings.SetValue( "Options/showGizmo", Views.bShowGizmo );
+    Settings.SetValue( "Options/showHandles", Views.bShowHandles );
+    Settings.SetValue( "Options/selectThrough", Views.bSelectThrough );
+    Settings.SetValue( "Options/localAxes", Views.bLocalAxes );
+    Settings.SetValue( "Options/axisX", Views.bAxisX );
+    Settings.SetValue( "Options/axisY", Views.bAxisY );
+    Settings.SetValue( "Options/axisZ", Views.bAxisZ );
+    Settings.SetValue( "Options/snapToEdge", Views.bSnapToEdge );
+    Settings.SetValue( "Options/viewportColours", ColorValues( Views.Colors ) );
+    Settings.SetValue( "Options/cameraBackground", Views.CameraColor );
+    Settings.SetValue( "Options/gridExtent", Views.nGridExtent );
+    Settings.SetValue( "Options/showModels2D", Views.bShowModels2D );
 
-    Settings.setValue( "transparentToolTextures", Views.bTransparentToolTextures );
-    Settings.setValue( "brushEntityOpacity", Views.bBrushEntityOpacity );
-    Settings.setValue( "showHintSkip", Views.bShowHintSkip );
-    Settings.setValue( "showTriggers", Views.bShowTriggers );
-    Settings.setValue( "showClip", Views.bShowClip );
-    Settings.setValue( "transparentNullFaces", Views.bTransparentNullFaces );
-    Settings.setValue( "showNullFaces", Views.bShowNullFaces );
-    Settings.setValue( "previewSky", Views.bPreviewSky );
-    Settings.setValue( "animateMaterials", Views.bAnimateMaterials );
-    Settings.setValue( "selectionOutline", Views.bSelectionOutline );
+    Settings.SetValue( "Options/transparentToolTextures", Views.bTransparentToolTextures );
+    Settings.SetValue( "Options/brushEntityOpacity", Views.bBrushEntityOpacity );
+    Settings.SetValue( "Options/showHintSkip", Views.bShowHintSkip );
+    Settings.SetValue( "Options/showTriggers", Views.bShowTriggers );
+    Settings.SetValue( "Options/showClip", Views.bShowClip );
+    Settings.SetValue( "Options/transparentNullFaces", Views.bTransparentNullFaces );
+    Settings.SetValue( "Options/showNullFaces", Views.bShowNullFaces );
+    Settings.SetValue( "Options/previewSky", Views.bPreviewSky );
+    Settings.SetValue( "Options/animateMaterials", Views.bAnimateMaterials );
+    Settings.SetValue( "Options/selectionOutline", Views.bSelectionOutline );
 
-    Settings.setValue( "scaleTextureLock", Views.bScaleTextureLock );
-    Settings.setValue( "textureLock", Views.bTextureLock );
-    Settings.setValue( "groupWhileIgnoring", Views.bGroupWhileIgnoring );
-    Settings.setValue( "selectByHandles", Views.bSelectByHandles );
+    Settings.SetValue( "Options/scaleTextureLock", Views.bScaleTextureLock );
+    Settings.SetValue( "Options/textureLock", Views.bTextureLock );
+    Settings.SetValue( "Options/groupWhileIgnoring", Views.bGroupWhileIgnoring );
+    Settings.SetValue( "Options/selectByHandles", Views.bSelectByHandles );
 
     for ( const auto Option : OPTIONS_2_D )
-        Settings.setValue( Option.pszKey, Views.*Option.pMember );
+        Settings.SetValue( QStringLiteral( "Options/" ) + Option.pszKey, Views.*Option.pMember );
 
     for ( const auto Option : OPTIONS_3_D )
-        Settings.setValue( Option.pszKey, Views.*Option.pMember );
+        Settings.SetValue( QStringLiteral( "Options/" ) + Option.pszKey, Views.*Option.pMember );
 
     for ( const auto Option : GRID_OPTIONS )
-        Settings.setValue( Option.pszKey, Views.*Option.pMember );
+        Settings.SetValue( QStringLiteral( "Options/" ) + Option.pszKey, Views.*Option.pMember );
 
     for ( const auto Option : DECIMAL_OPTIONS )
-        Settings.setValue( Option.pszKey, Views.*Option.pMember );
-
-    Settings.endGroup();
+        Settings.SetValue( QStringLiteral( "Options/" ) + Option.pszKey, Views.*Option.pMember );
 }
 
 bool DarkEditorStyleActive()

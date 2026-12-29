@@ -231,6 +231,60 @@ QByteArray ExtractWindowState( QJsonObject &Layout )
     return Result && ValidBars( Result.decoded ) ? Result.decoded : QByteArray{};
 }
 
+bool ReadPreviousFiles( const QDir &Directory, QJsonObject &Editor, QByteArray &Bars, CEditorSettings &Settings )
+{
+    QJsonObject Pending;
+
+    if ( Directory.exists( ".settings-migration" ) &&
+         ( !ReadObject( Directory.filePath( ".settings-migration" ), Pending ) || Pending.value( "schemaVersion" ).toInt() != 1 ) )
+        return false;
+
+    QJsonObject Profiles;
+    QJsonObject Shortcuts;
+    QJsonObject Layout;
+    const auto fnRead = [&]( const QString &strName, QJsonObject &Data )
+    {
+        const auto Expected = Pending.value( strName ).toObject();
+
+        if ( !Pending.isEmpty() && Expected.value( "schemaVersion" ).toInt() != 1 )
+            return false;
+
+        if ( !Directory.exists( strName ) )
+        {
+            Data = Expected;
+
+            return true;
+        }
+
+        if ( !ReadObject( Directory.filePath( strName ), Data ) || Data.value( "schemaVersion" ).toInt() != 1 )
+        {
+            if ( strName != "Layout.json" )
+                return false;
+
+            Settings.Warn( QObject::tr( "Could not read the previous Layout.json. The original is in MigrationBackup." ) );
+            Data = Expected;
+        }
+
+        return Pending.isEmpty() || Data == Expected;
+    };
+
+    if ( !fnRead( "Editor.json", Editor ) || !fnRead( "GameProfiles.json", Profiles ) ||
+         !fnRead( "Shortcuts.json", Shortcuts ) || !fnRead( "Layout.json", Layout ) )
+        return false;
+
+    if ( Layout.contains( "qtDockAndToolbarState" ) )
+    {
+        Bars = ExtractWindowState( Layout );
+
+        if ( Bars.isEmpty() )
+            qWarning( "Could not migrate the old dock state. Using the default docks and toolbars." );
+    }
+
+    Editor = ConsolidateSettings( Editor, Profiles, Shortcuts, Layout );
+
+    return ValidConfiguration( Editor );
+}
+
 }
 
 bool ReadConfiguration( const QString &strPath, QJsonObject &Data )
@@ -238,10 +292,159 @@ bool ReadConfiguration( const QString &strPath, QJsonObject &Data )
     return ReadObject( strPath, Data ) && ValidConfiguration( Data );
 }
 
+bool SaveConfiguration( const QString &strPath, const QJsonObject &Previous, const QJsonObject &Updated )
+{
+    const auto strBackup = strPath + ".bak";
+    QJsonObject Backup;
+    const bool bExists = QFileInfo::exists( strBackup );
+
+    if ( !ValidConfiguration( Updated ) || ( bExists && !ReadConfiguration( strBackup, Backup ) ) )
+        return false;
+
+    if ( Previous != Backup && !WriteObject( strBackup, Previous, bExists ? &Backup : nullptr ) )
+        return false;
+
+    return WriteObject( strPath, Updated, &Previous );
+}
+
 void SaveWindowState( const QString &strDirectory, const QByteArray &Original, const QByteArray &Bars )
 {
     if ( !WriteWindowState( QDir( strDirectory ), Original, Bars ) )
         qWarning( "Could not update WindowState.bin. Your preferences are saved separately." );
+}
+
+QString CEditorSettings::Load( const QDir &Directory, const Import &fnImport )
+{
+    const auto strPath = Directory.filePath( "Editor.json" );
+    const auto strBackup = strPath + ".bak";
+    const auto strError = QObject::tr( "Could not verify the settings upgrade in %1. Check the original files and MigrationBackup." ).arg( Directory.path() );
+    QJsonObject Previous;
+    QJsonObject Backup;
+    const bool bExisting = Directory.exists( "Editor.json" );
+    const bool bBackup = ReadConfiguration( strBackup, Backup );
+    const bool bReadable = bExisting && ReadObject( strPath, Previous );
+    const bool bCurrent = bReadable && ValidConfiguration( Previous );
+
+    if ( bExisting && !bCurrent && ( !bReadable || Previous.value( "schemaVersion" ).toInt() != 1 ) )
+    {
+        m_bBlocked = true;
+
+        Warn( QObject::tr( "Cannot read %1 or its schema version. Changes will not be saved. Check the original and its backup." ).arg( strPath ) );
+
+        return {};
+    }
+
+    QStringList Retire;
+
+    for ( const auto *pszFile : { "GameProfiles.json", "Shortcuts.json", "Layout.json", ".settings-migration", ".settings-migrated",
+                                  "GameProfiles.json.bak", "Shortcuts.json.bak", "Layout.json.bak", "Editor.ini", "Editor.ini.bak",
+                                  "Layout.bin", "Layout.local.bin", "Layout.bin.bak", "Layout.local.bin.bak" } )
+    {
+        if ( !Directory.exists( pszFile ) )
+            continue;
+
+        const auto strSource = Directory.filePath( pszFile );
+
+        if ( !SafeFile( strSource ) || !QFileInfo( strSource ).isReadable() )
+        {
+            Warn( QObject::tr( "Could not archive %1. The original was left in place." ).arg( strSource ) );
+            continue;
+        }
+
+        Retire.append( pszFile );
+    }
+
+#ifdef Q_OS_LINUX
+    if ( Directory.exists( "Editor.conf" ) )
+        Retire.append( "Editor.conf" );
+#endif
+
+    QStringList Sources = Retire;
+
+    if ( bExisting && !bCurrent )
+        Sources.append( "Editor.json" );
+
+    if ( !bBackup && Directory.exists( "Editor.json.bak" ) )
+        Sources.append( "Editor.json.bak" );
+
+    if ( bCurrent )
+        m_Data = Previous;
+    else if ( bExisting || Directory.exists( ".settings-migration" ) || Directory.exists( ".settings-migrated" ) ||
+              Directory.exists( "GameProfiles.json" ) || Directory.exists( "Shortcuts.json" ) || Directory.exists( "Layout.json" ) )
+    {
+        if ( !ReadPreviousFiles( Directory, m_Data, m_Bars, *this ) )
+            return strError;
+    }
+    else
+    {
+        if ( Directory.exists( "Editor.json.bak" ) )
+            return strError;
+
+        m_Data.insert( "schemaVersion", SCHEMA_VERSION );
+
+        if ( fnImport && ( !Directory.exists( "MigrationBackup" ) || !Retire.isEmpty() ) )
+        {
+            const auto strProblem = fnImport( *this );
+
+            if ( !strProblem.isEmpty() )
+                return strProblem;
+        }
+
+        if ( !m_Bars.isEmpty() && !ValidBars( m_Bars ) )
+        {
+            qWarning( "Cannot restore the previous toolbar arrangement." );
+            m_Bars.clear();
+        }
+    }
+
+    if ( !bCurrent && ( bExisting || !bBackup ) )
+    {
+        if ( !m_Data.contains( "shortcuts" ) )
+            m_Data.insert( "shortcuts", QJsonObject{ { "bindings", QJsonObject{} } } );
+
+        if ( !m_Data.contains( "recentFiles" ) )
+            m_Data.insert( "recentFiles", QJsonArray{} );
+
+        for ( const auto &strMap : Value( "Files/recentMaps" ).toStringList() )
+            for ( const auto *pszGroup : { "cameraViews", "gameProfiles", "textureMounts", "collapsedAutoVisGroups" } )
+                MapKey( pszGroup, strMap );
+    }
+
+    const auto strArchive = Sources.isEmpty() ? QString{} : Archive( Directory, Sources );
+
+    if ( !Sources.isEmpty() && strArchive.isEmpty() )
+    {
+        if ( !bCurrent )
+            return strError;
+
+        Warn( QObject::tr( "Previous settings could not be archived. Editor.json remains active." ) );
+        m_Bars = ReadWindowState( Directory );
+
+        return {};
+    }
+
+    // Peter: The old files stay in place until the one atomic replacement
+    // has been read back. If interrupted after that point, the new schema
+    // wins and I can safely finish moving the leftover files on restart.
+    if ( !m_Bars.isEmpty() && !Directory.exists( "WindowState.bin" ) )
+        SaveWindowState( Directory.path(), {}, m_Bars );
+
+    m_Bars = ReadWindowState( Directory );
+
+    if ( !bCurrent && ( !ValidConfiguration( m_Data ) || !WriteObject( strPath, m_Data, bExisting ? &Previous : nullptr ) ) )
+        return strError;
+
+    const QDir ArchiveDirectory( strArchive );
+
+    for ( const auto &strName : Retire )
+    {
+        const auto strSource = Directory.filePath( strName );
+
+        if ( !SameFileContents( strSource, ArchiveDirectory.filePath( strName ) ) || !QFile::remove( strSource ) )
+            Warn( QObject::tr( "Could not retire %1. Editor.json is now authoritative." ).arg( strSource ) );
+    }
+
+    return {};
 }
 
 }

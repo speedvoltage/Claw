@@ -6,11 +6,12 @@
 #include <functional>
 
 class QDialog;
-class QSettings;
 class QTabWidget;
 
 namespace claw
 {
+
+class CEditorSettings;
 
 void ApplyDialogStyle( QDialog &Dialog );
 
@@ -43,9 +44,9 @@ struct EditorOptions_t
     ViewPreferences_t Views;
     ShortcutBindings Shortcuts;
 
-    void Load( QSettings &Settings );
-    void Save( QSettings &Settings ) const;
-    bool EditViewColors( QWidget *pParent, QSettings &Settings );
+    void Load( CEditorSettings &Settings );
+    void Save( CEditorSettings &Settings ) const;
+    bool EditViewColors( QWidget *pParent, CEditorSettings &Settings );
     void ApplyAppearance() const;
     void AddPages( QTabWidget &Tabs, const std::function<void( QColor )> &fnBackground = {} );
 };

@@ -55,7 +55,7 @@ void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
                                             std::pair{ tr( "Flatten" ), TerrainBrushMode::Flatten } } )
         pMode->addItem( strLabel, static_cast<int>( Value ) );
 
-    pMode->setCurrentIndex( std::max( 0, pMode->findData( m_Settings.value( "Terrain/mode", 0 ) ) ) );
+    pMode->setCurrentIndex( std::max( 0, pMode->findData( m_Settings.Value( "Terrain/mode", 0 ) ) ) );
     pForm->addRow( tr( "&Mode" ), pMode );
 
     auto pRadiusRow = new QHBoxLayout;
@@ -63,7 +63,7 @@ void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
     pRadius->setObjectName( "TerrainRadius" );
     pRadius->setRange( 0, 1024 );
     pRadius->setSpecialValueText( tr( "Vertex" ) );
-    pRadius->setValue( m_Settings.value( "Terrain/radius", 0 ).toInt() );
+    pRadius->setValue( m_Settings.Value( "Terrain/radius", 0 ).toInt() );
     pRadius->setKeyboardTracking( false );
     pRadius->setAccessibleName( tr( "Terrain brush radius in map units" ) );
     pRadius->setToolTip( tr( "Radius in map units. Zero affects one vertex." ) );
@@ -87,18 +87,18 @@ void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
     pStrength->setObjectName( "TerrainStrength" );
     pStrength->setRange( 1, 100 );
     pStrength->setSuffix( tr( "%" ) );
-    pStrength->setValue( m_Settings.value( "Terrain/strength", 100 ).toInt() );
+    pStrength->setValue( m_Settings.Value( "Terrain/strength", 100 ).toInt() );
     pStrength->setKeyboardTracking( false );
     pForm->addRow( tr( "S&trength" ), pStrength );
 
     auto pSnap = new QCheckBox( tr( "Snap to grid" ), m_pTerrainPanel );
     pSnap->setObjectName( "TerrainSnap" );
-    pSnap->setChecked( m_Settings.value( "Terrain/snap", true ).toBool() );
+    pSnap->setChecked( m_Settings.Value( "Terrain/snap", true ).toBool() );
     BindGestureTip( *pSnap, "drag.fine", tr( "Snap edited coordinates to the current grid spacing. %1 uses one-unit steps." ) );
 
     auto pSew = new QCheckBox( tr( "Auto-sew selected brushes" ), m_pTerrainPanel );
     pSew->setObjectName( "TerrainSew" );
-    pSew->setChecked( m_Settings.value( "Terrain/sew", true ).toBool() );
+    pSew->setChecked( m_Settings.Value( "Terrain/sew", true ).toBool() );
     pSew->setToolTip( tr( "Keep matching edges and faces of adjoining selected brushes together." ) );
 
     pPanel->addWidget( pSnap );
@@ -106,7 +106,7 @@ void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
 
     auto pGrid = new QCheckBox( tr( "Always show terrain grid" ), m_pTerrainPanel );
     pGrid->setObjectName( "TerrainAlwaysGrid" );
-    pGrid->setChecked( m_Settings.value( "Terrain/alwaysGrid", true ).toBool() );
+    pGrid->setChecked( m_Settings.Value( "Terrain/alwaysGrid", true ).toBool() );
     pGrid->setToolTip( tr( "Keep the grid visible while the Terrain panel is open." ) );
     pPanel->addWidget( pGrid );
 
@@ -114,12 +114,12 @@ void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
     m_pHideTerrainMask->setObjectName( "TerrainHideMask" );
     m_pHideTerrainMask->setToolTip( tr( "Hide the red selection tint while sculpting." ) );
     m_pHideTerrainMask->setCheckable( true );
-    m_pHideTerrainMask->setChecked( m_Settings.value( "Terrain/hideMask", false ).toBool() );
+    m_pHideTerrainMask->setChecked( m_Settings.Value( "Terrain/hideMask", false ).toBool() );
     m_pHideTerrainMask->setAutoDefault( false );
     pPanel->addWidget( m_pHideTerrainMask );
     connect( m_pHideTerrainMask, &QPushButton::toggled, this, [this]( bool bHidden )
              {
-                 m_Settings.setValue( "Terrain/hideMask", bHidden );
+                 m_Settings.SetValue( "Terrain/hideMask", bHidden );
 
                  for ( auto pWindow : Windows() )
                      pWindow->Views()->SetTerrainMaskHidden( bHidden );
@@ -146,12 +146,12 @@ void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
     const auto fnUpdate = [this, fnRead]
     {
         m_TerrainBrush = fnRead();
-        m_Settings.setValue( "Terrain/mode", static_cast<int>( m_TerrainBrush.Mode ) );
-        m_Settings.setValue( "Terrain/radius", m_TerrainBrush.iRadius );
-        m_Settings.setValue( "Terrain/strength", m_TerrainBrush.iStrength );
-        m_Settings.setValue( "Terrain/snap", m_TerrainBrush.bSnap );
-        m_Settings.setValue( "Terrain/sew", m_TerrainBrush.bSew );
-        m_Settings.setValue( "Terrain/alwaysGrid", m_TerrainBrush.bAlwaysGrid );
+        m_Settings.SetValue( "Terrain/mode", static_cast<int>( m_TerrainBrush.Mode ) );
+        m_Settings.SetValue( "Terrain/radius", m_TerrainBrush.iRadius );
+        m_Settings.SetValue( "Terrain/strength", m_TerrainBrush.iStrength );
+        m_Settings.SetValue( "Terrain/snap", m_TerrainBrush.bSnap );
+        m_Settings.SetValue( "Terrain/sew", m_TerrainBrush.bSew );
+        m_Settings.SetValue( "Terrain/alwaysGrid", m_TerrainBrush.bAlwaysGrid );
 
         for ( auto pWindow : Windows() )
             pWindow->Views()->SetTerrainBrush( m_TerrainBrush );

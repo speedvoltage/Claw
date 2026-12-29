@@ -14,7 +14,6 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
-#include <QSettings>
 #include <QShortcut>
 #include <QTabWidget>
 #include <QTreeWidget>
@@ -709,19 +708,23 @@ private:
 
 }
 
-void LoadShortcuts( QSettings &Settings, ShortcutBindings &Overrides )
+void LoadShortcuts( CEditorSettings &Settings, ShortcutBindings &Overrides )
 {
-    Settings.beginGroup( "KeyboardShortcuts" );
     Overrides.clear();
 
-    for ( const auto &strID : Settings.childKeys() )
+    for ( const auto &strID : Settings.Keys( "KeyboardShortcuts" ) )
     {
         if ( strID == "drag.model" )
             continue;
 
+        const auto Saved = Settings.Value( "KeyboardShortcuts/" + strID );
+
+        if ( !Saved.isValid() )
+            continue;
+
         auto &Keys = Overrides[strID];
 
-        for ( const auto &Value : ReadSettingsRecord( Settings, strID ).toList() )
+        for ( const auto &Value : Saved.toList() )
         {
             const QKeySequence Key( QKeyCombination::fromCombined( Value.toInt() ) );
 
@@ -729,14 +732,13 @@ void LoadShortcuts( QSettings &Settings, ShortcutBindings &Overrides )
                 Keys.append( Key );
         }
     }
-
-    Settings.endGroup();
 }
 
-void SaveShortcuts( QSettings &Settings, const ShortcutBindings &Overrides )
+void SaveShortcuts( CEditorSettings &Settings, const ShortcutBindings &Overrides )
 {
-    Settings.beginGroup( "KeyboardShortcuts" );
-    Settings.remove( "" );
+    for ( const auto &strID : Settings.Keys( "KeyboardShortcuts" ) )
+        if ( !Overrides.contains( strID ) && Settings.Contains( "KeyboardShortcuts/" + strID ) )
+            Settings.Remove( "KeyboardShortcuts/" + strID );
 
     for ( auto It = Overrides.cbegin(); It != Overrides.cend(); ++It )
     {
@@ -745,10 +747,8 @@ void SaveShortcuts( QSettings &Settings, const ShortcutBindings &Overrides )
         for ( const auto &Key : It.value() )
             Values.append( Key[0].toCombined() );
 
-        WriteSettingsRecord( Settings, It.key(), Values );
+        Settings.SetValue( "KeyboardShortcuts/" + It.key(), Values );
     }
-
-    Settings.endGroup();
 }
 
 void BindShortcut( const QString &strID, QAction &Action )

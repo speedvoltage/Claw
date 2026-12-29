@@ -13,7 +13,6 @@
 #include <QComboBox>
 #include <QCheckBox>
 #include <QCoreApplication>
-#include <QCryptographicHash>
 #include <QDockWidget>
 #include <QDir>
 #include <QFileInfo>
@@ -34,13 +33,6 @@ namespace claw
 
 namespace
 {
-
-QString ProfileKey( const QString &strPath )
-{
-    const auto Digest = QCryptographicHash::hash( strPath.toUtf8(), QCryptographicHash::Sha256 ).toHex();
-
-    return "Files/gameProfiles/" + QString::fromLatin1( Digest );
-}
 
 QString Diagnostic( const FGDDiagnostic_t &Info )
 {
@@ -126,7 +118,7 @@ void CMainWindow::InitializeGameCommands( QMenu *pMenu )
 void CMainWindow::InitializeMapProfile( OpenMap_t &Map )
 {
     const auto strID = Map.strFilePath.isEmpty() ? m_GameProfiles.strDefaultID
-                                                 : m_Layout.value( ProfileKey( Map.strFilePath ), m_GameProfiles.strDefaultID ).toString();
+                                                 : m_Settings.Value( m_Settings.MapKey( "gameProfiles", Map.strFilePath ), m_GameProfiles.strDefaultID ).toString();
     const auto *pProfile = m_GameProfiles.Find( strID );
 
     if ( !pProfile )
@@ -427,7 +419,7 @@ void CMainWindow::RememberMapProfile( const OpenMap_t &Map, const QString &strDe
     const auto &strPath = strDestination.isEmpty() ? Map.strFilePath : strDestination;
 
     if ( !strPath.isEmpty() )
-        m_Layout.setValue( ProfileKey( strPath ), Map.strProfileID );
+        m_Settings.SetValue( m_Settings.MapKey( "gameProfiles", strPath ), Map.strProfileID );
 }
 
 void CMainWindow::ChooseMapProfile( CMapWindow &Window )
@@ -461,7 +453,7 @@ void CMainWindow::ChooseMapProfile( CMapWindow &Window )
 
 void CMainWindow::EditProfiles()
 {
-    const bool bPending = m_Settings.value( "Setup/profiles" ).toString() == "pending";
+    const bool bPending = m_Settings.Value( "Setup/profiles" ).toString() == "pending";
     const bool bAccepted = EditGameProfiles( *this, m_GameProfiles, bPending );
 
     if ( bAccepted )
@@ -469,8 +461,8 @@ void CMainWindow::EditProfiles()
 
     if ( bPending )
     {
-        m_Settings.setValue( "Setup/profiles", bAccepted ? "configured" : "skipped" );
-        m_Settings.sync();
+        m_Settings.SetValue( "Setup/profiles", bAccepted ? "configured" : "skipped" );
+        m_Settings.Sync();
     }
 }
 

@@ -124,7 +124,7 @@ void CMainWindow::InitializeRecoveryCommands( QMenu *pMenu )
                             DiagnosticEvent( "Check recovery drafts" );
                             OpenRecoveryDrafts( true );
 
-                            if ( m_Settings.value( "Setup/profiles" ).toString() == "pending" )
+                            if ( m_Settings.Value( "Setup/profiles" ).toString() == "pending" )
                             {
                                 DiagnosticEvent( "First-run game profiles" );
                                 EditProfiles();
@@ -148,7 +148,7 @@ void CMainWindow::ConfigureAutosave()
         if ( !Store.Directory().isEmpty() && Store.Directory() != CRecoveryStore().Directory() )
         {
             RememberAutosaveDirectory( m_Settings, Store.Directory() );
-            m_Settings.sync();
+            m_Settings.Sync();
         }
 
         if ( const auto strProblem = Store.EnforceLimits(); !strProblem.isEmpty() )
@@ -263,12 +263,7 @@ void CMainWindow::AutosaveDocuments( bool bManual, const OpenMap_t *pOnlyMap )
 void CMainWindow::OpenRecoveryDrafts( bool bStartup )
 {
     QStringList Directories{ ConfiguredStore( m_Options ).Directory(), CRecoveryStore().Directory() };
-    m_Settings.beginGroup( "AutosaveLocations" );
-
-    for ( const auto &strKey : m_Settings.childKeys() )
-        Directories.append( m_Settings.value( strKey ).toString() );
-
-    m_Settings.endGroup();
+    Directories.append( m_Settings.Value( "AutosaveLocations" ).toStringList() );
     Directories.removeDuplicates();
     RecoveryListing_t Listing;
     QStringList Problems;

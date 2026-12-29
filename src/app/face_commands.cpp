@@ -349,7 +349,7 @@ void CMainWindow::InitializeFaceInspector()
              } );
     connect( m_pFaceSheet, &QDialog::rejected, this, [this]
              {
-                 m_Layout.setValue( "Layout/faceProperties", m_pFaceSheet->saveGeometry() );
+                 m_Settings.SetValue( "Layout/faceProperties", WindowGeometry( *m_pFaceSheet ) );
 
                  if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Face )
                      SetMapTool( *pActive, ViewTool::Selection );
@@ -432,7 +432,7 @@ void CMainWindow::InitializeFaceInspector()
 
 void CMainWindow::PlaceFaceSheet()
 {
-    if ( m_pFaceSheet->restoreGeometry( m_Layout.value( "Layout/faceProperties" ).toByteArray() ) )
+    if ( RestoreWindowGeometry( *m_pFaceSheet, m_Settings.Value( "Layout/faceProperties" ) ) )
         return;
 
     m_pFaceSheet->adjustSize();
@@ -733,8 +733,8 @@ void CMainWindow::FitTextureDialog( OpenMap_t &Map, const std::vector<TextureFac
 
     pHorizontal->setObjectName( "FitHorizontal" );
     pVertical->setObjectName( "FitVertical" );
-    pHorizontal->setValue( m_Settings.value( "TextureFit/horizontal", 1.0 ).toDouble() );
-    pVertical->setValue( m_Settings.value( "TextureFit/vertical", 1.0 ).toDouble() );
+    pHorizontal->setValue( m_Settings.Value( "TextureFit/horizontal", 1.0 ).toDouble() );
+    pVertical->setValue( m_Settings.Value( "TextureFit/vertical", 1.0 ).toDouble() );
     pLayout->addRow( tr( "Horizontal repeats" ), pHorizontal );
     pLayout->addRow( tr( "Vertical repeats" ), pVertical );
     auto pTogether = new QCheckBox( tr( "Treat as one" ) );
@@ -792,8 +792,8 @@ void CMainWindow::FitTextureDialog( OpenMap_t &Map, const std::vector<TextureFac
 
     if ( bAccepted && Before == Map.Document.Version() && !Updates.empty() )
     {
-        m_Settings.setValue( "TextureFit/horizontal", pHorizontal->value() );
-        m_Settings.setValue( "TextureFit/vertical", pVertical->value() );
+        m_Settings.SetValue( "TextureFit/horizontal", pHorizontal->value() );
+        m_Settings.SetValue( "TextureFit/vertical", pVertical->value() );
         CommitFaceTextures( Map, Updates );
     }
 }

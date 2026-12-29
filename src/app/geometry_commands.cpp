@@ -96,7 +96,7 @@ QDialogButtonBox *AddDialogButtons( QDialog &Dialog, QVBoxLayout &Layout )
 class CPrimitivePanel final : public QScrollArea
 {
 public:
-    explicit CPrimitivePanel( QSettings &Settings )
+    explicit CPrimitivePanel( CEditorSettings &Settings )
         : m_Settings( Settings )
     {
         setObjectName( "PrimitiveSettings" );
@@ -285,7 +285,7 @@ private:
 
     void RestoreFields()
     {
-        const auto Record = m_Settings.value( SettingsKey() ).toMap();
+        const auto Record = m_Settings.Value( SettingsKey() ).toMap();
 
         for ( auto pField : m_pPage->findChildren<QWidget *>( QString(), Qt::FindDirectChildrenOnly ) )
             if ( Record.contains( pField->objectName() ) )
@@ -318,13 +318,13 @@ private:
                 Record.insert( pField->objectName(), Property.read( pField ) );
         }
 
-        m_Settings.setValue( SettingsKey(), Record );
+        m_Settings.SetValue( SettingsKey(), Record );
     }
 
     void AddTextFields( QFormLayout &Form, BrushEditing &Editing )
     {
         const TextParameters_t Defaults;
-        const auto Record = m_Settings.value( SettingsKey() ).toMap();
+        const auto Record = m_Settings.Value( SettingsKey() ).toMap();
         auto pText = new QLineEdit( Defaults.strText );
         pText->setObjectName( "PrimitiveText" );
         pText->installEventFilter( this );
@@ -569,7 +569,7 @@ private:
         connect( pTriangulate, &QCheckBox::toggled, &Editing, fnChanged );
     }
 
-    QSettings &m_Settings;
+    CEditorSettings &m_Settings;
     QVBoxLayout *m_pLayout{};
     QFormLayout *m_pForm{};
     QWidget *m_pPage{};
@@ -827,7 +827,7 @@ void CMainWindow::InitializeGeometryCommands( QMenu *pMenu, QMenu *pAdditional )
 void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
 {
     m_pObjectForm = pForm;
-    m_pPrimitivePanel = new CPrimitivePanel( m_Layout );
+    m_pPrimitivePanel = new CPrimitivePanel( m_Settings );
     pForm->addRow( m_pPrimitivePanel );
     auto &Fields = m_pPrimitivePanel->Form();
 
@@ -846,7 +846,7 @@ void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
     m_pReturnToBlock = new QCheckBox( tr( "Return to Block" ) );
     m_pReturnToBlock->setObjectName( "ReturnToBlock" );
     m_pReturnToBlock->setToolTip( tr( "Return to Block after creating a primitive." ) );
-    m_pReturnToBlock->setChecked( m_Settings.value( "Options/returnToBlock", false ).toBool() );
+    m_pReturnToBlock->setChecked( m_Settings.Value( "Options/returnToBlock", false ).toBool() );
     pForm->addRow( m_pReturnToBlock );
 
     m_pPrimitiveButtons = new QWidget;
@@ -883,7 +883,7 @@ void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
 
     connect( m_pReturnToBlock, &QCheckBox::toggled, this, [this]( bool bChecked )
              {
-                 m_Settings.setValue( "Options/returnToBlock", bChecked );
+                 m_Settings.SetValue( "Options/returnToBlock", bChecked );
 
                  for ( auto pWindow : Windows() )
                      pWindow->Map()->Editing.SetReturnToBlock( bChecked );
@@ -928,15 +928,15 @@ void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
                          Editing.SetBlockShape( Kind );
 
                          if ( Kind == BlockShape::Cylinder || Kind == BlockShape::Spike || Kind == BlockShape::Rock )
-                             Editing.SetPrimitiveSides( m_Settings.value( QStringLiteral( "Primitives/%1/sides" ).arg( int( Kind ) ), 8 ).toUInt() );
+                             Editing.SetPrimitiveSides( m_Settings.Value( QStringLiteral( "Primitives/%1/sides" ).arg( int( Kind ) ), 8 ).toUInt() );
                          else if ( Kind == BlockShape::Sphere )
                          {
-                             Editing.SetSphereSides( m_Settings.value( "Primitives/sphere/sides", 8 ).toUInt() );
-                             Editing.SetSphereSubdivisions( m_Settings.value( "Primitives/sphere/subdivisions", 2 ).toUInt() );
-                             Editing.SetSphereDetail( SphereDetail( std::clamp( m_Settings.value( "Primitives/sphere/detail", 0 ).toInt(), 0, 2 ) ) );
+                             Editing.SetSphereSides( m_Settings.Value( "Primitives/sphere/sides", 8 ).toUInt() );
+                             Editing.SetSphereSubdivisions( m_Settings.Value( "Primitives/sphere/subdivisions", 2 ).toUInt() );
+                             Editing.SetSphereDetail( SphereDetail( std::clamp( m_Settings.Value( "Primitives/sphere/detail", 0 ).toInt(), 0, 2 ) ) );
 
-                             if ( m_Settings.contains( "Primitives/sphere/faces" ) )
-                                 Editing.SetSphereFaceCount( m_Settings.value( "Primitives/sphere/faces" ).toUInt() );
+                             if ( m_Settings.Contains( "Primitives/sphere/faces" ) )
+                                 Editing.SetSphereFaceCount( m_Settings.Value( "Primitives/sphere/faces" ).toUInt() );
                          }
                      }
 
@@ -948,7 +948,7 @@ void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
                  if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Block &&
                                                          pActive->Map()->Editing.GetBlockShape() == BlockShape::Sphere )
                  {
-                     m_Settings.setValue( "Primitives/sphere/detail", iChoice );
+                     m_Settings.SetValue( "Primitives/sphere/detail", iChoice );
                      pActive->Map()->Editing.SetSphereDetail( static_cast<SphereDetail>( m_pSphereCountMode->itemData( iChoice ).toInt() ) );
                      UpdatePrimitiveControls( pActive->Map().get() );
                  }
@@ -973,10 +973,10 @@ void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
                          const auto Detail = Editing.GetSphereDetail();
                          const auto Key = Detail == SphereDetail::Sides ? "sides" : Detail == SphereDetail::FaceCount ? "faces"
                                                                                                                       : "subdivisions";
-                         m_Settings.setValue( QStringLiteral( "Primitives/sphere/" ) + Key, nSides );
+                         m_Settings.SetValue( QStringLiteral( "Primitives/sphere/" ) + Key, nSides );
                      }
                      else
-                         m_Settings.setValue( QStringLiteral( "Primitives/%1/sides" ).arg( int( Editing.GetBlockShape() ) ), nSides );
+                         m_Settings.SetValue( QStringLiteral( "Primitives/%1/sides" ).arg( int( Editing.GetBlockShape() ) ), nSides );
                  }
              } );
 }

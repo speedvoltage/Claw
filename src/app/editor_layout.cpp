@@ -158,6 +158,40 @@ bool ReadLegacyViews( const QVariantMap &Record, QRect Bounds, Placement Placeme
 
 }
 
+QVariantMap UpgradeMapLayout( const QVariantMap &Saved )
+{
+    const int iVersion = Saved.value( "version" ).toInt();
+
+    if ( iVersion == 3 )
+        return Saved;
+
+    const auto Records = Saved.value( "records" ).toList();
+    const int iActive = Saved.value( "active", -1 ).toInt();
+
+    if ( ( iVersion != 1 && iVersion != 2 ) || ( iVersion == 1 && ( iActive < 0 || iActive >= Records.size() ) ) )
+        return {};
+
+    QList<WindowLayout_t> Layouts;
+
+    for ( const auto &Value : Records )
+    {
+        const auto Record = Value.toMap();
+        const auto Rect = Record.value( "bounds" ).toRect();
+        const int iPlacement = Record.value( "placement", -1 ).toInt();
+
+        if ( !Rect.isValid() || iPlacement < 0 || iPlacement > int( Placement::Maximized ) ||
+             !ReadLegacyViews( Record, Rect, Placement( iPlacement ), Layouts ) )
+            return {};
+    }
+
+    QVariantList Views;
+
+    for ( const auto &View : Layouts )
+        Views.append( QVariantMap{ { "bounds", View.Bounds }, { "placement", int( View.PlacementValue ) }, { "projection", int( View.ProjectionValue ) }, { "displayMode", int( View.Mode ) } } );
+
+    return { { "version", 3 }, { "records", Views } };
+}
+
 void CMainWindow::UpdateWindowList()
 {
     qDeleteAll( m_WindowList );
@@ -209,27 +243,18 @@ void CMainWindow::SaveMapLayout()
         }
     }
 
-    m_Layout.setValue( "Layout/windows", QVariantMap{
-                                             { "version", 3 }, { "records", Records } } );
+    m_Settings.SetValue( "Layout/windows", QVariantMap{
+                                               { "version", 3 }, { "records", Records } } );
 }
 
 bool CMainWindow::LoadMapLayout( const std::shared_ptr<OpenMap_t> &pMap )
 {
-    const auto Saved = m_Layout.value( "Layout/windows" ).toMap();
+    const auto Saved = m_Settings.Value( "Layout/windows" ).toMap();
     const auto Records = Saved.value( "records" ).toList();
     const int iVersion = Saved.value( "version" ).toInt();
 
-    if ( iVersion < 1 || iVersion > 3 || Records.empty() )
+    if ( iVersion != 3 || Records.empty() )
         return false;
-
-    if ( iVersion == 1 )
-    {
-        bool bValidIndex = false;
-        const int iActiveIndex = Saved.value( "active" ).toInt( &bValidIndex );
-
-        if ( !bValidIndex || iActiveIndex < 0 || iActiveIndex >= Records.size() )
-            return false;
-    }
 
     QList<WindowLayout_t> Layouts;
 
@@ -243,20 +268,13 @@ bool CMainWindow::LoadMapLayout( const std::shared_ptr<OpenMap_t> &pMap )
         if ( !Bounds.isValid() || !bValidPlacement || iPlacement < int( Placement::Normal ) || iPlacement > int( Placement::Maximized ) )
             return false;
 
-        if ( iVersion == 3 )
-        {
-            bool bValidProjection{};
-            bool bValidMode{};
-            const int iProjection = Record.value( "projection" ).toInt( &bValidProjection );
-            const int iMode = Record.value( "displayMode" ).toInt( &bValidMode );
+        bool bValidProjection{};
+        bool bValidMode{};
+        const int iProjection = Record.value( "projection" ).toInt( &bValidProjection );
+        const int iMode = Record.value( "displayMode" ).toInt( &bValidMode );
 
-            if ( !bValidProjection || !bValidMode || !AppendView( Layouts, Bounds, Placement( iPlacement ), iProjection, iMode ) )
-                return false;
-        }
-        else if ( !ReadLegacyViews( Record, Bounds, Placement( iPlacement ), Layouts ) )
-        {
+        if ( !bValidProjection || !bValidMode || !AppendView( Layouts, Bounds, Placement( iPlacement ), iProjection, iMode ) )
             return false;
-        }
     }
 
     QList<CMapWindow *> Available;

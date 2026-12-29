@@ -5,7 +5,6 @@
 #include "map_window.h"
 #include "visgroup_dialog.h"
 
-#include <QCryptographicHash>
 #include <QHash>
 #include <QSignalBlocker>
 #include <QTreeWidget>
@@ -321,16 +320,6 @@ private:
     QMap<FGDAutoMatch, Rules_t> m_Rules;
 };
 
-QString ExpansionKey( QString strPath )
-{
-#ifdef Q_OS_WIN
-    strPath = strPath.toCaseFolded();
-#endif
-    const auto Digest = QCryptographicHash::hash( strPath.toUtf8(), QCryptographicHash::Sha256 ).toHex();
-
-    return "Files/collapsedAutoVisGroups/" + QString::fromLatin1( Digest );
-}
-
 void AddCategoryTree( QTreeWidget &Tree, const QStringList &Paths, bool bCheckable )
 {
     if ( Paths.isEmpty() )
@@ -466,18 +455,18 @@ void CMainWindow::RememberAutoExpansion( const OpenMap_t &Map )
     if ( Map.strFilePath.isEmpty() )
         return;
 
-    const auto strKey = ExpansionKey( Map.strFilePath );
+    const auto strKey = m_Settings.MapKey( "collapsedAutoVisGroups", Map.strFilePath );
 
     if ( Map.CollapsedAutoGroups.isEmpty() )
-        m_Layout.remove( strKey );
+        m_Settings.Remove( strKey );
     else
-        m_Layout.setValue( strKey, Map.CollapsedAutoGroups );
+        m_Settings.SetValue( strKey, Map.CollapsedAutoGroups );
 }
 
 void CMainWindow::RestoreAutoExpansion( OpenMap_t &Map )
 {
     if ( !Map.strFilePath.isEmpty() )
-        Map.CollapsedAutoGroups = m_Layout.value( ExpansionKey( Map.strFilePath ) ).toStringList();
+        Map.CollapsedAutoGroups = m_Settings.Value( m_Settings.MapKey( "collapsedAutoVisGroups", Map.strFilePath ) ).toStringList();
 }
 
 void CMainWindow::UpdateAutoFilterChecks( OpenMap_t *pMap, const EditResult *pEdit )

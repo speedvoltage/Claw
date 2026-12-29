@@ -282,10 +282,10 @@ void CMainWindow::InitializeCompilerOverlays( QMenu *pMenu )
 
     auto pAuto = pMenu->addAction( tr( "Load Hulls after CSG" ) );
     pAuto->setCheckable( true );
-    pAuto->setChecked( m_Settings.value( "Overlays/LoadHulls", false ).toBool() );
+    pAuto->setChecked( m_Settings.Value( "Overlays/LoadHulls", false ).toBool() );
     connect( pAuto, &QAction::toggled, this, [this]( bool bLoad )
              {
-                 m_Settings.setValue( "Overlays/LoadHulls", bLoad );
+                 m_Settings.SetValue( "Overlays/LoadHulls", bLoad );
              } );
     MapAction( pMenu, tr( "Load Portal File..." ), {}, [this]( CMapWindow &Window )
                {
@@ -306,10 +306,10 @@ void CMainWindow::InitializeCompilerOverlays( QMenu *pMenu )
 
     auto pPortals = pMenu->addAction( tr( "Load Portals after BSP" ) );
     pPortals->setCheckable( true );
-    pPortals->setChecked( m_Settings.value( "Overlays/LoadPortals", false ).toBool() );
+    pPortals->setChecked( m_Settings.Value( "Overlays/LoadPortals", false ).toBool() );
     connect( pPortals, &QAction::toggled, this, [this]( bool bLoad )
              {
-                 m_Settings.setValue( "Overlays/LoadPortals", bLoad );
+                 m_Settings.SetValue( "Overlays/LoadPortals", bLoad );
              } );
     pMenu->addSeparator();
 }

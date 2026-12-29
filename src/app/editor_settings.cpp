@@ -256,6 +256,39 @@ void CEditorSettings::SetValue( const QString &strKey, const QVariant &Value )
         m_Timer.start( 500 );
 }
 
+QString CEditorSettings::MapKey( const QString &strGroup, QString strPath )
+{
+#ifdef Q_OS_WIN
+    if ( strGroup == "cameraViews" || strGroup == "collapsedAutoVisGroups" )
+        strPath = strPath.toCaseFolded();
+#endif
+
+    const auto strPrefix = "Files/" + strGroup + "/";
+    auto Fields = SettingPath( strPrefix + strPath );
+
+    if ( Fields.size() > 3 )
+        Fields.removeLast();
+
+    // Peter: Older builds kept only a digest. I can recover the readable
+    // key once I know the path, including any associated background images.
+    const auto Digest = QCryptographicHash::hash( strPath.toUtf8(), QCryptographicHash::Sha256 ).toHex();
+    auto Old = Fields;
+    Old.last() = QString::fromLatin1( Digest );
+    const auto Entry = Lookup( m_Data, Old );
+
+    if ( !Entry.isUndefined() && Lookup( m_Data, Fields ).isUndefined() )
+    {
+        Assign( m_Data, Fields, Entry );
+        Assign( m_Data, Old, QJsonValue::Undefined );
+        m_bDirty = true;
+
+        if ( !m_strDirectory.isEmpty() )
+            m_Timer.start( 500 );
+    }
+
+    return strPrefix + strPath;
+}
+
 void CEditorSettings::Remove( const QString &strKey )
 {
     if ( strKey == "Options" )

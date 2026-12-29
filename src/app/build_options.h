@@ -2,11 +2,12 @@
 
 #include "build_runner.h"
 
-class QSettings;
 class QWidget;
 
 namespace claw
 {
+
+class CEditorSettings;
 
 struct GameProfile_t;
 
@@ -87,8 +88,8 @@ struct RADBuildSettings_t
 
 RADBuildSettings_t RADBuildSettings( const GameProfile_t &Profile, const CompileOptions_t &Options, const QString &strSourcePath );
 
-CompileOptions_t LoadCompileOptions( QSettings &Settings, const QString &strProfileID );
-void SaveCompileOptions( QSettings &Settings, const QString &strProfileID, const CompileOptions_t &Options );
+CompileOptions_t LoadCompileOptions( CEditorSettings &Settings, const QString &strProfileID );
+void SaveCompileOptions( CEditorSettings &Settings, const QString &strProfileID, const CompileOptions_t &Options );
 bool EditCompileOptions( QWidget &Parent, const GameProfile_t &Profile, CompileOptions_t &Options );
 bool CompileVisibleOnly( const CompileOptions_t &Options );
 CompilePlanResult_t MakeCompilePlan( const GameProfile_t &Profile, const CompileOptions_t &Options, const CompilePaths_t &Paths,

@@ -5,7 +5,6 @@
 
 class QAction;
 class QKeyEvent;
-class QSettings;
 class QShortcut;
 class QTabWidget;
 class QWidget;
@@ -13,10 +12,12 @@ class QWidget;
 namespace claw
 {
 
+class CEditorSettings;
+
 using ShortcutBindings = QMap<QString, QList<QKeySequence>>;
 
-void LoadShortcuts( QSettings &Settings, ShortcutBindings &Overrides );
-void SaveShortcuts( QSettings &Settings, const ShortcutBindings &Overrides );
+void LoadShortcuts( CEditorSettings &Settings, ShortcutBindings &Overrides );
+void SaveShortcuts( CEditorSettings &Settings, const ShortcutBindings &Overrides );
 void RegisterEditorShortcuts( QWidget &Editor, const ShortcutBindings &Overrides );
 void ApplyShortcuts( const ShortcutBindings &Overrides );
 void BindShortcut( const QString &strID, QAction &Action );

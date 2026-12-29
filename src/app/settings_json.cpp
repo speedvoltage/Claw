@@ -76,6 +76,64 @@ QVariantList ReadColors( const QJsonValue &Data )
     return Result;
 }
 
+QVariantMap Bounds( QRect Rect )
+{
+    return { { "x", Rect.x() }, { "y", Rect.y() }, { "width", Rect.width() }, { "height", Rect.height() } };
+}
+
+QRect ReadBounds( const QVariantMap &Data )
+{
+    const auto Fields = QJsonObject::fromVariantMap( Data );
+    const int iX = Fields.value( "x" ).toInt();
+    const int iY = Fields.value( "y" ).toInt();
+    const int nWidth = Fields.value( "width" ).toInt();
+    const int nHeight = Fields.value( "height" ).toInt();
+
+    if ( nWidth < 1 || nHeight < 1 || nWidth > 100000 || nHeight > 100000 ||
+         iX < -1000000 || iX > 1000000 || iY < -1000000 || iY > 1000000 )
+        return {};
+
+    return { iX, iY, nWidth, nHeight };
+}
+
+QJsonObject Pane( int iProjection, int iMode )
+{
+    return { { "projection", PROJECTIONS.value( iProjection ) }, { "displayMode", MODES.value( iMode ) } };
+}
+
+QJsonObject WindowLayout( const QVariantMap &Layout )
+{
+    QJsonArray Records;
+
+    for ( const auto &Value : Layout.value( "records" ).toList() )
+    {
+        const auto Entry = Value.toMap();
+        auto Data = Pane( Entry.value( "projection" ).toInt(), Entry.value( "displayMode" ).toInt() );
+        Data.insert( "placement", PLACEMENTS.value( Entry.value( "placement" ).toInt() ) );
+        Data.insert( "bounds", QJsonObject::fromVariantMap( Bounds( Entry.value( "bounds" ).toRect() ) ) );
+        Records.append( Data );
+    }
+
+    return { { "version", 3 }, { "records", Records } };
+}
+
+QVariantMap ReadWindowLayout( const QJsonObject &Layout )
+{
+    QVariantList Records;
+
+    for ( const auto &Value : Layout.value( "records" ).toArray() )
+    {
+        const auto Entry = Value.toObject();
+        Records.append( QVariantMap{
+            { "placement", int( PLACEMENTS.indexOf( Entry.value( "placement" ).toString() ) ) },
+            { "projection", int( PROJECTIONS.indexOf( Entry.value( "projection" ).toString() ) ) },
+            { "displayMode", int( MODES.indexOf( Entry.value( "displayMode" ).toString() ) ) },
+            { "bounds", ReadBounds( Entry.value( "bounds" ).toObject().toVariantMap() ) } } );
+    }
+
+    return { { "version", Layout.value( "version" ).toInt() }, { "records", Records } };
+}
+
 const QStringList FONT_STYLES{ "normal", "italic", "oblique" };
 
 QJsonObject TextFont( const QFont &Font )
@@ -469,6 +527,32 @@ QJsonValue EncodeSetting( const QString &strKey, const QVariant &Value )
     if ( strKey.startsWith( "KeyboardShortcuts/" ) )
         return Shortcuts( Value.toList() );
 
+    if ( strKey == "Layout/splitters" )
+    {
+        QDataStream Stream( Value.toByteArray() );
+        quint32 iHorizontal{};
+        quint32 iVertical{};
+        Stream >> iHorizontal >> iVertical;
+
+        if ( Stream.status() != QDataStream::Ok || !Stream.atEnd() || iHorizontal < 1 || iHorizontal > 9999 || iVertical < 1 || iVertical > 9999 )
+            return QJsonValue::Undefined;
+
+        return QJsonObject{ { "horizontal", iHorizontal / 10000.0 }, { "vertical", iVertical / 10000.0 } };
+    }
+
+    if ( strKey == "Layout/windows" )
+    {
+        const auto Layout = UpgradeMapLayout( Value.toMap() );
+
+        if ( Layout.isEmpty() )
+            return QJsonValue::Undefined;
+
+        return WindowLayout( Layout );
+    }
+
+    if ( strKey.startsWith( "Layout/paneModes/" ) || strKey == "Layout/independentMode" )
+        return Pane( Value.toList().value( 0 ).toInt(), Value.toList().value( 1 ).toInt() );
+
     if ( strKey.startsWith( "Primitives/" ) && strKey.count( '/' ) == 1 )
         return PrimitiveFields( Value.toMap() );
 
@@ -477,6 +561,25 @@ QJsonValue EncodeSetting( const QString &strKey, const QVariant &Value )
 
     if ( strKey == "Terrain/mode" )
         return TERRAIN.value( Value.toInt() );
+
+    if ( strKey.startsWith( "Files/cameraViews/" ) && !ReadableValue( Value ) )
+        return QJsonValue::Undefined;
+
+    if ( strKey.startsWith( "Files/cameraViews/" ) && SettingPath( strKey ).last() == "camera" )
+    {
+        auto Data = QJsonObject::fromVariantMap( Value.toMap() );
+        Data.insert( "mode", MODES.value( Data.value( "mode" ).toInt() ) );
+
+        return Data;
+    }
+
+    if ( strKey.startsWith( "Files/cameraViews/" ) && strKey.endsWith( "/construction" ) )
+    {
+        auto Data = QJsonObject::fromVariantMap( Value.toMap() );
+        ConvertChoice( Data, "space", { "inPlane", "projected", "spatial" }, true );
+
+        return Data;
+    }
 
     return ReadableValue( Value ) ? QJsonValue::fromVariant( Value ) : QJsonValue( QJsonValue::Undefined );
 }
@@ -507,6 +610,28 @@ QVariant DecodeSetting( const QString &strKey, const QJsonValue &Value )
     if ( strKey.startsWith( "KeyboardShortcuts/" ) )
         return ReadShortcuts( Value );
 
+    if ( strKey == "Layout/splitters" )
+    {
+        const auto dblHorizontal = Data.value( "horizontal" ).toDouble();
+        const auto dblVertical = Data.value( "vertical" ).toDouble();
+
+        if ( dblHorizontal <= 0 || dblHorizontal >= 1 || dblVertical <= 0 || dblVertical >= 1 )
+            return {};
+
+        QByteArray Bytes;
+        QDataStream Stream( &Bytes, QIODevice::WriteOnly );
+        Stream << quint32( qRound( dblHorizontal * 10000 ) ) << quint32( qRound( dblVertical * 10000 ) );
+
+        return Bytes;
+    }
+
+    if ( strKey == "Layout/windows" )
+        return ReadWindowLayout( Data );
+
+    if ( strKey.startsWith( "Layout/paneModes/" ) || strKey == "Layout/independentMode" )
+        return QVariantList{ int( PROJECTIONS.indexOf( Data.value( "projection" ).toString() ) ),
+                             int( MODES.indexOf( Data.value( "displayMode" ).toString() ) ) };
+
     if ( strKey.startsWith( "Primitives/" ) && strKey.count( '/' ) == 1 )
         return ReadPrimitiveFields( Data );
 
@@ -516,7 +641,84 @@ QVariant DecodeSetting( const QString &strKey, const QJsonValue &Value )
     if ( strKey == "Terrain/mode" )
         return int( TERRAIN.indexOf( Value.toString() ) );
 
+    if ( strKey.startsWith( "Files/cameraViews/" ) && SettingPath( strKey ).last() == "camera" )
+    {
+        auto Record = Data.toVariantMap();
+        Record.insert( "mode", int( MODES.indexOf( Data.value( "mode" ).toString() ) ) );
+
+        return Record;
+    }
+
+    if ( strKey.startsWith( "Files/cameraViews/" ) && strKey.endsWith( "/construction" ) )
+    {
+        auto Record = Data;
+        ConvertChoice( Record, "space", { "inPlane", "projected", "spatial" }, false );
+
+        return Record.toVariantMap();
+    }
+
     return Value.toVariant();
+}
+
+QVariantMap WindowGeometry( const QWidget &Window )
+{
+    const auto Normal = Window.normalGeometry();
+    auto Values = Bounds( Normal.isValid() ? Normal : Window.geometry() );
+    Values.insert( "maximized", Window.isMaximized() );
+
+    if ( const auto *pScreen = Window.screen() )
+    {
+        Values.insert( "screen", pScreen->name() );
+        Values.insert( "available", Bounds( pScreen->availableGeometry() ) );
+    }
+
+    return Values;
+}
+
+bool RestoreWindowGeometry( QWidget &Window, const QVariant &Value )
+{
+    const auto Data = Value.toMap();
+    auto Rect = ReadBounds( Data );
+
+    if ( !Rect.isValid() )
+        return false;
+
+    const auto strName = Data.value( "screen" ).toString();
+    const auto OldScreen = ReadBounds( Data.value( "available" ).toMap() );
+    auto *pScreen = QGuiApplication::screenAt( Rect.center() );
+
+    for ( auto *pCandidate : QGuiApplication::screens() )
+    {
+        if ( pCandidate->name() == strName )
+        {
+            pScreen = pCandidate;
+            break;
+        }
+    }
+
+    if ( !pScreen )
+        pScreen = Window.screen();
+
+    if ( pScreen )
+    {
+        const auto Available = pScreen->availableGeometry();
+
+        if ( OldScreen.isValid() && OldScreen != Available )
+            Rect.translate( Available.topLeft() - OldScreen.topLeft() );
+
+        if ( !Available.intersects( Rect ) || !Available.contains( Rect.center() ) || Rect.top() < Available.top() )
+        {
+            Rect.setSize( Rect.size().boundedTo( Available.size() ) );
+            Rect.moveCenter( Available.center() );
+        }
+    }
+
+    Window.setGeometry( Rect );
+
+    if ( Data.value( "maximized" ).toBool() )
+        Window.setWindowState( Window.windowState() | Qt::WindowMaximized );
+
+    return true;
 }
 
 }

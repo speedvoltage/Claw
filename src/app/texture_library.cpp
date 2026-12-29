@@ -25,7 +25,6 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
-#include <QSettings>
 #include <QSet>
 #include <QShortcut>
 #include <QInputDialog>
@@ -292,9 +291,9 @@ public:
 class CTextureLibraryDialog final : public QDialog
 {
 public:
-    CTextureLibraryDialog( QWidget &Parent, QSettings &Settings, QSettings &State, CTextureCatalog &Catalog, const QString &strCurrent,
+    CTextureLibraryDialog( QWidget &Parent, CEditorSettings &Settings, CTextureCatalog &Catalog, const QString &strCurrent,
                            const QStringList &Used, const QStringList &Recent, const QString &strGroup, bool bChooseOnly, const QString &strProfile, const QString &strMap )
-        : QDialog( &Parent ), m_Settings( Settings ), m_State( State ), m_Catalog( Catalog ), m_RecentNames( Recent ), m_bChooseOnly( bChooseOnly )
+        : QDialog( &Parent ), m_Settings( Settings ), m_Catalog( Catalog ), m_RecentNames( Recent ), m_bChooseOnly( bChooseOnly )
     {
         setObjectName( "TextureLibrary" );
         setWindowTitle( tr( "Textures" ) );
@@ -330,7 +329,7 @@ public:
 
         if ( !m_bChooseOnly )
         {
-            m_strKey = "TextureLibrary/" + QString::fromLatin1( strProfile.toUtf8().toHex() ) + "/";
+            m_strKey = "TextureLibrary/" + strProfile + "/";
             InitializeTabs( *pLayout );
         }
 
@@ -369,13 +368,13 @@ public:
         auto pAlpha = new QCheckBox( tr( "Show alpha" ) );
         pAlpha->setObjectName( "TextureShowAlpha" );
         pAlpha->setToolTip( tr( "Show masked textures and decal opacity on a checkerboard" ) );
-        pAlpha->setChecked( m_Settings.value( "Options/textureBrowserAlpha", true ).toBool() );
+        pAlpha->setChecked( m_Settings.Value( "Options/textureBrowserAlpha", true ).toBool() );
         m_pModel->SetAlphaDisplay( pAlpha->isChecked() );
         pSizeRow->addWidget( pAlpha );
         connect( pAlpha, &QCheckBox::toggled, this, [this]( bool bEnabled )
                  {
                      m_pModel->SetAlphaDisplay( bEnabled );
-                     m_Settings.setValue( "Options/textureBrowserAlpha", bEnabled );
+                     m_Settings.SetValue( "Options/textureBrowserAlpha", bEnabled );
                  } );
 
         auto pFilterRow = new QHBoxLayout;
@@ -389,7 +388,7 @@ public:
         m_pName->setAccessibleName( tr( "Texture name filter" ) );
         m_pName->setClearButtonEnabled( true );
         if ( !m_bChooseOnly )
-            m_pName->setText( m_Settings.value( "TextureLibrary/nameFilter" ).toString() );
+            m_pName->setText( m_Settings.Value( "TextureLibrary/nameFilter" ).toString() );
         else if ( !m_Catalog.Find( strCurrent ) )
             m_pName->setText( strCurrent );
 
@@ -541,7 +540,7 @@ public:
             return;
 
         if ( m_EditedFilter )
-            m_Settings.setValue( "TextureLibrary/nameFilter", *m_EditedFilter );
+            m_Settings.SetValue( "TextureLibrary/nameFilter", *m_EditedFilter );
 
         StoreTab();
         QVariantList Tabs;
@@ -553,9 +552,9 @@ public:
             Tabs.append( Tab );
         }
 
-        WriteSettingsRecord( m_State, m_strKey + "tabs", Tabs );
-        m_State.setValue( m_strKey + "activeTab", m_pTabs->currentIndex() );
-        m_State.setValue( m_strKey + "favorites", QStringList( m_Favorites.values() ) );
+        m_Settings.SetValue( m_strKey + "tabs", Tabs );
+        m_Settings.SetValue( m_strKey + "activeTab", m_pTabs->currentIndex() );
+        m_Settings.SetValue( m_strKey + "favorites", QStringList( m_Favorites.values() ) );
     }
 
     const std::optional<TextureLibraryResult_t> &Choice() const
@@ -583,7 +582,7 @@ private:
 
     void InitializeTabs( QVBoxLayout &Layout )
     {
-        const auto Names = m_State.value( m_strKey + "favorites" ).toStringList();
+        const auto Names = m_Settings.Value( m_strKey + "favorites" ).toStringList();
         m_Favorites = QSet<QString>( Names.cbegin(), Names.cend() );
 
         auto pRow = new QHBoxLayout;
@@ -711,7 +710,7 @@ private:
 
     void RestoreTabs( const QString &strGroup, const QString &strMap )
     {
-        const auto Tabs = ReadSettingsRecord( m_State, m_strKey + "tabs" ).toList();
+        const auto Tabs = m_Settings.Value( m_strKey + "tabs" ).toList();
 
         for ( const auto &Value : Tabs )
         {
@@ -724,12 +723,12 @@ private:
             m_iTab = m_pTabs->addTab( tr( "Textures" ) );
         else
         {
-            const int i = std::clamp( m_State.value( m_strKey + "activeTab" ).toInt(), 0, m_pTabs->count() - 1 );
+            const int i = std::clamp( m_Settings.Value( m_strKey + "activeTab" ).toInt(), 0, m_pTabs->count() - 1 );
             m_pTabs->setCurrentIndex( i );
 
             // Peter: Opening a different map or choosing a WAD in the sidebar takes priority over an old tab scope.
-            if ( strMap != m_State.value( m_strKey + "lastMap" ).toString() ||
-                 strGroup != m_State.value( m_strKey + "sidebarArchive" ).toString() )
+            if ( strMap != m_Settings.Value( m_strKey + "lastMap" ).toString() ||
+                 strGroup != m_Settings.Value( m_strKey + "sidebarArchive" ).toString() )
             {
                 auto Current = m_pTabs->tabData( i ).toMap();
                 Current.insert( "archive", strGroup );
@@ -739,8 +738,8 @@ private:
             ShowTab( i );
         }
 
-        m_State.setValue( m_strKey + "lastMap", strMap );
-        m_State.setValue( m_strKey + "sidebarArchive", strGroup );
+        m_Settings.SetValue( m_strKey + "lastMap", strMap );
+        m_Settings.SetValue( m_strKey + "sidebarArchive", strGroup );
         connect( m_pTabs, &QTabBar::currentChanged, this, [this]( int iTab )
                  {
                      if ( iTab >= 0 && iTab != m_iTab )
@@ -933,8 +932,7 @@ private:
     QSet<QString> m_Favorites;
     QToolButton *m_pFavorite{};
     QCheckBox *m_pFavoritesOnly{};
-    QSettings &m_Settings;
-    QSettings &m_State;
+    CEditorSettings &m_Settings;
     std::optional<QString> m_EditedFilter;
     CTextureCatalog &m_Catalog;
     QStringList m_RecentNames;
@@ -984,12 +982,10 @@ void PopulateTextureGroups( QComboBox &Combo, const QStringList &Paths, const QS
     Combo.setCurrentIndex( std::max( 0, Combo.findData( strSelected ) ) );
 }
 
-std::optional<TextureLibraryResult_t> BrowseTextures( QWidget &Parent, QSettings &Settings, CTextureCatalog &Catalog,
+std::optional<TextureLibraryResult_t> BrowseTextures( QWidget &Parent, CEditorSettings &Settings, CTextureCatalog &Catalog,
                                                       const QString &strCurrent, const QStringList &Used, const QStringList &Recent, const QString &strGroup, bool bChooseOnly, const QString &strProfile, const QString &strMap )
 {
-    auto Layout = OpenLayoutSettings();
-    auto &State = PortableDataDirectory().isEmpty() ? Settings : Layout;
-    CTextureLibraryDialog Dialog( Parent, Settings, State, Catalog, strCurrent, Used, Recent, strGroup, bChooseOnly, strProfile, strMap );
+    CTextureLibraryDialog Dialog( Parent, Settings, Catalog, strCurrent, Used, Recent, strGroup, bChooseOnly, strProfile, strMap );
     ApplyDialogStyle( Dialog );
 
     return Dialog.exec() == QDialog::Accepted ? Dialog.Choice() : std::nullopt;

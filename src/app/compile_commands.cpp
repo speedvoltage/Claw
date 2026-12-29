@@ -601,8 +601,8 @@ bool StageCompileLights( const GameProfile_t &Profile, const QString &strSourceP
 
 QString CMainWindow::CompilerFilesDirectory( const OpenMap_t &Map ) const
 {
-    const auto strRoot = UsesIniSettings( m_Settings ) ? QFileInfo( m_Settings.fileName() ).absolutePath()
-                                                       : QStandardPaths::writableLocation( QStandardPaths::CacheLocation );
+    const auto strRoot = !LocalDataDirectory().isEmpty() ? LocalDataDirectory()
+                                                         : QStandardPaths::writableLocation( QStandardPaths::CacheLocation );
 
     if ( strRoot.isEmpty() )
         return {};
@@ -808,7 +808,7 @@ void CMainWindow::RunMap( CMapWindow &Window )
 
         LogMessage( ( bPortals ? tr( "Portals saved in %1" ) : tr( "Hulls saved in %1" ) ).arg( QDir::toNativeSeparators( QFileInfo( strFile ).absolutePath() ) ) );
 
-        if ( !m_Settings.value( strOption, false ).toBool() )
+        if ( !m_Settings.Value( strOption, false ).toBool() )
             return;
 
         if ( const auto pMap = pOwner.lock(); pMap && fnSameMapRevision() )

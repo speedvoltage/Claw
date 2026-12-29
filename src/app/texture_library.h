@@ -6,11 +6,12 @@
 #include <optional>
 
 class QComboBox;
-class QSettings;
 class QWidget;
 
 namespace claw
 {
+
+class CEditorSettings;
 
 class CTextureCatalog;
 
@@ -30,7 +31,7 @@ struct TextureLibraryResult_t
 
 void InstallTextureListThumbnails( QComboBox &Box, std::function<const CTextureCatalog *()> fnCatalog );
 void PopulateTextureGroups( QComboBox &Combo, const QStringList &Paths, const QString &strSelected, const QString &strAllLabel );
-std::optional<TextureLibraryResult_t> BrowseTextures( QWidget &Parent, QSettings &Settings, CTextureCatalog &Catalog,
+std::optional<TextureLibraryResult_t> BrowseTextures( QWidget &Parent, CEditorSettings &Settings, CTextureCatalog &Catalog,
                                                       const QString &strCurrent, const QStringList &Used, const QStringList &Recent, const QString &strGroup = {}, bool bChooseOnly = false, const QString &strProfile = {}, const QString &strMap = {} );
 
 }

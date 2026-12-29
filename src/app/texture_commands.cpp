@@ -8,7 +8,6 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QCryptographicHash>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -33,13 +32,6 @@ namespace claw
 
 namespace
 {
-
-QString TextureMountKey( const QString &strPath )
-{
-    const auto Digest = QCryptographicHash::hash( strPath.toUtf8(), QCryptographicHash::Sha256 ).toHex();
-
-    return "Files/textureMounts/" + QString::fromLatin1( Digest );
-}
 
 QString InitialTexture( const OpenMap_t &Map )
 {
@@ -78,7 +70,7 @@ QStringList UsedMaterials( const CDocument &Document )
     return Used;
 }
 
-QLineEdit *TextureField( QGroupBox &Group, const QString &strID, OpenMap_t &Map, QSettings &Settings )
+QLineEdit *TextureField( QGroupBox &Group, const QString &strID, OpenMap_t &Map, CEditorSettings &Settings )
 {
     auto pLayout = new QGridLayout( &Group );
     auto pName = new QLineEdit;
@@ -144,7 +136,7 @@ struct TextureReplacement_t
 class CReplaceTexturesDialog final : public QDialog
 {
 public:
-    CReplaceTexturesDialog( QWidget *pParent, OpenMap_t &Map, QSettings &Settings, const QString &strMatch,
+    CReplaceTexturesDialog( QWidget *pParent, OpenMap_t &Map, CEditorSettings &Settings, const QString &strMatch,
                             bool bVisibleSelection, bool bHiddenSelection )
         : QDialog( pParent )
     {
@@ -435,11 +427,11 @@ void CMainWindow::UpdateMaterialImages( OpenMap_t &Map, bool bCurrentWasLoaded )
 
 QStringList CMainWindow::LoadReferencedWads( OpenMap_t &Map, const std::optional<QString> &SourceOverride, QStringList *pMissing )
 {
-    const auto strKey = TextureMountKey( Map.strFilePath );
+    const auto strKey = m_Settings.MapKey( "textureMounts", Map.strFilePath );
     QStringList Problems;
 
-    if ( !SourceOverride && m_Layout.contains( strKey ) )
-        Map.TextureMounts = m_Layout.value( strKey ).toStringList();
+    if ( !SourceOverride && m_Settings.Contains( strKey ) )
+        Map.TextureMounts = m_Settings.Value( strKey ).toStringList();
 
     if ( Map.TextureMounts )
     {
@@ -510,19 +502,19 @@ void CMainWindow::RememberTextureMounts( const QString &strPath, const OpenMap_t
     if ( strPath.isEmpty() )
         return;
 
-    const auto strKey = TextureMountKey( strPath );
+    const auto strKey = m_Settings.MapKey( "textureMounts", strPath );
 
     if ( Map.TextureMounts )
     {
-        m_Layout.setValue( strKey, *Map.TextureMounts );
+        m_Settings.SetValue( strKey, *Map.TextureMounts );
     }
     else if ( const auto &Paths = Map.TextureCatalog.LocalArchivePaths(); !Paths.isEmpty() )
     {
-        m_Layout.setValue( strKey, Paths );
+        m_Settings.SetValue( strKey, Paths );
     }
     else
     {
-        m_Layout.remove( strKey );
+        m_Settings.Remove( strKey );
     }
 }
 

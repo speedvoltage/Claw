@@ -182,16 +182,6 @@ QString AbsoluteMapPath( const QString &strPath )
     return strCanonical.isEmpty() ? Info.absoluteFilePath() : strCanonical;
 }
 
-QString CameraSettingsKey( QString strPath )
-{
-#ifdef Q_OS_WIN
-    strPath = strPath.toCaseFolded();
-#endif
-    const auto Digest = QCryptographicHash::hash( strPath.toUtf8(), QCryptographicHash::Sha256 ).toHex();
-
-    return QStringLiteral( "Files/cameraViews/" ) + QString::fromLatin1( Digest );
-}
-
 QVariantMap ConstructionValues( const BrushEditing &Editing )
 {
     const auto &S = Editing.ConstructionSettings();
@@ -460,7 +450,7 @@ void CMainWindow::InitializeFileCommands( QMenu *pMenu )
              {
                  const auto *pActive = CurrentMapWindow();
                  const auto *pProfile = m_GameProfiles.Find( pActive ? pActive->Map()->strProfileID : m_GameProfiles.strDefaultID );
-                 auto strDirectory = m_Settings.value( LAST_OPEN_DIRECTORY_KEY ).toString();
+                 auto strDirectory = m_Settings.Value( LAST_OPEN_DIRECTORY_KEY ).toString();
 
                  if ( !QFileInfo( strDirectory ).isDir() )
                      strDirectory = PreferredMapDirectory( pProfile );
@@ -786,24 +776,24 @@ void CMainWindow::RememberCamera( const OpenMap_t &Map )
     if ( Map.strFilePath.isEmpty() )
         return;
 
-    const auto Key = CameraSettingsKey( Map.strFilePath );
+    const auto Key = m_Settings.MapKey( "cameraViews", Map.strFilePath );
     RememberBackgrounds( Map, Key );
-    m_Layout.setValue( Key + "/construction", ConstructionValues( Map.Editing ) );
+    m_Settings.SetValue( Key + "/construction", ConstructionValues( Map.Editing ) );
 
     if ( !Map.LastCameraView )
         return;
 
     const auto &Camera = *Map.LastCameraView;
-    m_Layout.setValue( Key, QVariantMap{
-                                { "eye", CameraValues( Camera.Pose ) }, { "mode", int( Camera.Mode ) }, { "halfWidth", Camera.dblHalfWidth }, { "perspective", CameraValues( Camera.Perspective ) } } );
+    m_Settings.SetValue( Key, QVariantMap{
+                                  { "eye", CameraValues( Camera.Pose ) }, { "mode", int( Camera.Mode ) }, { "halfWidth", Camera.dblHalfWidth }, { "perspective", CameraValues( Camera.Perspective ) } } );
 }
 
 void CMainWindow::RestoreCamera( OpenMap_t &Map )
 {
-    const auto Key = CameraSettingsKey( Map.strFilePath );
+    const auto Key = m_Settings.MapKey( "cameraViews", Map.strFilePath );
     RestoreBackgrounds( Map, Key );
-    ReadConstruction( Map.Editing, m_Layout.value( Key + "/construction" ).toMap() );
-    const auto Record = m_Layout.value( Key ).toMap();
+    ReadConstruction( Map.Editing, m_Settings.Value( Key + "/construction" ).toMap() );
+    const auto Record = m_Settings.Value( Key ).toMap();
     bool bValidMode{};
     bool bValidWidth{};
     const int iMode = Record.value( "mode" ).toInt( &bValidMode );
@@ -1383,20 +1373,20 @@ bool CMainWindow::ConfirmMapClose( std::shared_ptr<OpenMap_t> pMap )
 
 void CMainWindow::RememberOpenedMap( const QString &strPath )
 {
-    m_Settings.setValue( LAST_OPEN_DIRECTORY_KEY, QFileInfo( strPath ).absolutePath() );
+    m_Settings.SetValue( LAST_OPEN_DIRECTORY_KEY, QFileInfo( strPath ).absolutePath() );
     AddRecentMap( strPath );
 }
 
 void CMainWindow::AddRecentMap( const QString &strPath )
 {
-    auto Paths = m_Settings.value( RECENT_KEY ).toStringList();
+    auto Paths = m_Settings.Value( RECENT_KEY ).toStringList();
     Paths.removeAll( strPath );
     Paths.prepend( strPath );
 
     while ( Paths.size() > RECENT_LIMIT )
         Paths.removeLast();
 
-    m_Settings.setValue( RECENT_KEY, Paths );
+    m_Settings.SetValue( RECENT_KEY, Paths );
     m_pRecentMaps->setEnabled( true );
 }
 
@@ -1404,7 +1394,7 @@ void CMainWindow::UpdateRecentMaps()
 {
     m_pRecentMaps->clear();
 
-    for ( const auto &strPath : m_Settings.value( RECENT_KEY ).toStringList() )
+    for ( const auto &strPath : m_Settings.Value( RECENT_KEY ).toStringList() )
     {
         if ( !GetMapFormat( strPath ) )
             continue;
