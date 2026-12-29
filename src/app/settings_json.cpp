@@ -223,6 +223,106 @@ void ConvertChoice( QJsonObject &Fields, const QString &strKey, const QStringLis
     }
 }
 
+QJsonObject CompileSettings( QJsonObject Profiles, bool bWriting )
+{
+    for ( auto It = Profiles.begin(); It != Profiles.end(); ++It )
+    {
+        auto Options = It.value().toObject();
+        ConvertChoice( Options, "mode", { "normal", "expert" }, bWriting );
+
+        if ( Options.value( "normal" ).isObject() )
+        {
+            auto Normal = Options.value( "normal" ).toObject();
+            ConvertChoice( Normal, "csg", { "full", "entitiesOnly", "skip" }, bWriting );
+            ConvertChoice( Normal, "vis", { "normal", "fast", "skip" }, bWriting );
+            ConvertChoice( Normal, "rad", { "normal", "extra", "skip" }, bWriting );
+            Options.insert( "normal", Normal );
+        }
+
+        auto Sequences = Options.value( "sequences" ).toArray();
+
+        for ( auto Sequence : Sequences )
+        {
+            auto Record = Sequence.toObject();
+            auto Steps = Record.value( "steps" ).toArray();
+
+            for ( auto Step : Steps )
+            {
+                auto Fields = Step.toObject();
+                ConvertChoice( Fields, "action", { "program", "directory", "copy", "check", "launch", "rename", "delete" }, bWriting );
+
+                if ( Fields.value( "program" ).isObject() )
+                {
+                    auto Program = Fields.value( "program" ).toObject();
+                    ConvertChoice( Program, "window", { "default", "hidden", "newConsole" }, bWriting );
+                    const auto Encoding = Program.value( "encoding" );
+                    const int iEncoding = Encoding.toInt( -1 );
+
+                    if ( bWriting && iEncoding >= 0 && iEncoding <= QStringConverter::LastEncoding )
+                        Program.insert( "encoding", QString::fromLatin1( QStringConverter::nameForEncoding( QStringConverter::Encoding( iEncoding ) ) ) );
+                    else if ( !bWriting && Encoding.isString() )
+                        Program.insert( "encoding", int( QStringConverter::encodingForName( Encoding.toString().toLatin1() ).value_or( QStringConverter::Utf8 ) ) );
+
+                    Fields.insert( "program", Program );
+                }
+
+                Step = Fields;
+            }
+
+            Record.insert( "steps", Steps );
+            Sequence = Record;
+        }
+
+        if ( Options.contains( "sequences" ) )
+            Options.insert( "sequences", Sequences );
+
+        It.value() = Options;
+    }
+
+    return Profiles;
+}
+
+QJsonArray Shortcuts( const QVariantList &Bindings )
+{
+    QJsonArray Keys;
+
+    for ( const auto &Binding : Bindings )
+    {
+        const int iKey = Binding.toInt();
+        const QKeySequence Key( QKeyCombination::fromCombined( iKey ) );
+        const auto strText = Key.toString( QKeySequence::PortableText );
+
+        if ( !strText.isEmpty() && QKeySequence::fromString( strText, QKeySequence::PortableText ) == Key )
+            Keys.append( strText );
+        else
+            Keys.append( QJsonObject{ { "combinedKey", iKey } } );
+    }
+
+    return Keys;
+}
+
+QVariant ReadShortcuts( const QJsonValue &Data )
+{
+    if ( !Data.isArray() )
+        return {};
+
+    QVariantList Keys;
+
+    for ( const auto &Value : Data.toArray() )
+    {
+        const auto Key = Value.isString() ? QKeySequence::fromString( Value.toString(), QKeySequence::PortableText )
+                                          : QKeySequence( QKeyCombination::fromCombined( Value.toObject().value( "combinedKey" ).toInt() ) );
+
+        if ( Key.count() == 1 && Key[0].key() != Qt::Key_unknown )
+            Keys.append( Key[0].toCombined() );
+    }
+
+    if ( Keys.isEmpty() && !Data.toArray().isEmpty() )
+        return {};
+
+    return Keys;
+}
+
 }
 
 namespace
@@ -346,6 +446,9 @@ QStringList SettingPath( const QString &strKey )
 
 QJsonValue EncodeSetting( const QString &strKey, const QVariant &Value )
 {
+    if ( strKey == "BuildOptions/configuration" && ReadableValue( Value ) )
+        return CompileSettings( QJsonObject::fromVariantMap( Value.toMap() ), true );
+
     if ( strKey == "Options/cameraBackground" )
         return ColorValue( Value.value<QColor>() );
 
@@ -363,6 +466,9 @@ QJsonValue EncodeSetting( const QString &strKey, const QVariant &Value )
         return Presets;
     }
 
+    if ( strKey.startsWith( "KeyboardShortcuts/" ) )
+        return Shortcuts( Value.toList() );
+
     if ( strKey.startsWith( "Primitives/" ) && strKey.count( '/' ) == 1 )
         return PrimitiveFields( Value.toMap() );
 
@@ -379,6 +485,9 @@ QVariant DecodeSetting( const QString &strKey, const QJsonValue &Value )
 {
     const auto Data = Value.toObject();
 
+    if ( strKey == "BuildOptions/configuration" )
+        return CompileSettings( Data, false ).toVariantMap();
+
     if ( strKey == "Options/cameraBackground" )
         return ReadColor( Value );
 
@@ -394,6 +503,9 @@ QVariant DecodeSetting( const QString &strKey, const QJsonValue &Value )
 
         return Presets;
     }
+
+    if ( strKey.startsWith( "KeyboardShortcuts/" ) )
+        return ReadShortcuts( Value );
 
     if ( strKey.startsWith( "Primitives/" ) && strKey.count( '/' ) == 1 )
         return ReadPrimitiveFields( Data );
