@@ -153,6 +153,16 @@ QStringList GameProfile_t::ResourceRoots() const
     if ( !strBase.isEmpty() && !Roots.contains( strBase ) )
         Roots.push_back( strBase );
 
+    // Peter: A Half-Life installation keeps the base game under valve. Search it
+    // last so explicit resources and the profile's default output root stay intact.
+    if ( Engine == GameEngine::GoldSrc && strBaseGameDirectory.isEmpty() && !strBase.isEmpty() )
+    {
+        const auto strValve = QDir( strBase ).filePath( "valve" );
+
+        if ( !Roots.contains( strValve ) && QFileInfo( QDir( strValve ), "liblist.gam" ).isFile() )
+            Roots.push_back( strValve );
+    }
+
     return Roots;
 }
 
