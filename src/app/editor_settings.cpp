@@ -1,0 +1,297 @@
+#include "editor_settings.h"
+#include "settings_json.h"
+#include "settings_storage.h"
+
+#include <limits>
+#include <utility>
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QLockFile>
+
+namespace claw
+{
+
+namespace
+{
+
+QJsonValue Lookup( QJsonValue Value, const QStringList &Fields )
+{
+    for ( const auto &strField : Fields )
+        Value = Value.toObject().value( strField );
+
+    return Value;
+}
+
+void Assign( QJsonObject &Data, const QStringList &Fields, const QJsonValue &Value, qsizetype iField = 0 )
+{
+    const auto &strName = Fields.at( iField );
+
+    if ( iField + 1 == Fields.size() )
+    {
+        Data.insert( strName, Value );
+
+        return;
+    }
+
+    auto Child = Data.value( strName ).toObject();
+    Assign( Child, Fields, Value, iField + 1 );
+
+    if ( Child.isEmpty() )
+        Data.remove( strName );
+    else
+        Data.insert( strName, Child );
+}
+
+// Peter: I compare against what this instance actually loaded. A stale
+// window closing later mustn't undo a manual edit or a second window's save.
+QJsonValue MergeChanges( const QJsonValue &Original, const QJsonValue &Edited, const QJsonValue &Disk, bool &bConflict )
+{
+    if ( Original == Edited || Edited == Disk )
+        return Disk;
+
+    if ( Disk == Original )
+        return Edited;
+
+    bConflict = true;
+
+    return Disk;
+}
+
+}
+
+CEditorSettings &EditorSettings()
+{
+    static CEditorSettings Settings;
+
+    return Settings;
+}
+
+CEditorSettings::CEditorSettings()
+{
+    m_Timer.setSingleShot( true );
+    QObject::connect( &m_Timer, &QTimer::timeout, &m_Timer, [this]
+                      {
+                          Sync();
+                      } );
+}
+
+CEditorSettings::~CEditorSettings()
+{
+    Sync();
+}
+
+QString CEditorSettings::Open( const QString &strDirectory, const Import &fnImport )
+{
+    if ( !Sync() )
+        return QObject::tr( "Could not save changes in %1." ).arg( m_strDirectory );
+
+    const QDir Directory( strDirectory );
+    const QFileInfo Folder( strDirectory );
+    const auto strLock = Directory.filePath( ".settings.lock" );
+    QLockFile Lock( strLock );
+
+    if ( strDirectory.isEmpty() || !Directory.isAbsolute() || Folder.isSymLink() || Folder.isJunction() || !Directory.mkpath( "." ) ||
+         !SafeFile( strLock ) || !Lock.tryLock( 5000 ) )
+        return QObject::tr( "Cannot open settings in %1. Check permissions and other open instances." ).arg( strDirectory );
+
+    m_Data = {};
+    m_Original = {};
+    m_Bars.clear();
+    m_OriginalBars.clear();
+    m_bDirty = false;
+    m_bBlocked = false;
+    m_Warnings.clear();
+    m_strDirectory.clear();
+    const auto strProblem = Load( Directory, fnImport );
+
+    if ( !strProblem.isEmpty() )
+        return strProblem;
+
+    m_Original = m_Data;
+    m_OriginalBars = m_Bars;
+    m_bDirty = false;
+    m_strDirectory = Directory.absolutePath();
+
+    return {};
+}
+
+bool CEditorSettings::Sync()
+{
+    m_Timer.stop();
+
+    if ( m_strDirectory.isEmpty() || ( !m_bDirty && m_OriginalBars == m_Bars ) )
+        return true;
+
+    const QDir Directory( m_strDirectory );
+    const QFileInfo Folder( m_strDirectory );
+    const auto strLock = Directory.filePath( ".settings.lock" );
+    QLockFile Lock( strLock );
+
+    if ( Folder.isSymLink() || Folder.isJunction() || !SafeFile( strLock ) || !Lock.tryLock( 1500 ) )
+    {
+        Warn( QObject::tr( "Could not lock the settings directory %1." ).arg( m_strDirectory ) );
+
+        return false;
+    }
+
+    if ( m_OriginalBars != m_Bars )
+    {
+        SaveWindowState( m_strDirectory, m_OriginalBars, m_Bars );
+        m_OriginalBars = m_Bars;
+    }
+
+    if ( !m_bDirty )
+        return true;
+
+    const auto strPath = Directory.filePath( "Editor.json" );
+    QJsonObject Disk;
+
+    if ( m_bBlocked || !ReadConfiguration( strPath, Disk ) )
+    {
+        Warn( QObject::tr( "Could not safely update %1. The file was left alone." ).arg( strPath ) );
+
+        return false;
+    }
+
+    bool bConflict = false;
+    const auto Updated = MergeChanges( m_Original, m_Data, Disk, bConflict ).toObject();
+
+    if ( Updated != Disk && !SaveConfiguration( strPath, Disk, Updated ) )
+    {
+        Warn( QObject::tr( "Could not save %1. Check permissions and available space." ).arg( strPath ) );
+
+        return false;
+    }
+
+    m_Original = m_Data;
+    m_bDirty = false;
+
+    if ( bConflict )
+        Warn( QObject::tr( "Kept conflicting changes made outside this instance in %1. Reopen Claw to reload them." ).arg( strPath ) );
+
+    return !bConflict;
+}
+
+QVariant CEditorSettings::Value( const QString &strKey, const QVariant &Default ) const
+{
+    if ( strKey == "Layout/bars" )
+        return m_Bars.isEmpty() ? Default : QVariant( m_Bars );
+
+    const auto Data = Lookup( m_Data, SettingPath( strKey ) );
+
+    if ( Data.isUndefined() )
+        return Default;
+
+    const auto Result = DecodeSetting( strKey, Data );
+
+    if ( !Result.isValid() )
+        return Default;
+
+    switch ( Default.typeId() )
+    {
+    case QMetaType::Bool:
+        return Data.isBool() ? Result : Default;
+
+    case QMetaType::Int:
+        if ( strKey == "Terrain/mode" || strKey == "Primitives/sphere/detail" )
+            return Result.toInt() >= 0 ? Result : Default;
+
+        return Data.isDouble() ? Data.toInt( Default.toInt() ) : Default;
+
+    case QMetaType::UInt:
+        return Data.isDouble() && Data.toInteger( -1 ) >= 0 && Data.toInteger() <= std::numeric_limits<unsigned int>::max() ? Result : Default;
+
+    case QMetaType::Double:
+        return Data.isDouble() ? Result : Default;
+
+    case QMetaType::QString:
+        return Data.isString() ? Result : Default;
+
+    default:
+        return Result;
+    }
+}
+
+bool CEditorSettings::Contains( const QString &strKey ) const
+{
+    return Value( strKey ).isValid();
+}
+
+QStringList CEditorSettings::Keys( const QString &strGroup ) const
+{
+    return Lookup( m_Data, SettingPath( strGroup ) ).toObject().keys();
+}
+
+void CEditorSettings::SetValue( const QString &strKey, const QVariant &Value )
+{
+    if ( strKey == "Layout/bars" )
+    {
+        if ( Value.isValid() && Value.typeId() != QMetaType::QByteArray )
+            return;
+
+        m_Bars = Value.toByteArray();
+
+        return;
+    }
+
+    const auto Fields = SettingPath( strKey );
+    const auto Data = Value.isValid() ? EncodeSetting( strKey, Value ) : QJsonValue( QJsonValue::Undefined );
+
+    if ( Value.isValid() && ( Data.isUndefined() || ( m_strDirectory.isEmpty() &&
+                                                      EncodeSetting( strKey, DecodeSetting( strKey, Data ) ) != Data ) ) )
+    {
+        Warn( QObject::tr( "Could not represent the setting %1. Its existing value was preserved." ).arg( strKey ) );
+
+        return;
+    }
+
+    if ( Lookup( m_Data, Fields ) == Data )
+        return;
+
+    Assign( m_Data, Fields, Data );
+    m_bDirty = true;
+
+    if ( !m_strDirectory.isEmpty() )
+        m_Timer.start( 500 );
+}
+
+void CEditorSettings::Remove( const QString &strKey )
+{
+    if ( strKey == "Options" )
+    {
+        for ( const auto *pszSection : { "appearance", "editing", "autosave", "camera", "grid" } )
+        {
+            const auto Keys = m_Data.value( pszSection ).toObject().keys();
+
+            for ( const auto &strName : Keys )
+                if ( strName != "locations" )
+                    SetValue( "Options/" + strName, {} );
+        }
+
+        return;
+    }
+
+    SetValue( strKey, {} );
+}
+
+QString CEditorSettings::Directory() const
+{
+    return m_strDirectory;
+}
+
+QStringList CEditorSettings::TakeWarnings()
+{
+    return std::exchange( m_Warnings, {} );
+}
+
+void CEditorSettings::Warn( const QString &strMessage )
+{
+    if ( m_Warnings.contains( strMessage ) )
+        return;
+
+    m_Warnings.append( strMessage );
+    qWarning().noquote() << strMessage;
+}
+
+}
