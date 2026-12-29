@@ -480,7 +480,7 @@ void CMainWindow::RestoreAutoExpansion( OpenMap_t &Map )
         Map.CollapsedAutoGroups = m_Layout.value( ExpansionKey( Map.strFilePath ) ).toStringList();
 }
 
-void CMainWindow::UpdateAutoFilterChecks( OpenMap_t *pMap )
+void CMainWindow::UpdateAutoFilterChecks( OpenMap_t *pMap, const EditResult *pEdit )
 {
     const QSignalBlocker Blocked( m_pAutoFilters );
     m_pAutoFilters->setEnabled( pMap );
@@ -490,13 +490,32 @@ void CMainWindow::UpdateAutoFilterChecks( OpenMap_t *pMap )
         const CAutoVisGroups Groups( pMap->pClassCatalog.get() );
         QSet<QString> Found;
 
-        for ( const auto &[ID, pEntity] : pMap->Document.Entities() )
-            Groups.Collect( Found, pEntity, nullptr );
+        // Peter: A pure addition can only populate more categories. A deletion, replacement
+        // or skipped revision needs a fresh scan because a category may have lost its last member.
+        const bool bAdded = pEdit && !pEdit->bMetadataChanged && pMap->AutoGroupVersion &&
+                            pMap->AutoGroupVersion->iRevision + 1 == pEdit->Version.iRevision &&
+                            std::ranges::all_of( pEdit->Changes, []( const BrushChange_t &Change )
+                                                 {
+                                                     return !Change.BeforeBounds && Change.AfterBounds;
+                                                 } );
 
-        for ( const auto &[ID, Brush] : pMap->Document.Brushes() )
+        if ( bAdded )
         {
-            const auto Owner = pMap->Document.OwnerOf( ID );
-            Groups.Collect( Found, Owner ? pMap->Document.FindEntity( *Owner ) : nullptr, &Brush );
+            Found = QSet<QString>( pMap->PopulatedAutoGroups.begin(), pMap->PopulatedAutoGroups.end() );
+
+            for ( const auto &Change : pEdit->Changes )
+                Groups.Collect( Found, nullptr, pMap->Document.FindBrush( Change.ID ) );
+        }
+        else
+        {
+            for ( const auto &[ID, pEntity] : pMap->Document.Entities() )
+                Groups.Collect( Found, pEntity, nullptr );
+
+            for ( const auto &[ID, Brush] : pMap->Document.Brushes() )
+            {
+                const auto Owner = pMap->Document.OwnerOf( ID );
+                Groups.Collect( Found, Owner ? pMap->Document.FindEntity( *Owner ) : nullptr, &Brush );
+            }
         }
 
         pMap->PopulatedAutoGroups = Groups.Paths( Found );

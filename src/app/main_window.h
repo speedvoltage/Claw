@@ -181,7 +181,7 @@ private:
     void InitializeAutoFilters();
     void RememberAutoExpansion( const OpenMap_t &Map );
     void RestoreAutoExpansion( OpenMap_t &Map );
-    void UpdateAutoFilterChecks( OpenMap_t *pMap );
+    void UpdateAutoFilterChecks( OpenMap_t *pMap, const EditResult *pEdit = nullptr );
     void AddSessionHidden( const OpenMap_t &Map, std::set<ObjectID_t> &Brushes, std::set<EntityId> &Points ) const;
     void MarkVisibilityGroup( CMapWindow &Window );
     void UpdateOrganizationActions( const OpenMap_t &Map );

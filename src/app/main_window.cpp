@@ -3464,12 +3464,17 @@ void CMainWindow::UpdatePanels()
         if ( M.strTextureGroup.isEmpty() || Texture.strArchivePath == M.strTextureGroup )
             Materials.insert( Texture.strName );
 
+    QStringList Names;
+    Names.reserve( M.RecentTextures.size() + Materials.size() );
+
     for ( const auto &strRecent : M.RecentTextures )
         if ( Materials.erase( strRecent ) || M.strTextureGroup.isEmpty() )
-            m_pTextures->addItem( strRecent );
+            Names.append( strRecent );
 
     for ( const QString &strMaterial : Materials )
-        m_pTextures->addItem( strMaterial );
+        Names.append( strMaterial );
+
+    m_pTextures->addItems( Names );
 
     m_pTextures->setEditText( M.strCurrentTexture );
     UpdateTexturePreview( &M );
@@ -3647,8 +3652,41 @@ void CMainWindow::RefreshDocument( CDocument &Document, const EditResult &Edit )
 
     if ( &Document == ActiveDocument() )
     {
-        if ( !Edit.bMetadataChanged && Edit.bMaterialNamesChanged )
-            UpdatePanels();
+        // Peter: Adding a block with a listed texture cannot remove any names.
+        // Rebuilding thousands of combo box rows here stalls the first frame after Enter.
+        if ( pChangedMap && !Edit.bMetadataChanged && Edit.bMaterialNamesChanged )
+        {
+            const auto fnNeedsRefresh = [&]( const BrushChange_t &Change )
+            {
+                if ( Change.BeforeBounds )
+                    return true;
+
+                const auto *pBrush = Document.FindBrush( Change.ID );
+
+                if ( !pBrush )
+                    return true;
+
+                std::string_view strPrevious;
+
+                for ( const auto &Face : pBrush->Faces() )
+                {
+                    if ( Face.Texture.strName.empty() || Face.Texture.strName == strPrevious )
+                        continue;
+
+                    strPrevious = Face.Texture.strName;
+
+                    if ( m_pTextures->findText( QString::fromStdString( Face.Texture.strName ) ) < 0 )
+                        return true;
+                }
+
+                return false;
+            };
+
+            if ( pChangedMap->strTextureGroup.isEmpty() && std::ranges::any_of( Edit.Changes, fnNeedsRefresh ) )
+                UpdatePanels();
+            else
+                UpdateAutoFilterChecks( pChangedMap, &Edit );
+        }
 
         UpdateActions();
         UpdateStatus();
