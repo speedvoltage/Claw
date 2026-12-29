@@ -327,7 +327,7 @@ void PruneVacated( vector<MapObject_t> &Objects, const set<ObjectID_t> &Parents 
                    {
                        const auto *pGroup = std::get_if<MapGroup_t>( &Object.Data );
 
-                       return pGroup && pGroup->Objects.empty() && Parents.contains( pGroup->ID );
+                       return pGroup && pGroup->Objects.empty() && pGroup->RetainedBrushes.empty() && Parents.contains( pGroup->ID );
                    } );
 }
 

@@ -21,6 +21,36 @@ using std::optional;
 namespace
 {
 
+// Peter: Ordinary metadata operations may prune empty groups or replace
+// an owner. Check source identities before publishing those changes.
+auto SourceOwners( const MapFile_t &Map )
+{
+    map<std::uint64_t, std::pair<optional<EntityId>, optional<ObjectID_t>>> Owners;
+    const auto fnCollect = [&]( const auto &Records, optional<EntityId> Entity, optional<ObjectID_t> Group )
+    {
+        for ( const auto &Record : Records )
+            Owners.emplace( Record.nIdentity, std::pair{ Entity, Group } );
+    };
+    const auto fnVisit = [&]( const auto &fnSelf, const std::vector<MapObject_t> &Objects ) -> void
+    {
+        for ( const auto &Object : Objects )
+        {
+            if ( const auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+            {
+                fnCollect( pGroup->RetainedBrushes, {}, pGroup->ID );
+                fnSelf( fnSelf, pGroup->Objects );
+            }
+            else if ( const auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                fnCollect( pEntity->RetainedBrushes, pEntity->ID, {} );
+        }
+    };
+
+    fnCollect( Map.RetainedBrushes, {}, {} );
+    fnVisit( fnVisit, Map.Objects );
+
+    return Owners;
+}
+
 std::uint64_t NextNumber( std::uint64_t nNumber )
 {
     if ( nNumber == std::numeric_limits<std::uint64_t>::max() )
@@ -86,6 +116,7 @@ MapSolid_t RemapSolidFaces( const MapSolid_t &SourceValue, std::size_t nOldFaceC
                             std::span<const optional<std::size_t>> SourceFaces, ObjectID_t ID )
 {
     MapSolid_t ResultValue{ ID, SourceValue.Header, {} };
+    ResultValue.nSourceIdentity = SourceValue.nSourceIdentity;
     ResultValue.RedundantPlanes = SourceValue.RedundantPlanes;
 
     if ( SourceValue.FaceFields.size() == nOldFaceCount )
@@ -180,7 +211,14 @@ void CBrushEdit::Translate( ObjectID_t ID, Vec3 vecDelta )
 
 void CBrushEdit::SetMetadata( MapFile_t Metadata )
 {
+    m_bSourceBrushEdit = false;
     m_pMetadata = std::make_shared<const MapFile_t>( std::move( Metadata ) );
+}
+
+void CBrushEdit::SetSourceBrushEdit( MapFile_t Metadata )
+{
+    SetMetadata( std::move( Metadata ) );
+    m_bSourceBrushEdit = true;
 }
 
 void CBrushEdit::Cancel()
@@ -572,6 +610,14 @@ optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, MapFile_t *pMeta
     {
         const auto &Next = **Step.AlternateMetadata;
 
+        if ( Metadata().pSource && ( Next.Map.pSource != Metadata().pSource ||
+                                     ( !Edit.m_bSourceBrushEdit && SourceOwners( Metadata() ) != SourceOwners( Next.Map ) ) ) )
+        {
+            m_strNameError = "This operation would lose a retained source brush or change its owner. Inspect it in Check for Problems.";
+
+            return {};
+        }
+
         for ( const auto &[ID, pEntity] : Next.Entities )
         {
             const auto *pPrevious = FindEntity( ID );
@@ -875,7 +921,9 @@ bool CDocument::PrepareMetadata( const MapFile_t &SourceValue, HistoryStep_t &St
             {
                 const auto nEntityProperties = pEntity->Properties.size() + ( pEntity->strEditorComments.empty() ? 0 : 1 );
 
-                if ( pEntity->strClassName.empty() || pEntity->strClassName == "worldspawn" ||
+                const bool bPartial = SourceValue.pSource && !SourceValue.pSource->strFailure.empty();
+
+                if ( ( !bPartial && ( pEntity->strClassName.empty() || pEntity->strClassName == "worldspawn" ) ) ||
                      ( pEntity->RMFOrigin && !IsFinite( *pEntity->RMFOrigin ) ) ||
                      pEntity->RetainedBrushes.size() > MAX_MAP_OBJECTS - nObjectCount ||
                      nEntityProperties > MAX_RECORD_PROPERTIES || nEntityProperties > MAX_MAP_PROPERTIES - nPropertyCount )
@@ -916,6 +964,11 @@ bool CDocument::PrepareMetadata( const MapFile_t &SourceValue, HistoryStep_t &St
             else
             {
                 auto &Subgroup = std::get<MapGroup_t>( Object.Data );
+
+                if ( Subgroup.RetainedBrushes.size() > MAX_MAP_OBJECTS - nObjectCount )
+                    return false;
+
+                nObjectCount += Subgroup.RetainedBrushes.size();
 
                 if ( iDepth == MAX_MAP_GROUP_DEPTH )
                 {

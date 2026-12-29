@@ -72,10 +72,44 @@ struct MapSourceFace_t
     bool operator==( const MapSourceFace_t & ) const = default;
 };
 
+// Peter: Source samples are never CBrush geometry. Only finite, bounded
+// samples are used for inspection. The immutable file owns the exact bytes.
+struct MapSourceLoop_t
+{
+    std::vector<Vec3> Vertices;
+    std::optional<Plane_t> Plane;
+    std::vector<Vec3> TextureCoordinates;
+    MapFaceFields_t Fields;
+
+    bool operator==( const MapSourceLoop_t & ) const = default;
+};
+
+struct MapSource_t
+{
+    std::string strFormat;
+    std::string strVersion;
+    std::string strPath;
+    std::string strBytes;
+    std::string strFailure;
+    std::size_t iUndecoded{};
+    std::uint32_t nUncompressed{};
+
+    bool operator==( const MapSource_t & ) const = default;
+};
+
 struct MapRetainedBrush_t
 {
     std::size_t iLine{};
     std::vector<MapSourceFace_t> Faces;
+    MapObjectHeader_t Header{};
+    std::vector<MapSourceLoop_t> Loops{};
+    std::string strProblem{};
+    std::size_t iStart{};
+    std::size_t iEnd{};
+    std::size_t iOrder{};
+    std::uint64_t nIdentity{};
+    bool bOpaque{};
+    bool bEdited{};
 
     bool operator==( const MapRetainedBrush_t & ) const = default;
 };
@@ -123,6 +157,7 @@ struct MapSolid_t
     // Peter: Entity solids cannot contain groups. Their pieces share one immutable patch until the next stroke.
     std::shared_ptr<const TerrainGroupRange_t> pEntityTerrain{};
     std::shared_ptr<const MapJMFSamples_t> pJMFSamples{};
+    std::uint64_t nSourceIdentity{};
 
     bool operator==( const MapSolid_t &Other ) const
     {
@@ -132,7 +167,7 @@ struct MapSolid_t
         if ( pJMFSamples != Other.pJMFSamples && ( !pJMFSamples || !Other.pJMFSamples || *pJMFSamples != *Other.pJMFSamples ) )
             return false;
 
-        return Geometry == Other.Geometry && Header == Other.Header && FaceFields == Other.FaceFields && RedundantPlanes == Other.RedundantPlanes && SourcePlanePoints == Other.SourcePlanePoints;
+        return nSourceIdentity == Other.nSourceIdentity && Geometry == Other.Geometry && Header == Other.Header && FaceFields == Other.FaceFields && RedundantPlanes == Other.RedundantPlanes && SourcePlanePoints == Other.SourcePlanePoints;
     }
 };
 
@@ -173,6 +208,8 @@ struct MapGroup_t
     std::vector<Vec2_t> TerrainLayout{};
     std::vector<Vec3> TerrainSurface{};
     std::vector<std::vector<std::size_t>> TerrainBorders{};
+
+    std::vector<MapRetainedBrush_t> RetainedBrushes{};
 
     bool operator==( const MapGroup_t & ) const = default;
 };
@@ -286,7 +323,14 @@ struct MapFile_t
     std::optional<MapRMFData_t> RMF;
     std::vector<MapRetainedBrush_t> RetainedBrushes{};
 
-    bool operator==( const MapFile_t & ) const = default;
+    std::shared_ptr<const MapSource_t> pSource{};
+
+    bool operator==( const MapFile_t &Other ) const
+    {
+        return ( pSource == Other.pSource || ( pSource && Other.pSource && *pSource == *Other.pSource ) ) &&
+               WorldProperties == Other.WorldProperties && Objects == Other.Objects && WorldHeader == Other.WorldHeader &&
+               RMF == Other.RMF && RetainedBrushes == Other.RetainedBrushes;
+    }
 };
 
 }

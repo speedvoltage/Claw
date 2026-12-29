@@ -67,6 +67,7 @@ public:
                   std::shared_ptr<const MapSolid_t> pSolid = {} );
     void Translate( ObjectID_t ID, Vec3 vecDelta );
     void SetMetadata( MapFile_t Metadata );
+    void SetSourceBrushEdit( MapFile_t Metadata );
     void Cancel();
 
 private:
@@ -100,6 +101,7 @@ private:
     DocumentVersion_t m_Base;
     std::vector<Request_t> m_Requests;
     std::shared_ptr<const MapFile_t> m_pMetadata;
+    bool m_bSourceBrushEdit{};
 };
 
 class CDocument
