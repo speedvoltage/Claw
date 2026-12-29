@@ -1,5 +1,6 @@
 #include "application_identity.h"
 #include "claw_build.h"
+#include "game_profiles.h"
 
 #include <QApplication>
 #include <QCryptographicHash>
@@ -190,7 +191,7 @@ QString PortableDataDirectory()
 QSettings OpenEditorSettings()
 {
     if ( !g_strPortableData.isEmpty() )
-        return QSettings( QDir( g_strPortableData ).filePath( "Editor.ini" ), QSettings::IniFormat );
+        return OpenPortableSettings();
 
     return QSettings( QSettings::defaultFormat(), QSettings::UserScope, "Claw", "Editor" );
 }
@@ -235,7 +236,15 @@ QString InitializeApplicationIdentity( QApplication &Application )
              !Probe.open() || ( File.exists() && ( !File.isFile() || !File.isWritable() ) ) )
             return QObject::tr( "Claw cannot save portable settings in %1. Move this copy to a writable folder." ).arg( Data.path() );
 
+        if ( !PreparePortableLayout( Data.path() ) )
+            return QObject::tr( "Claw cannot save its layout in %1. Check permissions on the layout files or move this copy to a writable folder." ).arg( Data.path() );
+
         g_strPortableData = Data.path();
+        auto Settings = OpenEditorSettings();
+        MigratePortableGameProfiles( Settings );
+
+        if ( !InitializePortableLayout( Settings ) || !EnsureReadableSettings( Settings ) )
+            return QObject::tr( "Claw could not safely update %1. Check the settings file and write permissions, then try again." ).arg( File.filePath() );
 
         return ApplySetupChoices( g_strPortableData );
     }

@@ -438,8 +438,8 @@ QStringList CMainWindow::LoadReferencedWads( OpenMap_t &Map, const std::optional
     const auto strKey = TextureMountKey( Map.strFilePath );
     QStringList Problems;
 
-    if ( !SourceOverride && m_Settings.contains( strKey ) )
-        Map.TextureMounts = m_Settings.value( strKey ).toStringList();
+    if ( !SourceOverride && m_Layout.contains( strKey ) )
+        Map.TextureMounts = m_Layout.value( strKey ).toStringList();
 
     if ( Map.TextureMounts )
     {
@@ -514,15 +514,15 @@ void CMainWindow::RememberTextureMounts( const QString &strPath, const OpenMap_t
 
     if ( Map.TextureMounts )
     {
-        m_Settings.setValue( strKey, *Map.TextureMounts );
+        m_Layout.setValue( strKey, *Map.TextureMounts );
     }
     else if ( const auto &Paths = Map.TextureCatalog.LocalArchivePaths(); !Paths.isEmpty() )
     {
-        m_Settings.setValue( strKey, Paths );
+        m_Layout.setValue( strKey, Paths );
     }
     else
     {
-        m_Settings.remove( strKey );
+        m_Layout.remove( strKey );
     }
 }
 

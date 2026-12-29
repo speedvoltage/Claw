@@ -209,13 +209,13 @@ void CMainWindow::SaveMapLayout()
         }
     }
 
-    m_Settings.setValue( "Layout/windows", QVariantMap{
-                                               { "version", 3 }, { "records", Records } } );
+    m_Layout.setValue( "Layout/windows", QVariantMap{
+                                             { "version", 3 }, { "records", Records } } );
 }
 
 bool CMainWindow::LoadMapLayout( const std::shared_ptr<OpenMap_t> &pMap )
 {
-    const auto Saved = m_Settings.value( "Layout/windows" ).toMap();
+    const auto Saved = m_Layout.value( "Layout/windows" ).toMap();
     const auto Records = Saved.value( "records" ).toList();
     const int iVersion = Saved.value( "version" ).toInt();
 

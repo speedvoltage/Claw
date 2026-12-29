@@ -1,11 +1,12 @@
+#include "application_identity.h"
 #include "main_window.h"
 
 #include "io/map_document.h"
 #include "map_window.h"
+#include "platform/diagnostics.h"
 #include "recovery_store.h"
 
 #include <QDialog>
-#include <QCryptographicHash>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QHeaderView>
@@ -120,10 +121,16 @@ void CMainWindow::InitializeRecoveryCommands( QMenu *pMenu )
     ConfigureAutosave();
     QTimer::singleShot( 0, this, [this]
                         {
+                            DiagnosticEvent( "Check recovery drafts" );
                             OpenRecoveryDrafts( true );
 
                             if ( m_Settings.value( "Setup/profiles" ).toString() == "pending" )
+                            {
+                                DiagnosticEvent( "First-run game profiles" );
                                 EditProfiles();
+                            }
+
+                            DiagnosticEvent( "Startup complete" );
                         } );
 }
 
@@ -140,8 +147,7 @@ void CMainWindow::ConfigureAutosave()
 
         if ( !Store.Directory().isEmpty() && Store.Directory() != CRecoveryStore().Directory() )
         {
-            const auto Key = QCryptographicHash::hash( Store.Directory().toUtf8(), QCryptographicHash::Sha256 ).toHex();
-            m_Settings.setValue( "AutosaveLocations/" + QString::fromLatin1( Key ), Store.Directory() );
+            RememberAutosaveDirectory( m_Settings, Store.Directory() );
             m_Settings.sync();
         }
 

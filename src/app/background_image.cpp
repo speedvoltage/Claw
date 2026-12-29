@@ -422,14 +422,14 @@ void CMainWindow::RememberBackgrounds( const OpenMap_t &Map, const QString &strK
         Images.append( Record );
     }
 
-    m_Settings.setValue( strKey + "/backgrounds", Images );
+    m_Layout.setValue( strKey + "/backgrounds", Images );
 }
 
 void CMainWindow::RestoreBackgrounds( OpenMap_t &Map, const QString &strKey )
 {
     const auto &RMF = Map.Document.Metadata().RMF;
     const auto Directory = QFileInfo( Map.strFilePath ).absoluteDir();
-    const auto Images = m_Settings.value( strKey + "/backgrounds" ).toList();
+    const auto Images = m_Layout.value( strKey + "/backgrounds" ).toList();
 
     if ( RMF && RMF->Cordon && !Map.Annotations.Cordon )
         Map.Annotations.Cordon = RMF->Cordon;

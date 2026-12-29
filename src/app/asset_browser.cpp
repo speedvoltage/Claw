@@ -402,7 +402,7 @@ public:
 
         auto pCurrentItem = ReplaceEntries( Scan( Profile, KindValue, BindingValue ), QDir::fromNativeSeparators( strCurrent.trimmed() ) );
         auto Prefs = OpenEditorSettings();
-        restoreGeometry( Prefs.value( m_strPrefix + ( m_Kind == AssetKind::Model ? "wideGeometry" : "geometry" ) ).toByteArray() );
+        restoreGeometry( OpenLayoutSettings().value( m_strPrefix + ( m_Kind == AssetKind::Model ? "wideGeometry" : "geometry" ) ).toByteArray() );
         m_pRecursive->setChecked( Prefs.value( m_strPrefix + "recursive", true ).toBool() );
         const auto strPreviousFolder = Prefs.value( m_strPrefix + "folder" ).toString();
 
@@ -451,7 +451,7 @@ public:
         m_Audition.m_fnStatusChanged = {};
 
         auto Prefs = OpenEditorSettings();
-        Prefs.setValue( m_strPrefix + ( m_Kind == AssetKind::Model ? "wideGeometry" : "geometry" ), saveGeometry() );
+        OpenLayoutSettings().setValue( m_strPrefix + ( m_Kind == AssetKind::Model ? "wideGeometry" : "geometry" ), saveGeometry() );
         Prefs.setValue( m_strPrefix + "filter", m_pFilter->text() );
         Prefs.setValue( m_strPrefix + "folder", m_pFolders->currentItem()->data( 0, Qt::UserRole ).toString() );
         Prefs.setValue( m_strPrefix + "root", m_pSources->currentData() );

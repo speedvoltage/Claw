@@ -1,3 +1,4 @@
+#include "application_identity.h"
 #include "keyboard_shortcuts.h"
 #include "platform/diagnostics.h"
 #include "editor_options.h"
@@ -716,7 +717,7 @@ void LoadShortcuts( QSettings &Settings, ShortcutBindings &Overrides )
 
         auto &Keys = Overrides[strID];
 
-        for ( const auto &Value : Settings.value( strID ).toList() )
+        for ( const auto &Value : ReadSettingsRecord( Settings, strID ).toList() )
         {
             const QKeySequence Key( QKeyCombination::fromCombined( Value.toInt() ) );
 
@@ -740,7 +741,7 @@ void SaveShortcuts( QSettings &Settings, const ShortcutBindings &Overrides )
         for ( const auto &Key : It.value() )
             Values.append( Key[0].toCombined() );
 
-        Settings.setValue( It.key(), Values );
+        WriteSettingsRecord( Settings, It.key(), Values );
     }
 
     Settings.endGroup();

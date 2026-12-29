@@ -74,6 +74,7 @@ struct GameProfiles_t
 GameProfiles_t LoadGameProfiles( const QSettings &Settings );
 FGDReadResult LoadProfileClasses( const GameProfile_t &Profile );
 void SaveGameProfiles( QSettings &Settings, const GameProfiles_t &Profiles );
+void MigratePortableGameProfiles( QSettings &Settings );
 bool EditGameProfiles( QWidget &Parent, GameProfiles_t &Profiles, bool bFirstRun = false );
 void EditOptions( QWidget &Parent, EditorOptions_t &Options, GameProfiles_t &Profiles, const QString &strActiveProfile,
                   const std::function<void( bool )> &fnApplied, const std::function<void( QColor )> &fnBackground = {} );

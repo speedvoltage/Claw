@@ -1,3 +1,4 @@
+#include "application_identity.h"
 #include "build_options.h"
 #include "dialog_unit_layout.h"
 
@@ -2105,7 +2106,7 @@ private:
 CompileOptions_t LoadCompileOptions( QSettings &Settings, const QString &strProfileID )
 {
     CompileOptions_t Options;
-    const auto Values = Settings.value( SETTINGS_KEY ).toMap().value( strProfileID ).toMap();
+    const auto Values = ReadSettingsRecord( Settings, SETTINGS_KEY ).toMap().value( StoredProfileID( Settings, strProfileID ) ).toMap();
     const auto Normal = Values.value( "normal" ).toMap();
     Options.Mode = SavedEnum( Values.value( "mode" ), CompileMode::Expert );
     Options.Normal.CSG = SavedEnum( Normal.value( "csg" ), CompileCSGMode::Skip );
@@ -2189,14 +2190,14 @@ void SaveCompileOptions( QSettings &Settings, const QString &strProfileID, const
         Sequences.append( QVariantMap{ { "name", Sequence.strName }, { "visibleOnly", Sequence.bVisibleOnly }, { "steps", Steps } } );
     }
 
-    auto Profiles = Settings.value( SETTINGS_KEY ).toMap();
-    Profiles.insert( strProfileID, QVariantMap{
-                                       { "mode", static_cast<int>( Options.Mode ) },
-                                       { "normal", NormalValues },
-                                       { "standardSequencesInstalled", true },
-                                       { "sequences", Sequences },
-                                       { "selectedSequence", static_cast<qlonglong>( Options.iSelectedSequence ) } } );
-    Settings.setValue( SETTINGS_KEY, Profiles );
+    auto Profiles = ReadSettingsRecord( Settings, SETTINGS_KEY ).toMap();
+    Profiles.insert( StoredProfileID( Settings, strProfileID ), QVariantMap{
+                                                                    { "mode", static_cast<int>( Options.Mode ) },
+                                                                    { "normal", NormalValues },
+                                                                    { "standardSequencesInstalled", true },
+                                                                    { "sequences", Sequences },
+                                                                    { "selectedSequence", static_cast<qlonglong>( Options.iSelectedSequence ) } } );
+    WriteSettingsRecord( Settings, SETTINGS_KEY, Profiles );
 }
 
 RADBuildSettings_t RADBuildSettings( const GameProfile_t &Profile, const CompileOptions_t &Options, const QString &strSourcePath )

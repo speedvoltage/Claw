@@ -284,6 +284,7 @@ private:
     void ShowOptions();
 
     QSettings m_Settings;
+    QSettings m_Layout;
     QTimer m_AutosaveTimer;
     QString m_strActiveAutosaveDirectory;
     int m_nActiveAutosaveIterations{};

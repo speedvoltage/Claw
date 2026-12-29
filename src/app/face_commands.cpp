@@ -349,7 +349,7 @@ void CMainWindow::InitializeFaceInspector()
              } );
     connect( m_pFaceSheet, &QDialog::rejected, this, [this]
              {
-                 m_Settings.setValue( "Layout/faceProperties", m_pFaceSheet->saveGeometry() );
+                 m_Layout.setValue( "Layout/faceProperties", m_pFaceSheet->saveGeometry() );
 
                  if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Face )
                      SetMapTool( *pActive, ViewTool::Selection );
@@ -432,7 +432,7 @@ void CMainWindow::InitializeFaceInspector()
 
 void CMainWindow::PlaceFaceSheet()
 {
-    if ( m_pFaceSheet->restoreGeometry( m_Settings.value( "Layout/faceProperties" ).toByteArray() ) )
+    if ( m_pFaceSheet->restoreGeometry( m_Layout.value( "Layout/faceProperties" ).toByteArray() ) )
         return;
 
     m_pFaceSheet->adjustSize();

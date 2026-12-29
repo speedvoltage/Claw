@@ -39,6 +39,7 @@ int RunEditor( int nArgc, char *Argv[] )
 #endif
 
     claw::CSecondaryWindowIcons SecondaryIcons( Application );
+    DiagnosticEvent( "Initialize editor settings" );
     const auto strSettingsError = claw::InitializeApplicationIdentity( Application );
 
     if ( !strSettingsError.isEmpty() )
@@ -48,9 +49,12 @@ int RunEditor( int nArgc, char *Argv[] )
         return 1;
     }
 
+    DiagnosticEvent( "Create main window" );
     claw::CMainWindow Window;
     ObserveEditor( Window );
+    DiagnosticEvent( "Show main window" );
     Window.show();
+    DiagnosticEvent( "Main window shown" );
 
     for ( const auto &strPath : Application.arguments().mid( 1 ) )
         if ( !strPath.startsWith( '-' ) )

@@ -827,7 +827,7 @@ void CMainWindow::InitializeGeometryCommands( QMenu *pMenu, QMenu *pAdditional )
 void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
 {
     m_pObjectForm = pForm;
-    m_pPrimitivePanel = new CPrimitivePanel( m_Settings );
+    m_pPrimitivePanel = new CPrimitivePanel( m_Layout );
     pForm->addRow( m_pPrimitivePanel );
     auto &Fields = m_pPrimitivePanel->Form();
 

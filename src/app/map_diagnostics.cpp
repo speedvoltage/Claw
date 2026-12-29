@@ -1337,7 +1337,7 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
     auto pLimits = new QHBoxLayout;
     pLayout->addLayout( pLimits );
     auto Settings = OpenEditorSettings();
-    const auto strKey = "Diagnostics/" + ( pProfile ? pProfile->strID : QStringLiteral( "default" ) ) + "/";
+    const auto strKey = "Diagnostics/" + ( pProfile ? StoredProfileID( Settings, pProfile->strID ) : QStringLiteral( "default" ) ) + "/";
     const bool bXash = pProfile && pProfile->Engine == GameEngine::Xash3D;
     const auto fnLimit = [&]( const QString &strName, const QString &strLabel, int nDefault )
     {

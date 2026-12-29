@@ -460,15 +460,15 @@ void CMainWindow::RememberAutoExpansion( const OpenMap_t &Map )
     const auto strKey = ExpansionKey( Map.strFilePath );
 
     if ( Map.CollapsedAutoGroups.isEmpty() )
-        m_Settings.remove( strKey );
+        m_Layout.remove( strKey );
     else
-        m_Settings.setValue( strKey, Map.CollapsedAutoGroups );
+        m_Layout.setValue( strKey, Map.CollapsedAutoGroups );
 }
 
 void CMainWindow::RestoreAutoExpansion( OpenMap_t &Map )
 {
     if ( !Map.strFilePath.isEmpty() )
-        Map.CollapsedAutoGroups = m_Settings.value( ExpansionKey( Map.strFilePath ) ).toStringList();
+        Map.CollapsedAutoGroups = m_Layout.value( ExpansionKey( Map.strFilePath ) ).toStringList();
 }
 
 void CMainWindow::UpdateAutoFilterChecks( OpenMap_t *pMap )

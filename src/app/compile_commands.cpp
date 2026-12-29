@@ -5,6 +5,7 @@
 #include "compile_terminal.h"
 #include "io/pointfile.h"
 
+#include "application_identity.h"
 #include "build_options.h"
 #include "map_window.h"
 #include "../render/lighting_preview.h"
@@ -600,8 +601,8 @@ bool StageCompileLights( const GameProfile_t &Profile, const QString &strSourceP
 
 QString CMainWindow::CompilerFilesDirectory( const OpenMap_t &Map ) const
 {
-    const auto strRoot = m_Settings.format() == QSettings::IniFormat ? QFileInfo( m_Settings.fileName() ).absolutePath()
-                                                                     : QStandardPaths::writableLocation( QStandardPaths::CacheLocation );
+    const auto strRoot = UsesIniSettings( m_Settings ) ? QFileInfo( m_Settings.fileName() ).absolutePath()
+                                                       : QStandardPaths::writableLocation( QStandardPaths::CacheLocation );
 
     if ( strRoot.isEmpty() )
         return {};

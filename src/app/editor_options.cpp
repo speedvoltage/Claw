@@ -1,3 +1,4 @@
+#include "application_identity.h"
 #include "control_sizes.h"
 #include "editor_options.h"
 #include "recovery_store.h"
@@ -385,7 +386,7 @@ bool EditorOptions_t::EditViewColors( QWidget *pParent, QSettings &Settings )
     pNames->setEditable( true );
     pNames->setInsertPolicy( QComboBox::NoInsert );
     pNames->lineEdit()->setPlaceholderText( QObject::tr( "Preset name" ) );
-    auto Presets = Settings.value( "Options/colourPresets" ).toMap();
+    auto Presets = ReadSettingsRecord( Settings, "Options/colourPresets" ).toMap();
     pNames->addItems( Presets.keys() );
     pNames->setCurrentIndex( -1 );
     pPresets->addWidget( pNames, 1 );
@@ -490,7 +491,7 @@ bool EditorOptions_t::EditViewColors( QWidget *pParent, QSettings &Settings )
     if ( Dialog.exec() != QDialog::Accepted )
         return false;
 
-    Settings.setValue( "Options/colourPresets", Presets );
+    WriteSettingsRecord( Settings, "Options/colourPresets", Presets );
     Views.Colors = Colors;
     Views.CameraColor = Camera;
 
@@ -557,8 +558,9 @@ void EditorOptions_t::Load( QSettings &Settings )
     Views.bAxisY = Settings.value( "axisY", false ).toBool();
     Views.bAxisZ = Settings.value( "axisZ", false ).toBool();
     Views.bSnapToEdge = Settings.value( "snapToEdge", false ).toBool();
-    Views.Colors = ReadColors( Settings.value( "viewportColours" ).toList() );
-    Views.CameraColor = QColor( Settings.value( "cameraBackground", Views.CameraColor.name() ).toString() );
+    Views.Colors = ReadColors( ReadSettingsRecord( Settings, "viewportColours" ).toList() );
+    if ( Settings.contains( "cameraBackground" ) )
+        Views.CameraColor = ReadSettingsRecord( Settings, "cameraBackground" ).value<QColor>();
 
     if ( !Views.CameraColor.isValid() )
         Views.CameraColor = ViewPreferences_t{}.CameraColor;
@@ -651,8 +653,8 @@ void EditorOptions_t::Save( QSettings &Settings ) const
     Settings.setValue( "axisY", Views.bAxisY );
     Settings.setValue( "axisZ", Views.bAxisZ );
     Settings.setValue( "snapToEdge", Views.bSnapToEdge );
-    Settings.setValue( "viewportColours", ColorValues( Views.Colors ) );
-    Settings.setValue( "cameraBackground", Views.CameraColor.name() );
+    WriteSettingsRecord( Settings, "viewportColours", ColorValues( Views.Colors ) );
+    WriteSettingsRecord( Settings, "cameraBackground", Views.CameraColor );
     Settings.setValue( "gridExtent", Views.nGridExtent );
     Settings.setValue( "showModels2D", Views.bShowModels2D );
 

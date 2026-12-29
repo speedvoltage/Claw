@@ -7,6 +7,7 @@
 #include "object_properties.h"
 #include "sidebar_layout.h"
 #include "platform/mdi_control_style.h"
+#include "platform/diagnostics.h"
 
 #include "brush_clipboard.h"
 #include "map_views.h"
@@ -366,7 +367,7 @@ void CMainWindow::SetToolbarIcon( QAction *pAction, const char *pszName )
 }
 
 CMainWindow::CMainWindow()
-    : m_Settings( OpenEditorSettings() )
+    : m_Settings( OpenEditorSettings() ), m_Layout( OpenLayoutSettings() )
 {
     installEventFilter( this );
     setWindowTitle( "Claw" );
@@ -376,6 +377,7 @@ CMainWindow::CMainWindow()
     m_Options.ApplyAppearance();
     m_GameProfiles = LoadGameProfiles( m_Settings );
 
+    DiagnosticEvent( "Initialize workspace graphics" );
     m_pArea = new QMdiArea( this );
     QString strGraphicsError;
 
@@ -526,7 +528,7 @@ CMainWindow::CMainWindow()
                                 m_pBuildingBar->setVisible( m_Options.Views.bWorldBuilding );
                                 m_pSidebar->Restore( {} );
                                 resizeDocks( { m_pTextureDock }, { CLASSIC_SIDEBAR_WIDTH }, Qt::Horizontal );
-                                m_Settings.remove( "Layout/faceProperties" );
+                                m_Layout.remove( "Layout/faceProperties" );
 
                                 if ( m_pFaceSheet->isVisible() )
                                     PlaceFaceSheet();
@@ -536,15 +538,16 @@ CMainWindow::CMainWindow()
                                 UpdateFaceSheetVisibility( pWindow ? pWindow->Map().get() : nullptr );
                             } );
 
-    restoreGeometry( m_Settings.value( "Layout/geometry" ).toByteArray() );
-    const auto SavedBars = m_Settings.value( "Layout/bars" ).toByteArray();
+    DiagnosticEvent( "Restore main window layout" );
+    restoreGeometry( m_Layout.value( "Layout/geometry" ).toByteArray() );
+    const auto SavedBars = m_Layout.value( "Layout/bars" ).toByteArray();
 
     if ( !SavedBars.isEmpty() && !restoreState( SavedBars, DOCK_STATE_VERSION ) )
         m_bCheckLegacySidebarWidth = restoreState( SavedBars, 1 );
 
     UpdateFaceSheetVisibility( nullptr );
     SeparateDockTools();
-    m_pSidebar->Restore( m_Settings.value( "Layout/sidebarHeights" ).toMap() );
+    m_pSidebar->Restore( ReadSettingsRecord( m_Settings, "Layout/sidebarHeights" ).toMap() );
     m_pStatusVisible->setChecked( m_Settings.value( "Layout/status", true ).toBool() );
     statusBar()->setVisible( m_pStatusVisible->isChecked() );
     UpdatePanels();
@@ -1000,7 +1003,7 @@ bool CMainWindow::ShowMap( const std::shared_ptr<OpenMap_t> &pMap )
         auto pWindow = AddMapWindow( pMap, std::nullopt );
         pWindow->resize( m_pArea->viewport()->size() );
         pWindow->showMaximized();
-        pWindow->Views()->RestoreSplitterState( m_Settings.value( "Layout/splitters" ).toByteArray() );
+        pWindow->Views()->RestoreSplitterState( m_Layout.value( "Layout/splitters" ).toByteArray() );
         m_pArea->setActiveSubWindow( pWindow );
     }
 
@@ -2331,7 +2334,7 @@ void CMainWindow::InitializeMenus()
     InitializeTerrainBrushControls( pPanelLayout );
     connect( m_pTerrainPanel, &QDialog::rejected, this, [this]
              {
-                 m_Settings.setValue( "Layout/terrainPanel", m_pTerrainPanel->saveGeometry() );
+                 m_Layout.setValue( "Layout/terrainPanel", m_pTerrainPanel->saveGeometry() );
 
                  if ( auto pWindow = CurrentMapWindow(); pWindow && pWindow->Map()->Tool == ViewTool::Terrain )
                      SetMapTool( *pWindow, ViewTool::Selection );
@@ -2813,7 +2816,7 @@ void CMainWindow::UpdateFaceSheetVisibility( const OpenMap_t *pMap )
 
     if ( bTerrain && m_pTerrainPanel->isHidden() )
     {
-        if ( !m_pTerrainPanel->restoreGeometry( m_Settings.value( "Layout/terrainPanel" ).toByteArray() ) )
+        if ( !m_pTerrainPanel->restoreGeometry( m_Layout.value( "Layout/terrainPanel" ).toByteArray() ) )
         {
             m_pTerrainPanel->adjustSize();
             const QRect Workspace( m_pArea->mapToGlobal( QPoint{} ), m_pArea->size() );
@@ -2827,7 +2830,7 @@ void CMainWindow::UpdateFaceSheetVisibility( const OpenMap_t *pMap )
     }
     else if ( !bTerrain && !m_pTerrainPanel->isHidden() )
     {
-        m_Settings.setValue( "Layout/terrainPanel", m_pTerrainPanel->saveGeometry() );
+        m_Layout.setValue( "Layout/terrainPanel", m_pTerrainPanel->saveGeometry() );
         m_pTerrainPanel->hide();
     }
 
@@ -2858,7 +2861,7 @@ void CMainWindow::UpdateFaceSheetVisibility( const OpenMap_t *pMap )
     }
     else if ( !bEditingFaces && !m_pFaceSheet->isHidden() )
     {
-        m_Settings.setValue( "Layout/faceProperties", m_pFaceSheet->saveGeometry() );
+        m_Layout.setValue( "Layout/faceProperties", m_pFaceSheet->saveGeometry() );
         m_pFaceSheet->hide();
     }
 }
@@ -3118,7 +3121,7 @@ void CMainWindow::UpdateActions()
 
     m_pAutosize->setEnabled( !pW->Independent() );
     m_pMaximize->setEnabled( !pW->Independent() );
-    m_pLoadLayout->setEnabled( m_Settings.contains( "Layout/windows" ) );
+    m_pLoadLayout->setEnabled( m_Layout.contains( "Layout/windows" ) );
 
     if ( auto pTool = m_Tools.at( static_cast<std::size_t>( M.Tool ) ) )
         pTool->setChecked( true );
@@ -3572,7 +3575,7 @@ bool CMainWindow::CanClose( CMapWindow &Window )
     }
 
     if ( !Window.Independent() )
-        m_Settings.setValue( "Layout/splitters", Window.Views()->SplitterState() );
+        m_Layout.setValue( "Layout/splitters", Window.Views()->SplitterState() );
 
     return true;
 }
@@ -3614,17 +3617,17 @@ void CMainWindow::closeEvent( QCloseEvent *pEvent )
     {
         if ( !pWindow->Independent() )
         {
-            m_Settings.setValue( "Layout/splitters", pWindow->Views()->SplitterState() );
+            m_Layout.setValue( "Layout/splitters", pWindow->Views()->SplitterState() );
 
             if ( pWindow == CurrentMapWindow() )
                 break;
         }
     }
 
-    m_Settings.setValue( "Layout/geometry", saveGeometry() );
+    m_Layout.setValue( "Layout/geometry", saveGeometry() );
     UpdateFaceSheetVisibility( nullptr );
-    m_Settings.setValue( "Layout/bars", saveState( DOCK_STATE_VERSION ) );
-    m_Settings.setValue( "Layout/sidebarHeights", m_pSidebar->Heights() );
+    m_Layout.setValue( "Layout/bars", saveState( DOCK_STATE_VERSION ) );
+    WriteSettingsRecord( m_Settings, "Layout/sidebarHeights", m_pSidebar->Heights() );
     m_Settings.setValue( "Layout/status", m_pStatusVisible->isChecked() );
     m_bQuitting = true;
     m_pArea->closeAllSubWindows();

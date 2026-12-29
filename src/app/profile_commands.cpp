@@ -126,7 +126,7 @@ void CMainWindow::InitializeGameCommands( QMenu *pMenu )
 void CMainWindow::InitializeMapProfile( OpenMap_t &Map )
 {
     const auto strID = Map.strFilePath.isEmpty() ? m_GameProfiles.strDefaultID
-                                                 : m_Settings.value( ProfileKey( Map.strFilePath ), m_GameProfiles.strDefaultID ).toString();
+                                                 : m_Layout.value( ProfileKey( Map.strFilePath ), m_GameProfiles.strDefaultID ).toString();
     const auto *pProfile = m_GameProfiles.Find( strID );
 
     if ( !pProfile )
@@ -374,7 +374,7 @@ void CMainWindow::RememberMapProfile( const OpenMap_t &Map, const QString &strDe
     const auto &strPath = strDestination.isEmpty() ? Map.strFilePath : strDestination;
 
     if ( !strPath.isEmpty() )
-        m_Settings.setValue( ProfileKey( strPath ), Map.strProfileID );
+        m_Layout.setValue( ProfileKey( strPath ), Map.strProfileID );
 }
 
 void CMainWindow::ChooseMapProfile( CMapWindow &Window )

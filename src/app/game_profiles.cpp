@@ -23,6 +23,7 @@
 #include <QGridLayout>
 #include <QInputDialog>
 #include <QHBoxLayout>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -306,6 +307,98 @@ namespace
 {
 
 constexpr auto SETTINGS_KEY = "GameProfiles/configuration";
+
+QVariantMap ProfileSettings( const QSettings &Settings )
+{
+    if ( !UsesIniSettings( Settings ) || Settings.contains( SETTINGS_KEY ) )
+        return Settings.value( SETTINGS_KEY ).toMap();
+
+    // Peter: I use numbered groups so changing a name or putting a slash in
+    // a profile ID cannot change the order or create another INI group.
+    const QString strPrefix = "GameProfiles/entries/";
+    QMap<int, QVariantMap> Records;
+
+    for ( const auto &strKey : Settings.allKeys() )
+    {
+        if ( !strKey.startsWith( strPrefix ) )
+            continue;
+
+        const auto strField = strKey.mid( strPrefix.size() );
+        const int iIndex = strField.section( '/', 0, 0 ).toInt();
+
+        if ( iIndex <= 0 )
+            continue;
+
+        const auto strName = strField.section( '/', 1 );
+        auto Value = Settings.value( strKey );
+
+        if ( strName == "textureTransparency" )
+        {
+            const auto Rules = QJsonDocument::fromJson( Value.toByteArray() );
+
+            if ( !Rules.isObject() )
+                continue;
+
+            Value = Rules.toVariant();
+        }
+
+        if ( strName == "id" )
+            Value = OriginalProfileID( Settings, Value.toString() );
+
+        Records[iIndex].insert( strName, Value );
+    }
+
+    QVariantList Entries;
+
+    for ( const auto &Record : Records )
+        Entries.append( Record );
+
+    return { { "defaultId", OriginalProfileID( Settings, Settings.value( "GameProfiles/defaultId" ).toString() ) },
+             { "profiles", Entries },
+             { "wadFiles", Settings.value( "GameProfiles/wadFiles" ) } };
+}
+
+void SaveProfileSettings( QSettings &Settings, const QVariantMap &Data )
+{
+    if ( !UsesIniSettings( Settings ) )
+    {
+        Settings.setValue( SETTINGS_KEY, Data );
+
+        return;
+    }
+
+    const auto strDefaultID = StoredProfileID( Settings, Data.value( "defaultId" ).toString() );
+    Settings.remove( SETTINGS_KEY );
+    Settings.remove( "GameProfiles/entries" );
+    Settings.setValue( "GameProfiles/defaultId", strDefaultID );
+    const auto Shared = Data.value( "wadFiles" ).toStringList();
+
+    if ( Shared.isEmpty() )
+        Settings.remove( "GameProfiles/wadFiles" );
+    else
+        Settings.setValue( "GameProfiles/wadFiles", Shared );
+
+    int iIndex = 0;
+
+    for ( const auto &Value : Data.value( "profiles" ).toList() )
+    {
+        const auto strPrefix = QStringLiteral( "GameProfiles/entries/%1/" ).arg( ++iIndex );
+        const auto Fields = Value.toMap();
+
+        for ( auto It = Fields.cbegin(); It != Fields.cend(); ++It )
+        {
+            if ( It.key() == "id" )
+                Settings.setValue( strPrefix + "id", StoredProfileID( Settings, It.value().toString() ) );
+            else if ( It.key() == "textureTransparency" )
+            {
+                const auto Rules = QJsonDocument::fromVariant( It.value() );
+                Settings.setValue( strPrefix + It.key(), QString::fromUtf8( Rules.toJson( QJsonDocument::Compact ) ) );
+            }
+            else if ( It.value().typeId() != QMetaType::QStringList || !It.value().toStringList().isEmpty() )
+                Settings.setValue( strPrefix + It.key(), It.value() );
+        }
+    }
+}
 
 void AddInstalledToolWAD( GameProfile_t &Profile, const QStringList &Shared )
 {
@@ -1723,7 +1816,7 @@ QMap<QString, int> DefaultTextureTransparency()
 
 GameProfiles_t LoadGameProfiles( const QSettings &Settings )
 {
-    const auto Stored = Settings.value( SETTINGS_KEY ).toMap();
+    const auto Stored = ProfileSettings( Settings );
     GameProfiles_t ResultValue;
     QSet<QString> IDs;
     QSet<QString> Names;
@@ -1791,7 +1884,7 @@ GameProfiles_t LoadGameProfiles( const QSettings &Settings )
     return ResultValue;
 }
 
-void SaveGameProfiles( QSettings &Settings, const GameProfiles_t &Profiles )
+static QVariantMap ProfileValues( const GameProfiles_t &Profiles )
 {
     QVariantList Entries;
     Entries.reserve( Profiles.Profiles.size() );
@@ -1817,7 +1910,35 @@ void SaveGameProfiles( QSettings &Settings, const GameProfiles_t &Profiles )
         Entries.append( Entry );
     }
 
-    Settings.setValue( SETTINGS_KEY, QVariantMap{ { "defaultId", Profiles.strDefaultID }, { "profiles", Entries }, { "wadFiles", Profiles.WADFiles } } );
+    return { { "defaultId", Profiles.strDefaultID }, { "profiles", Entries }, { "wadFiles", Profiles.WADFiles } };
+}
+
+void SaveGameProfiles( QSettings &Settings, const GameProfiles_t &Profiles )
+{
+    SaveProfileSettings( Settings, ProfileValues( Profiles ) );
+}
+
+void MigratePortableGameProfiles( QSettings &Settings )
+{
+    if ( !UsesIniSettings( Settings ) || !Settings.contains( SETTINGS_KEY ) )
+        return;
+
+    // Peter: I leave older or unfamiliar fields alone until the user edits
+    // the profile. A normal upgrade keeps the original INI for downgrades.
+    const auto Original = Settings.value( SETTINGS_KEY ).toMap();
+
+    if ( Original.isEmpty() || Original != ProfileValues( LoadGameProfiles( Settings ) ) || Settings.status() != QSettings::NoError )
+        return;
+
+    const auto strPath = Settings.fileName();
+
+    if ( !QFile::copy( strPath, strPath + ".bak" ) )
+        return;
+
+    SaveProfileSettings( Settings, Original );
+
+    if ( Settings.format() == QSettings::IniFormat )
+        Settings.sync();
 }
 
 bool EditGameProfiles( QWidget &Parent, GameProfiles_t &Profiles, bool bFirstRun )

@@ -697,22 +697,22 @@ void CMainWindow::RememberCamera( const OpenMap_t &Map )
 
     const auto Key = CameraSettingsKey( Map.strFilePath );
     RememberBackgrounds( Map, Key );
-    m_Settings.setValue( Key + "/construction", ConstructionValues( Map.Editing ) );
+    m_Layout.setValue( Key + "/construction", ConstructionValues( Map.Editing ) );
 
     if ( !Map.LastCameraView )
         return;
 
     const auto &Camera = *Map.LastCameraView;
-    m_Settings.setValue( Key, QVariantMap{
-                                  { "eye", CameraValues( Camera.Pose ) }, { "mode", int( Camera.Mode ) }, { "halfWidth", Camera.dblHalfWidth }, { "perspective", CameraValues( Camera.Perspective ) } } );
+    m_Layout.setValue( Key, QVariantMap{
+                                { "eye", CameraValues( Camera.Pose ) }, { "mode", int( Camera.Mode ) }, { "halfWidth", Camera.dblHalfWidth }, { "perspective", CameraValues( Camera.Perspective ) } } );
 }
 
 void CMainWindow::RestoreCamera( OpenMap_t &Map )
 {
     const auto Key = CameraSettingsKey( Map.strFilePath );
     RestoreBackgrounds( Map, Key );
-    ReadConstruction( Map.Editing, m_Settings.value( Key + "/construction" ).toMap() );
-    const auto Record = m_Settings.value( Key ).toMap();
+    ReadConstruction( Map.Editing, m_Layout.value( Key + "/construction" ).toMap() );
+    const auto Record = m_Layout.value( Key ).toMap();
     bool bValidMode{};
     bool bValidWidth{};
     const int iMode = Record.value( "mode" ).toInt( &bValidMode );
