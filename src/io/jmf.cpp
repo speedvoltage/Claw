@@ -1796,7 +1796,7 @@ private:
         MapEntity_t Entity;
         Entity.strClassName = String();
         const bool bWorld = Entity.strClassName == "worldspawn";
-        Entity.RMFOrigin = Point();
+        const auto vecPosition = Point();
         bool bHidden = false;
         const int iGroup = Header( Entity.Header, bHidden );
 
@@ -1820,6 +1820,13 @@ private:
             Hide( Entity.Header );
 
         const auto nBrushes = Count( 28 );
+
+        // Peter: JMF can keep an old placement position after a brush entity moves.
+        // Only point entities use this field. Brush pivots come from the origin
+        // key, an ORIGIN brush or the current bounds.
+        // https://github.com/LogicAndTrick/sledge-formats/blob/5cceb2e/Sledge.Formats.Map/Formats/JackhamerJmfFormat.cs#L291-L306
+        if ( !nBrushes && !bWorld )
+            Entity.RMFOrigin = vecPosition;
 
         for ( std::size_t i = 0; i < nBrushes; ++i )
         {

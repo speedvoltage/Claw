@@ -533,7 +533,25 @@ private:
         Number( ParseFiniteNumber<double>( EntityProperty( Value, "scale" ) ).value_or( 1 ) );
         Number( ParseFiniteNumber<double>( EntityProperty( Value, "radius" ) ).value_or( 0 ) );
         Bytes( std::string( 28, 0 ) );
-        Properties( Value.Properties );
+
+        // Peter: Preserve a numeric RMF pivot across JMF conversion when
+        // there is no authored key or ORIGIN brush to carry it.
+        const bool bStoredPivot = !Value.IsPoint() && Value.RMFOrigin && *Origin != Vec3{} &&
+                                  std::ranges::none_of( Value.Properties, []( const auto &Field )
+                                                        {
+                                                            return Field.first == "origin";
+                                                        } );
+        const auto Frame = bStoredPivot ? BrushEntityFrame( Value ) : std::nullopt;
+
+        if ( Frame && Frame->OriginSource == BrushOriginSource::Property )
+        {
+            auto Fields = Value.Properties;
+            Fields.emplace_back( "origin", std::format( "{} {} {}", Origin->dblX, Origin->dblY, Origin->dblZ ) );
+            Properties( Fields );
+        }
+        else
+            Properties( Value.Properties );
+
         Membership( Value.Header, iGroup );
         Count( bWorld ? m_World.size() : Value.Solids.size() );
 
