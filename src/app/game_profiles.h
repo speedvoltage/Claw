@@ -75,8 +75,8 @@ struct GameProfiles_t
 GameProfiles_t LoadGameProfiles( const CEditorSettings &Settings );
 FGDReadResult LoadProfileClasses( const GameProfile_t &Profile );
 void SaveGameProfiles( CEditorSettings &Settings, const GameProfiles_t &Profiles );
-bool EditGameProfiles( QWidget &Parent, GameProfiles_t &Profiles, bool bFirstRun = false );
+bool EditGameProfiles( QWidget &Parent, GameProfiles_t &Profiles, bool bFirstRun = false, QString *pMapProfile = nullptr );
 void EditOptions( QWidget &Parent, EditorOptions_t &Options, GameProfiles_t &Profiles, const QString &strActiveProfile,
-                  const std::function<void( bool )> &fnApplied, const std::function<void( QColor )> &fnBackground = {} );
+                  const std::function<void( bool, const QString & )> &fnApplied, const std::function<void( QColor )> &fnBackground = {} );
 
 }

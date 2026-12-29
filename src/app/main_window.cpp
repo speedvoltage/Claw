@@ -3824,10 +3824,9 @@ void CMainWindow::ShowOptions()
     bool bStretch = m_Options.bStretchArches;
     bool bMultiple = m_Options.bMultipleObjectProperties;
     bool bBuilding = m_Options.Views.bWorldBuilding;
-    EditOptions( *this, m_Options, m_GameProfiles, pActive ? pActive->Map()->strProfileID : m_GameProfiles.strDefaultID, [&]( bool bChangedProfiles )
+    EditOptions( *this, m_Options, m_GameProfiles, pActive ? pActive->Map()->strProfileID : QString{}, [&]( bool bChangedProfiles, const QString &strSelectedID )
                  {
-                     if ( bChangedProfiles )
-                         ApplyProfiles();
+                     ApplyProfiles( strSelectedID, bChangedProfiles );
 
                      if ( bBuilding != m_Options.Views.bWorldBuilding )
                      {

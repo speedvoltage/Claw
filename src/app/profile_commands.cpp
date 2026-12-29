@@ -454,10 +454,12 @@ void CMainWindow::ChooseMapProfile( CMapWindow &Window )
 void CMainWindow::EditProfiles()
 {
     const bool bPending = m_Settings.Value( "Setup/profiles" ).toString() == "pending";
-    const bool bAccepted = EditGameProfiles( *this, m_GameProfiles, bPending );
+    const auto *pWindow = CurrentMapWindow();
+    auto strSelectedID = pWindow ? pWindow->Map()->strProfileID : QString{};
+    const bool bAccepted = EditGameProfiles( *this, m_GameProfiles, bPending, pWindow ? &strSelectedID : nullptr );
 
     if ( bAccepted )
-        ApplyProfiles();
+        ApplyProfiles( strSelectedID, true );
 
     if ( bPending )
     {
@@ -466,9 +468,16 @@ void CMainWindow::EditProfiles()
     }
 }
 
-void CMainWindow::ApplyProfiles()
+void CMainWindow::ApplyProfiles( const QString &strSelectedID, bool bReload )
 {
-    SaveGameProfiles( m_Settings, m_GameProfiles );
+    const auto *pActive = CurrentMapWindow();
+
+    if ( !bReload && ( !pActive || pActive->Map()->strProfileID == strSelectedID ) )
+        return;
+
+    if ( bReload )
+        SaveGameProfiles( m_Settings, m_GameProfiles );
+
     m_NullToolDirectories.clear();
     m_ToolNullImage = {};
     std::set<OpenMap_t *> Reloaded;
@@ -476,11 +485,12 @@ void CMainWindow::ApplyProfiles()
     for ( auto pWindow : Windows() )
     {
         auto &Map = *pWindow->Map();
+        const bool bActive = pActive && pActive->Map().get() == &Map;
 
-        if ( !Reloaded.insert( &Map ).second )
+        if ( ( !bActive && !bReload ) || !Reloaded.insert( &Map ).second )
             continue;
 
-        const auto *pProfile = m_GameProfiles.Find( Map.strProfileID );
+        const auto *pProfile = m_GameProfiles.Find( bActive ? strSelectedID : Map.strProfileID );
 
         if ( !pProfile )
             pProfile = m_GameProfiles.Find( m_GameProfiles.strDefaultID );

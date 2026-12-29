@@ -217,7 +217,7 @@ private:
     void RememberMapProfile( const OpenMap_t &Map, const QString &strDestination = {} );
     void ChooseMapProfile( CMapWindow &Window );
     void EditProfiles();
-    void ApplyProfiles();
+    void ApplyProfiles( const QString &strSelectedID, bool bReload );
     void UpdateObjectTypes( OpenMap_t *pMap );
     void UpdatePointEntities( OpenMap_t &Map );
     void UpdateBrushEntityColors( OpenMap_t &Map );

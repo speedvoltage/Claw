@@ -998,7 +998,7 @@ class CGameProfileDialog final : public QDialog
 public:
     CGameProfileDialog( QWidget &Parent, const GameProfiles_t &Profiles, EditorOptions_t *pOptions = nullptr,
                         const QString &strActiveProfile = {}, const std::function<void( QColor )> &fnBackground = {} )
-        : QDialog( &Parent ), m_Draft( Profiles.Profiles.isEmpty() ? Defaults() : Profiles )
+        : QDialog( &Parent ), m_Draft( Profiles.Profiles.isEmpty() ? Defaults() : Profiles ), m_bUseSelectionAsDefault( strActiveProfile.isEmpty() )
     {
         setObjectName( pOptions ? "EditorOptions" : "GameProfiles" );
         setWindowTitle( pOptions ? tr( "Options" ) : tr( "Game Profiles" ) );
@@ -1067,6 +1067,10 @@ public:
 
         m_pConfiguration = new QComboBox;
         m_pConfiguration->setObjectName( "GameConfiguration" );
+        const auto strScope = strActiveProfile.isEmpty() ? tr( "Use this configuration for new maps." ) : tr( "Use this configuration for the current map." );
+
+        m_pConfiguration->setToolTip( strScope );
+        m_pTextureConfiguration->setToolTip( strScope );
         fnLabel( tr( "Configuration:" ), m_pConfiguration, 0, 0, 3 );
         pSheet->addWidget( m_pConfiguration, 1, 0, 1, 2 );
 
@@ -1151,6 +1155,7 @@ public:
         auto pCompilerForm = new QFormLayout( pCompilers );
         m_pBuildConfiguration = new QComboBox;
         m_pBuildConfiguration->setObjectName( "BuildConfiguration" );
+        m_pBuildConfiguration->setToolTip( strScope );
         pCompilerForm->addRow( tr( "Configuration" ), m_pBuildConfiguration );
         AddPath( *pCompilerForm, tr( "Game executable" ), "GameProfileExecutable", &GameProfile_t::strExecutable, false );
 
@@ -1234,6 +1239,7 @@ public:
             connect( m_pProfiles, &QListWidget::currentRowChanged, m_pConfiguration, &QComboBox::setCurrentIndex );
             connect( m_pDefault, &QComboBox::currentIndexChanged, this, [this]
                      {
+                         m_bUseSelectionAsDefault = false;
                          m_Draft.strDefaultID = m_pDefault->currentData().toString();
                      } );
             connect( m_pName, &QLineEdit::textChanged, this, [this]( const QString &strName )
@@ -1312,6 +1318,11 @@ public:
     QPushButton *ApplyButton() const
     {
         return m_pButtons->button( QDialogButtonBox::Apply );
+    }
+
+    QString SelectedID() const
+    {
+        return m_pConfiguration->currentData().toString();
     }
 
     const GameProfiles_t &Profiles() const
@@ -1626,6 +1637,19 @@ private:
         m_pTextureConfiguration->setCurrentIndex( iRow );
         const auto &Profile = m_Draft.Profiles[m_iActive];
 
+        // Peter: With no map open I follow the selection until the user
+        // explicitly chooses a separate default on the Profiles tab.
+        if ( m_bUseSelectionAsDefault )
+        {
+            m_Draft.strDefaultID = Profile.strID;
+
+            if ( m_pDefault )
+            {
+                const QSignalBlocker QuietDefault( m_pDefault );
+                m_pDefault->setCurrentIndex( iRow );
+            }
+        }
+
         if ( m_pName )
         {
             const QSignalBlocker QuietName( m_pName );
@@ -1673,7 +1697,10 @@ private:
         }
 
         if ( !m_Draft.Find( m_Draft.strDefaultID ) )
+        {
             m_Draft.strDefaultID = m_Draft.Profiles.first().strID;
+            iRow = 0;
+        }
 
         if ( m_pDefault )
             m_pDefault->setCurrentIndex( m_pDefault->findData( m_Draft.strDefaultID ) );
@@ -1727,6 +1754,7 @@ private:
     }
 
     GameProfiles_t m_Draft;
+    bool m_bUseSelectionAsDefault;
     int m_iActive = -1;
     QComboBox *m_pConfiguration{};
     QListWidget *m_pProfiles{};
@@ -1889,9 +1917,9 @@ void SaveGameProfiles( CEditorSettings &Settings, const GameProfiles_t &Profiles
     Settings.SetValue( "GameProfiles/configuration", ProfileValues( Profiles, Saved ) );
 }
 
-bool EditGameProfiles( QWidget &Parent, GameProfiles_t &Profiles, bool bFirstRun )
+bool EditGameProfiles( QWidget &Parent, GameProfiles_t &Profiles, bool bFirstRun, QString *pMapProfile )
 {
-    CGameProfileDialog Dialog( Parent, Profiles );
+    CGameProfileDialog Dialog( Parent, Profiles, nullptr, pMapProfile ? *pMapProfile : QString{} );
 
     if ( bFirstRun )
         Dialog.AllowSkip();
@@ -1899,13 +1927,16 @@ bool EditGameProfiles( QWidget &Parent, GameProfiles_t &Profiles, bool bFirstRun
     if ( Dialog.exec() != QDialog::Accepted )
         return false;
 
+    if ( pMapProfile )
+        *pMapProfile = Dialog.SelectedID();
+
     Profiles = Dialog.TakeProfiles();
 
     return true;
 }
 
 void EditOptions( QWidget &Parent, EditorOptions_t &Options, GameProfiles_t &Profiles, const QString &strActiveProfile,
-                  const std::function<void( bool )> &fnApplied, const std::function<void( QColor )> &fnBackground )
+                  const std::function<void( bool, const QString & )> &fnApplied, const std::function<void( QColor )> &fnBackground )
 {
     auto Draft = Options;
     CGameProfileDialog Dialog( Parent, Profiles, &Draft, strActiveProfile, fnBackground );
@@ -1914,7 +1945,7 @@ void EditOptions( QWidget &Parent, EditorOptions_t &Options, GameProfiles_t &Pro
         const bool bChangedProfiles = Profiles != Dialog.Profiles();
         Options = Draft;
         Profiles = Dialog.Profiles();
-        fnApplied( bChangedProfiles || Dialog.OpenedDefinition() );
+        fnApplied( bChangedProfiles || Dialog.OpenedDefinition(), Dialog.SelectedID() );
     };
 
     QObject::connect( Dialog.ApplyButton(), &QPushButton::clicked, &Dialog, [&]
