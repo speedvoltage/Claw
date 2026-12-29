@@ -159,6 +159,9 @@ void CMainWindow::ActivateMapProfile( OpenMap_t &Map, const GameProfile_t &Profi
     Map.nStudioBytes = 0;
     LogMessage( tr( "Game configuration - %1" ).arg( Profile.strName ) );
 
+    if ( Profile.FGDFiles.isEmpty() )
+        LogMessage( tr( "No FGD configured. Using the built-in entity list. Add an FGD under Game Configurations > Game Data files." ) );
+
     for ( const auto &strPath : Profile.FGDFiles )
         LogMessage( tr( "Reading FGD - %1" ).arg( strPath ) );
 

@@ -29,7 +29,7 @@ struct PointEntityAsset_t
 
 PointEntityAsset_t ResolvePointEntityAsset( const MapEntity_t &Entity, const FGDClass_t *pDefinition );
 QString ResolveEntityAssetFile( const GameProfile_t &Profile, const PointEntityAsset_t &Asset );
-std::shared_ptr<const StudioPreview_t> ReadEntityStudioPreview( const GameProfile_t &Profile, const PointEntityAsset_t &Asset );
+std::shared_ptr<const StudioPreview_t> ReadEntityStudioPreview( const GameProfile_t &Profile, const PointEntityAsset_t &Asset, QString *pResolvedPath = nullptr );
 PointStudioView_t MakePointStudioView( std::shared_ptr<const StudioPreview_t> pPreview, const MapEntity_t &Entity,
                                        const PointEntityAsset_t &Asset );
 PointSpriteView_t MakePointSpriteView( std::shared_ptr<const SpritePreview_t> pPreview, const MapEntity_t &Entity, const PointEntityAsset_t &Asset );

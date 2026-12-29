@@ -336,11 +336,16 @@ optional<PointStudioView_t> PointStudio( OpenMap_t &Map, const MapEntity_t &Enti
         if ( Map.StudioPreviews.size() >= 512 )
             return {};
 
-        auto pPreview = ReadEntityStudioPreview( Profile, Asset );
+        QString strModel;
+        auto pPreview = ReadEntityStudioPreview( Profile, Asset, &strModel );
 
-        if ( !pPreview )
+        if ( strModel.isEmpty() )
         {
-            Map.ProfileDiagnostics.push_back( QString( "%1 - studio model unavailable or unreadable" ).arg( Asset.strPath ) );
+            Map.ProfileDiagnostics.push_back( QString( "%1 - model not found. Check Game Directory and Mod Directory in Game Configurations." ).arg( Asset.strPath ) );
+        }
+        else if ( !pPreview )
+        {
+            Map.ProfileDiagnostics.push_back( QString( "%1 - could not read this studio model." ).arg( strModel ) );
         }
         else if ( pPreview->nBytes > STUDIO_CACHE_BYTES - Map.nStudioBytes )
         {

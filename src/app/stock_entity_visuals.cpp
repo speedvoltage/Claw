@@ -838,9 +838,15 @@ QString ResolveEntityAssetFile( const GameProfile_t &Profile, const PointEntityA
     return {};
 }
 
-std::shared_ptr<const StudioPreview_t> ReadEntityStudioPreview( const GameProfile_t &Profile, const PointEntityAsset_t &Asset )
+std::shared_ptr<const StudioPreview_t> ReadEntityStudioPreview( const GameProfile_t &Profile, const PointEntityAsset_t &Asset, QString *pResolvedPath )
 {
     const auto strModel = ResolveEntityAssetFile( Profile, Asset );
+
+    if ( pResolvedPath )
+        *pResolvedPath = strModel;
+
+    if ( strModel.isEmpty() )
+        return {};
 
     return ReadStudioPreviewFile( strModel, [&]( const QString &strName )
                                   {
