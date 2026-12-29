@@ -154,6 +154,7 @@ try {
                         "/DRevision=$revision","/DFileVersion=$fileVersion",
                         "/DRequiredBytes=$bytes","/DMaxRelative=$longest","$PSScriptRoot\claw.iss")
     Copy-Item -LiteralPath $qtSource -Destination $work
+    & "$PSScriptRoot\portable.ps1" -Stage $stage -Destination "$work\Claw-Portable-$version-$number-$revision-x64.zip"
     Get-Item -LiteralPath "$work\Claw-Setup-$version-$number-$revision-x64.exe"
 }
 finally {

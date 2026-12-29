@@ -85,7 +85,7 @@ var
     Folders: array[0..1] of String;
     Desktop, Menu: array[0..1] of Boolean;
     Registered, Target, PreviousTarget, RequestPath: String;
-    UserReady, Upgrade, ChoicesSaved, Existing, MachineBusy: Boolean;
+    UserReady, Upgrade, ChoicesSaved, Existing, MachineBusy, MachineOnly: Boolean;
     SelectedMode: Integer;
     Payload: TArrayOfString;
     Receiver: HWND;
@@ -103,7 +103,7 @@ function MoveFileEx(Existing, NewName: String; Flags: Cardinal): Boolean;
 
 function IsPortable: Boolean;
 begin
-    Result := not IsAdminInstallMode and (SelectedMode = 1);
+    Result := not IsAdminInstallMode and not MachineOnly and (SelectedMode = 1);
 end;
 
 function CopyHere: Boolean;
@@ -119,14 +119,19 @@ begin
     if IsAdminInstallMode then
         Result := IsAdmin and WizardSilent and (Stage = 'Machine')
     else
-        Result := not IsAdmin and not WizardSilent and (Stage = '');
+        Result := not WizardSilent and (Stage = '');
 
     if not Result then
     begin
-        SuppressibleMsgBox('Start Claw Setup normally, without Run as administrator. ' +
-            'Windows will ask for approval only when installing for all users.', mbError, MB_OK, IDOK);
+        SuppressibleMsgBox('Start Claw Setup without command-line switches. ' +
+            'For a portable copy you can also extract the Windows ZIP.', mbError, MB_OK, IDOK);
         exit;
     end;
+
+    // Peter: Windows may already have elevated the interactive process. I keep
+    // personal settings, shortcuts and editor launch out of that account.
+    // https://jrsoftware.org/ishelp/topic_admininstallmode.htm
+    MachineOnly := IsAdmin and not IsAdminInstallMode;
 
     if RegQueryStringValue(HKLM64, UninstallKey, 'InstallLocation', Registered) then
         Registered := RemoveBackslashUnlessRoot(Registered);
@@ -446,7 +451,7 @@ end;
 
 procedure SelectFolder(Sender: TObject);
 begin
-    if Portable.Checked then SelectedMode := 1 else SelectedMode := 0;
+    if Portable.Checked and not MachineOnly then SelectedMode := 1 else SelectedMode := 0;
     Folder.Enabled := IsPortable or (Registered = '');
     BrowseButton.Enabled := Folder.Enabled;
     Folder.Text := Folders[SelectedMode];
@@ -468,15 +473,19 @@ var
 begin
     Folders[0] := ExpandConstant('{commonpf64}\claw');
     if Registered <> '' then Folders[0] := Registered;
-    Folders[1] := ExpandConstant('{userdesktop}\claw');
-    Menu[0] := True;
+    if not MachineOnly then Folders[1] := ExpandConstant('{userdesktop}\claw');
+    Menu[0] := not MachineOnly;
 
     FolderPage := CreateCustomPage(LicensePage.ID, 'Choose Install Location', 'Choose the folder in which to install ' + Product + '.');
     LabelOn(FolderPage.Surface, 0, 0, 451, 42, 'Setup will install ' + Product +
         ' in the following folder. To install in a different folder, click Browse and select another folder. Click Next to continue.');
     Portable := CheckOn(FolderPage.Surface, 44, 'Create a &portable copy');
     Portable.OnClick := @SelectFolder;
-    LabelOn(FolderPage.Surface, 16, 62, 426, 40, 'Keep settings and recovery drafts in the Claw folder.').Font.Color := $404040;
+    Portable.Enabled := not MachineOnly;
+    if MachineOnly then
+        LabelOn(FolderPage.Surface, 16, 62, 426, 40, 'Setup already has administrator rights. You can install for all users here. For a portable copy, extract the Windows ZIP.')
+    else
+        LabelOn(FolderPage.Surface, 16, 62, 426, 40, 'Keep settings and recovery drafts in the Claw folder.').Font.Color := $404040;
 
     Box := TBevel.Create(FolderPage);
     Box.Parent := FolderPage.Surface;
@@ -524,6 +533,14 @@ begin
     Theme.Items.Add('Steam Olive');
     Title.FocusControl := Theme;
     Details := CheckOn(OptionsPage.Surface, 124, 'Show installation d&etails');
+    if MachineOnly then
+    begin
+        DesktopLink.Visible := False;
+        MenuLink.Visible := False;
+        Title.Visible := False;
+        Theme.Visible := False;
+        LabelOn(OptionsPage.Surface, 0, 14, 451, 92, 'Setup will install Claw for all users. Start Claw from the installation folder with your usual Windows account. You can configure your game and theme in Tools > Options.');
+    end;
     Destination := LabelOn(OptionsPage.Surface, 0, 211, 451, 18, '');
     Destination.WordWrap := False;
     Destination.ShowHint := True;
@@ -531,6 +548,13 @@ end;
 
 procedure SelectDefaults;
 begin
+    if MachineOnly then
+    begin
+        Destination.Caption := 'Install to: ' + Target;
+        Destination.Hint := Destination.Caption;
+        exit;
+    end;
+
     if IsPortable then
     begin
         RequestPath := AddBackslash(Target) + 'data\claw-first-run.txt';
@@ -652,7 +676,8 @@ end;
 
 procedure UpdateTiming(Sender: TObject);
 begin
-    if not UserReady then RunNote.Caption := 'Personal setup was incomplete. Finish will leave Claw closed.'
+    if MachineOnly then RunNote.Caption := 'Start Claw.exe from the installation folder with your usual Windows account.'
+    else if not UserReady then RunNote.Caption := 'Personal setup was incomplete. Finish will leave Claw closed.'
     else if Existing then RunNote.Caption := 'Your existing game configuration will be kept.'
     else if RunEditor.Checked then RunNote.Caption := 'Game Profiles will open when you click Finish.'
     else RunNote.Caption := 'Game Profiles will open the first time you start Claw.';
@@ -777,7 +802,7 @@ procedure CurStepChanged(Step: TSetupStep);
 var
     Problem: String;
 begin
-    if (Step <> ssPostInstall) or IsAdminInstallMode then exit;
+    if (Step <> ssPostInstall) or IsAdminInstallMode or MachineOnly then exit;
     repeat
         try
             Problem := UserSteps;
@@ -934,7 +959,7 @@ procedure DeinitializeSetup;
 var
     Error: Integer;
 begin
-    if not IsAdminInstallMode and UserReady and RunEditor.Checked then
+    if not IsAdminInstallMode and not MachineOnly and UserReady and RunEditor.Checked then
         if not Exec(AddBackslash(Target) + 'Claw.exe', '', Target, SW_SHOWNORMAL, ewNoWait, Error) then
             MsgBox('Claw could not start. ' + SysErrorMessage(Error) + #13#10 +
                 'Your setup choices will be available when you start Claw directly.', mbError, MB_OK);
