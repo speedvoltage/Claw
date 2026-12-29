@@ -508,6 +508,7 @@ void CMainWindow::InitializeFileCommands( QMenu *pMenu )
                                     {
                                         ExportMapFile( Window.Map(), true );
                                     } );
+    m_pRepeatMapExport->setShortcuts( { QKeySequence( "F4" ), QKeySequence( "Alt+B" ) } );
     MapAction( pMenu, "Export JMF...", {}, [this]( CMapWindow &Window )
                {
                    ExportJMFFile( Window.Map() );

@@ -77,7 +77,7 @@ Commands MakeCommands()
     fnKey( "curve.remove", "Remove last curve control", "Draw Curve", "Backspace" );
     fnKey( "block.undoCorner", "Remove last polygon point", "Block", "Backspace" );
     fnKey( "ortho.clip", "Toggle clipping dimensions", "2D Clip", "O" );
-    fnKey( "ortho.cycle", "Cycle orthographic view", "2D views", "Tab" );
+    fnKey( "ortho.cycle", "Cycle active viewport", "Map views", "Tab" );
     fnKey( "ortho.in", "Zoom in", "2D views", "+; =; Shift++" );
     fnKey( "ortho.out", "Zoom out", "2D views", "-" );
     fnKey( "ortho.allIn", "Zoom all in", "2D views", "Ctrl++; Ctrl+=; Ctrl+Shift++" );
@@ -301,12 +301,16 @@ bool Conflict( const Command_t &A, const Command_t &B )
          ( B.strID == "tools.snapVertex" && A.strID == "tools.snapSelected" ) )
         return false;
 
+    if ( ( A.strID == "ortho.cycle" && B.strID == "viewport.dimensions" ) ||
+         ( B.strID == "ortho.cycle" && A.strID == "viewport.dimensions" ) )
+        return false;
+
     const auto fnViews = []( const Command_t &Item )
     {
         if ( Item.strID.startsWith( "camera." ) || Item.strID == "selection.gizmo" || Item.strID.startsWith( "clip." ) || Item.strID == "viewport.dimensions" )
             return 1;
 
-        if ( Item.strID.startsWith( "ortho." ) )
+        if ( Item.strID.startsWith( "ortho." ) && Item.strID != "ortho.cycle" )
             return 2;
 
         return 3;
@@ -841,6 +845,7 @@ void RegisterEditorShortcuts( QWidget &Editor, const ShortcutBindings &Overrides
         { "Hull Display", "map.hullDisplay" },
         { "Load Hulls after CSG", "map.autoHull" },
         { "Check for Problems", "map.check" },
+        { "Texture Filtering", "view.filterTextures" },
         { "Transparent NULL Faces", "view.transparentNullFaces" },
         { "Show multi_manager Connections", "view.managerConnections" },
         { "Pick Workplane for 2D Views", "view.workplane" },

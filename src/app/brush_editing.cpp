@@ -3915,7 +3915,7 @@ bool BrushEditing::AcceptDraft( const ViewState_t &View, bool bContained )
             return false;
         }
 
-        auto Edit = m_Document.BeginEdit();
+        auto Edit = m_Document.BeginEdit( m_BlockShape == BlockShape::Block ? "Create Block" : "Create Primitive" );
         const auto Batch = Brushes->size() > 1 || m_BlockShape == BlockShape::Text ? optional<std::size_t>{ 0 } : std::nullopt;
 
         for ( auto &Brush : *Brushes )

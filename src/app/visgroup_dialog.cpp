@@ -118,6 +118,8 @@ public:
         pLayout->addLayout( pNameRow );
 
         auto pCommands = new QHBoxLayout;
+        auto *pNew = Button( tr( "New Group..." ), "VisGroupNew" );
+        pCommands->addWidget( pNew );
         m_pColor = Button( tr( "Change color…" ), "VisGroupRecolor" );
         pCommands->addWidget( m_pColor );
         m_pMerge = Button( tr( "Merge…" ), "VisGroupMerge" );
@@ -148,6 +150,28 @@ public:
         connect( m_pName, &QLineEdit::textChanged, this, [this]( const QString &strName )
                  {
                      StageName( strName );
+                 } );
+        connect( pNew, &QPushButton::clicked, this, [this]
+                 {
+                     if ( !Current() )
+                         return;
+
+                     bool bAccepted = false;
+                     const auto strName = QInputDialog::getText( this, tr( "New VisGroup" ), tr( "Name" ), QLineEdit::Normal, {}, &bAccepted ).trimmed();
+
+                     if ( !bAccepted || !Current() )
+                         return;
+
+                     const auto Created = CreateVISGroup( m_Document, m_Version, {}, strName.toStdString(), { 116, 161, 206, 255 }, true );
+
+                     if ( !Created )
+                     {
+                         Fail( tr( "Enter a unique group name between 1 and 127 UTF-8 bytes." ) );
+
+                         return;
+                     }
+
+                     RefreshAfter( Created->Edit, Created->iID );
                  } );
         connect( m_pRename, &QPushButton::clicked, this, [this]
                  {
@@ -298,7 +322,7 @@ private:
         if ( !pGroup )
         {
             m_pName->clear();
-            m_pColor->setText( tr( "Change color…" ) );
+            m_pColor->setToolTip( {} );
 
             return;
         }
@@ -306,7 +330,7 @@ private:
         const auto Name = m_Names.find( pGroup->iID );
         m_pName->setText( Name == m_Names.end() ? QString::fromStdString( pGroup->strName ) : Name->second );
         m_pRename->setEnabled( Name != m_Names.end() );
-        m_pColor->setText( tr( "Change color… %1" ).arg( GroupColor( *pGroup ).name( QColor::HexRgb ) ) );
+        m_pColor->setToolTip( GroupColor( *pGroup ).name( QColor::HexRgb ) );
     }
 
     void StageVisibility( const QListWidgetItem *pItem )
@@ -362,7 +386,7 @@ private:
         m_pError->show();
     }
 
-    void RefreshAfter( const EditResult &ResultValue )
+    void RefreshAfter( const EditResult &ResultValue, std::int32_t iCreated = 0 )
     {
         const auto Selected = GetSelection();
         const int iRow = m_pList->currentRow();
@@ -375,7 +399,11 @@ private:
 
         if ( Current() )
         {
-            Rebuild( Selected, iRow, iID );
+            if ( iCreated )
+                Rebuild( { iCreated }, 0, iCreated );
+            else
+                Rebuild( Selected, iRow, iID );
+
             m_pError->hide();
         }
     }

@@ -1911,6 +1911,14 @@ void MapViews::ShowCreateContext( int iIndex, QPoint Position )
 {
     const auto &Pane = m_Panes[iIndex];
 
+    if ( Pane.State.ProjectionValue != Projection::Camera && !m_Editing.HasObjectSelection() &&
+         !m_Editing.HasDraft() && !m_Editing.PointerDown() && !Pane.State.EntityPlacement )
+    {
+        emit selectionContextRequested( Position );
+
+        return;
+    }
+
     if ( m_Tool == ViewTool::Entity )
     {
         if ( Pane.State.ProjectionValue == Projection::Camera || !Pane.State.EntityPlacement )
@@ -2299,6 +2307,43 @@ void MapViews::EndNavigation()
 
     if ( Pane.pViewport )
         UpdateCursor( m_iActive );
+}
+
+bool MapViews::PickRetainedBrush( const Pane_t &Pane, QPointF Pixel, bool bInspect )
+{
+    if ( !Pane.State.pMapAnnotations )
+        return false;
+
+    const auto Size = Pane.pViewport->size();
+    double dblNearest = 5.0;
+    std::uint64_t nIdentity{};
+
+    for ( const auto &Line : Pane.State.pMapAnnotations->Lines )
+    {
+        if ( !Line.nSourceIdentity )
+            continue;
+
+        const auto A = Pane.State.HandleScreenPosition( Line.vecStart, Size );
+        const auto B = Pane.State.HandleScreenPosition( Line.vecEnd, Size );
+
+        if ( !A || !B )
+            continue;
+
+        const auto Delta = *B - *A;
+        const auto dblSquared = QPointF::dotProduct( Delta, Delta );
+        const auto dblFraction = dblSquared > 0 ? std::clamp( QPointF::dotProduct( Pixel - *A, Delta ) / dblSquared, 0.0, 1.0 ) : 0.0;
+        const auto dblDistance = QLineF( *A + Delta * dblFraction, Pixel ).length();
+
+        if ( dblDistance < dblNearest )
+        {
+            nIdentity = Line.nSourceIdentity;
+            dblNearest = dblDistance;
+        }
+    }
+
+    emit retainedBrushPicked( nIdentity, bInspect );
+
+    return nIdentity != 0;
 }
 
 void MapViews::ToggleMouseLook( int iIndex )
@@ -2910,7 +2955,7 @@ bool MapViews::HandleKey( int iIndex, QKeyEvent *pEvent )
         ++iPreset;
 
     const bool bDigitKey = iPreset < 10;
-    const bool bOrthoCycle = fnKey( "ortho.cycle" );
+    const bool bCycleView = fnKey( "ortho.cycle" );
 
     if ( bDigitKey && !m_bSpace && !m_bMouseLook )
     {
@@ -2930,7 +2975,7 @@ bool MapViews::HandleKey( int iIndex, QKeyEvent *pEvent )
         }
     }
 
-    if ( !m_bSpace && !m_bMouseLook && m_OrthoPanButton == Qt::NoButton && !bOrthoCycle )
+    if ( !m_bSpace && !m_bMouseLook && m_OrthoPanButton == Qt::NoButton && !bCycleView )
     {
         for ( int iLoopIndex = 0; iLoopIndex < m_nCount; ++iLoopIndex )
             if ( m_Panes[iLoopIndex].pViewport->underMouse() && m_Panes[iLoopIndex].pViewport->isVisible() )
@@ -2948,11 +2993,10 @@ bool MapViews::HandleKey( int iIndex, QKeyEvent *pEvent )
     const bool bZoomKey = !bCamera && ( bZoomOut || bAll || fnKey( "ortho.in" ) || bDigitKey );
     const bool bCameraGridKey = bCamera && fnKey( "camera.grid" );
     const bool bCameraKey = bCameraGridKey || ( bCamera && ( fnKey( "camera.look" ) || fnKey( "camera.stats" ) ) );
-    const bool bOrthoTab = !bCamera && bOrthoCycle;
     const bool bCancel = bCancelKey && ( m_bMouseLook || m_bSpace || m_OrthoPanButton != Qt::NoButton );
     const bool bSpaceKey = fnKey( "viewport.navigate" );
 
-    if ( !bZoomKey && !bSpaceKey && !bCancel && !bCameraKey && !bOrthoTab )
+    if ( !bZoomKey && !bSpaceKey && !bCancel && !bCameraKey && !bCycleView )
         return false;
 
     if ( Type == QEvent::ShortcutOverride )
@@ -2987,12 +3031,22 @@ bool MapViews::HandleKey( int iIndex, QKeyEvent *pEvent )
     }
     else if ( !pEvent->isAutoRepeat() )
     {
-        if ( bOrthoTab )
+        if ( bCycleView )
         {
-            const auto Next = Pane.State.ProjectionValue == Projection::Top    ? Projection::Side
-                              : Pane.State.ProjectionValue == Projection::Side ? Projection::Front
-                                                                               : Projection::Top;
-            SetProjection( Next );
+            if ( Pane.State.ProjectionValue == Projection::Top )
+                SetProjection( Projection::Front );
+            else if ( Pane.State.ProjectionValue == Projection::Front )
+                SetProjection( Projection::Side );
+            else if ( Pane.State.ProjectionValue == Projection::Side )
+                SetProjection( Projection::Top );
+            else if ( Pane.State.DisplayModeValue == DisplayMode::Wireframe )
+                SetDisplayMode( DisplayMode::Flat );
+            else if ( Pane.State.DisplayModeValue == DisplayMode::Flat )
+                SetDisplayMode( DisplayMode::Textured );
+            else if ( Pane.State.DisplayModeValue == DisplayMode::Textured )
+                SetDisplayMode( DisplayMode::ShadedTextured );
+            else
+                SetDisplayMode( DisplayMode::Wireframe );
         }
         else if ( fnKey( "camera.look" ) )
         {
@@ -3584,7 +3638,7 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, PressKind P
             {
                 ShowCreateContext( iIndex, Position );
             }
-            else if ( m_Editing.HasObjectSelection() || Pane.State.ProjectionValue == Projection::Camera )
+            else
             {
                 PrepareObjectsAction( iIndex, Position );
                 emit selectionContextRequested( Position );
@@ -3685,6 +3739,27 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, PressKind P
              m_Editing.PickWorkplane( Pane.State, Pane.pViewport->size(), *Pane.Cursor ) )
             return true;
 
+        if ( m_bMouseLook && bCamera && !m_bSpace && !m_bEntityPicking && Type == QEvent::MouseButtonPress &&
+             pMouse->button() == Qt::LeftButton && ( m_Tool == ViewTool::Selection || m_Tool == ViewTool::Camera ) )
+        {
+            // Peter: Use the aiming point even when the platform locks the pointer away from it.
+            // A click selects immediately so subsequent mouse motion can only turn the camera.
+            const auto Center = Middle( Pane.pViewport->size() );
+            const bool bToggle = GestureActive( "drag.toggle", pMouse->modifiers() );
+
+            if ( !bToggle && PickRetainedBrush( Pane, Center, false ) )
+                return true;
+
+            const auto Hits = ObjectsAt( iIndex, Center );
+
+            if ( !Hits.empty() )
+                SelectHits( Hits, { 0 }, bToggle, bToggle );
+            else if ( !bToggle )
+                m_Editing.SetSelection( {}, false, set<EntityId>{} );
+
+            return true;
+        }
+
         if ( m_bMouseLook || m_bSpace || ( bCamera && m_Tool == ViewTool::Camera ) )
             return true;
 
@@ -3760,41 +3835,9 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, PressKind P
             return true;
         }
 
-        if ( Pane.State.pMapAnnotations && m_Tool == ViewTool::Selection && Press == PressKind::Initial &&
-             pMouse->button() == Qt::LeftButton && pMouse->modifiers() == Qt::NoModifier && !m_bEntityPicking )
-        {
-            const auto Size = Pane.pViewport->size();
-            double dblNearest = 5.0;
-            std::uint64_t nIdentity{};
-
-            for ( const auto &Line : Pane.State.pMapAnnotations->Lines )
-            {
-                if ( !Line.nSourceIdentity )
-                    continue;
-
-                const auto A = Pane.State.HandleScreenPosition( Line.vecStart, Size );
-                const auto B = Pane.State.HandleScreenPosition( Line.vecEnd, Size );
-
-                if ( !A || !B )
-                    continue;
-
-                const auto Delta = *B - *A;
-                const auto dblSquared = QPointF::dotProduct( Delta, Delta );
-                const auto dblFraction = dblSquared > 0 ? std::clamp( QPointF::dotProduct( *Pane.Cursor - *A, Delta ) / dblSquared, 0.0, 1.0 ) : 0.0;
-                const auto dblDistance = QLineF( *A + Delta * dblFraction, *Pane.Cursor ).length();
-
-                if ( dblDistance < dblNearest )
-                {
-                    nIdentity = Line.nSourceIdentity;
-                    dblNearest = dblDistance;
-                }
-            }
-
-            emit retainedBrushPicked( nIdentity, Type == QEvent::MouseButtonDblClick );
-
-            if ( nIdentity )
-                return true;
-        }
+        if ( m_Tool == ViewTool::Selection && Press == PressKind::Initial && pMouse->button() == Qt::LeftButton &&
+             pMouse->modifiers() == Qt::NoModifier && !m_bEntityPicking && PickRetainedBrush( Pane, *Pane.Cursor, Type == QEvent::MouseButtonDblClick ) )
+            return true;
 
         // Peter: A press over a wall or a grip can still be the start of a box. Wait for movement
         // or release before picking anything, so the inspector and the selection stay put.
@@ -4008,7 +4051,7 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, PressKind P
                     emit pointEntityClicked( *Point, Qt::NoModifier );
             }
 
-            if ( m_Editing.ContextPick( Pane.State, Size, *Pane.Cursor ) || m_fnChooseObjects )
+            if ( m_Editing.ContextPick( Pane.State, Size, *Pane.Cursor ) || m_fnChooseObjects || !bCamera )
                 emit selectionContextRequested( pMouse->globalPosition().toPoint() );
         }
         else if ( ( m_Tool == ViewTool::Block || m_Tool == ViewTool::Entity ) && pMouse->button() == Qt::RightButton && Type == QEvent::MouseButtonPress )

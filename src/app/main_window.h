@@ -393,6 +393,7 @@ private:
     QAction *m_pGizmoPivot{};
     QList<QAction *> m_BuildingActions;
     QAction *m_pGizmoMenu{};
+    QAction *m_pFilterTextures{};
     QAction *m_pShowGizmo{};
     QAction *m_pAutosize{};
     QAction *m_pMaximize{};

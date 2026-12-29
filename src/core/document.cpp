@@ -429,6 +429,7 @@ optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, MapFile_t *pMeta
 
     std::list<HistoryStep_t> PendingValue;
     auto &Step = PendingValue.emplace_back();
+    Step.strLabel = Edit.m_strLabel;
     std::set<ObjectID_t> Targets;
     auto nLastNumber = m_nLastObjectNumber;
     using Action = CBrushEdit::Action;

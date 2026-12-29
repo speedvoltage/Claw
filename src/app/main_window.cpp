@@ -1359,11 +1359,49 @@ void CMainWindow::ShowSelectionContext( CMapWindow &Window, QPoint Position )
         return;
     }
 
-    const auto fnItem = [pMenu]( const QString &strLabel, QAction *pCommand )
+    const auto &Map = *Window.Map();
+    const bool bEmpty = Window.Views()->ActiveState().ProjectionValue != Projection::Camera && !Map.Editing.HasObjectSelection();
+    const auto fnItem = [pMenu, bEmpty]( const QString &strLabel, QAction *pCommand )
     {
-        auto pAction = pMenu->addAction( strLabel, pCommand, &QAction::trigger );
+        auto *pAction = pMenu->addAction( strLabel, pCommand, &QAction::trigger );
         pAction->setEnabled( pCommand->isEnabled() );
+
+        if ( bEmpty )
+        {
+            pAction->setIcon( pCommand->icon() );
+
+            if ( !pCommand->shortcut().isEmpty() )
+                pAction->setText( strLabel + '\t' + pCommand->shortcut().toString( QKeySequence::NativeText ) );
+        }
     };
+
+    if ( bEmpty )
+    {
+        pMenu->setObjectName( "EmptyViewContextMenu" );
+        pMenu->addActions( { m_pPaste, m_pPasteSpecial } );
+        pMenu->addSeparator();
+        fnItem( tr( "Export Map Again" ), m_pRepeatMapExport );
+        pMenu->addSeparator();
+
+        for ( bool bRedo : { false, true } )
+        {
+            auto *pAction = bRedo ? m_pRedo : m_pUndo;
+            auto strLabel = bRedo ? tr( "Redo" ) : tr( "Undo" );
+
+            if ( !pAction->isEnabled() )
+                strLabel = bRedo ? tr( "Can't redo" ) : tr( "Can't undo" );
+            else if ( Map.Editing.CanRestoreBoxSelection( bRedo ) )
+                strLabel += tr( " Selection" );
+            else if ( const auto Name = Map.Document.HistoryLabel( bRedo ); !Name.empty() )
+                strLabel += " " + QString::fromUtf8( Name.data(), Name.size() );
+
+            fnItem( strLabel, pAction );
+        }
+
+        pMenu->popup( Position );
+
+        return;
+    }
 
     Window.Views()->AddObjectsAction( *pMenu );
 
@@ -1832,6 +1870,11 @@ void CMainWindow::InitializeMenus()
                {
                    W.Views()->SetDisplayMode( DisplayMode::LightingPreview );
                } );
+
+    m_pFilterTextures = fnViewToggle( pView, tr( "Texture Filtering" ), "FilterTextures", &ViewPreferences_t::bFilterTextures );
+    m_pFilterTextures->setShortcut( QKeySequence( "F" ) );
+    m_pFilterTextures->setAutoRepeat( false );
+    m_pFilterTextures->setStatusTip( tr( "Use bilinear filtering when checked, or nearest-neighbour sampling for sharp pixels." ) );
 
     auto pEntities = pView->addMenu( tr( "Entity Preview" ) );
     auto pEntityPreview = fnViewToggle( pEntities, tr( "Entity Preview" ), "LiveEntityPreview", &ViewPreferences_t::bLiveEntityPreview );
@@ -3819,6 +3862,11 @@ void CMainWindow::ShowOptions()
 
 void CMainWindow::SetPreferences()
 {
+    {
+        const QSignalBlocker Quiet( m_pFilterTextures );
+        m_pFilterTextures->setChecked( m_Options.Views.bFilterTextures );
+    }
+
     ConfigureAutosave();
     std::set<OpenMap_t *> BeamChanges;
 

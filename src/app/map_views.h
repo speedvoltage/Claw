@@ -203,6 +203,7 @@ private:
     void ZoomPane( int iIndex, double dblZoom, QPointF Anchor, bool bSynchronized );
     void CameraChanged( int iIndex, bool bMoved );
     void EndNavigation();
+    bool PickRetainedBrush( const Pane_t &Pane, QPointF Pixel, bool bInspect );
     void ToggleMouseLook( int iIndex );
     void AdvanceCamera();
     MapViews *HoveredSibling() const;

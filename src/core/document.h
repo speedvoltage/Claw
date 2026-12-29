@@ -95,12 +95,13 @@ private:
         std::shared_ptr<const MapSolid_t> pSolid{};
     };
 
-    explicit CBrushEdit( DocumentVersion_t Base )
-        : m_Base( Base )
+    CBrushEdit( DocumentVersion_t Base, std::string_view strLabel )
+        : m_Base( Base ), m_strLabel( strLabel )
     {
     }
 
     DocumentVersion_t m_Base;
+    std::string m_strLabel;
     std::vector<Request_t> m_Requests;
     std::shared_ptr<const MapFile_t> m_pMetadata;
     bool m_bSourceBrushEdit{};
@@ -187,9 +188,16 @@ public:
         m_SavedStateID.reset();
     }
 
-    CBrushEdit BeginEdit() const
+    std::string_view HistoryLabel( bool bRedo ) const
     {
-        return CBrushEdit( m_Version );
+        const auto &Steps = bRedo ? m_RedoSteps : m_UndoSteps;
+
+        return Steps.empty() ? std::string_view{} : std::string_view( Steps.back().strLabel );
+    }
+
+    CBrushEdit BeginEdit( std::string_view strLabel = {} ) const
+    {
+        return CBrushEdit( m_Version, strLabel );
     }
 
     std::optional<EditResult> Commit( const CBrushEdit &Edit, std::optional<DocumentVersion_t> ContinueReplacements = {} );
@@ -224,6 +232,7 @@ private:
     struct HistoryStep_t
     {
         std::uint64_t iAlternateStateID{};
+        std::string strLabel;
         std::vector<BrushChange_t> Changes;
         std::map<ObjectID_t, CBrush> AlternateBrushes;
         std::map<ObjectID_t, ObjectID_t> AlternateGroups;
