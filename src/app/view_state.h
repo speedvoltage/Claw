@@ -211,6 +211,7 @@ struct GeometryLine_t
     std::optional<Vec3> EndColor{};
     bool bShowInCamera{};
     bool bClipPlane{};
+    std::uint64_t nSourceIdentity{};
 };
 
 inline constexpr double VERTEX_GRIP_DIAMETER = 9;

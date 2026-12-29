@@ -1,4 +1,5 @@
 #include "map_file.h"
+#include "map_import.h"
 #include "editor_metadata.h"
 #include "terrain_groups.h"
 #include "core/entity_editing.h"
@@ -172,7 +173,7 @@ class CMapReader
 {
 public:
     explicit CMapReader( string_view strInput, MapRecovery_t *pRepairs = nullptr )
-        : m_strInput( strInput ), m_pRepairs( pRepairs )
+        : m_strInput( strInput ), m_nBytes( strInput.size() ), m_pRepairs( pRepairs )
     {
     }
 
@@ -228,29 +229,52 @@ public:
                 Map.RMF.emplace().ColorPalette = std::move( *PaletteValue );
         }
 
-        auto World = Entity( true );
-        Map.WorldProperties = std::move( World.Properties );
-        Map.RetainedBrushes = std::move( World.RetainedBrushes );
-
-        for ( auto &Brush : World.Solids )
-            Map.Objects.push_back( { std::move( Brush ) } );
-
         SkipTrivia();
+        bool bWorld = true;
 
-        while ( !m_strInput.empty() )
+        do
         {
-            auto Object = Entity( false );
+            const auto strStart = m_strInput;
+            const auto iLine = m_iLine;
+            MapEntity_t Owner;
+            bool bMore = true;
 
-            if ( !m_bLostAllSolids )
-                Map.Objects.push_back( { std::move( Object ) } );
+            try
+            {
+                Entity( bWorld, Owner );
+            }
+            catch ( const CMapTextError &Error )
+            {
+                if ( !m_pRepairs )
+                    throw;
+
+                m_pRepairs->Incomplete( Error.what(), m_nBytes - strStart.size() );
+                bMore = Resume( strStart, iLine );
+            }
+
+            // Peter: Keep every completed child even when a later property
+            // or the closing brace is damaged. Never infer a different owner.
+            if ( bWorld && ( Owner.strClassName.empty() || Owner.strClassName == WORLD_CLASS_NAME ) )
+            {
+                Map.WorldProperties = std::move( Owner.Properties );
+                Map.RetainedBrushes = std::move( Owner.RetainedBrushes );
+
+                for ( auto &Brush : Owner.Solids )
+                    Map.Objects.push_back( { std::move( Brush ) } );
+            }
+            else if ( !Owner.strClassName.empty() || !Owner.Properties.empty() || !Owner.Solids.empty() || !Owner.RetainedBrushes.empty() )
+                Map.Objects.push_back( { std::move( Owner ) } );
+
+            bWorld = false;
+
+            if ( !bMore )
+                break;
 
             SkipTrivia();
-        }
+        } while ( !m_strInput.empty() );
 
-        // Peter: The terrain ranges index the original brush order. After a deletion they
-        // could turn unrelated solids into a terrain patch.
-        if ( m_pRepairs && m_pRepairs->nOmittedSolids && !m_TerrainRanges.empty() )
-            m_pRepairs->Details.push_back( "Terrain kept as ordinary solids because brush indices changed." );
+        if ( m_pRepairs && m_pRepairs->nRetained && !m_TerrainRanges.empty() )
+            m_pRepairs->Incomplete( "Terrain indexing suspended until source brushes are resolved.", 0 );
         else
             GroupTerrainMapSolids( Map, m_TerrainRanges );
 
@@ -448,7 +472,8 @@ private:
 
     void Repair( std::size_t iLine, string_view strReason )
     {
-        m_pRepairs->Details.push_back( "MAP line " + std::to_string( iLine ) + ". " + std::string( strReason ) );
+        if ( m_pRepairs->Details.size() < 64 )
+            m_pRepairs->Details.push_back( "MAP line " + std::to_string( iLine ) + ". " + std::string( strReason ) );
     }
 
     void SelectDialect( MapDialect Dialect )
@@ -477,7 +502,7 @@ private:
 
         bInvalid = true;
 
-        return 1;
+        return 0;
     }
 
     FacePlane_t Face( std::array<Vec3, 3> &Points )
@@ -523,18 +548,16 @@ private:
             bInvalidScale = true;
         }
 
-        if ( m_pRepairs && Plane && ( bInvalidScale || !Texture.ProjectionNormal() ) )
-        {
-            Repair( m_iLine, "Rebuilt invalid texture projection for " + strName );
-            Texture = TextureProjection_t::ForNormal( Plane->vecNormal );
-            Texture.strName = strName;
-        }
+        if ( m_pRepairs && ( bInvalidScale || !Texture.ProjectionNormal() ) )
+            m_bInvalidTexture = true;
 
         return { Plane.value_or( Plane_t{} ), std::move( Texture ) };
     }
 
     void CountObject()
     {
+        CheckImportCancellation();
+
         if ( ++m_iObjects > MAX_MAP_OBJECTS )
             Fail( "The map exceeds the object limit." );
     }
@@ -610,9 +633,30 @@ private:
         return Brush;
     }
 
+    bool Resume( string_view strStart, std::size_t iLine )
+    {
+        if ( !strStart.starts_with( '{' ) )
+            return false;
+
+        const auto Size = BlockExtent( strStart.substr( 1 ), true );
+
+        if ( !Size || *Size + 1 < strStart.size() - m_strInput.size() )
+            return false;
+
+        const auto strBlock = strStart.substr( 0, *Size + 1 );
+        m_iLine = iLine + std::ranges::count( strBlock, '\n' );
+        m_iColumn = strBlock.size() - strBlock.rfind( '\n' );
+        m_strInput = strStart.substr( strBlock.size() );
+        m_bInsideSolid = false;
+
+        return true;
+    }
+
     optional<MapSolid_t> Solid( vector<MapRetainedBrush_t> &Retained )
     {
         const auto iStart = m_iLine;
+        const auto iOffset = m_nBytes - m_strInput.size();
+        m_bInvalidTexture = false;
         Expect( '{' );
         m_FacetRecords.clear();
         m_bInsideSolid = true;
@@ -661,25 +705,23 @@ private:
         HalfSpaceIntersection_t Intersection;
         auto Brush = CBrush::FromHalfSpaces( Planes, Intersection );
 
-        // Peter: A collapsed decompiler brush has no safe replacement. Only the explicit salvage
-        // path may omit it, with its source line shown before opening a separate copy.
-        if ( m_pRepairs && !Brush && !Intersection.bBoundedWithoutVolume && iFaces <= CBrush::MAX_FACES )
+        if ( !Brush || m_bInvalidTexture )
         {
-            m_pRepairs->OmitSolid( "MAP line " + std::to_string( iStart ), "Its planes do not bound a convex solid." );
-
-            return {};
-        }
-
-        if ( !Brush )
-        {
-            if ( iFaces > CBrush::MAX_FACES )
+            if ( !m_pRepairs && iFaces > CBrush::MAX_FACES )
                 Fail( "The brush exceeds the face limit or its extra planes do not bound an editable solid." );
 
-            if ( !Intersection.bBoundedWithoutVolume )
+            if ( !m_pRepairs && !Intersection.bBoundedWithoutVolume )
                 Fail( "The brush beginning on line " + std::to_string( iStart ) +
                       " has invalid convex geometry or unusable texture axes." );
 
             auto &Record = Retained.emplace_back( MapRetainedBrush_t{ iStart, {} } );
+
+            if ( m_pRepairs )
+            {
+                const auto *pszReason = m_bInvalidTexture ? "Invalid texture projection." : Intersection.bBoundedWithoutVolume ? "Zero volume."
+                                                                                                                               : "Planes do not bound a convex solid.";
+                m_pRepairs->Retain( Record, "MAP line " + std::to_string( iStart ) + ". " + pszReason, iOffset, m_nBytes - m_strInput.size(), 0 );
+            }
 
             for ( std::size_t iLoopIndex = 0; iLoopIndex < iFaces; ++iLoopIndex )
                 Record.Faces.push_back( { Points[iLoopIndex], std::move( Planes[iLoopIndex].Texture ) } );
@@ -773,24 +815,49 @@ private:
         }
     }
 
-    MapEntity_t Entity( bool bWorld )
+    void Entity( bool bWorld, MapEntity_t &ResultValue )
     {
         Expect( '{' );
         CountObject();
         m_strNotes.clear();
-        MapEntity_t ResultValue;
         const auto nStart = m_iProperties;
-        bool bHadSolids = false;
         optional<MapDialect> DeclaredVersion;
 
         while ( !Take( '}' ) )
         {
             if ( At( '{' ) )
             {
-                bHadSolids = true;
+                const auto iLine = m_iLine;
+                const auto strStart = m_strInput;
+                auto &Records = ResultValue.RetainedBrushes;
+                const auto iOrder = ResultValue.Solids.size() + Records.size();
 
-                if ( auto Brush = Solid( ResultValue.RetainedBrushes ) )
-                    ResultValue.Solids.push_back( std::move( *Brush ) );
+                try
+                {
+                    if ( auto Brush = Solid( Records ) )
+                        ResultValue.Solids.push_back( std::move( *Brush ) );
+                    else if ( m_pRepairs )
+                        Records.back().iOrder = iOrder;
+                }
+                catch ( const CMapTextError &Error )
+                {
+                    if ( !m_pRepairs || m_iObjects > MAX_MAP_OBJECTS )
+                        throw;
+
+                    const bool bComplete = Resume( strStart, iLine );
+                    auto &Record = Records.emplace_back();
+                    Record.iLine = iLine;
+                    Record.bOpaque = true;
+                    const auto iStart = m_nBytes - strStart.size();
+                    m_pRepairs->Retain( Record, Error.what(), iStart, bComplete ? m_nBytes - m_strInput.size() : m_nBytes, iOrder );
+
+                    if ( !bComplete )
+                    {
+                        m_pRepairs->Incomplete( Error.what(), iStart );
+                        m_strInput = {};
+                        break;
+                    }
+                }
 
                 continue;
             }
@@ -884,18 +951,12 @@ private:
             m_strNotes.pop_back();
             ResultValue.strEditorComments = std::move( m_strNotes );
         }
-
-        m_bLostAllSolids = !bWorld && bHadSolids && ResultValue.IsPoint();
-
-        if ( m_bLostAllSolids )
-            m_pRepairs->OmitEntity( "MAP line " + std::to_string( m_iLine ), ResultValue.strClassName );
-
-        return ResultValue;
     }
 
     string_view m_strInput;
+    std::size_t m_nBytes;
     MapRecovery_t *m_pRepairs{};
-    bool m_bLostAllSolids{};
+    bool m_bInvalidTexture{};
     std::string m_strNotes;
     TerrainGroupRanges m_TerrainRanges;
     bool m_bInsideSolid{};
@@ -1441,6 +1502,9 @@ MapReadResult ReadDecompiledMap( string_view strBytes, MapRecovery_t &Recovery )
 
 MapWriteResult WriteMap( const MapFile_t &Map, MapTextPurpose Purpose )
 {
+    if ( ( Map.pSource || Purpose == MapTextPurpose::Compiler || Purpose == MapTextPurpose::ValveCSG ) && NeedsRecoveryCopy( Map ) )
+        return MapFileError_t{ "Unresolved source brushes or partial records require a Claw recovery copy. See Map > Check for Problems." };
+
     try
     {
         return CMapWriter().Write( Map, Purpose );

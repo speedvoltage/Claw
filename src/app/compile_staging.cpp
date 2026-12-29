@@ -23,6 +23,9 @@ namespace claw
 
 MapReadResult CompileMapSnapshot( const OpenMap_t &Map, bool bVisibleOnly, bool bIncludeBrushSources )
 {
+    if ( NeedsRecoveryCopy( Map.Document.Metadata() ) )
+        return MapFileError_t{ "Unresolved source records prevent compiling or exporting. Use Check for Problems and File > Save Recovery Copy." };
+
     auto Snapshot = SnapshotMap( Map.Document, bVisibleOnly ? &Map.Hidden : nullptr, bIncludeBrushSources,
                                  bVisibleOnly ? &Map.HiddenPoints : nullptr );
 

@@ -38,6 +38,7 @@ struct MapAnnotationDrag_t
 
 struct MapAnnotations_t
 {
+    std::optional<std::uint64_t> SelectedSource;
     ReferenceImages Backgrounds{};
     bool bPointsVisible = true;
     bool bUnknownVisible = true;

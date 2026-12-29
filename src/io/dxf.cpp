@@ -289,6 +289,9 @@ private:
 
 MapWriteResult WriteDxf( const MapFile_t &Snapshot, Bounds_t DrawingBounds )
 {
+    if ( NeedsRecoveryCopy( Snapshot ) )
+        return MapFileError_t{ "Resolve preserved geometry before exporting DXF." };
+
     return CDxfWriter{}.Write( Snapshot, DrawingBounds );
 }
 

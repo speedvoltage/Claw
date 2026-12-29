@@ -638,6 +638,9 @@ void CMainWindow::RunMap( CMapWindow &Window )
         return;
 
     const auto pMap = Window.Map();
+    if ( !CanExportGeometry( pMap ) )
+        return;
+
     const auto *pConfigured = m_GameProfiles.Find( pMap->strProfileID );
     const auto fnFail = [&]( const QString &strMessage )
     {

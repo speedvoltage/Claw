@@ -12,7 +12,7 @@ class CMapBlockReader
 {
 protected:
     explicit CMapBlockReader( std::string_view strBytes )
-        : m_strText( strBytes )
+        : m_strText( strBytes ), m_nBytes( strBytes.size() )
     {
     }
 
@@ -177,7 +177,24 @@ protected:
         return Values;
     }
 
+    bool ResumeBlock( std::string_view strBody, std::size_t iLine )
+    {
+        const auto Size = BlockExtent( strBody );
+
+        if ( !Size || *Size < strBody.size() - m_strText.size() )
+            return false;
+
+        m_strText = strBody;
+        const auto strSkipped = strBody.substr( 0, *Size );
+        m_iLine = iLine + std::ranges::count( strSkipped, '\n' );
+        m_iColumn = *Size - strSkipped.rfind( '\n' );
+        m_strText.remove_prefix( *Size );
+
+        return true;
+    }
+
     std::string_view m_strText;
+    std::size_t m_nBytes;
     std::size_t m_iLine = 1;
     std::size_t m_iColumn = 1;
 };

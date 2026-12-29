@@ -12,6 +12,8 @@
 #include <variant>
 #include <vector>
 
+#include <atomic>
+
 namespace claw
 {
 
@@ -30,19 +32,26 @@ using MapReadResult = MapResult<MapFile_t>;
 using MapWriteResult = MapResult<std::string>;
 
 inline constexpr std::size_t MAX_SMF_FILE_BYTES = 256 * 1024 * 1024;
+inline constexpr std::size_t MAX_RECOVERY_BYTES = MAX_SMF_FILE_BYTES + MAX_MAP_FILE_BYTES;
+
+bool HasRetainedGeometry( const MapFile_t &Map );
+bool NeedsRecoveryCopy( const MapFile_t &Map );
+MapFile_t OpenMapSource( std::string_view strFormat, std::string_view strBytes, std::string strPath, std::vector<std::string> &Warnings, const std::atomic_bool *pCancel = nullptr );
+void CheckImportCancellation();
 
 struct MapRecovery_t
 {
     std::vector<std::string> Details;
-    std::size_t nOmittedSolids{};
-    std::size_t nOmittedEntities{};
+    std::size_t nRetained{};
+    std::string strFailure;
+    std::size_t iUndecoded{};
 
-    void OmitSolid( const std::string &strWhere, const std::string &strReason );
-    void OmitEntity( const std::string &strWhere, const std::string &strClass );
+    void Retain( MapRetainedBrush_t &Record, std::string strReason, std::size_t iStart, std::size_t iEnd, std::size_t iOrder );
+    void Incomplete( std::string strReason, std::size_t iOffset );
 };
 
-MapReadResult ReadJMF( std::string_view strBytes, std::vector<std::string> *pWarnings = nullptr );
-MapReadResult ReadVMF( std::string_view strBytes, std::vector<std::string> *pWarnings = nullptr );
+MapReadResult ReadJMF( std::string_view strBytes, std::vector<std::string> *pWarnings = nullptr, MapRecovery_t *pRecovery = nullptr );
+MapReadResult ReadVMF( std::string_view strBytes, std::vector<std::string> *pWarnings = nullptr, MapRecovery_t *pRecovery = nullptr );
 MapReadResult ReadSMF( std::string_view strBytes, std::vector<std::string> *pWarnings = nullptr, MapRecovery_t *pRecovery = nullptr );
 MapReadResult ReadMap( std::string_view strBytes );
 MapReadResult ReadDecompiledMap( std::string_view strBytes, MapRecovery_t &Recovery );

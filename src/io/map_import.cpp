@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstring>
+#include <cctype>
 #include <limits>
 
 namespace claw
@@ -89,16 +91,217 @@ bool MapWindingMatches( std::span<const Vec3> Points, std::span<const Vec3> Vert
     return false;
 }
 
-void MapRecovery_t::OmitSolid( const std::string &strWhere, const std::string &strReason )
+void MapRecovery_t::Retain( MapRetainedBrush_t &Record, std::string strReason, std::size_t iStart, std::size_t iEnd, std::size_t iOrder )
 {
-    ++nOmittedSolids;
-    Details.push_back( strWhere + ". Omitted solid. " + strReason );
+    Record.iStart = iStart;
+    Record.iEnd = iEnd;
+    Record.iOrder = iOrder;
+    Record.nIdentity = ++nRetained;
+    Record.strProblem = std::move( strReason );
+
+    if ( Details.size() < 64 )
+        Details.push_back( Record.strProblem );
 }
 
-void MapRecovery_t::OmitEntity( const std::string &strWhere, const std::string &strClass )
+void MapRecovery_t::Incomplete( std::string strReason, std::size_t iOffset )
 {
-    ++nOmittedEntities;
-    Details.push_back( strWhere + ". Omitted empty brush entity " + strClass );
+    if ( strFailure.empty() )
+    {
+        strFailure = std::move( strReason );
+        iUndecoded = iOffset;
+    }
+}
+
+MapRetainedBrush_t RetainFaces( const std::vector<ImportFace_t> &Faces, const MapObjectHeader_t &Header )
+{
+    MapRetainedBrush_t Record;
+    Record.Header = Header;
+
+    for ( const auto &Face : Faces )
+    {
+        auto Points = Face.Points.size() >= 3 ? FaceTriangle( Face.Points ) : std::array<Vec3, 3>{};
+
+        // Peter: The long baseline can pick either triangle orientation. Order
+        // the derived anchors by the stored normal. Keep each original loop intact.
+        const auto Plane = MapFacePlane( Points );
+
+        if ( Plane && Face.Plane && Dot( Plane->vecNormal, Face.Plane->vecNormal ) < 0 )
+            std::swap( Points[1], Points[2] );
+
+        Record.Faces.push_back( { Points, Face.Texture } );
+        Record.Loops.push_back( { Face.Points, Face.Plane, Face.TextureCoordinates, {} } );
+    }
+
+    return Record;
+}
+
+std::optional<std::size_t> BlockExtent( std::string_view strBody, bool bMap )
+{
+    unsigned nDepth = 1;
+    bool bQuoted = false;
+
+    for ( std::size_t i = 0; i < strBody.size(); ++i )
+    {
+        if ( !( i % 65536 ) )
+            CheckImportCancellation();
+
+        const char ch = strBody[i];
+
+        if ( ch == '"' )
+            bQuoted = !bQuoted;
+        else if ( bQuoted )
+            continue;
+        else if ( strBody.substr( i ).starts_with( "//" ) )
+        {
+            i = strBody.find_first_of( "\r\n", i );
+
+            if ( i == strBody.npos )
+                return {};
+        }
+        else if ( ch == '{' )
+        {
+            // Peter: A masked MAP material may start with a literal brace.
+            if ( bMap && i + 1 < strBody.size() && std::isalnum( static_cast<unsigned char>( strBody[i + 1] ) ) )
+                continue;
+
+            if ( ++nDepth > 128 )
+                return {};
+        }
+        else if ( ch == '}' && --nDepth == 0 )
+            return i + 1;
+    }
+
+    return {};
+}
+
+namespace
+{
+
+bool HasRetainedChildren( const std::vector<MapObject_t> &Objects )
+{
+    for ( const auto &Object : Objects )
+    {
+        if ( const auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+        {
+            if ( !pGroup->RetainedBrushes.empty() || HasRetainedChildren( pGroup->Objects ) )
+                return true;
+        }
+        else if ( const auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ); pEntity && !pEntity->RetainedBrushes.empty() )
+            return true;
+    }
+
+    return false;
+}
+
+}
+
+bool HasRetainedGeometry( const MapFile_t &Map )
+{
+    return !Map.RetainedBrushes.empty() || HasRetainedChildren( Map.Objects );
+}
+
+bool NeedsRecoveryCopy( const MapFile_t &Map )
+{
+    return ( Map.pSource && !Map.pSource->strFailure.empty() ) || HasRetainedGeometry( Map );
+}
+
+namespace
+{
+
+thread_local const std::atomic_bool *g_pImportCancel{};
+
+struct ImportCancelled_t
+{
+};
+
+}
+
+void CheckImportCancellation()
+{
+    if ( g_pImportCancel && g_pImportCancel->load( std::memory_order_relaxed ) )
+        throw ImportCancelled_t{};
+}
+
+MapFile_t OpenMapSource( std::string_view strFormat, std::string_view strBytes, std::string strPath, std::vector<std::string> &Warnings, const std::atomic_bool *pCancel )
+try
+{
+    struct CScope
+    {
+        const std::atomic_bool *pPrevious = g_pImportCancel;
+        ~CScope()
+        {
+            g_pImportCancel = pPrevious;
+        }
+    } Scope;
+
+    g_pImportCancel = pCancel;
+    CheckImportCancellation();
+
+    MapRecovery_t Recovery;
+    const auto fnRead = [&]( MapRecovery_t *pRecovery ) -> MapReadResult
+    {
+        if ( strFormat == "JMF" )
+            return ReadJMF( strBytes, &Warnings, pRecovery );
+
+        if ( strFormat == "RMF" )
+            return pRecovery ? ReadRecoveredRMF( strBytes, *pRecovery ) : ReadRMF( strBytes );
+
+        if ( strFormat == "VMF" )
+            return ReadVMF( strBytes, &Warnings, pRecovery );
+
+        if ( strFormat == "SMF" )
+            return ReadSMF( strBytes, &Warnings, pRecovery );
+
+        return pRecovery ? ReadDecompiledMap( strBytes, *pRecovery ) : ReadMap( strBytes );
+    };
+
+    auto Result = fnRead( nullptr );
+    const bool bRetry = std::holds_alternative<MapFileError_t>( Result ) || HasRetainedGeometry( std::get<MapFile_t>( Result ) );
+
+    if ( bRetry )
+    {
+        Warnings.clear();
+        Result = fnRead( &Recovery );
+    }
+
+    MapFile_t Map;
+
+    if ( auto *pMap = std::get_if<MapFile_t>( &Result ) )
+        Map = std::move( *pMap );
+    else
+        Recovery.Incomplete( std::get<MapFileError_t>( Result ).strMessage, 0 );
+
+    Warnings.insert( Warnings.end(), Recovery.Details.begin(), Recovery.Details.end() );
+
+    if ( bRetry || !Warnings.empty() || strFormat == "JMF" || strFormat == "SMF" || strFormat == "VMF" )
+    {
+        auto pSource = std::make_shared<MapSource_t>();
+        pSource->strFormat = strFormat;
+        pSource->strPath = std::move( strPath );
+        pSource->strBytes = strBytes;
+        pSource->strFailure = std::move( Recovery.strFailure );
+        pSource->iUndecoded = Recovery.iUndecoded;
+
+        if ( strFormat == "JMF" && strBytes.size() >= 8 && strBytes.starts_with( "JHMF" ) )
+            pSource->strVersion = std::to_string( static_cast<unsigned char>( strBytes[4] ) );
+        else if ( strFormat == "RMF" && strBytes.size() >= 7 && strBytes.substr( 4, 3 ) == "RMF" )
+        {
+            float flVersion;
+            std::memcpy( &flVersion, strBytes.data(), sizeof( flVersion ) );
+
+            if ( std::isfinite( flVersion ) )
+                pSource->strVersion = std::to_string( flVersion );
+        }
+
+        Map.pSource = std::move( pSource );
+    }
+
+    return Map;
+}
+
+catch ( const ImportCancelled_t & )
+{
+    return {};
 }
 
 void MapImport_t::Charge( std::size_t nBytes )
@@ -113,16 +316,26 @@ void MapImport_t::Charge( std::size_t nBytes )
 
 void MapImport_t::CountObject()
 {
+    CheckImportCancellation();
+
     if ( ++nObjects > MAX_MAP_OBJECTS )
         throw MapFileError_t{ "Too many map objects." };
 
     Charge( sizeof( MapObject_t ) );
 }
 
-void MapImport_t::EntityFields( MapEntity_t &Entity, bool bWorldspawn )
+void MapImport_t::EntityFields( MapEntity_t &Entity, bool bWorldspawn, MapRecovery_t *pRecovery, std::size_t iOffset )
 {
+    const auto fnInvalid = [&]( const char *pszProblem )
+    {
+        if ( !pRecovery )
+            throw MapFileError_t{ pszProblem };
+
+        pRecovery->Incomplete( pszProblem, iOffset );
+    };
+
     if ( Entity.strClassName.empty() )
-        throw MapFileError_t{ "Missing entity class." };
+        fnInvalid( "Missing entity class." );
 
     const auto StoredOrigin = Entity.RMFOrigin;
     const auto StoredFlags = Entity.RMFSpawnFlags;
@@ -134,15 +347,15 @@ void MapImport_t::EntityFields( MapEntity_t &Entity, bool bWorldspawn )
     for ( const auto &[strKey, strValue] : Entity.Properties )
     {
         if ( strKey == "classname" && strValue != Entity.strClassName )
-            throw MapFileError_t{ "Conflicting class names." };
+            fnInvalid( "Conflicting class names." );
 
         bOrigin |= strKey == "origin";
         bFlags |= strKey == "spawnflags";
     }
 
-    std::erase_if( Entity.Properties, []( const auto &Field )
+    std::erase_if( Entity.Properties, [&]( const auto &Field )
                    {
-                       return Field.first == "classname";
+                       return Field.first == "classname" && Field.second == Entity.strClassName;
                    } );
 
     nProperties += Entity.Properties.size();
@@ -151,12 +364,12 @@ void MapImport_t::EntityFields( MapEntity_t &Entity, bool bWorldspawn )
     const auto Flags = EntitySpawnFlags( Entity );
 
     if ( !Origin || !Flags )
-        throw MapFileError_t{ "Invalid entity origin or spawnflags." };
+        fnInvalid( "Invalid entity origin or spawnflags." );
 
     Entity.RMFOrigin = StoredOrigin;
     Entity.RMFSpawnFlags = StoredFlags;
 
-    if ( bOrigin )
+    if ( bOrigin && Origin )
     {
         if ( StoredOrigin && *Origin != *StoredOrigin )
             ++Warnings["Explicit origins used instead of differing cached values"];
@@ -164,7 +377,7 @@ void MapImport_t::EntityFields( MapEntity_t &Entity, bool bWorldspawn )
         Entity.RMFOrigin = Origin;
     }
 
-    if ( bFlags )
+    if ( bFlags && Flags )
     {
         if ( StoredFlags && std::uint32_t( *StoredFlags ) != *Flags )
             ++Warnings["Explicit spawnflags used instead of differing cached values"];
@@ -183,7 +396,7 @@ void MapImport_t::EntityFields( MapEntity_t &Entity, bool bWorldspawn )
         Map.RMF->iWorldSpawnFlags = Entity.RMFSpawnFlags.value_or( 0 );
     }
     else if ( Entity.strClassName == "worldspawn" )
-        throw MapFileError_t{ "Unexpected nested worldspawn." };
+        fnInvalid( "Unexpected nested worldspawn." );
 }
 
 std::optional<CBrush> MapImport_t::BuildBrush( std::span<const FacePlane_t> Planes )

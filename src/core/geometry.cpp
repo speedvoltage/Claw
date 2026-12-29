@@ -774,6 +774,12 @@ double ResidualTolerance( const Plane_t &Plane, Vec3 vecPoint )
     return ROUNDOFF * ( std::abs( Plane.dblDistance ) + DotMagnitude( Plane.vecNormal, vecPoint ) );
 }
 
+bool SameSupport( const Plane_t &A, const Plane_t &B, double dblExtent )
+{
+    return Dot( A.vecNormal, B.vecNormal ) > 0 && MaxComponent( Cross( A.vecNormal, B.vecNormal ) ) <= ROUNDOFF &&
+           std::abs( A.dblDistance - B.dblDistance ) <= ROUNDOFF * std::max( { std::abs( B.dblDistance ), dblExtent, 1.0 } );
+}
+
 double HullTolerance( const Plane_t &Plane, Vec3 vecPoint, double dblExtent )
 {
     return ResidualTolerance( Plane, vecPoint ) + ROUNDOFF * dblExtent;
@@ -1769,6 +1775,15 @@ optional<CBrush> CBrush::BuildFromPlanes( span<const FacePlane_t> Planes, HalfSp
         return std::nullopt;
     }
 
+    // Peter: At extreme scales two independent half-spaces can become indistinguishable
+    // to the stored hull reader. Leave the source available for manual correction.
+    const auto dblExtent = MaxComponent( Brush.m_Bounds.vecMaxs - Brush.m_Bounds.vecMins );
+
+    for ( std::size_t i = 1; i < Brush.m_Faces.size(); ++i )
+        for ( std::size_t j = 0; j < i; ++j )
+            if ( SameSupport( Brush.m_Faces[j].Plane, Brush.m_Faces[i].Plane, dblExtent ) )
+                return {};
+
     return Brush;
 }
 
@@ -1871,8 +1886,7 @@ optional<CBrush> CBrush::BuildHull( span<const Vec3> Vertices, span<const BrushF
 
         const auto Support = std::ranges::find_if( Brush.m_Faces, [&]( const BrushFace_t &SideValue )
                                                    {
-                                                       return Dot( SideValue.Plane.vecNormal, Plane->vecNormal ) > 0 && MaxComponent( Cross( SideValue.Plane.vecNormal, Plane->vecNormal ) ) <= ROUNDOFF &&
-                                                              std::abs( SideValue.Plane.dblDistance - Plane->dblDistance ) <= ROUNDOFF * std::max( { std::abs( Plane->dblDistance ), dblExtent, 1.0 } );
+                                                       return SameSupport( SideValue.Plane, *Plane, dblExtent );
                                                    } );
 
         if ( Support != Brush.m_Faces.end() )

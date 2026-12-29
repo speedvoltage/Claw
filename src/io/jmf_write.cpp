@@ -872,6 +872,9 @@ private:
 
 MapWriteResult WriteJMF( const MapFile_t &Map, std::vector<std::string> &Warnings )
 {
+    if ( ( Map.pSource || Map.RetainedBrushes.empty() ) && NeedsRecoveryCopy( Map ) )
+        return MapFileError_t{ "Unresolved source brushes or partial records require a Claw recovery copy. See Map > Check for Problems." };
+
     try
     {
         return CJMFWriter().Write( Map, Warnings );

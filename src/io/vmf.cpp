@@ -21,8 +21,10 @@ public:
     {
     }
 
-    MapReadResult Read( std::vector<std::string> *pWarnings )
+    MapReadResult Read( std::vector<std::string> *pWarnings, MapRecovery_t *pRecovery )
     {
+        m_pRecovery = pRecovery;
+
         try
         {
             if ( m_strText.size() > MAX_MAP_FILE_BYTES )
@@ -37,34 +39,48 @@ public:
             while ( !m_strText.empty() )
             {
                 const auto strBlock = Block();
+                const auto strBody = m_strText;
+                const auto iStartLine = m_iLine;
 
-                if ( strBlock == "world" )
-                    Entity( true, false );
-                else if ( strBlock == "entity" )
-                    Entity( false, false );
-                else if ( strBlock == "hidden" )
+                try
                 {
-                    while ( !End() )
+
+                    if ( strBlock == "world" )
+                        Entity( true, false );
+                    else if ( strBlock == "entity" )
+                        Entity( false, false );
+                    else if ( strBlock == "hidden" )
                     {
-                        if ( Block() != "entity" )
-                            throw MapFileError_t{ "Expected a hidden entity." };
+                        while ( !End() )
+                        {
+                            if ( Block() != "entity" )
+                                throw MapFileError_t{ "Expected a hidden entity." };
 
-                        Entity( false, true );
+                            Entity( false, true );
+                        }
                     }
-                }
-                else if ( strBlock == "visgroups" )
-                    Visgroups( 0 );
-                else if ( strBlock == "cameras" )
-                    Cameras();
-                else if ( strBlock == "versioninfo" || strBlock == "viewsettings" || strBlock == "cordon" || strBlock == "cordons" || strBlock == "quickhide" )
-                {
-                    if ( strBlock.starts_with( "cordon" ) || strBlock == "quickhide" )
-                        ++m_Data.Warnings["Source cordon or temporary visibility ignored"];
+                    else if ( strBlock == "visgroups" )
+                        Visgroups( 0 );
+                    else if ( strBlock == "cameras" )
+                        Cameras();
+                    else if ( strBlock == "versioninfo" || strBlock == "viewsettings" || strBlock == "cordon" || strBlock == "cordons" || strBlock == "quickhide" )
+                    {
+                        if ( strBlock.starts_with( "cordon" ) || strBlock == "quickhide" )
+                            ++m_Data.Warnings["Source cordon or temporary visibility ignored"];
 
-                    Metadata( 0 );
+                        Metadata( 0 );
+                    }
+                    else
+                        throw MapFileError_t{ "Unsupported top-level block: " + std::string( strBlock ) };
                 }
-                else
-                    throw MapFileError_t{ "Unsupported top-level block: " + std::string( strBlock ) };
+                catch ( const MapFileError_t &Error )
+                {
+                    if ( !m_pRecovery || m_Data.nObjects > MAX_MAP_OBJECTS || !ResumeBlock( strBody, iStartLine ) )
+                        throw;
+
+                    m_pRecovery->Incomplete( std::format( "VMF line {}{}. {}", iStartLine, m_strContext, Error.strMessage ), m_nBytes - strBody.size() );
+                    m_strContext.clear();
+                }
 
                 Space();
             }
@@ -82,6 +98,24 @@ public:
         }
         catch ( const MapFileError_t &Error )
         {
+            if ( m_pRecovery )
+            {
+                m_pRecovery->Incomplete( std::format( "VMF line {}{}. {}", m_iLine, m_strContext, Error.strMessage ), m_nBytes - m_strText.size() );
+
+                if ( !m_bAssembled )
+                {
+                    // Peter: Preserve populated group containers if the
+                    // missing parentage prevents assembling the hierarchy.
+                    for ( auto &[iID, Record] : m_Groups )
+                    {
+                        if ( !Record.Group.Objects.empty() || !Record.Group.RetainedBrushes.empty() )
+                            m_Data.Map.Objects.push_back( { std::move( Record.Group ) } );
+                    }
+                }
+
+                return std::move( m_Data.Map );
+            }
+
             return MapFileError_t{ std::format( "VMF line {}, column {}{}: {}", m_iLine, m_iColumn, m_strContext, Error.strMessage ) };
         }
     }
@@ -118,7 +152,7 @@ private:
         return strValue;
     }
 
-    static void Axis( string_view strText, Vec3 &vecAxis, double &dblShift, double &dblScale )
+    void Axis( string_view strText, Vec3 &vecAxis, double &dblShift, double &dblScale )
     {
         const auto strValue = Enclosed( strText, '[', ']' );
         const auto iSplit = strValue.find_last_of( " \t" );
@@ -130,7 +164,7 @@ private:
         dblShift = Numeric<double>( strValue.substr( iSplit + 1 ) );
         dblScale = Numeric<double>( strText );
 
-        if ( !dblScale )
+        if ( !dblScale && !m_pRecovery )
             throw MapFileError_t{ "Texture scale cannot be zero." };
     }
 
@@ -228,7 +262,7 @@ private:
 
         const auto Plane = MapFacePlane( Points );
 
-        if ( !Plane || !strPlane.empty() )
+        if ( ( !Plane && !m_pRecovery ) || !strPlane.empty() )
             throw MapFileError_t{ "Invalid side plane." };
 
         TextureProjection_t Texture;
@@ -240,7 +274,7 @@ private:
         if ( !Field( Values, "lightmapscale" ).empty() || !Field( Values, "smoothing_groups" ).empty() )
             ++m_Data.Warnings["Source lightmap scales and smoothing groups ignored"];
 
-        return { *Plane, std::move( Texture ) };
+        return { Plane.value_or( Plane_t{} ), std::move( Texture ) };
     }
 
     void Visgroups( std::size_t nDepth )
@@ -373,6 +407,8 @@ private:
             Levels[nDepth - 1].push_back( iID );
         }
 
+        m_bAssembled = true;
+
         for ( auto It = Levels.rbegin(); It != Levels.rend(); ++It )
             for ( auto iID : *It )
             {
@@ -385,46 +421,76 @@ private:
     {
         m_Data.CountObject();
         const auto strPrevious = m_strContext;
-        m_strContext += ", solid " + std::string( Field( Properties(), "id", "?" ) );
+        const auto strBody = m_strText;
+        const auto iLine = m_iLine;
         MapSolid_t Result{ ObjectID_t{}, MapObjectHeader_t::ForNewBrush( m_Data.nObjects ), {} };
         Fields Settings;
         std::vector<FacePlane_t> Planes;
 
-        while ( !End() )
+        int iGroup = 0;
+
+        try
         {
-            const auto strName = Block();
+            m_strContext += ", solid " + std::string( Field( Properties(), "id", "?" ) );
 
-            if ( strName == "editor" )
-                Settings = Leaf();
-            else if ( strName == "side" )
+            while ( !End() )
             {
-                if ( Planes.size() >= CBrush::MAX_FACES )
-                    throw MapFileError_t{ "Too many sides." };
+                const auto strName = Block();
 
-                m_Data.Charge( 512 );
-                Planes.push_back( Side( Result.SourcePlanePoints.emplace_back() ) );
+                if ( strName == "editor" )
+                    Settings = Leaf();
+                else if ( strName == "side" )
+                {
+                    if ( Planes.size() >= CBrush::MAX_FACES )
+                        throw MapFileError_t{ "Too many sides." };
+
+                    m_Data.Charge( 512 );
+                    Planes.push_back( Side( Result.SourcePlanePoints.emplace_back() ) );
+                }
+                else
+                    throw MapFileError_t{ "Unsupported solid child: " + std::string( strName ) };
+            }
+
+            iGroup = Editor( Result.Header, Settings, bHidden );
+            auto Brush = m_Data.BuildBrush( Planes );
+
+            if ( !Brush || Brush->Faces().size() != Planes.size() )
+                throw MapFileError_t{ "Sides do not bound an editable convex solid. Check planes and texture axes." };
+
+            Result.Geometry = std::move( *Brush );
+
+            if ( pOwner )
+            {
+                if ( iGroup )
+                    ++m_Data.Warnings["Entity solids kept with their owner instead of a separate group"];
+
+                pOwner->Solids.push_back( std::move( Result ) );
             }
             else
-                throw MapFileError_t{ "Unsupported solid child: " + std::string( strName ) };
+                Members( iGroup ).push_back( { std::move( Result ) } );
         }
-
-        const auto iGroup = Editor( Result.Header, Settings, bHidden );
-        auto Brush = m_Data.BuildBrush( Planes );
-
-        if ( !Brush || Brush->Faces().size() != Planes.size() )
-            throw MapFileError_t{ "Sides do not bound an editable convex solid. Check planes and texture axes." };
-
-        Result.Geometry = std::move( *Brush );
-
-        if ( pOwner )
+        catch ( const MapFileError_t &Error )
         {
-            if ( iGroup )
-                ++m_Data.Warnings["Entity solids kept with their owner instead of a separate group"];
+            if ( !m_pRecovery )
+                throw;
 
-            pOwner->Solids.push_back( std::move( Result ) );
+            const auto strReason = std::format( "VMF line {}{}. {}", m_iLine, m_strContext, Error.strMessage );
+            const bool bComplete = ResumeBlock( strBody, iLine );
+            auto &Records = pOwner ? pOwner->RetainedBrushes : iGroup ? m_Groups[iGroup].Group.RetainedBrushes
+                                                                      : m_Data.Map.RetainedBrushes;
+            MapRetainedBrush_t Record{ iLine, {} };
+            Record.Header = Result.Header;
+            Record.bOpaque = !bComplete || Result.SourcePlanePoints.size() != Planes.size() || strReason.find( "Unsupported" ) != std::string::npos;
+
+            for ( std::size_t i = 0; i < Planes.size(); ++i )
+                Record.Faces.push_back( { Result.SourcePlanePoints[i], Planes[i].Texture } );
+
+            m_pRecovery->Retain( Record, strReason, m_nBytes - strBody.size(), bComplete ? m_nBytes - m_strText.size() : m_nBytes, ( pOwner ? pOwner->Solids.size() : Members( iGroup ).size() ) + Records.size() );
+            Records.push_back( std::move( Record ) );
+
+            if ( !bComplete )
+                throw;
         }
-        else
-            Members( iGroup ).push_back( { std::move( Result ) } );
 
         m_strContext = strPrevious;
     }
@@ -456,6 +522,7 @@ private:
 
     void Entity( bool bWorld, bool bHidden )
     {
+        const auto iOffset = m_nBytes - m_strText.size();
         m_Data.CountObject();
         const auto Values = Properties();
         MapEntity_t Entity;
@@ -495,7 +562,7 @@ private:
         }
 
         const auto iGroup = Editor( Entity.Header, Settings, bHidden );
-        m_Data.EntityFields( Entity, bWorld );
+        m_Data.EntityFields( Entity, bWorld, m_pRecovery, iOffset );
 
         if ( !bWorld )
             Members( iGroup ).push_back( { std::move( Entity ) } );
@@ -512,7 +579,7 @@ private:
 
         auto &Data = Set.emplace();
         Data.flVersion = 0.2f;
-        Data.iActive = Numeric<int>( Field( Properties(), "activecamera", "-1" ) );
+        const auto iActive = Numeric<int>( Field( Properties(), "activecamera", "-1" ) );
 
         while ( !End() )
         {
@@ -528,11 +595,15 @@ private:
                 throw MapFileError_t{ "Unexpected camera components." };
         }
 
-        if ( Data.iActive < -1 || Data.iActive >= int( Data.Cameras.size() ) )
+        if ( iActive < -1 || iActive >= int( Data.Cameras.size() ) )
             throw MapFileError_t{ "Invalid active camera index." };
+
+        Data.iActive = iActive;
     }
 
     static constexpr int HIDDEN_ID = std::numeric_limits<int>::max();
+    bool m_bAssembled{};
+    MapRecovery_t *m_pRecovery{};
     MapImport_t m_Data;
     std::string m_strContext;
     std::map<int, Group_t> m_Groups;
@@ -542,9 +613,9 @@ private:
 
 }
 
-MapReadResult ReadVMF( string_view strBytes, std::vector<std::string> *pWarnings )
+MapReadResult ReadVMF( string_view strBytes, std::vector<std::string> *pWarnings, MapRecovery_t *pRecovery )
 {
-    return CVMFReader( strBytes ).Read( pWarnings );
+    return CVMFReader( strBytes ).Read( pWarnings, pRecovery );
 }
 
 }

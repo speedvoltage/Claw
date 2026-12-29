@@ -15,7 +15,14 @@ struct ImportFace_t
     std::vector<Vec3> Points;
     std::optional<Plane_t> Plane;
     TextureProjection_t Texture;
+    std::vector<Vec3> TextureCoordinates{};
 };
+
+MapRetainedBrush_t RetainFaces( const std::vector<ImportFace_t> &Faces, const MapObjectHeader_t &Header );
+
+// Peter: Starting immediately after the opening brace, find the end of
+// the same record without matching braces inside quoted strings or comments.
+std::optional<std::size_t> BlockExtent( std::string_view strBody, bool bMap = false );
 
 std::array<Vec3, 3> FaceTriangle( const std::vector<Vec3> &Points, bool bKeepEdge = false );
 bool MatchesBoundary( const std::vector<Vec3> &Points, const CBrush &Brush, const BrushFace_t &Face );
@@ -34,7 +41,7 @@ struct MapImport_t
     void Charge( std::size_t nBytes );
     void CountObject();
     std::optional<CBrush> BuildBrush( std::span<const FacePlane_t> Planes );
-    void EntityFields( MapEntity_t &Entity, bool bWorldspawn );
+    void EntityFields( MapEntity_t &Entity, bool bWorldspawn, MapRecovery_t *pRecovery, std::size_t iOffset );
 
     // Peter: Only errors returned after a complete solid record allow recovery.
     // Invalid record lengths and exhausted budgets still abort the read.

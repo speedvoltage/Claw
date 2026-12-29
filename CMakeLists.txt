@@ -129,6 +129,8 @@ add_library(claw-shell STATIC
     src/app/face_commands.cpp
     src/app/face_inspector.cpp
     src/app/game_profiles.cpp
+    src/app/source_archive.cpp
+    src/app/brush_repair.cpp
     src/app/map_diagnostics.cpp
     src/app/geometry_commands.cpp
     src/app/text_primitive.cpp

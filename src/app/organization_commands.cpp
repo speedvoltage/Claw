@@ -521,6 +521,7 @@ set<EntityId> OpenMap_t::ConnectionPair( const set<ObjectID_t> &Brushes, const s
 
 void CMainWindow::SetMapSelection( OpenMap_t &Map, set<ObjectID_t> Brushes, set<EntityId> Points, bool bIncludeHidden )
 {
+    Map.Annotations.SelectedSource.reset();
     std::erase_if( Brushes, [&]( ObjectID_t ID )
                    {
                        return !Map.Document.FindBrush( ID ) || ( !bIncludeHidden && Map.Hidden.contains( ID ) );

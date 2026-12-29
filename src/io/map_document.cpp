@@ -1,4 +1,5 @@
 #include "map_document.h"
+#include "map_import.h"
 #include "source_plane.h"
 
 #include <algorithm>
@@ -80,6 +81,7 @@ MapSolid_t DetachSolid( const MapSolid_t &SourceValue, const CBrush &Brush, bool
     MapSolid_t Copy{ Brush, SourceValue.Header, {}, bIncludeBrushSource ? optional{ ID } : std::nullopt };
 
     Copy.pEntityTerrain = SourceValue.pEntityTerrain;
+    Copy.nSourceIdentity = SourceValue.nSourceIdentity;
 
     if ( SourceValue.pJMFSamples && SourceValue.pJMFSamples->Vertices.size() == Brush.Vertices().size() &&
          SourceValue.pJMFSamples->Supports.size() == Brush.Faces().size() )
@@ -178,6 +180,7 @@ struct Snapshot_t
                 {
                     const int iCells = Children.size() == Group.Objects.size() ? Group.iTerrainCells : 0;
                     ResultValue.push_back( { MapGroup_t{ Group.Header, std::move( Children ), {}, iCells, iCells ? Group.TerrainLayout : vector<Vec2_t>{}, iCells ? Group.TerrainSurface : vector<Vec3>{}, iCells ? Group.TerrainBorders : vector<vector<std::size_t>>{} } } );
+                    std::get<MapGroup_t>( ResultValue.back().Data ).RetainedBrushes = Group.RetainedBrushes;
                 }
             }
         }
@@ -289,29 +292,202 @@ void PruneEmptyOwners( vector<MapObject_t> &Objects, const BrushRemovals &Reques
 
 }
 
+vector<RetainedView_t> RetainedMapRecords( const MapFile_t &Map, const set<std::int32_t> &Revealed )
+{
+    vector<RetainedView_t> Results;
+
+    if ( !HasRetainedGeometry( Map ) )
+        return Results;
+
+    const auto Groups = GetVISGroups( Map, Revealed );
+    const auto fnCollect = [&]( optional<EntityId> Owner, optional<ObjectID_t> Group, const auto &Records, Visibility_t Visibility )
+    {
+        for ( std::size_t i = 0; i < Records.size(); ++i )
+        {
+            const auto &Record = Records[i];
+            Results.push_back( { { Owner, i, Record.iLine, Group, Record.nIdentity }, &Record, WithMembership( Groups, Record.Header, Visibility ).bHidden } );
+        }
+    };
+    const auto fnVisit = [&]( const auto &fnSelf, const vector<MapObject_t> &Objects, Visibility_t Visibility ) -> void
+    {
+        for ( const auto &Object : Objects )
+        {
+            if ( const auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+            {
+                const auto Members = WithMembership( Groups, pGroup->Header, Visibility );
+                fnCollect( {}, pGroup->ID, pGroup->RetainedBrushes, Members );
+                fnSelf( fnSelf, pGroup->Objects, Members );
+            }
+            else if ( const auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ) )
+                fnCollect( pEntity->ID, {}, pEntity->RetainedBrushes, WithMembership( Groups, pEntity->Header, Visibility ) );
+        }
+    };
+
+    const auto World = WithMembership( Groups, Map.WorldHeader, {} );
+    fnCollect( {}, {}, Map.RetainedBrushes, World );
+    fnVisit( fnVisit, Map.Objects, World );
+    std::ranges::sort( Results, {}, []( const auto &Item )
+                       {
+                           return std::tuple{ Item.Location.iLine, Item.pRecord->iStart, Item.Location.nIdentity };
+                       } );
+
+    return Results;
+}
+
 vector<RetainedMapBrushLocation_t> RetainedMapBrushes( const MapFile_t &Map )
 {
     vector<RetainedMapBrushLocation_t> ResultValue;
-    const auto fnCollect = [&]( optional<EntityId> Owner, const vector<MapRetainedBrush_t> &Records )
-    {
-        for ( std::size_t iLoopIndex = 0; iLoopIndex < Records.size(); ++iLoopIndex )
-            ResultValue.push_back( { Owner, iLoopIndex, Records[iLoopIndex].iLine } );
-    };
 
-    fnCollect( {}, Map.RetainedBrushes );
-    VisitMapEntities( Map.Objects, [&]( const MapEntity_t &Entity )
-                      {
-                          fnCollect( Entity.ID, Entity.RetainedBrushes );
-
-                          return true;
-                      } );
-
-    std::ranges::sort( ResultValue, {}, []( const auto &Item )
-                       {
-                           return std::tuple{ Item.iLine, Item.Owner, Item.iIndex };
-                       } );
+    for ( const auto &Item : RetainedMapRecords( Map ) )
+        ResultValue.push_back( Item.Location );
 
     return ResultValue;
+}
+
+MapResult<MapSolid_t> PreviewRetainedBrush( const MapRetainedBrush_t &Draft, RepairBasis Basis )
+try
+{
+    if ( Draft.bOpaque )
+        return MapFileError_t{ "Unsupported or incomplete data. Only the original record can be preserved." };
+
+    if ( Draft.Faces.size() < 4 || Draft.Faces.size() > CBrush::MAX_FACES )
+        return MapFileError_t{ "A closed solid requires at least four faces within the supported face limit." };
+
+    vector<FacePlane_t> Planes;
+    vector<ImportFace_t> Faces;
+    vector<MapFaceFields_t> Fields;
+
+    for ( std::size_t i = 0; i < Draft.Faces.size(); ++i )
+    {
+        const auto &Face = Draft.Faces[i];
+        const auto *pLoop = i < Draft.Loops.size() ? &Draft.Loops[i] : nullptr;
+
+        if ( pLoop )
+            Fields.push_back( pLoop->Fields );
+
+        if ( Basis == RepairBasis::Windings )
+        {
+            if ( !pLoop || pLoop->Vertices.size() < 3 )
+                return MapFileError_t{ "Missing winding on face " + std::to_string( i + 1 ) };
+
+            Faces.push_back( { pLoop->Vertices, {}, Face.Texture } );
+            continue;
+        }
+
+        const auto Plane = Basis == RepairBasis::PlanePoints ? MapFacePlane( Face.Points ) : pLoop ? pLoop->Plane
+                                                                                                   : std::nullopt;
+        const auto Unit = Plane ? Plane->Unit() : std::nullopt;
+
+        if ( !Unit )
+            return MapFileError_t{ "Invalid or missing plane on face " + std::to_string( i + 1 ) };
+
+        if ( !Face.Texture.ValidForNormal( Unit->vecNormal ) )
+            return MapFileError_t{ "Invalid texture projection on face " + std::to_string( i + 1 ) };
+
+        Planes.push_back( { *Unit, Face.Texture } );
+    }
+
+    if ( Fields.size() != Draft.Faces.size() )
+        Fields.clear();
+
+    if ( Basis == RepairBasis::Windings )
+    {
+        auto Result = MapImport_t{}.Solid( Faces, Draft.Header );
+
+        if ( auto *pSolid = std::get_if<MapSolid_t>( &Result ) )
+            pSolid->FaceFields = std::move( Fields );
+
+        return Result;
+    }
+
+    auto Brush = CBrush::FromPlanes( Planes );
+
+    if ( !Brush || Brush->Faces().size() != Planes.size() )
+        return MapFileError_t{ "Planes do not form a closed convex solid with every face. Check reversed, duplicate or missing planes." };
+
+    return MapSolid_t{ std::move( *Brush ), Draft.Header, std::move( Fields ) };
+}
+catch ( const MapFileError_t &Error )
+{
+    return Error;
+}
+
+optional<EditResult> EditRetainedMapBrush( CDocument &Document, const RetainedMapBrushLocation_t &Location,
+                                           MapRetainedBrush_t Draft, optional<RepairBasis> Basis )
+{
+    auto Map = Document.Metadata();
+    vector<MapRetainedBrush_t> *pRecords = nullptr;
+    auto *pObjects = &Map.Objects;
+    MapEntity_t *pOwner = nullptr;
+
+    const auto fnFind = [&]( const auto &fnSelf, vector<MapObject_t> &Objects ) -> void
+    {
+        for ( auto &Object : Objects )
+        {
+            if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+            {
+                if ( Location.Group == pGroup->ID )
+                {
+                    pRecords = &pGroup->RetainedBrushes;
+                    pObjects = &pGroup->Objects;
+                }
+                else
+                    fnSelf( fnSelf, pGroup->Objects );
+            }
+            else if ( auto *pEntity = std::get_if<MapEntity_t>( &Object.Data ); pEntity && Location.Owner == pEntity->ID )
+            {
+                pOwner = pEntity;
+                pRecords = &pEntity->RetainedBrushes;
+            }
+        }
+    };
+
+    if ( Location.Owner || Location.Group )
+        fnFind( fnFind, Map.Objects );
+    else
+        pRecords = &Map.RetainedBrushes;
+
+    if ( !pRecords || Location.iIndex >= pRecords->size() )
+        return {};
+
+    auto &Record = pRecords->at( Location.iIndex );
+
+    if ( Record.nIdentity != Location.nIdentity || Record.iLine != Location.iLine || Draft.nIdentity != Record.nIdentity ||
+         Record.bOpaque || Draft.bOpaque || Draft.Header != Record.Header || Draft.iStart != Record.iStart || Draft.iEnd != Record.iEnd )
+        return {};
+
+    if ( Basis )
+    {
+        auto Result = PreviewRetainedBrush( Draft, *Basis );
+        auto *pSolid = std::get_if<MapSolid_t>( &Result );
+
+        if ( !pSolid )
+            return {};
+
+        pSolid->nSourceIdentity = Record.nIdentity;
+        const auto nEarlier = static_cast<std::size_t>( std::ranges::count_if( *pRecords, [&]( const auto &Other )
+                                                                               {
+                                                                                   return Other.iOrder < Record.iOrder;
+                                                                               } ) );
+        const auto iInsert = Record.iOrder - std::min( Record.iOrder, nEarlier );
+
+        if ( pOwner )
+            pOwner->Solids.insert( pOwner->Solids.begin() + std::min( iInsert, pOwner->Solids.size() ), std::move( *pSolid ) );
+        else
+            pObjects->insert( pObjects->begin() + std::min( iInsert, pObjects->size() ), MapObject_t{ std::move( *pSolid ) } );
+
+        pRecords->erase( pRecords->begin() + Location.iIndex );
+    }
+    else
+    {
+        Draft.bEdited = true;
+        Record = std::move( Draft );
+    }
+
+    auto Edit = Document.BeginEdit();
+    Edit.SetSourceBrushEdit( std::move( Map ) );
+
+    return Document.Commit( Edit );
 }
 
 optional<EditResult> RemoveRetainedMapBrushes( CDocument &Document,
@@ -320,10 +496,26 @@ optional<EditResult> RemoveRetainedMapBrushes( CDocument &Document,
     if ( LocationsValue.empty() )
         return {};
 
+    const auto Current = RetainedMapBrushes( Document.Metadata() );
+    const auto fnLess = []( const RetainedMapBrushLocation_t &A, const RetainedMapBrushLocation_t &B )
+    {
+        return std::tie( A.Owner, A.Group, A.iIndex, A.iLine, A.nIdentity ) < std::tie( B.Owner, B.Group, B.iIndex, B.iLine, B.nIdentity );
+    };
+    const set<RetainedMapBrushLocation_t, decltype( fnLess )> Available( Current.begin(), Current.end() );
+    std::map<ObjectID_t, set<std::size_t>> Groups;
     BrushRemovals Requested;
 
     for ( const auto &Item : LocationsValue )
     {
+        if ( !Available.contains( Item ) )
+            return {};
+
+        if ( Item.Group )
+        {
+            Groups[*Item.Group].insert( Item.iIndex );
+            continue;
+        }
+
         if ( !Requested[Item.Owner].emplace( Item.iIndex, Item.iLine ).second )
             return {};
     }
@@ -360,13 +552,34 @@ optional<EditResult> RemoveRetainedMapBrushes( CDocument &Document,
                                               return fnRemove( Entity.ID, Entity.RetainedBrushes );
                                           } );
 
+    const auto fnGroups = [&]( const auto &fnSelf, vector<MapObject_t> &Objects ) -> void
+    {
+        for ( auto &Object : Objects )
+        {
+            if ( auto *pGroup = std::get_if<MapGroup_t>( &Object.Data ) )
+            {
+                if ( const auto It = Groups.find( pGroup->ID ); It != Groups.end() )
+                {
+                    std::size_t iIndex{};
+                    nRemoved += std::erase_if( pGroup->RetainedBrushes, [&]( const auto & )
+                                               {
+                                                   return It->second.contains( iIndex++ );
+                                               } );
+                }
+
+                fnSelf( fnSelf, pGroup->Objects );
+            }
+        }
+    };
+    fnGroups( fnGroups, Metadata.Objects );
+
     if ( !bValid || nRemoved != LocationsValue.size() )
         return {};
 
     PruneEmptyOwners( Metadata.Objects, Requested, Document );
 
     auto Edit = Document.BeginEdit();
-    Edit.SetMetadata( std::move( Metadata ) );
+    Edit.SetSourceBrushEdit( std::move( Metadata ) );
 
     return Document.Commit( Edit );
 }
@@ -422,6 +635,7 @@ MapFile_t SnapshotMap( const MapFile_t &Attached, const CDocument &Document, con
     const auto World = WithMembership( Groups, Attached.WorldHeader, {} );
     MapFile_t ResultValue{ Attached.WorldProperties, Snapshot.CopyObjects( Attached.Objects, World ),
                            Attached.WorldHeader, Attached.RMF };
+    ResultValue.pSource = Attached.pSource;
 
     if ( !pExcluded || !World.bHidden )
         ResultValue.RetainedBrushes = Attached.RetainedBrushes;

@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+#include <set>
+
 namespace claw
 {
 
@@ -30,6 +32,7 @@ constexpr string_view SIGNATURE{ "PWMAP\x01" };
 constexpr string_view SOURCE_SIGNATURE{ "PWMAP\x02" };
 constexpr string_view WIDE_SIGNATURE{ "PWMAP\x03" };
 constexpr string_view REFERENCE_SIGNATURE{ "PWMAP\x04" };
+constexpr string_view PRESERVED_SIGNATURE{ "PWMAP\x05" };
 
 constexpr std::size_t POINT_BYTES = 3 * sizeof( double );
 constexpr std::size_t MIN_FACE_BYTES = 15 * sizeof( double ) + sizeof( std::uint32_t ) + 4;
@@ -84,6 +87,7 @@ struct PayloadFeatures_t
     bool bSource{};
     bool bWide{};
     bool bSamples{};
+    bool bPreserved{};
 };
 
 void InspectFeatures( const vector<MapObject_t> &Objects, std::size_t iDepth, PayloadFeatures_t &Features )
@@ -107,11 +111,17 @@ void InspectFeatures( const vector<MapObject_t> &Objects, std::size_t iDepth, Pa
         {
             Features.bSource |= !pEntity->RetainedBrushes.empty();
 
+            Features.bPreserved |= std::ranges::any_of( pEntity->RetainedBrushes, []( const auto &Record )
+                                                        {
+                                                            return Record.nIdentity != 0;
+                                                        } );
+
             for ( const auto &Solid : pEntity->Solids )
                 fnInspect( Solid );
         }
         else if ( iDepth < MAX_MAP_GROUP_DEPTH )
         {
+            Features.bPreserved |= !std::get<MapGroup_t>( Object.Data ).RetainedBrushes.empty();
             InspectFeatures( std::get<MapGroup_t>( Object.Data ).Objects, iDepth + 1, Features );
         }
     }
@@ -149,7 +159,11 @@ public:
         PayloadFeatures_t Features{ !Snapshot.RetainedBrushes.empty() };
         InspectFeatures( Snapshot.Objects, 0, Features );
         m_bWide = Features.bWide;
-        m_bSourceFields = Features.bSource || m_bWide;
+        m_bPreserved = Snapshot.pSource || Features.bPreserved || std::ranges::any_of( Snapshot.RetainedBrushes, []( const auto &Record )
+                                                                                       {
+                                                                                           return Record.nIdentity != 0;
+                                                                                       } );
+        m_bSourceFields = Features.bSource || m_bWide || m_bPreserved;
         const bool bReferences = Snapshot.RMF && ( Snapshot.RMF->Cordon || std::ranges::any_of( Snapshot.RMF->Backgrounds, []( const auto &Image )
                                                                                                 {
                                                                                                     return Image != MapBackground_t{};
@@ -159,9 +173,9 @@ public:
         // reference data. Background paths are text only, never opened here.
         m_bSamples = Features.bSamples;
 
-        if ( bReferences || m_bSamples )
+        if ( bReferences || m_bSamples || m_bPreserved )
         {
-            Append( REFERENCE_SIGNATURE );
+            Append( m_bPreserved ? PRESERVED_SIGNATURE : REFERENCE_SIGNATURE );
             Byte( m_bSourceFields );
             Byte( m_bWide );
             Byte( m_bSamples );
@@ -207,6 +221,24 @@ public:
             }
         }
 
+        if ( m_bPreserved )
+        {
+            Byte( bool( Snapshot.pSource ) );
+
+            if ( Snapshot.pSource )
+            {
+                const auto &Source = *Snapshot.pSource;
+                Text( Source.strFormat );
+                Text( Source.strVersion );
+                Text( Source.strPath );
+                Text( Source.strFailure );
+                Word( Source.nUncompressed );
+                Count( Source.iUndecoded, Source.strBytes.size(), "Invalid source offset." );
+                Count( Source.strBytes.size(), MAX_SMF_FILE_BYTES, "Source archive exceeds the limit." );
+                Append( Source.strBytes );
+            }
+        }
+
         return std::move( m_strBytes );
     }
 
@@ -218,7 +250,7 @@ private:
 
     void Append( string_view strBytes )
     {
-        if ( strBytes.size() > MAX_MAP_FILE_BYTES - m_strBytes.size() )
+        if ( strBytes.size() > ( m_bPreserved ? MAX_RECOVERY_BYTES : MAX_MAP_FILE_BYTES ) - m_strBytes.size() )
             Fail( "Size limit exceeded." );
 
         m_strBytes.append( strBytes );
@@ -345,6 +377,59 @@ private:
 
         for ( const auto &Record : Records )
         {
+            if ( m_bPreserved )
+            {
+                Word( Record.nIdentity );
+                Count( Record.iLine, MAX_SMF_FILE_BYTES, "Invalid source line." );
+                Count( Record.iStart, MAX_SMF_FILE_BYTES, "Invalid record offset." );
+                Count( Record.iEnd, MAX_SMF_FILE_BYTES, "Invalid record end." );
+                Count( Record.iOrder, MAX_MAP_OBJECTS, "Invalid record order." );
+                Header( Record.Header );
+                Count( Record.Header.AdditionalVISGroups.size(), MAX_MAP_OBJECTS, "Too many memberships." );
+
+                for ( auto iID : Record.Header.AdditionalVISGroups )
+                    Integer( iID );
+
+                Text( Record.strProblem );
+                Byte( Record.bOpaque );
+                Byte( Record.bEdited );
+                Count( Record.Faces.size(), CBrush::MAX_HALF_SPACES, "Too many retained planes." );
+
+                for ( const auto &Face : Record.Faces )
+                {
+                    for ( auto vecPoint : Face.Points )
+                        Point( vecPoint );
+
+                    TextureRecord( Face.Texture );
+                }
+
+                Count( Record.Loops.size(), Record.Faces.size(), "Too many retained loops." );
+
+                for ( const auto &Loop : Record.Loops )
+                {
+                    Byte( Loop.Plane.has_value() );
+
+                    if ( Loop.Plane )
+                    {
+                        Point( Loop.Plane->vecNormal );
+                        Number( Loop.Plane->dblDistance );
+                    }
+
+                    Raw( Loop.Fields.RMFTextureFields );
+                    Raw( Loop.Fields.RMFSurfaceFields );
+
+                    for ( const auto *pPoints : { &Loop.Vertices, &Loop.TextureCoordinates } )
+                    {
+                        Count( pPoints->size(), CBrush::MAX_FACES, "Too many retained corners." );
+
+                        for ( auto vecPoint : *pPoints )
+                            Point( vecPoint );
+                    }
+                }
+
+                continue;
+            }
+
             if ( !EmptySourceBrush( Record, m_iBrushWorkLeft ) )
                 Fail( "Invalid retained MAP brush or brush work limit exceeded." );
 
@@ -375,6 +460,9 @@ private:
 
     void Solid( const MapSolid_t &Value )
     {
+        if ( m_bPreserved )
+            Word( Value.nSourceIdentity );
+
         const auto *pBrush = std::get_if<CBrush>( &Value.Geometry );
 
         if ( !pBrush )
@@ -451,7 +539,7 @@ private:
 
     void Entity( const MapEntity_t &Value )
     {
-        if ( Value.strClassName.empty() || Value.strClassName == "worldspawn" )
+        if ( !m_bPreserved && ( Value.strClassName.empty() || Value.strClassName == "worldspawn" ) )
             Fail( "Invalid entity class." );
 
         Header( Value.Header );
@@ -512,6 +600,9 @@ private:
                 Byte( static_cast<std::uint8_t>( ObjectKind::Group ) );
                 Header( Group.Header );
                 Objects( Group.Objects, iDepth + 1 );
+
+                if ( m_bPreserved )
+                    Retained( Group.RetainedBrushes );
             }
         }
     }
@@ -579,6 +670,7 @@ private:
             Cameras( *Value.Cameras );
     }
 
+    bool m_bPreserved{};
     bool m_bSourceFields{};
     bool m_bWide{};
     bool m_bSamples{};
@@ -611,12 +703,14 @@ public:
 
     MapFile_t Read()
     {
-        if ( m_strBytes.size() > MAX_MAP_FILE_BYTES )
+        m_bPreserved = m_strBytes.starts_with( PRESERVED_SIGNATURE );
+
+        if ( m_strBytes.size() > ( m_bPreserved ? MAX_RECOVERY_BYTES : MAX_MAP_FILE_BYTES ) )
             Fail( "Size limit exceeded." );
 
         bool bReferences = false;
 
-        if ( m_strBytes.starts_with( REFERENCE_SIGNATURE ) )
+        if ( m_bPreserved || m_strBytes.starts_with( REFERENCE_SIGNATURE ) )
         {
             m_iOffset = REFERENCE_SIGNATURE.size();
             m_bSourceFields = Flag();
@@ -667,6 +761,24 @@ public:
 
             for ( auto &Image : ResultValue.RMF->Backgrounds )
                 Image = { Text(), Number(), Integer(), Integer(), Integer(), Integer(), Integer() };
+        }
+
+        if ( m_bPreserved && Flag() )
+        {
+            auto pSource = std::make_shared<MapSource_t>();
+            pSource->strFormat = Text();
+            pSource->strVersion = Text();
+            pSource->strPath = Text();
+            pSource->strFailure = Text();
+            pSource->nUncompressed = Word<std::uint32_t>();
+            pSource->iUndecoded = Word<std::uint32_t>();
+            const auto nSize = Count( MAX_SMF_FILE_BYTES, 1, "Invalid source archive length." );
+
+            if ( pSource->iUndecoded > nSize || m_iLastEnd > nSize || ( pSource->nUncompressed && ( m_iLastEnd || !nSize || pSource->strFailure.empty() || pSource->nUncompressed > 1024u * 1024 * 1024 ) ) )
+                Fail( "Record extends beyond the source archive." );
+
+            pSource->strBytes = Take( nSize );
+            ResultValue.pSource = std::move( pSource );
         }
 
         if ( Available() != 0 )
@@ -827,6 +939,59 @@ private:
                       } );
     }
 
+    MapRetainedBrush_t PreservedBrush()
+    {
+        MapRetainedBrush_t Record;
+        Record.nIdentity = Word<std::uint64_t>();
+        Record.iLine = Word<std::uint32_t>();
+        Record.iStart = Word<std::uint32_t>();
+        Record.iEnd = Word<std::uint32_t>();
+        Record.iOrder = Word<std::uint32_t>();
+
+        if ( Record.iStart > Record.iEnd || Record.iEnd > MAX_SMF_FILE_BYTES || Record.iOrder > MAX_MAP_OBJECTS ||
+             Record.iLine > MAX_SMF_FILE_BYTES || ( Record.nIdentity && !m_Identities.insert( Record.nIdentity ).second ) )
+            Fail( "Invalid retained record identity or range." );
+
+        m_iLastEnd = std::max( m_iLastEnd, Record.iEnd );
+        Record.Header = Header();
+        Record.Header.AdditionalVISGroups = Items( Count( MAX_MAP_OBJECTS, 4, "Invalid memberships." ), [&]
+                                                   {
+                                                       return Integer();
+                                                   } );
+        Record.strProblem = Text();
+        Record.bOpaque = Flag();
+        Record.bEdited = Flag();
+        Record.Faces = Items( Count( CBrush::MAX_HALF_SPACES, 3 * POINT_BYTES + 11 * 8 + 4, "Invalid retained plane count." ), [&]
+                              {
+                                  return MapSourceFace_t{ { Point(), Point(), Point() }, TextureRecord() };
+                              } );
+
+        const auto nLoops = Count( Record.Faces.size(), 29, "Invalid loop count." );
+
+        if ( nLoops && nLoops != Record.Faces.size() )
+            Fail( "Mismatched retained loops." );
+
+        Record.Loops = Items( nLoops, [&]
+                              {
+                                  MapSourceLoop_t Loop;
+
+                                  if ( Flag() )
+                                      Loop.Plane = Plane_t{ Point(), Number() };
+
+                                  Loop.Fields = { Raw<4>(), Raw<16>() };
+
+                                  for ( auto *pPoints : { &Loop.Vertices, &Loop.TextureCoordinates } )
+                                      *pPoints = Items( Count( CBrush::MAX_FACES, POINT_BYTES, "Invalid retained winding." ), [&]
+                                                        {
+                                                            return Point();
+                                                        } );
+
+                                  return Loop;
+                              } );
+
+        return Record;
+    }
+
     vector<MapRetainedBrush_t> Retained()
     {
         const auto nSize = Count( m_iObjectsLeft, 8, "Invalid retained MAP brush count." );
@@ -834,6 +999,9 @@ private:
 
         return Items( nSize, [&]
                       {
+                          if ( m_bPreserved )
+                              return PreservedBrush();
+
                           const auto iLine = Word<std::uint32_t>();
                           MapRetainedBrush_t Record{ iLine, SourceFaces( CBrush::MAX_FACES ) };
 
@@ -868,6 +1036,7 @@ private:
 
     MapSolid_t Solid()
     {
+        const auto nSourceIdentity = m_bPreserved ? Word<std::uint64_t>() : 0;
         const auto Fields = Header();
         const auto nVertexCount = GeometryIndex();
         const auto nFaceCount = GeometryIndex();
@@ -947,6 +1116,8 @@ private:
             ResultValue.pJMFSamples = std::make_shared<const MapJMFSamples_t>( std::move( Samples ) );
         }
 
+        ResultValue.nSourceIdentity = nSourceIdentity;
+
         return ResultValue;
     }
 
@@ -956,7 +1127,7 @@ private:
         ResultValue.Header = Header();
         ResultValue.strClassName = Text();
 
-        if ( ResultValue.strClassName.empty() || ResultValue.strClassName == "worldspawn" )
+        if ( !m_bPreserved && ( ResultValue.strClassName.empty() || ResultValue.strClassName == "worldspawn" ) )
             Fail( "Invalid entity class." );
 
         ResultValue.Properties = Properties();
@@ -1001,7 +1172,12 @@ private:
                               if ( iDepth == MAX_MAP_GROUP_DEPTH )
                                   Fail( "Map group nesting exceeds the limit." );
 
-                              return { MapGroup_t{ Header(), Objects( iDepth + 1 ) } };
+                              MapGroup_t Group{ Header(), Objects( iDepth + 1 ) };
+
+                              if ( m_bPreserved )
+                                  Group.RetainedBrushes = Retained();
+
+                              return { std::move( Group ) };
                           }
 
                           Fail( "Unknown map object type." );
@@ -1064,9 +1240,12 @@ private:
         return ResultValue;
     }
 
+    bool m_bPreserved{};
     bool m_bSourceFields{};
     bool m_bWide{};
     bool m_bSamples{};
+    std::set<std::uint64_t> m_Identities;
+    std::size_t m_iLastEnd{};
     string_view m_strBytes;
     std::size_t m_iOffset{};
     std::size_t m_iObjectsLeft = MAX_MAP_OBJECTS;

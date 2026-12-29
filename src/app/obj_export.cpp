@@ -182,6 +182,9 @@ QString WriteObj( const OpenMap_t &Map, const QString &strPath, ExportScope Scop
 
 void CMainWindow::ExportObjFile( std::shared_ptr<OpenMap_t> pMap, const QString &strSuggestion )
 {
+    if ( !CanExportGeometry( pMap ) )
+        return;
+
     QDialog Options( this );
     Options.setWindowTitle( tr( "Export OBJ" ) );
     auto pLayout = new QFormLayout( &Options );

@@ -139,6 +139,8 @@ struct OpenMap_t
     QString strFilePath;
     QByteArray SavedFileHash;
     bool bSalvaged{};
+    QString strSerializationProblem;
+    DocumentVersion_t SerializationVersion{};
     bool bConvertedToMap{};
     std::optional<CameraView> LastCameraView;
     QUuid RecoveryID;

@@ -1176,6 +1176,11 @@ MapResult<MapSolid_t> ResolveBrush( MapImport_t &Data, const std::vector<ImportF
             continue;
         }
 
+        // Peter: Projection can fit a wider radius than the original
+        // samples permit. A larger movement belongs in the repair preview.
+        if ( Agreement.dblDistance > Boundary.dblLimit )
+            continue;
+
         if ( Agreement.dblDistance >= dblBest || ( bStrict && Agreement.dblDistance > 1.0 / 128 ) )
             continue;
 
@@ -1284,8 +1289,8 @@ void RememberSamples( MapImport_t &Data, MapSolid_t &Solid, const std::vector<Im
 class CJMFReader
 {
 public:
-    explicit CJMFReader( std::string_view strBytes )
-        : m_strBytes( strBytes )
+    explicit CJMFReader( std::string_view strBytes, MapRecovery_t *pRecovery = nullptr )
+        : m_strBytes( strBytes ), m_pRecovery( pRecovery )
     {
     }
 
@@ -1335,7 +1340,7 @@ public:
                 // Peter: JMF stores XZ, YZ and XY. Keep the references inert until the user picks a local image.
                 for ( int i : { 2, 1, 0 } )
                 {
-                    auto &Image = m_Data.Map.RMF->Backgrounds[i];
+                    MapBackground_t Image;
                     Image.strPath = String();
 
                     if ( !Image.strPath.empty() )
@@ -1346,8 +1351,7 @@ public:
 
                     Image.dblScale = std::bit_cast<double>( ( iHigh << 32 ) | iLow );
 
-                    if ( !std::isfinite( Image.dblScale ) )
-                        throw MapFileError_t{ "Non-finite background scale." };
+                    const auto iScale = m_iOffset - sizeof( double );
 
                     Image.iBrightness = Integer();
                     Image.iFilter = Integer();
@@ -1356,8 +1360,15 @@ public:
                     Image.iY = Integer();
                     Take( 4 );
 
-                    if ( Image.strPath.empty() )
-                        Image = {};
+                    if ( !std::isfinite( Image.dblScale ) )
+                    {
+                        if ( !m_pRecovery )
+                            throw MapFileError_t{ "Non-finite background scale." };
+
+                        m_pRecovery->Incomplete( "Invalid background scale. Reassign the reference image.", iScale );
+                    }
+                    else if ( !Image.strPath.empty() )
+                        m_Data.Map.RMF->Backgrounds[i] = std::move( Image );
                 }
             }
 
@@ -1376,7 +1387,22 @@ public:
                 Path();
 
             while ( m_iOffset < m_strBytes.size() )
-                Entity();
+            {
+                const auto iStart = m_iOffset;
+
+                try
+                {
+                    Entity();
+                }
+                catch ( const MapFileError_t &Error )
+                {
+                    if ( !m_pRecovery )
+                        throw;
+
+                    m_pRecovery->Incomplete( std::format( "JMF byte {}{}. {}", m_iOffset, m_strContext, Error.strMessage ), iStart );
+                    break;
+                }
+            }
 
             for ( auto &[iID, Group] : m_Groups )
                 if ( !Group.iParent )
@@ -1392,6 +1418,13 @@ public:
         }
         catch ( const MapFileError_t &Error )
         {
+            if ( m_pRecovery )
+            {
+                m_pRecovery->Incomplete( std::format( "JMF byte {}{}. {}", m_iOffset, m_strContext, Error.strMessage ), m_iOffset );
+
+                return std::move( m_Data.Map );
+            }
+
             return MapFileError_t{ std::format( "JMF byte {}{}: {}", m_iOffset, m_strContext, Error.strMessage ) };
         }
     }
@@ -1442,7 +1475,14 @@ private:
         const auto flValue = std::bit_cast<float>( Integer() );
 
         if ( !std::isfinite( flValue ) )
-            throw MapFileError_t{ "Non-finite number." };
+        {
+            if ( !m_pRecovery || !m_bReadingFaces )
+                throw MapFileError_t{ "Non-finite number." };
+
+            m_bInvalidNumber = true;
+
+            return 0;
+        }
 
         return flValue;
     }
@@ -1675,8 +1715,8 @@ private:
         for ( auto n = Count( 44, MAX_MAP_OBJECTS - m_Data.nNodes ); n; --n )
         {
             ++m_Data.nNodes;
-            auto &Node = Path.Nodes.emplace_back();
-            Node.iIndex = int( Path.Nodes.size() );
+            MapPathNode_t Node;
+            Node.iIndex = int( Path.Nodes.size() + 1 );
             Node.strNameOverride = String();
             auto strMessage = String();
             Node.vecPosition = Point();
@@ -1700,6 +1740,8 @@ private:
 
             if ( Node.Properties.size() > MAX_RECORD_PROPERTIES )
                 throw MapFileError_t{ "Too many path node properties." };
+
+            Path.Nodes.push_back( std::move( Node ) );
         }
     }
 
@@ -1732,9 +1774,15 @@ private:
         for ( std::size_t i = 0; i < nVertices; ++i )
         {
             Value.Points.push_back( Point() );
-            Number();
-            Number();
-            Take( 4 );
+
+            if ( m_pRecovery )
+                Value.TextureCoordinates.push_back( Point() );
+            else
+            {
+                Number();
+                Number();
+                Take( 4 );
+            }
         }
 
         return Value;
@@ -1743,6 +1791,7 @@ private:
     void Entity()
     {
         m_strContext = std::format( ", entity {}", ++m_nEntities );
+        const auto iOffset = m_iOffset;
         m_Data.CountObject();
         MapEntity_t Entity;
         Entity.strClassName = String();
@@ -1777,62 +1826,120 @@ private:
             const auto iBrushStart = m_iOffset;
             m_strContext = std::format( ", entity {}, brush {}", m_nEntities, i + 1 );
             m_Data.CountObject();
-            const int iKind = Integer();
-
-            if ( iKind )
-                throw MapFileError_t{ "Unsupported brush kind " + std::to_string( iKind ) };
-
             MapObjectHeader_t HeaderValue;
-            const int iBrushGroup = Header( HeaderValue, bHidden );
-            Membership( HeaderValue );
-
-            if ( bHidden )
-                Hide( HeaderValue );
-
-            const auto nFaces = Count( 228, CBrush::MAX_FACES );
+            int iBrushGroup = 0;
             std::vector<ImportFace_t> Faces;
 
-            for ( std::size_t j = 0; j < nFaces; ++j )
+            try
             {
-                m_strContext = std::format( ", entity {}, brush {}, face {}", m_nEntities, i + 1, j + 1 );
-                Faces.push_back( Face() );
+                const int iKind = Integer();
+
+                if ( iKind && ( !m_pRecovery || iKind < 0 || iKind > 2 ) )
+                    throw MapFileError_t{ "Unsupported brush kind " + std::to_string( iKind ) };
+
+                iBrushGroup = Header( HeaderValue, bHidden );
+                Membership( HeaderValue );
+
+                if ( bHidden )
+                    Hide( HeaderValue );
+
+                const auto nFaces = Count( m_pRecovery ? 156 : 228, CBrush::MAX_FACES );
+                m_bReadingFaces = true;
+                m_bInvalidNumber = false;
+
+                for ( std::size_t j = 0; j < nFaces; ++j )
+                {
+                    m_strContext = std::format( ", entity {}, brush {}, face {}", m_nEntities, i + 1, j + 1 );
+                    Faces.push_back( Face() );
+                }
+
+                m_strContext = std::format( ", entity {}, brush {}", m_nEntities, i + 1 );
+                std::string strAdjustment;
+                m_bReadingFaces = false;
+
+                // Peter: The editor writes a single patch or overlay after the faces.
+                // The patch grid occupies 32 by 32 triples of three float vectors.
+                // https://github.com/LogicAndTrick/sledge-formats/blob/5cceb2e/Sledge.Formats.Map/jmf.ksy
+                if ( iKind == 1 )
+                    Take( 8 + 128 + 4 + 32 * 32 * 36 );
+                else if ( iKind == 2 )
+                    Take( 128 + 4 + 20 + 96 );
+
+                MapResult<MapSolid_t> Result = MapFileError_t{ "Invalid face or winding count." };
+
+                if ( iKind )
+                    Result = MapFileError_t{ iKind == 1 ? "Unsupported mesh patch preserved." : "Unsupported overlay preserved." };
+                else if ( m_bInvalidNumber )
+                    Result = MapFileError_t{ "Non-finite face value. Inspect the original record." };
+                else if ( !m_pRecovery || ( Faces.size() >= 4 && std::ranges::all_of( Faces, []( const auto &Face )
+                                                                                      {
+                                                                                          return Face.Points.size() >= 3;
+                                                                                      } ) ) )
+                    Result = ResolveBrush( m_Data, Faces, HeaderValue, strAdjustment );
+
+                if ( auto *pError = std::get_if<MapFileError_t>( &Result ) )
+                {
+                    if ( !m_pRecovery )
+                        throw MapFileError_t{ std::format( "Record starts at byte {}. {}", iBrushStart, pError->strMessage ) };
+
+                    auto Record = RetainFaces( Faces, HeaderValue );
+                    Record.bOpaque = iKind != 0 || m_bInvalidNumber;
+                    auto &Records = !bWorld ? Entity.RetainedBrushes : iBrushGroup ? m_Groups.at( iBrushGroup ).Group.RetainedBrushes
+                                                                                   : m_Data.Map.RetainedBrushes;
+                    m_pRecovery->Retain( Record, std::format( "JMF byte {}{}. {}", iBrushStart, m_strContext, pError->strMessage ),
+                                         iBrushStart, m_iOffset, bWorld ? Members( iBrushGroup ).size() + Records.size() : i );
+                    Records.push_back( std::move( Record ) );
+                    continue;
+                }
+
+                if ( !strAdjustment.empty() )
+                {
+                    auto strDetail = std::format( "JMF byte {}{}. {}", iBrushStart, m_strContext, strAdjustment );
+                    m_Data.Charge( sizeof( std::string ) + strDetail.size() );
+                    m_Adjustments.push_back( std::move( strDetail ) );
+                }
+
+                auto &Solid = std::get<MapSolid_t>( Result );
+                RememberSamples( m_Data, Solid, Faces );
+
+                if ( bWorld )
+                    Members( iBrushGroup ).push_back( { std::move( Solid ) } );
+                else
+                {
+                    if ( iBrushGroup && iBrushGroup != iGroup )
+                        ++m_Data.Warnings["Group assignments flattened inside brush entities"];
+
+                    Entity.Solids.push_back( std::move( Solid ) );
+                }
             }
-
-            m_strContext = std::format( ", entity {}, brush {}", m_nEntities, i + 1 );
-            std::string strAdjustment;
-            auto Result = ResolveBrush( m_Data, Faces, HeaderValue, strAdjustment );
-
-            if ( auto pError = std::get_if<MapFileError_t>( &Result ) )
-                throw MapFileError_t{ std::format( "Record starts at byte {}. {}", iBrushStart, pError->strMessage ) };
-
-            if ( !strAdjustment.empty() )
+            catch ( const MapFileError_t &Error )
             {
-                auto strDetail = std::format( "JMF byte {}{}. {}", iBrushStart, m_strContext, strAdjustment );
-                m_Data.Charge( sizeof( std::string ) + strDetail.size() );
-                m_Adjustments.push_back( std::move( strDetail ) );
-            }
+                if ( !m_pRecovery )
+                    throw;
 
-            auto &Solid = std::get<MapSolid_t>( Result );
-            RememberSamples( m_Data, Solid, Faces );
-
-            if ( bWorld )
-                Members( iBrushGroup ).push_back( { std::move( Solid ) } );
-            else
-            {
-                if ( iBrushGroup && iBrushGroup != iGroup )
-                    ++m_Data.Warnings["Group assignments flattened inside brush entities"];
-
-                Entity.Solids.push_back( std::move( Solid ) );
+                const auto strReason = std::format( "Incomplete JMF at byte {}{}. {}", m_iOffset, m_strContext, Error.strMessage );
+                m_pRecovery->Incomplete( strReason, iBrushStart );
+                auto Record = RetainFaces( Faces, HeaderValue );
+                Record.bOpaque = true;
+                m_pRecovery->Retain( Record, strReason, iBrushStart, m_strBytes.size(), i );
+                auto &Records = !bWorld ? Entity.RetainedBrushes : m_Groups.contains( iBrushGroup ) ? m_Groups.at( iBrushGroup ).Group.RetainedBrushes
+                                                                                                    : m_Data.Map.RetainedBrushes;
+                Records.push_back( std::move( Record ) );
+                m_iOffset = m_strBytes.size();
+                break;
             }
         }
 
-        m_Data.EntityFields( Entity, bWorld );
+        m_Data.EntityFields( Entity, bWorld, m_pRecovery, iOffset );
 
         if ( !bWorld )
             Members( iGroup ).push_back( { std::move( Entity ) } );
     }
 
     std::string_view m_strBytes;
+    MapRecovery_t *m_pRecovery{};
+    bool m_bReadingFaces{};
+    bool m_bInvalidNumber{};
     std::size_t m_iOffset{};
     std::size_t m_nEntities{};
     std::string m_strContext;
@@ -1850,9 +1957,9 @@ std::optional<CBrush> ReopenJMFFaces( std::string_view strBytes, std::size_t nFa
     return CJMFReader( strBytes ).ReopenFaces( nFaces, bAdjusted );
 }
 
-MapReadResult ReadJMF( std::string_view strBytes, std::vector<std::string> *pWarnings )
+MapReadResult ReadJMF( std::string_view strBytes, std::vector<std::string> *pWarnings, MapRecovery_t *pRecovery )
 {
-    return CJMFReader( strBytes ).Read( pWarnings );
+    return CJMFReader( strBytes, pRecovery ).Read( pWarnings );
 }
 
 }

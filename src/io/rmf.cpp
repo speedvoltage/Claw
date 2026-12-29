@@ -1413,32 +1413,42 @@ public:
 
         ExpectString( "CMapWorld" );
         Map.WorldHeader = Header();
-        Map.Objects = Objects( 0 );
-        ExpectString( "worldspawn" );
-        Editor.WorldClassFields = Raw<4>();
-        Editor.iWorldSpawnFlags = Integer();
-        Map.WorldProperties = Properties();
-
-        if ( m_flVersion == 0.9f )
+        try
         {
-            if ( Raw<4>() != array<std::uint8_t, 4>{} || !Remaining().empty() )
-                Fail( "unsupported RMF 0.9 world trailer" );
+            Objects( 0, Map.Objects, Map.RetainedBrushes );
+            ExpectString( "worldspawn" );
+            Editor.WorldClassFields = Raw<4>();
+            Editor.iWorldSpawnFlags = Integer();
+            Map.WorldProperties = Properties();
 
-            return Map;
+            if ( m_flVersion == 0.9f )
+            {
+                if ( Raw<4>() != array<std::uint8_t, 4>{} || !Remaining().empty() )
+                    Fail( "unsupported RMF 0.9 world trailer" );
+
+                return Map;
+            }
+
+            Editor.WorldTrailingFields = Raw<12>();
+            const auto nPathCount = Count( 0, MAX_MAP_OBJECTS, 264, "invalid path count" );
+            Editor.Paths.reserve( nPathCount );
+
+            for ( std::size_t iLoopIndex = 0; iLoopIndex < nPathCount; ++iLoopIndex )
+                Editor.Paths.push_back( Path() );
+
+            if ( !Remaining().empty() )
+                Editor.Cameras = Cameras();
+
+            if ( !Remaining().empty() )
+                Fail( "unexpected bytes after camera records" );
         }
+        catch ( const RMFFailure_t &Failure )
+        {
+            if ( !m_pRecovery )
+                throw;
 
-        Editor.WorldTrailingFields = Raw<12>();
-        const auto nPathCount = Count( 0, MAX_MAP_OBJECTS, 264, "invalid path count" );
-        Editor.Paths.reserve( nPathCount );
-
-        for ( std::size_t iLoopIndex = 0; iLoopIndex < nPathCount; ++iLoopIndex )
-            Editor.Paths.push_back( Path() );
-
-        if ( !Remaining().empty() )
-            Editor.Cameras = Cameras();
-
-        if ( !Remaining().empty() )
-            Fail( "unexpected bytes after camera records" );
+            m_pRecovery->Incomplete( Failure.Error.strMessage, m_iOffset );
+        }
 
         return Map;
     }
@@ -1496,7 +1506,14 @@ private:
         const auto flResult = std::bit_cast<float>( Word() );
 
         if ( !std::isfinite( flResult ) )
-            FailAt( m_iOffset - sizeof( flResult ), "nonfinite number" );
+        {
+            if ( !m_pRecovery || !m_bInSolid )
+                FailAt( m_iOffset - sizeof( flResult ), "nonfinite number" );
+
+            m_bInvalidNumber = true;
+
+            return 0;
+        }
 
         return flResult;
     }
@@ -1607,15 +1624,15 @@ private:
 
     void RecordObject()
     {
+        CheckImportCancellation();
+
         if ( !ReserveBudget( m_iObjectsRead, 1, MAX_MAP_OBJECTS ) )
             Fail( "map object limit exceeded" );
     }
 
-    vector<MapObject_t> Objects( std::size_t iDepth )
+    void Objects( std::size_t iDepth, vector<MapObject_t> &ResultValue, vector<MapRetainedBrush_t> &Retained )
     {
         const auto nSize = Count( 0, MAX_MAP_OBJECTS - m_iObjectsRead, 21, "invalid child object count" );
-        vector<MapObject_t> ResultValue;
-
         for ( std::size_t iLoopIndex = 0; iLoopIndex < nSize; ++iLoopIndex )
         {
             const auto iStart = m_iOffset;
@@ -1624,36 +1641,34 @@ private:
 
             if ( strTag == "CMapSolid" )
             {
-                if ( auto Brush = Solid() )
+                if ( auto Brush = Solid( Retained, iLoopIndex ) )
                     ResultValue.push_back( { std::move( *Brush ) } );
             }
             else if ( strTag == "CMapEntity" )
             {
-                if ( auto Owner = Entity() )
-                    ResultValue.push_back( { std::move( *Owner ) } );
+                auto &Owner = std::get<MapEntity_t>( ResultValue.emplace_back( MapEntity_t{} ).Data );
+                Entity( Owner );
             }
             else if ( strTag == "CMapGroup" )
             {
                 if ( iDepth == MAX_MAP_GROUP_DEPTH )
                     FailAt( iStart, "group nesting limit exceeded" );
 
-                ResultValue.push_back( { MapGroup_t{ Header(), Objects( iDepth + 1 ) } } );
+                auto &Group = std::get<MapGroup_t>( ResultValue.emplace_back( MapGroup_t{ Header(), {} } ).Data );
+                Objects( iDepth + 1, Group.Objects, Group.RetainedBrushes );
             }
             else
             {
                 FailAt( iStart, "unsupported map object type" );
             }
         }
-
-        return ResultValue;
     }
 
-    std::optional<MapEntity_t> Entity()
+    void Entity( MapEntity_t &ResultValue )
     {
         const auto iStart = m_iOffset;
-        MapEntity_t ResultValue;
         ResultValue.Header = Header();
-        const auto nSize = Count( 0, MAX_MAP_OBJECTS - m_iObjectsRead, 25 + 4 * MinimumFaceSize(),
+        const auto nSize = Count( 0, MAX_MAP_OBJECTS - m_iObjectsRead, m_pRecovery ? 25 : 25 + 4 * MinimumFaceSize(),
                                   "invalid entity brush count" );
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < nSize; ++iLoopIndex )
@@ -1661,14 +1676,19 @@ private:
             ExpectString( "CMapSolid" );
             RecordObject();
 
-            if ( auto Brush = Solid() )
+            if ( auto Brush = Solid( ResultValue.RetainedBrushes, iLoopIndex ) )
                 ResultValue.Solids.push_back( std::move( *Brush ) );
         }
 
         ResultValue.strClassName = Prefixed();
 
         if ( ResultValue.strClassName.empty() )
-            Fail( "empty entity classname" );
+        {
+            if ( !m_pRecovery )
+                Fail( "empty entity classname" );
+
+            m_pRecovery->Incomplete( "Missing RMF entity classname.", iStart );
+        }
 
         ResultValue.RMFClassFields = Raw<4>();
         ResultValue.RMFSpawnFlags = Integer();
@@ -1688,15 +1708,8 @@ private:
         ResultValue.RMFOrigin = Point();
         ResultValue.RMFTrailingFields = Raw<4>();
 
-        // Peter: An empty brush entity would become a point entity on import.
-        if ( m_pRecovery && nSize && ResultValue.Solids.empty() )
-        {
-            m_pRecovery->OmitEntity( "RMF byte " + std::to_string( iStart ), ResultValue.strClassName );
-
-            return {};
-        }
-
-        return ResultValue;
+        for ( auto &Record : ResultValue.RetainedBrushes )
+            Record.strProblem += " Owner " + ResultValue.strClassName + " at RMF byte " + std::to_string( iStart ) + ". ";
     }
 
     std::size_t MinimumFaceSize() const
@@ -1746,7 +1759,7 @@ private:
             ResultValue.Fields.RMFSurfaceFields = Raw<16>();
         }
 
-        const auto nSize = Count( 3, nFaceCount - 1, POINT_BYTES, "invalid face winding count" );
+        const auto nSize = Count( m_pRecovery ? 0 : 3, m_pRecovery ? CBrush::MAX_FACES : nFaceCount - 1, POINT_BYTES, "invalid face winding count" );
         ResultValue.PolygonValue.reserve( nSize );
 
         for ( std::size_t iLoopIndex = 0; iLoopIndex < nSize; ++iLoopIndex )
@@ -1766,7 +1779,7 @@ private:
         return ResultValue;
     }
 
-    std::optional<MapSolid_t> Solid()
+    std::optional<MapSolid_t> Solid( vector<MapRetainedBrush_t> &Retained, std::size_t iOrder )
     {
         const auto iStart = m_iOffset;
         const auto ObjectHeader = Header();
@@ -1774,16 +1787,57 @@ private:
         if ( Integer() != 0 )
             FailAt( m_iOffset - 4, "unsupported child record in a solid" );
 
-        const auto nSize = Count( 4, CBrush::MAX_FACES, MinimumFaceSize(), "invalid solid face count" );
+        const auto nSize = Count( m_pRecovery ? 0 : 4, CBrush::MAX_FACES, m_pRecovery ? MinimumFaceSize() - 3 * POINT_BYTES : MinimumFaceSize(), "invalid solid face count" );
 
         if ( !ReserveBudget( m_iPlaneWork, nSize * nSize * nSize, MAX_MAP_PLANE_WORK ) )
             FailAt( iStart, "brush geometry budget exceeded" );
 
         vector<StoredFace_t> Stored;
         Stored.reserve( nSize );
+        m_bInSolid = true;
+        m_bInvalidNumber = false;
 
-        for ( std::size_t iLoopIndex = 0; iLoopIndex < nSize; ++iLoopIndex )
-            Stored.push_back( Face( nSize ) );
+        const auto fnRetain = [&]( const std::string &strReason ) -> std::optional<MapSolid_t>
+        {
+            auto &Record = Retained.emplace_back();
+            Record.Header = ObjectHeader;
+            Record.bOpaque = m_bInvalidNumber;
+
+            for ( const auto &Face : Stored )
+            {
+                Record.Faces.push_back( { Face.PlanePoints, Face.Texture } );
+                Record.Loops.push_back( { Face.PolygonValue, {}, {}, Face.Fields } );
+            }
+
+            m_pRecovery->Retain( Record, "RMF byte " + std::to_string( iStart ) + ", brush " + std::to_string( iOrder + 1 ) + ". " + strReason, iStart, m_iOffset, iOrder );
+
+            return {};
+        };
+
+        try
+        {
+            for ( std::size_t iLoopIndex = 0; iLoopIndex < nSize; ++iLoopIndex )
+                Stored.push_back( Face( nSize ) );
+        }
+        catch ( const RMFFailure_t &Failure )
+        {
+            if ( m_pRecovery )
+            {
+                fnRetain( Failure.Error.strMessage );
+                Retained.back().bOpaque = true;
+                m_pRecovery->Incomplete( Failure.Error.strMessage, iStart );
+            }
+
+            throw;
+        }
+
+        m_bInSolid = false;
+
+        if ( m_pRecovery && ( m_bInvalidNumber || nSize < 4 || std::ranges::any_of( Stored, []( const auto &Face )
+                                                                                    {
+                                                                                        return Face.PolygonValue.size() < 3;
+                                                                                    } ) ) )
+            return fnRetain( m_bInvalidNumber ? "Non-finite face value." : "Missing face or incomplete winding." );
 
         auto Brush = ConstructBrush( Stored );
 
@@ -1832,54 +1886,8 @@ private:
             if ( m_flVersion == RMF_VERSION && ReserveBudget( m_iPlaneWork, nSize * nSize * nSize, MAX_MAP_PLANE_WORK ) )
                 Refit = RefitHammerWindings( Stored );
 
-            // Peter: Some RMFs store snapped anchors alongside fractional polygons. Only use the
-            // polygons in a recovery copy, and verify all boundaries against the rebuilt solid.
             if ( !Refit && m_pRecovery )
-            {
-                vector<ImportFace_t> Faces;
-
-                for ( const auto &Face : Stored )
-                    Faces.push_back( { Face.PolygonValue, {}, Face.Texture } );
-
-                MapImport_t Import;
-                Import.nPlaneWork = m_iPlaneWork;
-                const auto strWhere = "RMF byte " + std::to_string( iStart );
-
-                MapResult<MapSolid_t> Rebuilt = MapFileError_t{};
-
-                try
-                {
-                    Rebuilt = Import.Solid( Faces, ObjectHeader );
-                }
-                catch ( const MapFileError_t &Error )
-                {
-                    FailAt( iStart, Error.strMessage );
-                }
-
-                m_iPlaneWork = Import.nPlaneWork;
-
-                if ( auto pSolid = std::get_if<MapSolid_t>( &Rebuilt ) )
-                {
-                    for ( const auto &Face : Stored )
-                        pSolid->FaceFields.push_back( Face.Fields );
-
-                    m_pRecovery->Details.push_back( strWhere + ". Reconstructed solid from verified face polygons." );
-
-                    return std::move( *pSolid );
-                }
-
-                // Peter: The complete record has been consumed. Never skip past structural errors
-                // or a work limit, since neither establishes that this solid is damaged.
-                if ( !Brush || Brush->Faces().size() != nSize || !SurfacesAgree( Stored, *Brush, 1.0 ) )
-                {
-                    m_pRecovery->OmitSolid( strWhere, std::get<MapFileError_t>( Rebuilt ).strMessage );
-
-                    return {};
-                }
-
-                m_pRecovery->Details.push_back( strWhere + ". Inconsistent cached vertices. Used the complete convex solid defined by the face planes." );
-                Refit = std::move( Brush );
-            }
+                return fnRetain( Brush ? "Stored winding disagrees with plane on face " + std::to_string( iMismatch + 1 ) + "." : "Invalid solid, plane or texture projection." );
 
             if ( !Refit )
             {
@@ -1942,6 +1950,8 @@ private:
     }
 
     string_view m_strBytes;
+    bool m_bInSolid{};
+    bool m_bInvalidNumber{};
     MapRecovery_t *m_pRecovery;
     float m_flVersion{};
     std::size_t m_iOffset{};
@@ -2755,11 +2765,11 @@ static MapReadResult ReadRMFData( string_view strBytes, MapRecovery_t *pRecovery
     {
         auto Map = CRMFReader( strBytes, pRecovery ).Read();
         const auto nProperties = Map.WorldProperties.size();
-        const bool bOmitted = pRecovery && pRecovery->nOmittedSolids;
-        ReadTerrainWorldProperties( Map, !bOmitted );
+        const bool bRetained = pRecovery && pRecovery->nRetained;
+        ReadTerrainWorldProperties( Map, !bRetained );
 
-        if ( bOmitted && Map.WorldProperties.size() != nProperties )
-            pRecovery->Details.push_back( "Terrain kept as ordinary solids because brush indices changed." );
+        if ( bRetained && Map.WorldProperties.size() != nProperties )
+            pRecovery->Details.push_back( "Terrain indexing suspended until the source brushes are resolved." );
 
         DecodeEditorMetadata( Map );
 
@@ -2790,6 +2800,9 @@ MapWriteResult WriteRMF( const MapFile_t &Map )
 
 MapWriteResult WriteRMF( const MapFile_t &Map, std::string &strNotice )
 {
+    if ( ( Map.pSource || Map.RetainedBrushes.empty() ) && NeedsRecoveryCopy( Map ) )
+        return MapFileError_t{ "Unresolved source brushes or partial records require a Claw recovery copy. See Map > Check for Problems." };
+
     strNotice.clear();
 
     try

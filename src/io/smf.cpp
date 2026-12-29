@@ -60,29 +60,43 @@ public:
             while ( !m_strText.empty() )
             {
                 const auto strName = Block();
+                const auto strBody = m_strText;
+                const auto iStartLine = m_iLine;
 
-                if ( strName == "Root" )
+                try
                 {
-                    if ( m_Data.bWorld )
-                        throw MapFileError_t{ "Duplicate Root." };
 
-                    Object( strName, {}, 0, m_Data.Map.Objects );
+                    if ( strName == "Root" )
+                    {
+                        if ( m_Data.bWorld )
+                            throw MapFileError_t{ "Duplicate Root." };
+
+                        Object( strName, {}, 0, m_Data.Map.Objects, m_Data.Map.RetainedBrushes );
+                    }
+                    else if ( strName == "Visgroup" )
+                        Visgroup( Leaf() );
+                    else if ( strName == "Camera" )
+                        Camera( Leaf() );
+                    else if ( strName == "CordonBounds" )
+                    {
+                        const auto Values = Leaf();
+                        Vector( Field( Values, "Start" ) );
+                        Vector( Field( Values, "End" ) );
+
+                        if ( Boolean( Field( Values, "Enabled", "False" ) ) )
+                            ++m_Data.Warnings["Cordon bounds ignored"];
+                    }
+                    else
+                        Unknown( strName );
                 }
-                else if ( strName == "Visgroup" )
-                    Visgroup( Leaf() );
-                else if ( strName == "Camera" )
-                    Camera( Leaf() );
-                else if ( strName == "CordonBounds" )
+                catch ( const MapFileError_t &Error )
                 {
-                    const auto Values = Leaf();
-                    Vector( Field( Values, "Start" ) );
-                    Vector( Field( Values, "End" ) );
+                    if ( !m_pRecovery || m_Data.nObjects > MAX_MAP_OBJECTS || !ResumeBlock( strBody, iStartLine ) )
+                        throw;
 
-                    if ( Boolean( Field( Values, "Enabled", "False" ) ) )
-                        ++m_Data.Warnings["Cordon bounds ignored"];
+                    m_pRecovery->Incomplete( std::format( "SMF line {}{}. {}", iStartLine, m_strContext, Error.strMessage ), m_nBytes - strBody.size() );
+                    m_strContext.clear();
                 }
-                else
-                    Unknown( strName );
 
                 Space();
             }
@@ -96,6 +110,13 @@ public:
         }
         catch ( const MapFileError_t &Error )
         {
+            if ( m_pRecovery )
+            {
+                m_pRecovery->Incomplete( std::format( "SMF line {}{}. {}", m_iLine, m_strContext, Error.strMessage ), m_nBytes - m_strText.size() );
+
+                return std::move( m_Data.Map );
+            }
+
             return MapFileError_t{ std::format( "SMF line {}, column {}{}: {}", m_iLine, m_iColumn, m_strContext, Error.strMessage ) };
         }
     }
@@ -160,10 +181,11 @@ private:
         if ( Set->Cameras.size() >= MAX_MAP_OBJECTS )
             throw MapFileError_t{ "Too many cameras." };
 
-        if ( Boolean( Field( Values, "IsActive", "False" ) ) )
-            Set->iActive = int( Set->Cameras.size() );
-
+        const bool bActive = Boolean( Field( Values, "IsActive", "False" ) );
         Set->Cameras.push_back( { Vector( Field( Values, "EyePosition" ) ), Vector( Field( Values, "LookPosition" ) ) } );
+
+        if ( bActive )
+            Set->iActive = int( Set->Cameras.size() - 1 );
     }
 
     int VisibilityID( std::int64_t iID )
@@ -271,7 +293,7 @@ private:
                 throw MapFileError_t{ "Too many path nodes." };
 
             m_Data.Charge( sizeof( MapPathNode_t ) );
-            auto &Node = Path.Nodes.emplace_back();
+            MapPathNode_t Node;
             const auto Data = Leaf();
             Node.vecPosition = Vector( Field( Data, "Position" ) );
             Node.strNameOverride = Decode( Field( Data, "Name" ) );
@@ -290,6 +312,7 @@ private:
                     GameProperty( Node.Properties, strKey, strValue );
 
             m_Data.nProperties += Node.Properties.size();
+            Path.Nodes.push_back( std::move( Node ) );
         }
     }
 
@@ -347,11 +370,13 @@ private:
     }
 
     void Object( string_view strType, std::optional<std::int64_t> Parent, std::size_t nDepth,
-                 std::vector<MapObject_t> &Objects, MapEntity_t *pOwner = nullptr )
+                 std::vector<MapObject_t> &Objects, std::vector<MapRetainedBrush_t> &Retained, MapEntity_t *pOwner = nullptr )
     {
         if ( nDepth > MAX_MAP_GROUP_DEPTH + 2 )
             throw MapFileError_t{ "Object nesting limit exceeded." };
 
+        const auto iOffset = m_nBytes - m_strText.size();
+        const auto iStartLine = m_iLine;
         m_Data.CountObject();
         const auto Values = Properties();
         const auto iID = Numeric<std::int64_t>( Field( Values, "ID" ) );
@@ -376,8 +401,6 @@ private:
         MapObjectHeader_t Header;
         std::vector<ImportFace_t> Faces;
         bool bData = false;
-        bool bHadSolids = false;
-        const auto iStartLine = m_iLine;
         std::set<int> Memberships;
 
         while ( !End() )
@@ -430,8 +453,45 @@ private:
                 if ( strName == "Group" && nDepth >= MAX_MAP_GROUP_DEPTH )
                     throw MapFileError_t{ "Group nesting limit exceeded." };
 
-                bHadSolids |= strName == "Solid";
-                Object( strName, iID, nDepth + 1, bGroup ? Group.Objects : Objects, bEntity ? &Entity : nullptr );
+                auto &Records = bGroup ? Group.RetainedBrushes : bEntity ? Entity.RetainedBrushes
+                                                                         : Retained;
+                auto &Children = bGroup ? Group.Objects : Objects;
+                const auto strBody = m_strText;
+                const auto iLine = m_iLine;
+                const auto strContext = m_strContext;
+
+                try
+                {
+                    Object( strName, iID, nDepth + 1, Children, Records, bEntity ? &Entity : nullptr );
+                }
+                catch ( const MapFileError_t &Error )
+                {
+                    if ( !m_pRecovery || m_Data.nObjects > MAX_MAP_OBJECTS )
+                        throw;
+
+                    const auto iStart = m_nBytes - strBody.size();
+                    const auto strReason = std::format( "SMF line {}{}. {}", m_iLine, m_strContext, Error.strMessage );
+                    const bool bComplete = ResumeBlock( strBody, iLine );
+
+                    if ( strName == "Solid" )
+                    {
+                        auto &Record = Records.emplace_back();
+                        Record.iLine = iLine;
+                        Record.bOpaque = true;
+                        m_pRecovery->Retain( Record, strReason, iStart, bComplete ? m_nBytes - m_strText.size() : m_nBytes, ( bEntity ? Entity.Solids.size() : Children.size() ) + Records.size() - 1 );
+                    }
+                    else
+                        m_pRecovery->Incomplete( strReason, iStart );
+
+                    m_strContext = strContext;
+
+                    if ( !bComplete )
+                    {
+                        m_pRecovery->Incomplete( strReason, iStart );
+                        m_strText = {};
+                        break;
+                    }
+                }
             }
             else
                 Unknown( strName );
@@ -439,14 +499,24 @@ private:
 
         if ( bSolid )
         {
-            auto Result = m_Data.Solid( Faces, std::move( Header ) );
+            MapResult<MapSolid_t> Result = MapFileError_t{ "Invalid face or winding count." };
+
+            if ( !m_pRecovery || ( Faces.size() >= 4 && std::ranges::all_of( Faces, []( const auto &Face )
+                                                                             {
+                                                                                 return Face.Points.size() >= 3;
+                                                                             } ) ) )
+                Result = m_Data.Solid( Faces, Header );
 
             if ( auto pError = std::get_if<MapFileError_t>( &Result ) )
             {
                 if ( !m_pRecovery )
                     throw *pError;
 
-                m_pRecovery->OmitSolid( "SMF line " + std::to_string( iStartLine ) + m_strContext, pError->strMessage );
+                auto Record = RetainFaces( Faces, Header );
+                Record.iLine = iStartLine;
+                m_pRecovery->Retain( Record, std::format( "SMF line {}{}. {}", iStartLine, m_strContext, pError->strMessage ),
+                                     iOffset, m_nBytes - m_strText.size(), ( pOwner ? pOwner->Solids.size() : Objects.size() ) + Retained.size() );
+                Retained.push_back( std::move( Record ) );
             }
             else if ( pOwner )
                 pOwner->Solids.push_back( std::get<MapSolid_t>( std::move( Result ) ) );
@@ -461,11 +531,9 @@ private:
         else
         {
             Entity.Header = std::move( Header );
-            m_Data.EntityFields( Entity, bRoot );
+            m_Data.EntityFields( Entity, bRoot, m_pRecovery, iOffset );
 
-            if ( m_pRecovery && bEntity && bHadSolids && Entity.Solids.empty() )
-                m_pRecovery->OmitEntity( "SMF line " + std::to_string( iStartLine ) + m_strContext, Entity.strClassName );
-            else if ( bEntity )
+            if ( bEntity )
                 Objects.push_back( { std::move( Entity ) } );
         }
 

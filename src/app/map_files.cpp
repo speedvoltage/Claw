@@ -1,4 +1,6 @@
 #include "main_window.h"
+#include "source_archive.h"
+#include "brush_repair.h"
 #include "platform/diagnostics.h"
 
 #include "map_views.h"
@@ -6,6 +8,12 @@
 #include "compile_staging.h"
 #include "io/dxf.h"
 #include "io/map_document.h"
+#include "io/recovery_payload.h"
+
+#include <QProgressDialog>
+#include <QTimer>
+#include <future>
+#include <atomic>
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -39,6 +47,7 @@ namespace claw
 namespace
 {
 
+constexpr auto RECOVERY_FILTER = "Claw recovery document (*.clawmap)";
 constexpr auto RMF_FILTER = "Editable maps (*.rmf)";
 constexpr auto MAP_FILTER = "Valve 220 maps (*.map)";
 constexpr auto RECENT_KEY = "Files/recentMaps";
@@ -61,12 +70,16 @@ enum class MapFormat
     Map,
     JMF,
     VMF,
+    Recovery,
     SMF
 };
 
 std::optional<MapFormat> GetMapFormat( const QString &strPath )
 {
     const auto strSuffix = QFileInfo( strPath ).suffix().toLower();
+
+    if ( strSuffix == "clawmap" )
+        return MapFormat::Recovery;
 
     if ( strSuffix == "rmf" )
         return MapFormat::RMF;
@@ -86,27 +99,57 @@ std::optional<MapFormat> GetMapFormat( const QString &strPath )
     return {};
 }
 
-MapReadResult ReadMapFile( MapFormat Format, std::string_view strInput, std::vector<std::string> &Warnings, MapRecovery_t *pRecovery )
+constexpr std::string_view RECOVERY_MAGIC = "CLAW-MAP-1\n";
+constexpr std::size_t DIGEST_SIZE = 32;
+
+QByteArray RecoveryDigest( std::string_view strBytes )
 {
-    switch ( Format )
+    return QCryptographicHash::hash( QByteArrayView( strBytes.data(), qsizetype( strBytes.size() ) ), QCryptographicHash::Sha256 );
+}
+
+MapReadResult ReadRecoveryDocument( std::string_view strBytes )
+{
+    if ( !strBytes.starts_with( RECOVERY_MAGIC ) || strBytes.size() < RECOVERY_MAGIC.size() + DIGEST_SIZE )
+        return MapFileError_t{ "Invalid or incomplete Claw recovery header." };
+
+    strBytes.remove_prefix( RECOVERY_MAGIC.size() );
+    const auto strPayload = strBytes.substr( DIGEST_SIZE );
+
+    if ( RecoveryDigest( strPayload ) != QByteArrayView( strBytes.data(), DIGEST_SIZE ) )
+        return MapFileError_t{ "Recovery checksum mismatch. The original bytes are preserved." };
+
+    auto Result = ReadRecoveryPayload( strPayload );
+
+    if ( const auto *pMap = std::get_if<MapFile_t>( &Result ); pMap && pMap->pSource && !ReadArchivedSource( *pMap->pSource ) )
+        return MapFileError_t{ "Invalid packed source archive." };
+
+    return Result;
+}
+
+MapWriteResult RecoveryDocument( const MapFile_t &Snapshot )
+{
+    auto Result = WriteRecoveryPayload( Snapshot );
+
+    if ( auto *pBytes = std::get_if<std::string>( &Result ) )
     {
-    case MapFormat::JMF:
-        return ReadJMF( strInput, &Warnings );
+        const auto Digest = RecoveryDigest( *pBytes );
+        pBytes->insert( 0, Digest.constData(), Digest.size() );
+        pBytes->insert( 0, RECOVERY_MAGIC );
+        auto Copy = ReadRecoveryDocument( *pBytes );
 
-    case MapFormat::VMF:
-        return ReadVMF( strInput, &Warnings );
+        if ( auto *pError = std::get_if<MapFileError_t>( &Copy ) )
+            return *pError;
 
-    case MapFormat::SMF:
-        return ReadSMF( strInput, &Warnings, pRecovery );
+        if ( std::get<MapFile_t>( Copy ) != Snapshot )
+            return MapFileError_t{ "The recovery round trip changed document data. No file was replaced." };
 
-    case MapFormat::RMF:
-        return pRecovery ? ReadRecoveredRMF( strInput, *pRecovery ) : ReadRMF( strInput );
+        CDocument Check;
 
-    case MapFormat::Map:
-        return pRecovery ? ReadDecompiledMap( strInput, *pRecovery ) : ReadMap( strInput );
+        if ( !ImportMap( std::get<MapFile_t>( std::move( Copy ) ), Check ) )
+            return MapFileError_t{ "The recovery document could not be reconstructed." };
     }
 
-    return MapFileError_t{ "Unknown map format." };
+    return Result;
 }
 
 bool ImportedFormat( std::optional<MapFormat> Format )
@@ -351,42 +394,6 @@ bool WriteFile( CMainWindow &Parent, const QString &strPath, const MapWriteResul
     return true;
 }
 
-bool ConfirmRecovery( QWidget &Parent, const QString &strName, const MapRecovery_t &Recovery )
-{
-    const auto nSolids = Recovery.nOmittedSolids;
-    const auto nEntities = Recovery.nOmittedEntities;
-    QString strMessage;
-
-    if ( nSolids == 1 )
-        strMessage = QObject::tr( "Claw couldn't repair 1 solid. It will be removed from the recovered copy." );
-    else if ( nSolids )
-        strMessage = QObject::tr( "Claw couldn't repair %1 solids. They will be removed from the recovered copy." ).arg( nSolids );
-    else
-        strMessage = QObject::tr( "Claw repaired the map without removing any solids." );
-
-    if ( nEntities == 1 )
-        strMessage += QObject::tr( " This also removes 1 brush entity left without solids." );
-    else if ( nEntities )
-        strMessage += QObject::tr( " This also removes %1 brush entities left without solids." ).arg( nEntities );
-
-    QStringList Details;
-
-    for ( const auto &strDetail : Recovery.Details )
-        Details << QString::fromStdString( strDetail );
-
-    QMessageBox Dialog( QMessageBox::Warning, QObject::tr( "Recover damaged map" ), {},
-                        QMessageBox::Open | QMessageBox::Cancel, &Parent );
-    Dialog.setTextFormat( Qt::PlainText );
-    Dialog.setText( QObject::tr( "Open a recovered copy of %1?" ).arg( strName ) );
-    Dialog.setInformativeText( strMessage + QObject::tr( "\n\nThe original file will stay unchanged. Save the copy under a new name." ) );
-    Dialog.setDetailedText( Details.join( '\n' ) );
-    Dialog.button( QMessageBox::Open )->setText( QObject::tr( "Open Copy" ) );
-    Dialog.setDefaultButton( QMessageBox::Cancel );
-    ApplyDialogStyle( Dialog );
-
-    return Dialog.exec() == QMessageBox::Open;
-}
-
 std::optional<bool> LimitedExport( QWidget &Parent, const QString &strTitle, const QString &strAllLabel )
 {
     QMessageBox Dialog( QMessageBox::Question, strTitle, "Choose which geometry to export.", QMessageBox::Cancel, &Parent );
@@ -445,7 +452,7 @@ void CMainWindow::InitializeFileCommands( QMenu *pMenu )
                  if ( !QFileInfo( strDirectory ).isDir() )
                      strDirectory = QDir::homePath();
 
-                 OpenMapFile( QFileDialog::getOpenFileName( this, "Open Map", strDirectory, "Maps (*.rmf *.map *.jmf *.smf *.RMF *.MAP *.JMF *.SMF)" ) );
+                 OpenMapFile( QFileDialog::getOpenFileName( this, "Open Map", strDirectory, "Maps (*.rmf *.map *.jmf *.smf *.vmf *.clawmap *.RMF *.MAP *.JMF *.SMF *.VMF *.CLAWMAP)" ) );
              } );
 
     pMenu->addAction( tr( "Import VMF..." ), this, [this]
@@ -465,6 +472,21 @@ void CMainWindow::InitializeFileCommands( QMenu *pMenu )
     MapAction( pMenu, "Save &As...", QKeySequence::SaveAs, [this]( CMapWindow &Window )
                {
                    SaveMapFile( Window.Map(), SaveMode::SaveAs );
+               } );
+
+    MapAction( pMenu, tr( "Save Recovery Copy..." ), {}, [this]( CMapWindow &Window )
+               {
+                   SaveMapFile( Window.Map(), SaveMode::Recovery );
+               } );
+
+    MapAction( pMenu, tr( "Show Original Source..." ), {}, [this]( CMapWindow &Window )
+               {
+                   const auto Source = Window.Map()->Document.Metadata().pSource;
+
+                   if ( Source )
+                       ShowOriginalRecord( *this, *Source, nullptr );
+                   else
+                       statusBar()->showMessage( tr( "This document has no archived source." ), 5000 );
                } );
 
     MapAction( pMenu, tr( "Save Incremental" ), {}, [this]( CMapWindow &Window )
@@ -555,7 +577,7 @@ void CMainWindow::OpenMapFile( const QString &strPath )
 
     if ( !Format )
     {
-        FileError( *this, "Cannot open map", strFilePath, "Choose an RMF, MAP, JMF, SMF or VMF file." );
+        FileError( *this, "Cannot open map", strFilePath, "Choose an RMF, MAP, JMF, SMF, VMF or Claw recovery file." );
 
         return;
     }
@@ -576,44 +598,41 @@ void CMainWindow::OpenMapFile( const QString &strPath )
         return;
     }
 
-    const auto nLimit = *Format == MapFormat::SMF ? MAX_SMF_FILE_BYTES : MAX_MAP_FILE_BYTES;
-    const auto BytesValue = File.read( static_cast<qint64>( nLimit + 1 ) );
+    const auto nLimit = *Format == MapFormat::Recovery ? MAX_RECOVERY_BYTES + RECOVERY_MAGIC.size() + DIGEST_SIZE : *Format == MapFormat::SMF ? MAX_SMF_FILE_BYTES
+                                                                                                                                              : MAX_MAP_FILE_BYTES;
+    const bool bOversized = File.size() > qint64( nLimit );
+    MapReadResult Parsed;
+    QByteArray BytesValue;
 
-    if ( File.error() != QFileDevice::NoError )
+    if ( bOversized )
     {
-        FileError( *this, "Cannot open map", strFilePath, File.errorString() );
+        bool bCancelled{};
+        Parsed = ArchiveLargeSource( File, *this, bCancelled );
 
-        return;
+        if ( bCancelled )
+            return;
+
+        if ( const auto *pProblem = std::get_if<MapFileError_t>( &Parsed ) )
+        {
+            FileError( *this, tr( "Cannot preserve large map" ), strFilePath, QString::fromStdString( pProblem->strMessage ) );
+
+            return;
+        }
+    }
+    else
+    {
+        BytesValue = File.read( qint64( nLimit + 1 ) );
+
+        if ( File.error() != QFileDevice::NoError || BytesValue.size() != File.size() || BytesValue.size() > qint64( nLimit ) )
+        {
+            FileError( *this, "Cannot open map", strFilePath, tr( "Could not read the entire file. %1" ).arg( File.errorString() ) );
+
+            return;
+        }
     }
 
     const std::string_view strInput( BytesValue.constData(), static_cast<std::size_t>( BytesValue.size() ) );
     std::vector<std::string> Warnings;
-    MapRecovery_t Recovery;
-    auto Parsed = ReadMapFile( *Format, strInput, Warnings, nullptr );
-
-    if ( const auto pError = std::get_if<MapFileError_t>( &Parsed ) )
-    {
-        if ( *Format == MapFormat::JMF || *Format == MapFormat::VMF )
-        {
-            FileError( *this, "Cannot open map", strFilePath, QString::fromStdString( pError->strMessage ) );
-
-            return;
-        }
-
-        auto Copy = ReadMapFile( *Format, strInput, Warnings, &Recovery );
-
-        if ( Recovery.Details.empty() || !std::holds_alternative<MapFile_t>( Copy ) )
-        {
-            const auto pFailure = std::get_if<MapFileError_t>( &Copy );
-            const auto &Reason = pFailure && !Recovery.Details.empty() ? *pFailure : *pError;
-            FileError( *this, "Cannot open map", strFilePath, QString::fromStdString( Reason.strMessage ) );
-
-            return;
-        }
-
-        Parsed = std::move( Copy );
-    }
-
     auto pMap = std::make_shared<OpenMap_t>();
     pMap->strTitle = QFileInfo( strFilePath ).fileName();
     pMap->strFilePath = strFilePath;
@@ -621,28 +640,80 @@ void CMainWindow::OpenMapFile( const QString &strPath )
     if ( !ImportedFormat( Format ) )
         pMap->SavedFileHash = QCryptographicHash::hash( BytesValue, QCryptographicHash::Sha256 );
 
-    if ( !ImportMap( std::get<MapFile_t>( std::move( Parsed ) ), pMap->Document ) )
+    const auto strFormatName = QFileInfo( strFilePath ).suffix().toUpper().toStdString();
+    const auto strOriginal = strFilePath.toStdString();
+    const bool bRecovery = *Format == MapFormat::Recovery;
+    std::atomic_bool Cancelled{};
+    const auto fnRead = [&]() -> MapReadResult
     {
-        FileError( *this, "Cannot open map", strFilePath, "The map geometry could not be added to the document." );
+        if ( bRecovery )
+            return ReadRecoveryDocument( strInput );
 
-        return;
-    }
+        return OpenMapSource( strFormatName, strInput, strOriginal, Warnings, &Cancelled );
+    };
 
-    if ( !Recovery.Details.empty() )
+    if ( strInput.size() > 1024 * 1024 )
     {
-        if ( Recovery.nOmittedSolids && pMap->Document.Brushes().empty() && pMap->Document.Entities().empty() )
+        QProgressDialog Progress( tr( "Reading map and checking source records..." ), tr( "Cancel" ), 0, 0, this );
+        Progress.setWindowModality( Qt::ApplicationModal );
+        Progress.setMinimumDuration( 500 );
+        Progress.setValue( 0 );
+        auto Task = std::async( std::launch::async, fnRead );
+
+        while ( Task.wait_for( std::chrono::milliseconds( 20 ) ) != std::future_status::ready )
         {
-            FileError( *this, "Cannot open map", strFilePath, tr( "No solids or entities could be recovered." ) );
+            QCoreApplication::processEvents( QEventLoop::AllEvents, 5 );
+
+            if ( Progress.wasCanceled() )
+                Cancelled = true;
+        }
+
+        Parsed = Task.get();
+
+        if ( Cancelled )
+            return;
+    }
+    else if ( !bOversized )
+        Parsed = fnRead();
+
+    auto *pError = std::get_if<MapFileError_t>( &Parsed );
+    const bool bProtected = !pError && ( !bRecovery || bOversized ) && std::get<MapFile_t>( Parsed ).pSource != nullptr;
+
+    if ( pError || !ImportMap( std::get<MapFile_t>( std::move( Parsed ) ), pMap->Document ) )
+    {
+        if ( bOversized )
+        {
+            FileError( *this, tr( "Cannot open large map" ), strFilePath, tr( "Could not attach the preserved source." ) );
 
             return;
         }
 
-        if ( !ConfirmRecovery( *this, pMap->strTitle, Recovery ) )
+        if ( strInput.size() > MAX_SMF_FILE_BYTES )
+        {
+            FileError( *this, "Cannot open recovery copy", strFilePath, tr( "Damaged recovery copy exceeds the source archive limit." ) );
+
             return;
+        }
+
+        auto pSource = std::make_shared<MapSource_t>();
+        pSource->strFormat = strFormatName;
+        pSource->strPath = strOriginal;
+        pSource->strBytes = strInput;
+        pSource->strFailure = pError ? pError->strMessage : "Document limits prevented constructing the decoded object tree.";
+        MapFile_t Preserved;
+        Preserved.pSource = std::move( pSource );
+
+        if ( !ImportMap( std::move( Preserved ), pMap->Document ) )
+        {
+            FileError( *this, "Cannot open recovery copy", strFilePath, tr( "Cannot attach the original source." ) );
+
+            return;
+        }
 
         pMap->bSalvaged = true;
-        Warnings.insert( Warnings.end(), Recovery.Details.begin(), Recovery.Details.end() );
     }
+    else
+        pMap->bSalvaged = bProtected && ( NeedsRecoveryCopy( pMap->Document.Metadata() ) || !ImportedFormat( Format ) );
 
     auto Visibility = MapBrushVisibility( pMap->Document );
     pMap->FilterMembers = std::move( Visibility.Members );
@@ -674,12 +745,17 @@ void CMainWindow::OpenMapFile( const QString &strPath )
     for ( const auto &strWarning : Warnings )
         Notices << QString::fromStdString( strWarning );
 
-    const auto SourceBrushes = RetainedMapBrushes( pMap->Document.Metadata() );
+    const auto &Metadata = pMap->Document.Metadata();
+    const auto SourceBrushes = RetainedMapBrushes( Metadata );
 
-    if ( SourceBrushes.size() == 1 )
-        Notices << tr( "One source brush encloses no volume. See Map > Check for Problems." );
+    if ( Metadata.pSource && !Metadata.pSource->strFailure.empty() )
+    {
+        const bool bEmpty = pMap->Document.Brushes().empty() && pMap->Document.Entities().empty();
+        Notices.prepend( bEmpty ? tr( "Source preserved without editable geometry. See Map > Check for Problems." )
+                                : tr( "Partially decoded map. Original bytes preserved. See Map > Check for Problems." ) );
+    }
     else if ( !SourceBrushes.empty() )
-        Notices << tr( "%1 source brushes enclose no volume. See Map > Check for Problems." ).arg( SourceBrushes.size() );
+        Notices.prepend( tr( "%1 unresolved brush record(s) preserved. See Map > Check for Problems." ).arg( SourceBrushes.size() ) );
 
     Notices << WADProblems;
 
@@ -744,7 +820,10 @@ bool CMainWindow::CanWriteMapPath( const QString &strPath, const OpenMap_t *pRep
     {
         const auto &Map = *pWindow->Map();
 
-        if ( ( ( &Map != pReplacing || Map.bSalvaged || ImportedFormat( GetMapFormat( Map.strFilePath ) ) ) &&
+        const auto &Archive = Map.Document.Metadata().pSource;
+
+        if ( ( Archive && SameFile( QString::fromStdString( Archive->strPath ), strPath ) ) ||
+             ( ( &Map != pReplacing || Map.bSalvaged || ImportedFormat( GetMapFormat( Map.strFilePath ) ) ) &&
                SameFile( Map.strFilePath, strPath ) ) ||
              ( Map.strFilePath.isEmpty() && SameFile( Map.strRecoverySourcePath, strPath ) ) )
         {
@@ -849,7 +928,10 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
     const auto strSource = strPath.isEmpty() ? pMap->strRecoverySourcePath : strPath;
     const bool bImported = ImportedFormat( GetMapFormat( strSource ) ) || pMap->bSalvaged;
 
-    if ( Mode == SaveMode::SaveAs || strPath.isEmpty() || bImported )
+    const bool bRecovery = Mode == SaveMode::Recovery || NeedsRecoveryCopy( pMap->Document.Metadata() ) ||
+                           GetMapFormat( strPath ) == MapFormat::Recovery;
+
+    if ( Mode == SaveMode::SaveAs || Mode == SaveMode::Recovery || strPath.isEmpty() || bImported || ( bRecovery && GetMapFormat( strPath ) != MapFormat::Recovery ) )
     {
         auto strFilter = QString( GetMapFormat( strPath ) == MapFormat::Map ? MAP_FILTER : RMF_FILTER );
         auto strSuggestion = strPath.isEmpty() ? SuggestedPath( *pMap, ".rmf" ) : strPath;
@@ -875,10 +957,17 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
                 strSuggestion = QDir( strDirectory ).filePath( strSuggestion );
         }
 
+        if ( bRecovery )
+        {
+            strFilter = RECOVERY_FILTER;
+            strSuggestion = SuggestedPath( *pMap, "-recovery.clawmap" );
+        }
+
         strPath = QFileDialog::getSaveFileName( this, bCheckpoint ? tr( "Choose checkpoint base name" ) : tr( "Save Map As" ), strSuggestion,
-                                                QString( RMF_FILTER ) + ";;" + MAP_FILTER, &strFilter,
+                                                QString( RMF_FILTER ) + ";;" + MAP_FILTER + ";;" + RECOVERY_FILTER, &strFilter,
                                                 bCheckpoint ? QFileDialog::DontConfirmOverwrite : QFileDialog::Options{} );
-        const auto pszExtension = strFilter == MAP_FILTER ? ".map" : ".rmf";
+        const auto pszExtension = strFilter == RECOVERY_FILTER ? ".clawmap" : strFilter == MAP_FILTER ? ".map"
+                                                                                                      : ".rmf";
 
         if ( bCheckpoint && !strPath.isEmpty() && QFileInfo( strPath ).suffix().isEmpty() )
             strPath += pszExtension;
@@ -900,9 +989,9 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
 
     const auto Format = GetMapFormat( strPath );
 
-    if ( Format != MapFormat::Map && Format != MapFormat::RMF )
+    if ( Format != MapFormat::Map && Format != MapFormat::RMF && Format != MapFormat::Recovery )
     {
-        FileError( *this, "Cannot save map", strPath, "Use the .rmf or .map extension." );
+        FileError( *this, "Cannot save map", strPath, "Use .rmf, .map or .clawmap." );
 
         return false;
     }
@@ -959,7 +1048,8 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
     }
 
     std::string strNotice;
-    const auto ResultValue = *Format == MapFormat::RMF ? WriteRMF( Snapshot, strNotice ) : WriteMap( Snapshot, MapTextPurpose::Editable );
+    const auto ResultValue = *Format == MapFormat::Recovery ? RecoveryDocument( Snapshot ) : *Format == MapFormat::RMF ? WriteRMF( Snapshot, strNotice )
+                                                                                                                       : WriteMap( Snapshot, MapTextPurpose::Editable );
 
     if ( !strNotice.empty() && std::holds_alternative<std::string>( ResultValue ) )
     {
@@ -973,6 +1063,17 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
 
     if ( const auto pError = std::get_if<MapFileError_t>( &ResultValue ) )
     {
+        pMap->SerializationVersion = WrittenVersion;
+        pMap->strSerializationProblem = QString::fromStdString( pError->strMessage );
+
+        if ( *Format != MapFormat::Recovery && QMessageBox::question( this, tr( "Preserve map as a recovery copy" ),
+                                                                      QString::fromStdString( pError->strMessage ) + tr( "\n\nSave the complete document as a Claw recovery copy?" ),
+                                                                      QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel ) == QMessageBox::Yes )
+            return SaveMapFile( pMap, SaveMode::Recovery );
+
+        if ( *Format != MapFormat::Recovery )
+            return false;
+
         fnSaveError( tr( "Cannot write map file" ), QString::fromStdString( pError->strMessage ) );
 
         return false;
@@ -980,6 +1081,20 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
 
     if ( !ConfirmMapReplacement( *this, *pMap, strPath ) || !WriteFile( *this, strPath, ResultValue ) )
         return false;
+
+    if ( *Format == MapFormat::Recovery )
+    {
+        QFile Verified( strPath );
+        const auto &Data = std::get<std::string>( ResultValue );
+
+        if ( !Verified.open( QIODevice::ReadOnly ) || Verified.size() != qint64( Data.size() ) ||
+             Verified.readAll() != QByteArrayView( Data.data(), qsizetype( Data.size() ) ) )
+        {
+            fnSaveError( tr( "Recovery verification failed" ), tr( "The file on disk differs from the verified document." ) );
+
+            return false;
+        }
+    }
 
     const auto &strBytes = std::get<std::string>( ResultValue );
     pMap->SavedFileHash = QCryptographicHash::hash( QByteArrayView( strBytes.data(), qsizetype( strBytes.size() ) ), QCryptographicHash::Sha256 );
@@ -1024,8 +1139,23 @@ bool CMainWindow::SaveMapFile( std::shared_ptr<OpenMap_t> pMap, SaveMode Mode )
     return true;
 }
 
+bool CMainWindow::CanExportGeometry( const std::shared_ptr<OpenMap_t> &pMap )
+{
+    if ( !NeedsRecoveryCopy( pMap->Document.Metadata() ) )
+        return true;
+
+    if ( QMessageBox::question( this, tr( "Incomplete geometry" ),
+                                tr( "This export would exclude unresolved brushes or undecoded records. See Map > Check for Problems. Save a complete Claw recovery copy now?" ) ) == QMessageBox::Yes )
+        SaveMapFile( pMap, SaveMode::Recovery );
+
+    return false;
+}
+
 void CMainWindow::ExportMapFile( std::shared_ptr<OpenMap_t> pMap, bool bRepeat )
 {
+    if ( !CanExportGeometry( pMap ) )
+        return;
+
     auto strPath = pMap->strMapExportPath;
     auto bVisibleOnly = pMap->bExportVisibleOnly;
 
@@ -1081,6 +1211,9 @@ void CMainWindow::ExportMapFile( std::shared_ptr<OpenMap_t> pMap, bool bRepeat )
 
 void CMainWindow::ExportJMFFile( std::shared_ptr<OpenMap_t> pMap )
 {
+    if ( !CanExportGeometry( pMap ) )
+        return;
+
     const auto strPath = WithExtension( *this, QFileDialog::getSaveFileName( this, "Export JMF", SuggestedPath( *pMap, "-export.jmf" ), "J.A.C.K. maps (*.jmf *.JMF)" ), ".jmf" );
 
     if ( strPath.isEmpty() || !CanWriteMapPath( strPath, nullptr ) )
@@ -1139,9 +1272,13 @@ void CMainWindow::ExportJMFFile( std::shared_ptr<OpenMap_t> pMap )
 
     auto Result = WriteJMF( Snapshot, Warnings );
 
-    if ( std::holds_alternative<MapFileError_t>( Result ) )
+    if ( const auto *pProblem = std::get_if<MapFileError_t>( &Result ) )
     {
-        WriteFile( *this, strPath, Result );
+        pMap->SerializationVersion = pMap->Document.Version();
+        pMap->strSerializationProblem = QString::fromStdString( pProblem->strMessage );
+
+        if ( QMessageBox::question( this, tr( "JMF export blocked" ), QString::fromStdString( pProblem->strMessage ) + tr( "\n\nSave a Claw recovery copy instead?" ), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel ) == QMessageBox::Yes )
+            SaveMapFile( pMap, SaveMode::Recovery );
 
         return;
     }
@@ -1172,6 +1309,9 @@ void CMainWindow::ExportJMFFile( std::shared_ptr<OpenMap_t> pMap )
 
 void CMainWindow::ExportDxfFile( std::shared_ptr<OpenMap_t> pMap )
 {
+    if ( !CanExportGeometry( pMap ) )
+        return;
+
     auto strPath = WithExtension( *this, QFileDialog::getSaveFileName( this, "Export Geometry as DXF", SuggestedPath( *pMap, ".dxf" ), "DXF drawings (*.dxf)" ), ".dxf" );
 
     if ( strPath.isEmpty() )

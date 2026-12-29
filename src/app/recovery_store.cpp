@@ -350,7 +350,7 @@ std::variant<RecoveryEnvelope_t, EnvelopeError_t> LoadEnvelope( const QString &s
     const auto nMetadataSize = qFromLittleEndian<quint32>( pszFields + FIELD_SIZE );
     const auto nPayloadSize = qFromLittleEndian<quint32>( pszFields + 2 * FIELD_SIZE );
 
-    if ( nMetadataSize == 0 || nMetadataSize > MAX_METADATA_BYTES || nPayloadSize == 0 || nPayloadSize > MAX_MAP_FILE_BYTES )
+    if ( nMetadataSize == 0 || nMetadataSize > MAX_METADATA_BYTES || nPayloadSize == 0 || nPayloadSize > MAX_RECOVERY_BYTES )
         return EnvelopeError_t{ "The recovery envelope declares content outside the supported size limits.", true };
 
     const auto nExpectedSize = HEADER_SIZE + nMetadataSize + nPayloadSize;
@@ -632,7 +632,7 @@ QString CRecoveryStore::Save( RecoveryMetadata_t Metadata, const MapFile_t &Snap
 
     const auto &strBytes = std::get<std::string>( Serialized );
 
-    if ( strBytes.empty() || strBytes.size() > MAX_MAP_FILE_BYTES )
+    if ( strBytes.empty() || strBytes.size() > MAX_RECOVERY_BYTES )
         return "The recovery map is outside the supported size limits.";
 
     // Peter: Check the actual recovery bytes before replacing the last good
