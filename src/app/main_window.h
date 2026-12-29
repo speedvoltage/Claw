@@ -212,7 +212,7 @@ private:
     void UpdateSkybox( OpenMap_t &Map );
     void UpdateMapLighting( OpenMap_t &Map, const GameProfile_t &Profile );
     void ReloadChangedWads( OpenMap_t &Map, QTimer *pReload );
-    void InitializeMapProfile( OpenMap_t &Map );
+    const GameProfile_t *ProfileForMap( const QString &strPath );
     void ActivateMapProfile( OpenMap_t &Map, const GameProfile_t &Profile );
     void RememberMapProfile( const OpenMap_t &Map, const QString &strDestination = {} );
     void ChooseMapProfile( CMapWindow &Window );

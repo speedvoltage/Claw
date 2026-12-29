@@ -474,7 +474,9 @@ void CMainWindow::EditPrefabLibrary()
                    if ( ImportMap( pEntry->Map, pEdit->Document ) )
                    {
                        LoadReferencedWads( *pEdit );
-                       InitializeMapProfile( *pEdit );
+
+                       if ( const auto *pProfile = ProfileForMap( {} ) )
+                           ActivateMapProfile( *pEdit, *pProfile );
 
                        if ( ShowMap( pEdit ) )
                            Dialog.accept();

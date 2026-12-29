@@ -1800,6 +1800,18 @@ QMap<QString, int> DefaultTextureTransparency()
     return Rules;
 }
 
+bool GameProfiles_t::HasAlternativeProfile() const
+{
+    // Peter: I skip the picker when the only alternatives are the unused
+    // GoldSrc and Xash3D templates that ship with every new installation.
+    const auto Stock = Defaults();
+
+    return std::ranges::any_of( Profiles, [&]( const auto &Profile )
+                                {
+                                    return Profile.strID != strDefaultID && !Stock.Profiles.contains( Profile );
+                                } );
+}
+
 GameProfiles_t LoadGameProfiles( const CEditorSettings &Settings )
 {
     const auto Stored = Settings.Value( "GameProfiles/configuration" ).toMap();

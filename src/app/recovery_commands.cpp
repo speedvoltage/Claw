@@ -442,10 +442,13 @@ void CMainWindow::OpenRecoveryDrafts( bool bStartup )
         pMap->HiddenPoints = HiddenPointEntities( pMap->Document );
         pMap->pFilterColors = std::make_shared<const std::map<ObjectID_t, Vec3>>( std::move( Visibility.Colors ) );
 
-        if ( const auto *pProfile = m_GameProfiles.Find( Draft.Info.Metadata.strProfileID ) )
+        const auto *pProfile = m_GameProfiles.Find( Draft.Info.Metadata.strProfileID );
+
+        if ( !pProfile )
+            pProfile = ProfileForMap( {} );
+
+        if ( pProfile )
             ActivateMapProfile( *pMap, *pProfile );
-        else
-            InitializeMapProfile( *pMap );
 
         pMap->LastAutosave = pMap->Document.Version();
 

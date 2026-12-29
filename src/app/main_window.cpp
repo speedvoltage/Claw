@@ -1271,7 +1271,9 @@ void CMainWindow::NewMap()
         return;
 
     pMap->strTitle = QString( "Map%1" ).arg( m_iNextMap );
-    InitializeMapProfile( *pMap );
+
+    if ( const auto *pProfile = ProfileForMap( {} ) )
+        ActivateMapProfile( *pMap, *pProfile );
 
     if ( !ShowMap( pMap ) )
         return;

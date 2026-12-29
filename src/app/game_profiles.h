@@ -68,6 +68,7 @@ struct GameProfiles_t
     QStringList WADFiles;
 
     const GameProfile_t *Find( const QString &strID ) const;
+    bool HasAlternativeProfile() const;
 
     bool operator==( const GameProfiles_t & ) const = default;
 };

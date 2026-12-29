@@ -718,9 +718,16 @@ void CMainWindow::OpenMapFile( const QString &strPath )
     pMap->Hidden = std::move( Visibility.Hidden );
     pMap->HiddenPoints = HiddenPointEntities( pMap->Document );
     pMap->pFilterColors = std::make_shared<const std::map<ObjectID_t, Vec3>>( std::move( Visibility.Colors ) );
+
+    const auto *pProfile = ProfileForMap( strFilePath );
+
+    if ( !pProfile )
+        return;
+
+    pMap->strProfileID = pProfile->strID;
     QStringList Missing;
     auto WADProblems = LoadReferencedWads( *pMap, {}, &Missing );
-    InitializeMapProfile( *pMap );
+    ActivateMapProfile( *pMap, *pProfile );
 
     // Peter: The game profile may already supply a WAD that was not beside the map.
     QStringList Mounted;
@@ -734,6 +741,9 @@ void CMainWindow::OpenMapFile( const QString &strPath )
 
     if ( !ShowMap( pMap ) )
         return;
+
+    if ( m_GameProfiles.HasAlternativeProfile() )
+        RememberMapProfile( *pMap );
 
     ShowActiveMapCamera( *pMap );
     RestoreCamera( *pMap );

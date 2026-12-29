@@ -34,6 +34,31 @@ namespace claw
 namespace
 {
 
+const GameProfile_t *PickProfile( QWidget &Parent, const GameProfiles_t &Profiles, const QString &strCurrentID, const QString &strMap )
+{
+    QStringList Names;
+    int iCurrent = 0;
+
+    for ( const auto &Profile : Profiles.Profiles )
+    {
+        if ( Profile.strID == strCurrentID )
+            iCurrent = int( Names.size() );
+
+        Names.push_back( Profile.strName );
+    }
+
+    bool bAccepted = false;
+    const auto strName = QInputDialog::getItem( &Parent, QObject::tr( "Map Profile" ), QObject::tr( "Game profile for %1" ).arg( strMap ),
+                                                Names, iCurrent, false, &bAccepted );
+
+    if ( !bAccepted )
+        return nullptr;
+
+    const auto Selected = std::ranges::find( Profiles.Profiles, strName, &GameProfile_t::strName );
+
+    return Selected == Profiles.Profiles.end() ? nullptr : &*Selected;
+}
+
 QString Diagnostic( const FGDDiagnostic_t &Info )
 {
     const auto strPath = QString::fromStdU16String( Info.Location.File.generic_u16string() );
@@ -115,17 +140,20 @@ void CMainWindow::InitializeGameCommands( QMenu *pMenu )
                } );
 }
 
-void CMainWindow::InitializeMapProfile( OpenMap_t &Map )
+const GameProfile_t *CMainWindow::ProfileForMap( const QString &strPath )
 {
-    const auto strID = Map.strFilePath.isEmpty() ? m_GameProfiles.strDefaultID
-                                                 : m_Settings.Value( m_Settings.MapKey( "gameProfiles", Map.strFilePath ), m_GameProfiles.strDefaultID ).toString();
-    const auto *pProfile = m_GameProfiles.Find( strID );
+    if ( !strPath.isEmpty() )
+    {
+        const auto strID = m_Settings.Value( m_Settings.MapKey( "gameProfiles", strPath ) ).toString();
 
-    if ( !pProfile )
-        pProfile = m_GameProfiles.Find( m_GameProfiles.strDefaultID );
+        if ( const auto *pProfile = m_GameProfiles.Find( strID ) )
+            return pProfile;
 
-    if ( pProfile )
-        ActivateMapProfile( Map, *pProfile );
+        if ( m_GameProfiles.HasAlternativeProfile() )
+            return PickProfile( *this, m_GameProfiles, m_GameProfiles.strDefaultID, QFileInfo( strPath ).fileName() );
+    }
+
+    return m_GameProfiles.Find( m_GameProfiles.strDefaultID );
 }
 
 void CMainWindow::ActivateMapProfile( OpenMap_t &Map, const GameProfile_t &Profile )
@@ -425,30 +453,13 @@ void CMainWindow::RememberMapProfile( const OpenMap_t &Map, const QString &strDe
 void CMainWindow::ChooseMapProfile( CMapWindow &Window )
 {
     const auto pMap = Window.Map();
-    QStringList Names;
-    int iCurrent = 0;
 
-    for ( const auto &Profile : m_GameProfiles.Profiles )
+    if ( const auto *pProfile = PickProfile( *this, m_GameProfiles, pMap->strProfileID, pMap->strTitle ) )
     {
-        if ( Profile.strID == pMap->strProfileID )
-            iCurrent = int( Names.size() );
-
-        Names.push_back( Profile.strName );
+        ActivateMapProfile( *pMap, *pProfile );
+        RememberMapProfile( *pMap );
+        UpdatePanels();
     }
-
-    bool bAccepted = false;
-    const auto strName = QInputDialog::getItem( this, "Map Profile", "Game profile", Names, iCurrent, false, &bAccepted );
-
-    if ( !bAccepted )
-        return;
-
-    const auto Selected = std::ranges::find( m_GameProfiles.Profiles, strName, &GameProfile_t::strName );
-
-    if ( Selected == m_GameProfiles.Profiles.end() )
-        return;
-
-    ActivateMapProfile( *pMap, *Selected );
-    RememberMapProfile( *pMap );
 }
 
 void CMainWindow::EditProfiles()
