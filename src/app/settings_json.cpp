@@ -255,6 +255,44 @@ QString OptionSection( const QString &strName )
 
 }
 
+QJsonObject ConsolidateSettings( QJsonObject Editor, QJsonObject Profiles, QJsonObject Shortcuts, QJsonObject Layout )
+{
+    Editor.insert( "schemaVersion", 2 );
+    const auto Options = Editor.take( "options" ).toObject();
+
+    for ( auto It = Options.begin(); It != Options.end(); ++It )
+    {
+        const auto strSection = OptionSection( It.key() );
+        auto Section = Editor.value( strSection ).toObject();
+        Section.insert( It.key(), It.value() );
+        Editor.insert( strSection, Section );
+    }
+
+    auto Files = Editor.take( "files" ).toObject();
+
+    if ( Files.contains( "recentMaps" ) )
+        Editor.insert( "recentFiles", Files.take( "recentMaps" ) );
+
+    if ( !Files.isEmpty() )
+        Editor.insert( "files", Files );
+
+    if ( Editor.contains( "autosaveLocations" ) )
+    {
+        auto Autosave = Editor.value( "autosave" ).toObject();
+        Autosave.insert( "locations", Editor.take( "autosaveLocations" ) );
+        Editor.insert( "autosave", Autosave );
+    }
+
+    Profiles.remove( "schemaVersion" );
+    Shortcuts.remove( "schemaVersion" );
+    Layout.remove( "schemaVersion" );
+    Editor.insert( "gameProfiles", Profiles );
+    Editor.insert( "shortcuts", Shortcuts );
+    Editor.insert( "layout", Layout );
+
+    return Editor;
+}
+
 QStringList SettingPath( const QString &strKey )
 {
     auto Fields = strKey.split( '/' );
