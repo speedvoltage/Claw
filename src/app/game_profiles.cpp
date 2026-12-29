@@ -317,7 +317,7 @@ FGDReadResult LoadProfileClasses( const GameProfile_t &Profile )
 
                                return BytesValue.toStdString();
                            },
-                           Profile.Engine == GameEngine::Xash3D ? 65536 : 8192 );
+                           Profile.Engine == GameEngine::Xash3D ? 65536 : 8192, FGDReadMode::Editor );
 }
 
 namespace

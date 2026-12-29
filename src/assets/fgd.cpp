@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <bit>
 #include <charconv>
+#include <cmath>
 #include <exception>
 #include <map>
 #include <optional>
@@ -182,6 +183,41 @@ public:
             Error( std::move( strMessage ) );
 
         return Consume();
+    }
+
+    string Identifier( string strMessage )
+    {
+        if ( At( TokenKind::Quoted ) && !m_Token.strText.empty() &&
+             m_Token.strText.find_first_of( " \t\r\n\"" ) == string::npos )
+            return Consume();
+
+        return Word( std::move( strMessage ) );
+    }
+
+    bool TakeReadOnlyHint()
+    {
+        if ( !At( TokenKind::Word ) || !Equivalent( m_Token.strText, "readonly" ) )
+            return false;
+
+        const auto iNext = m_strText.find_first_not_of( " \t" );
+
+        if ( iNext == string_view::npos || m_strText[iNext] != ':' )
+            return false;
+
+        Advance();
+
+        return true;
+    }
+
+    bool NumericComponent() const
+    {
+        if ( !At( TokenKind::Word ) || !ParseFiniteNumber<double>( m_Token.strText ) )
+            return false;
+
+        // Peter: Numeric keys are legal. Do not consume the next property as a vector component.
+        const auto iNext = m_strText.find_first_not_of( " \t\r\n" );
+
+        return iNext == string_view::npos || m_strText[iNext] != '(';
     }
 
     string PropertyKey()
@@ -489,8 +525,8 @@ std::size_t HintBytes( const FGDClass_t &Definition )
 class CReader
 {
 public:
-    CReader( const FGDReadFile &fnReadFile, int nWorldSize )
-        : m_fnReadFile( fnReadFile ), m_nWorldSize( nWorldSize )
+    CReader( const FGDReadFile &fnReadFile, int nWorldSize, FGDReadMode Mode )
+        : m_fnReadFile( fnReadFile ), m_nWorldSize( nWorldSize ), m_bEditor( Mode == FGDReadMode::Editor )
     {
     }
 
@@ -610,6 +646,13 @@ private:
             {
                 SourceValue.Expect( TokenKind::Open, "Expected '(' after @mapsize." );
                 const auto iLow = SourceValue.Numeric<int>( "Expected the lower @mapsize coordinate." );
+
+                if ( m_bEditor && SourceValue.Take( TokenKind::Close ) )
+                {
+                    Warn( Location, "Ignoring incomplete @mapsize. Specify both the lower and upper coordinates." );
+                    continue;
+                }
+
                 SourceValue.Expect( TokenKind::Comma, "Expected ',' between @mapsize coordinates." );
                 const auto iHigh = SourceValue.Numeric<int>( "Expected the upper @mapsize coordinate." );
                 SourceValue.Expect( TokenKind::Close, "Expected ')' after @mapsize." );
@@ -768,16 +811,26 @@ private:
         while ( !SourceValue.Take( TokenKind::Equal ) )
             Helper( SourceValue, ResultValue );
 
-        ResultValue.strName = SourceValue.Word( "Expected an FGD classname after '='." );
+        ResultValue.strName = SourceValue.Identifier( "Expected an FGD classname after '='." );
         ResultValue.strTitle = OptionalField( SourceValue ).value_or( "" );
         ResultValue.strDescription = OptionalField( SourceValue ).value_or( "" );
+
+        // Peter: A new directive is an unambiguous boundary. Leave it for Load
+        // so an omitted property list cannot consume the next declaration.
+        if ( m_bEditor && SourceValue.At( TokenKind::Directive ) )
+        {
+            Warn( Location, "Missing property list for " + ResultValue.strName + ". Keeping the class without local properties." );
+
+            return ResultValue;
+        }
+
         SourceValue.Expect( TokenKind::List, "Expected '[' before FGD properties." );
 
         if ( SourceValue.Take( TokenKind::EndList ) )
         {
             const auto Site = SourceValue.Location();
 
-            if ( bStrict || !SourceValue.Take( TokenKind::List ) )
+            if ( ( bStrict && !m_bEditor ) || !SourceValue.Take( TokenKind::List ) )
                 return ResultValue;
 
             if ( !SourceValue.PropertyKeyReady() )
@@ -791,6 +844,13 @@ private:
         while ( !SourceValue.Take( TokenKind::EndList ) )
         {
             const auto Site = SourceValue.Location();
+
+            if ( m_bEditor && SourceValue.At( TokenKind::Directive ) )
+            {
+                Warn( Site, "Missing ']' after " + ResultValue.strName + ". Keeping the preceding properties." );
+                break;
+            }
+
             auto Field = Property( SourceValue, bStrict );
 
             if ( !Keys.insert( Folded( Field.strKey ) ).second )
@@ -805,11 +865,35 @@ private:
         return ResultValue;
     }
 
+    optional<Vec3> ReadVector( CSource &SourceValue )
+    {
+        Vec3 Value;
+
+        for ( auto *pChannel : { &Value.dblX, &Value.dblY, &Value.dblZ } )
+        {
+            if ( m_bEditor && !SourceValue.ValueReady() )
+                return {};
+
+            const auto Number = ParseFiniteNumber<double>( SourceValue.ReadValue() );
+
+            if ( !Number )
+                return {};
+
+            *pChannel = *Number;
+        }
+
+        return Value;
+    }
+
     Vec3 HelperVector( CSource &SourceValue )
     {
-        constexpr auto REQUIREMENT = "Expected three finite coordinates in the FGD vector.";
+        const auto Site = SourceValue.Location();
+        const auto Value = ReadVector( SourceValue );
 
-        return { SourceValue.Numeric<double>( REQUIREMENT ), SourceValue.Numeric<double>( REQUIREMENT ), SourceValue.Numeric<double>( REQUIREMENT ) };
+        if ( !Value )
+            Fail( Site, "Expected three finite coordinates in the FGD vector." );
+
+        return *Value;
     }
 
     void Helper( CSource &SourceValue, FGDClass_t &Definition )
@@ -820,13 +904,22 @@ private:
 
         if ( strName == "base" )
         {
-            do
+            while ( !SourceValue.At( TokenKind::Close ) )
             {
                 if ( Definition.Bases.size() >= MAX_BASES )
                     Fail( Location, "An FGD class has too many base classes." );
 
-                Definition.Bases.push_back( SourceValue.Word( "Expected a base classname." ) );
-            } while ( SourceValue.Take( TokenKind::Comma ) || ( !Definition.bStrict && SourceValue.At( TokenKind::Word ) ) );
+                if ( m_bEditor && SourceValue.Take( TokenKind::Comma ) )
+                {
+                    Warn( Location, "Ignoring an empty base name." );
+                    continue;
+                }
+
+                Definition.Bases.push_back( SourceValue.Identifier( "Expected a base classname." ) );
+
+                if ( !SourceValue.Take( TokenKind::Comma ) && Definition.bStrict && !m_bEditor )
+                    break;
+            }
         }
         else if ( strName == "flags" )
         {
@@ -849,16 +942,42 @@ private:
         }
         else if ( strName == "offset" )
         {
-            Definition.Offset = HelperVector( SourceValue );
+            if ( const auto Offset = ReadVector( SourceValue ) )
+                Definition.Offset = *Offset;
+            else if ( m_bEditor )
+            {
+                Warn( Location, "Ignoring an invalid placement offset. Supply three finite coordinates." );
+                SourceValue.SkipHelper( Location );
+
+                return;
+            }
+            else
+                Fail( Location, "Expected three finite coordinates in the FGD vector." );
         }
         else if ( strName == "node" )
         {
             Definition.bNode = true;
+
+            if ( m_bEditor && !SourceValue.At( TokenKind::Close ) )
+            {
+                Warn( Location, "Ignoring extra node helper arguments." );
+                SourceValue.SkipHelper( Location );
+
+                return;
+            }
         }
         else if ( strName == "group" || strName == "shape" || strName == "particle" || strName == "instance" )
         {
-            const bool bOptional = strName == "particle" || strName == "instance";
+            const bool bOptional = strName == "particle" || strName == "instance" || ( m_bEditor && strName == "shape" );
             auto strValue = bOptional && SourceValue.At( TokenKind::Close ) ? string{} : SourceValue.ReadValue();
+
+            if ( m_bEditor && strName == "shape" && ( strValue.empty() || !SourceValue.At( TokenKind::Close ) ) )
+            {
+                Warn( Location, "Ignoring invalid shape helper. Supply a single shape name." );
+                SourceValue.SkipHelper( Location );
+
+                return;
+            }
 
             if ( strName == "group" )
                 Definition.Group = std::move( strValue );
@@ -879,10 +998,22 @@ private:
         }
         else if ( strName == "size" )
         {
-            const auto vecFirst = HelperVector( SourceValue );
-            const auto Bounds = SourceValue.Take( TokenKind::Comma ) ? Bounds_t{ vecFirst, HelperVector( SourceValue ) }
-                                                                     : Bounds_t{ vecFirst * -0.5, vecFirst * 0.5 };
+            const auto First = ReadVector( SourceValue );
+            const bool bPair = SourceValue.Take( TokenKind::Comma );
+            const auto Second = bPair ? ReadVector( SourceValue ) : optional<Vec3>{};
 
+            if ( !First || ( bPair && !Second ) )
+            {
+                if ( !m_bEditor )
+                    Fail( Location, "Expected three finite coordinates in the FGD vector." );
+
+                Warn( Location, "Ignoring invalid size. Use one or two vectors of three finite coordinates." );
+                SourceValue.SkipHelper( Location );
+
+                return;
+            }
+
+            const auto Bounds = Second ? Bounds_t{ *First, *Second } : Bounds_t{ *First * -0.5, *First * 0.5 };
             const auto vecExtent = Bounds.vecMaxs - Bounds.vecMins;
 
             if ( !IsFinite( vecExtent ) || vecExtent.dblX < 0 || vecExtent.dblY < 0 || vecExtent.dblZ < 0 || vecExtent == Vec3{} )
@@ -890,7 +1021,7 @@ private:
 
             if ( vecExtent.dblX == 0 || vecExtent.dblY == 0 || vecExtent.dblZ == 0 )
             {
-                if ( Definition.bStrict )
+                if ( Definition.bStrict && !m_bEditor )
                     Fail( Location, "FGD size bounds must increase along each axis." );
 
                 Warn( Location, "Flat FGD size. Using inherited or default bounds for picking." );
@@ -902,19 +1033,36 @@ private:
         }
         else if ( strName == "color" )
         {
-            std::array<std::uint8_t, 3> Color{};
+            std::array<double, 3> Channels{};
+            bool bFractional = false;
 
-            for ( auto &iChannel : Color )
+            for ( auto &dblChannel : Channels )
             {
-                const auto iValue = SourceValue.Numeric<unsigned>( "FGD colors need integer channels from 0 to 255." );
-
-                if ( iValue > 255 )
-                    Fail( Location, "FGD colors need integer channels from 0 to 255." );
-
-                iChannel = static_cast<std::uint8_t>( iValue );
+                dblChannel = SourceValue.Numeric<double>( "FGD colors need finite channels from 0 to 255." );
+                bFractional |= std::trunc( dblChannel ) != dblChannel;
             }
 
-            Definition.Color = Color;
+            // Peter: Fractional colors in older definitions use the unit interval.
+            // Keep ordinary integer triples such as (0 1 0) in byte units.
+            const auto [dblMin, dblMax] = std::ranges::minmax( Channels );
+
+            if ( dblMin < 0 || dblMax > 255 )
+            {
+                if ( !m_bEditor )
+                    Fail( Location, "FGD colors need channels from 0 to 255." );
+
+                Warn( Location, "Ignoring an out-of-range FGD display color. Use channels from 0 to 255." );
+            }
+            else
+            {
+                const double dblScale = bFractional && dblMax <= 1 ? 255.0 : 1.0;
+                std::array<std::uint8_t, 3> Color{};
+
+                for ( std::size_t i = 0; i < Color.size(); ++i )
+                    Color[i] = static_cast<std::uint8_t>( std::lround( Channels[i] * dblScale ) );
+
+                Definition.Color = Color;
+            }
         }
         else if ( strName == "studio" || strName == "model" || strName == "sprite" || strName == "iconsprite" )
         {
@@ -996,18 +1144,47 @@ private:
         SourceValue.Expect( TokenKind::Close, "Expected ')' after FGD class helper arguments." );
     }
 
-    optional<string> OptionalField( CSource &SourceValue )
+    optional<string> OptionalField( CSource &SourceValue, bool bAllowVector = false )
     {
-        if ( SourceValue.Take( TokenKind::Colon ) && SourceValue.ValueReady() )
+        if ( !SourceValue.Take( TokenKind::Colon ) || !SourceValue.ValueReady() )
+            return {};
+
+        if ( !bAllowVector || !SourceValue.At( TokenKind::Word ) )
             return SourceValue.ReadValue();
 
-        return {};
+        const auto Site = SourceValue.Location();
+        auto strValue = SourceValue.ReadValue();
+
+        if ( ParseFiniteNumber<double>( strValue ) )
+        {
+            for ( int i = 1; i < 4 && SourceValue.NumericComponent() && SourceValue.Location().iLine == Site.iLine; ++i )
+            {
+                const auto strNext = SourceValue.ReadValue();
+
+                if ( strNext.size() >= MAX_TEXT_BYTES - strValue.size() )
+                    Fail( Site, "The joined FGD text exceeds the size limit." );
+
+                strValue += ' ' + strNext;
+            }
+        }
+
+        return strValue;
     }
 
     void PropertyType( CSource &SourceValue, FGDProperty_t &Field )
     {
         SourceValue.Expect( TokenKind::Open, "Expected '(' before the FGD property type." );
-        Field.strType = SourceValue.Word( "Expected an FGD property type." );
+
+        if ( m_bEditor && SourceValue.At( TokenKind::Close ) )
+        {
+            Warn( SourceValue.Location(), "Empty type for " + Field.strKey + ". Treating it as text." );
+            SourceValue.Take( TokenKind::Close );
+            Field.strType = "string";
+
+            return;
+        }
+
+        Field.strType = SourceValue.Identifier( "Expected an FGD property type." );
 
         if ( SourceValue.Take( TokenKind::Colon ) )
         {
@@ -1038,7 +1215,7 @@ private:
         FGDProperty_t ResultValue;
         ResultValue.strKey = SourceValue.PropertyKey();
 
-        if ( !bStrict && SourceValue.At( TokenKind::Colon ) )
+        if ( ( !bStrict || m_bEditor ) && SourceValue.At( TokenKind::Colon ) )
         {
             const auto Site = SourceValue.Location();
             SourceValue.Take( TokenKind::Colon );
@@ -1049,10 +1226,15 @@ private:
         else
         {
             PropertyType( SourceValue, ResultValue );
+            const auto Hint = SourceValue.Location();
+
+            if ( SourceValue.TakeReadOnlyHint() )
+                Warn( Hint, "The readonly hint on " + ResultValue.strKey + " is not enforced." );
+
             ResultValue.strLabel = OptionalField( SourceValue ).value_or( "" );
         }
 
-        ResultValue.DefaultValue = OptionalField( SourceValue );
+        ResultValue.DefaultValue = OptionalField( SourceValue, m_bEditor );
         ResultValue.strDescription = OptionalField( SourceValue ).value_or( "" );
 
         if ( SourceValue.Take( TokenKind::Equal ) )
@@ -1065,7 +1247,8 @@ private:
     {
         const bool bFlags = Equivalent( Property.strType, "flags" );
 
-        if ( !bFlags && !Equivalent( Property.strType, "choices" ) )
+        if ( !bFlags && !Equivalent( Property.strType, "choices" ) && !Equivalent( Property.strType, "integer" ) &&
+             !Equivalent( Property.strType, "float" ) && !m_bEditor )
             SourceValue.Error( "Only FGD choices and flags may have an option list." );
 
         SourceValue.Expect( TokenKind::List, "Expected '[' before the FGD option list." );
@@ -1086,19 +1269,32 @@ private:
             {
                 const auto Bit = ParseFiniteNumber<std::uint32_t>( strValue );
 
-                if ( !Bit || !*Bit || ( bStrict && !std::has_single_bit( *Bit ) ) )
+                if ( !Bit || ( !m_bEditor && !*Bit ) || ( bStrict && !m_bEditor && !std::has_single_bit( *Bit ) ) )
                     Fail( Location, "An FGD flag must use a single unsigned 32-bit mask bit." );
-
-                if ( !std::has_single_bit( *Bit ) )
-                    Warn( Location, "Combined flag mask " + strValue + " in " + Property.strKey + " changes several bits together." );
 
                 const auto Selected = OptionalField( SourceValue );
                 const auto Checked = Selected ? ParseFiniteNumber<unsigned>( *Selected ) : optional<unsigned>{ 0 };
 
                 if ( !Checked || *Checked > 1 )
-                    Fail( Location, "An FGD flag default must be 0 or 1." );
+                {
+                    if ( !m_bEditor )
+                        Fail( Location, "An FGD flag default must be 0 or 1." );
 
-                OverlayFlag( Property.Flags, { *Bit, std::move( strLabel ), *Checked == 1, OptionalField( SourceValue ).value_or( "" ) } );
+                    Warn( Location, "Invalid default for flag " + strValue + " in " + Property.strKey + ". Leaving it unchecked." );
+                }
+
+                auto strDescription = OptionalField( SourceValue ).value_or( "" );
+
+                if ( !*Bit )
+                {
+                    Warn( Location, "Ignoring zero mask " + strLabel + " in " + Property.strKey + ". It has no selectable bits." );
+                    continue;
+                }
+
+                if ( !std::has_single_bit( *Bit ) )
+                    Warn( Location, "Combined flag mask " + strValue + " in " + Property.strKey + " changes several bits together." );
+
+                OverlayFlag( Property.Flags, { *Bit, std::move( strLabel ), Checked == 1u, std::move( strDescription ) } );
             }
             else
             {
@@ -1179,7 +1375,7 @@ private:
             {
                 auto strProblem = "FGD class " + Definition.strName + " has an unknown base named " + strBase + '.';
 
-                if ( Definition.bStrict )
+                if ( Definition.bStrict && !m_bEditor )
                     Fail( Definition.Location, std::move( strProblem ) );
 
                 Warn( Definition.Location, std::move( strProblem ) );
@@ -1238,6 +1434,7 @@ private:
 
     const FGDReadFile &m_fnReadFile;
     int m_nWorldSize;
+    bool m_bEditor;
     FGDCatalog_t m_Catalog;
     SourceSet m_Active;
     std::map<string, ClassBinding_t> m_Bindings;
@@ -1345,11 +1542,11 @@ const FGDClass_t *FGDCatalog_t::Find( string_view strName ) const
     return pBase;
 }
 
-FGDReadResult ReadFGDCatalog( std::span<const std::filesystem::path> Roots, const FGDReadFile &fnReadFile, int nWorldSize )
+FGDReadResult ReadFGDCatalog( std::span<const std::filesystem::path> Roots, const FGDReadFile &fnReadFile, int nWorldSize, FGDReadMode Mode )
 {
     try
     {
-        return CReader( fnReadFile, nWorldSize ).Read( Roots );
+        return CReader( fnReadFile, nWorldSize, Mode ).Read( Roots );
     }
     catch ( FGDFailure_t &Rejected )
     {

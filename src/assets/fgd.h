@@ -162,7 +162,14 @@ struct FGDCatalog_t
 using FGDReadFile = std::function<std::optional<std::string>( const std::filesystem::path & )>;
 using FGDReadResult = std::variant<FGDCatalog_t, FGDDiagnostic_t>;
 
+enum class FGDReadMode
+{
+    Validate,
+    Editor
+};
+
 std::string_view FGDValueError( const FGDProperty_t &Field, std::string_view strValue );
-FGDReadResult ReadFGDCatalog( std::span<const std::filesystem::path> Roots, const FGDReadFile &fnReadFile, int nWorldSize = 8192 );
+FGDReadResult ReadFGDCatalog( std::span<const std::filesystem::path> Roots, const FGDReadFile &fnReadFile, int nWorldSize = 8192,
+                              FGDReadMode Mode = FGDReadMode::Validate );
 
 }
