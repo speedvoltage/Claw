@@ -60,7 +60,6 @@
 #include <QScopedValueRollback>
 #include <QScreen>
 #include <QStyle>
-#include <QStyleFactory>
 #include <QSet>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -479,15 +478,10 @@ CMainWindow::CMainWindow()
     }
 
     RegisterEditorShortcuts( *this, m_Options.Shortcuts );
-#ifdef Q_OS_WIN
-    m_pMapControlStyle = QStyleFactory::create( "windows11" );
-#endif
-
-    if ( !m_pMapControlStyle )
-        m_pMapControlStyle = new CMapControlStyle;
-
-    if ( m_pMapControlStyle )
-        m_pMapControlStyle->setParent( this );
+    // Peter: Draw the three document controls with the current palette. The Windows
+    // theme font may show empty squares for the minimize, restore and close glyphs.
+    m_pMapControlStyle = new CMapControlStyle;
+    m_pMapControlStyle->setParent( this );
 
     menuBar()->installEventFilter( this );
     new CEditorNavigationKeys( *this );

@@ -727,6 +727,11 @@ void EditorOptions_t::ApplyAppearance() const
         QApplication::setPalette( Fallback );
     }
 #ifdef Q_OS_WIN
+    // Peter: Changing styles restores Qt's platform fonts for menus and other
+    // widget classes. Apply the system smoothing preference after that reset.
+    // https://github.com/qt/qtbase/blob/v6.10.2/src/widgets/kernel/qapplication.cpp#L939-L944
+    ApplyWindowsFontSmoothing();
+
     if ( pControls )
         pControls->SetLight( !bDarkMode );
 #endif

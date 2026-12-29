@@ -1,5 +1,6 @@
 #include "windows_button_style.h"
 
+#include <QApplication>
 #include <QImage>
 #include <QPainter>
 #include <QProxyStyle>
@@ -175,6 +176,27 @@ public:
     }
 };
 
+}
+
+void ApplyWindowsFontSmoothing()
+{
+    // Peter: Windows has separate settings for smoothing and ClearType. Keep grayscale
+    // antialiasing available when only ClearType is off.
+    // https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow
+    // https://doc.qt.io/qt-6/qfont.html#StyleStrategy-enum
+    BOOL bSmooth = FALSE;
+    UINT iType = 0;
+
+    if ( !SystemParametersInfoW( SPI_GETFONTSMOOTHING, 0, &bSmooth, 0 ) )
+        return;
+
+    if ( bSmooth && ( !SystemParametersInfoW( SPI_GETFONTSMOOTHINGTYPE, 0, &iType, 0 ) || iType == FE_FONTSMOOTHINGCLEARTYPE ) )
+        return;
+
+    auto Font = QApplication::font();
+    const auto Strategy = bSmooth ? QFont::NoSubpixelAntialias : QFont::NoAntialias;
+    Font.setStyleStrategy( QFont::StyleStrategy( Font.styleStrategy() | Strategy ) );
+    QApplication::setFont( Font );
 }
 
 QStyle *WindowsButtonStyle( QStyle *pTheme )
