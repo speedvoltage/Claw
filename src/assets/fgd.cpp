@@ -145,6 +145,11 @@ public:
         return m_Token.KindValue == KindValue;
     }
 
+    bool PropertyKeyReady() const
+    {
+        return At( TokenKind::Word ) || At( TokenKind::Quoted );
+    }
+
     bool ValueReady() const
     {
         return At( TokenKind::Word ) || At( TokenKind::Quoted ) || At( TokenKind::Plus );
@@ -175,6 +180,20 @@ public:
     {
         if ( !At( TokenKind::Word ) )
             Error( std::move( strMessage ) );
+
+        return Consume();
+    }
+
+    string PropertyKey()
+    {
+        if ( !PropertyKeyReady() )
+            Error( "Expected an FGD property key or ']'." );
+
+        // Peter: Legacy ammo keys such as "Hand Grenade" are single identifiers.
+        // Keep their spelling and spaces without joining adjacent label fragments.
+        if ( At( TokenKind::Quoted ) && ( m_Token.strText.find_first_not_of( ' ' ) == string::npos ||
+                                          m_Token.strText.find_first_of( "\t\r\n\"" ) != string::npos ) )
+            Error( "Invalid quoted FGD property key." );
 
         return Consume();
     }
@@ -712,7 +731,7 @@ private:
             if ( bStrict || !SourceValue.Take( TokenKind::List ) )
                 return ResultValue;
 
-            if ( !SourceValue.At( TokenKind::Word ) )
+            if ( !SourceValue.PropertyKeyReady() )
                 Fail( Site, "Expected a property after the empty FGD property list." );
 
             Warn( Site, "FGD class " + ResultValue.strName + " has an extra empty list. Using the following properties." );
@@ -903,7 +922,7 @@ private:
             SourceValue.Error( "The FGD property count exceeds the limit." );
 
         FGDProperty_t ResultValue;
-        ResultValue.strKey = SourceValue.Word( "Expected an FGD property key or ']'." );
+        ResultValue.strKey = SourceValue.PropertyKey();
 
         if ( !bStrict && SourceValue.At( TokenKind::Colon ) )
         {
