@@ -199,7 +199,7 @@ MapEntity_t NewEntity( const OpenMap_t &Map, const QString &strName )
         if ( strKey == "classname" || strKey == "origin" )
             continue;
 
-        if ( strKey == "spawnflags" && !Property.Flags.empty() )
+        if ( !Property.Flags.empty() )
         {
             std::uint32_t iFlags{};
 
@@ -207,9 +207,19 @@ MapEntity_t NewEntity( const OpenMap_t &Map, const QString &strName )
                 if ( Choice.bEnabledByDefault )
                     iFlags |= Choice.iBit;
 
-            SetEntitySpawnFlags( Entity, iFlags );
+            if ( strKey == "spawnflags" )
+            {
+                // Peter: A new J.A.C.K. entity carries checked bits in both its
+                // cached flag word and its editable key/value list.
+                if ( iFlags )
+                    Entity.Properties.emplace_back( "spawnflags", "" );
+
+                SetEntitySpawnFlags( Entity, iFlags );
+            }
+            else if ( iFlags )
+                Entity.Properties.emplace_back( Property.strKey, std::to_string( iFlags ) );
         }
-        else if ( Property.DefaultValue )
+        else if ( Property.DefaultValue && !Property.DefaultValue->empty() )
         {
             Entity.Properties.emplace_back( Property.strKey, *Property.DefaultValue );
         }
@@ -220,17 +230,34 @@ MapEntity_t NewEntity( const OpenMap_t &Map, const QString &strName )
 
 Bounds_t LocalPointBounds( const FGDClass_t *pDefinition, const PointEntityAsset_t &Asset )
 {
+    if ( pDefinition && pDefinition->VisualHelper && ( !Asset.strPath.isEmpty() || Asset.bAssetField ) )
+        return pDefinition->Bounds.value_or( DEFAULT_POINT_ENTITY_BOUNDS );
+
     if ( Asset.bExpectsSprite && !Asset.strPath.endsWith( ".mdl", Qt::CaseInsensitive ) )
         return SPRITE_ENTITY_BOUNDS;
 
     return pDefinition && pDefinition->Bounds ? *pDefinition->Bounds : DEFAULT_POINT_ENTITY_BOUNDS;
 }
 
-Bounds_t LocalPointBounds( const OpenMap_t &Map, const MapEntity_t &Entity )
+QString SpriteKey( const PointEntityAsset_t &Asset )
 {
-    const auto *pDefinition = EntityClass( Map, Entity.strClassName );
+    auto strKey = ( Asset.strPath + QChar( 0 ) + Asset.strHelperSource + QChar( 0 ) + Asset.strStockIcon ).toCaseFolded();
 
-    return LocalPointBounds( pDefinition, ResolvePointEntityAsset( Entity, pDefinition ) );
+    if ( Asset.LightIconColor )
+        strKey += QStringLiteral( "\0light" );
+
+    return strKey;
+}
+
+Bounds_t SpriteBounds( const PointSpriteView_t &Sprite, Vec3 vecOrigin )
+{
+    const auto Size = Sprite.pPreview->FramesValue.front().Image.size();
+    // Peter: The sprite can turn toward the camera. Its selection box must
+    // contain the longest side in all three views, even for wide sprites.
+    const double dblRadius = std::max( Size.width(), Size.height() ) * Sprite.dblScale * 0.5;
+    const Vec3 vecHalf{ dblRadius, dblRadius, dblRadius };
+
+    return { vecOrigin - vecHalf, vecOrigin + vecHalf };
 }
 
 PointEntityView_t PointView( const MapEntity_t &Entity, const FGDClass_t *pDefinition, const PointEntityAsset_t &Asset,
@@ -264,11 +291,7 @@ PointEntityView_t PointView( const MapEntity_t &Entity, const FGDClass_t *pDefin
 optional<PointSpriteView_t> PointSprite( OpenMap_t &Map, const MapEntity_t &Entity,
                                          const GameProfile_t &Profile, const PointEntityAsset_t &Asset )
 {
-    auto strKey = ( Asset.strPath + QChar( 0 ) + Asset.strHelperSource + QChar( 0 ) + Asset.strStockIcon ).toCaseFolded();
-
-    if ( Asset.LightIconColor )
-        strKey += QStringLiteral( "\0light" );
-
+    const auto strKey = SpriteKey( Asset );
     auto Cached = Map.SpritePreviews.constFind( strKey );
 
     if ( Cached == Map.SpritePreviews.cend() )
@@ -314,6 +337,31 @@ constexpr std::size_t STUDIO_CACHE_BYTES = 256u * 1024 * 1024;
 QString ModelKey( const PointEntityAsset_t &Asset )
 {
     return ( Asset.strPath + QChar( 0 ) + Asset.strHelperSource ).toCaseFolded();
+}
+
+Bounds_t LocalPointBounds( const OpenMap_t &Map, const MapEntity_t &Entity )
+{
+    const auto *pDefinition = EntityClass( Map, Entity.strClassName );
+    const auto Asset = ResolvePointEntityAsset( Entity, pDefinition );
+
+    // Peter: Use the same prepared image and sequence as the viewport. The
+    // authored box remains available when the profile cannot resolve the asset.
+    if ( pDefinition && pDefinition->VisualHelper )
+    {
+        if ( Asset.strPath.endsWith( ".spr", Qt::CaseInsensitive ) )
+        {
+            if ( const auto pPreview = Map.SpritePreviews.value( SpriteKey( Asset ) ); pPreview && !pPreview->FramesValue.empty() )
+                return SpriteBounds( MakePointSpriteView( pPreview, Entity, Asset ), {} );
+        }
+        else if ( Asset.strPath.endsWith( ".mdl", Qt::CaseInsensitive ) )
+        {
+            if ( const auto pPreview = Map.StudioPreviews.value( ModelKey( Asset ) ) )
+                if ( const auto Bounds = MakePointStudioView( pPreview, Entity, Asset ).AnimationBounds( {} ) )
+                    return *Bounds;
+        }
+    }
+
+    return LocalPointBounds( pDefinition, Asset );
 }
 
 PointEntityAsset_t SelectedModel( const OpenMap_t &Map )
@@ -1105,6 +1153,14 @@ void CMainWindow::UpdatePointEntities( OpenMap_t &Map )
             Point.Sprite = PointSprite( Map, Posed, *pProfile, Asset );
         }
 
+        if ( pDefinition && pDefinition->VisualHelper )
+        {
+            if ( Point.Sprite && !Point.Sprite->pPreview->FramesValue.empty() )
+                Point.Bounds = SpriteBounds( *Point.Sprite, vecOrigin );
+            else if ( Point.Studio )
+                Point.Bounds = Point.Studio->AnimationBounds( vecOrigin ).value_or( Point.Bounds );
+        }
+
         if ( bExtending )
         {
             pExtendedPath = pEntity;
@@ -1223,6 +1279,16 @@ void CMainWindow::PlacePointOnFace( CMapWindow &Window, FaceHit HitValue )
         ConfirmEntityDraft( Map );
 
         return;
+    }
+
+    if ( const auto *pProfile = m_GameProfiles.Find( Map.strProfileID ); pProfile && pDefinition && pDefinition->VisualHelper )
+    {
+        const auto Asset = ResolvePointEntityAsset( Entity, pDefinition );
+
+        if ( Asset.strPath.endsWith( ".spr", Qt::CaseInsensitive ) )
+            PointSprite( Map, Entity, *pProfile, Asset );
+        else if ( Asset.strPath.endsWith( ".mdl", Qt::CaseInsensitive ) )
+            PointStudio( Map, Entity, *pProfile, Asset );
     }
 
     const auto Bounds = LocalPointBounds( Map, Entity );

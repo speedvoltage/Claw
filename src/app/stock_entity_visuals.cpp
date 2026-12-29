@@ -309,6 +309,7 @@ PointEntityAsset_t ResolvePointEntityAsset( const MapEntity_t &Entity, const FGD
     if ( pDefinition )
     {
         Asset.bNoScale = pDefinition->HasFlag( FGDClassFlag::NoScale );
+        Asset.bFlare = pDefinition->HasFlag( FGDClassFlag::Flare );
         Asset.Sequence = pDefinition->Sequence;
 
         if ( pDefinition->SequenceName )
@@ -320,10 +321,17 @@ PointEntityAsset_t ResolvePointEntityAsset( const MapEntity_t &Entity, const FGD
         if ( pDefinition->VisualHelper )
             Asset.bExpectsSprite = *pDefinition->VisualHelper != FGDVisualHelper::Studio;
         else
+        {
             Asset.bExpectsSprite |= pDefinition->Sprite.has_value() || pDefinition->IconSprite.has_value();
+
+            // Peter: A model property alone can hold a resource used by the game.
+            // Only a display helper binds it to the editor preview.
+            if ( !pDefinition->Studio && !Asset.bExpectsSprite && pDefinition->Bounds )
+                return {};
+        }
     }
 
-    if ( Asset.strPath.isEmpty() && pDefinition )
+    if ( pDefinition && ( Asset.strPath.isEmpty() || pDefinition->VisualHelper ) )
     {
         const auto fnHasFile = []( const std::optional<std::string> &Hint )
         {
@@ -351,7 +359,7 @@ PointEntityAsset_t ResolvePointEntityAsset( const MapEntity_t &Entity, const FGD
             Asset.strPath = QString::fromStdString( *pDefinition->Studio );
             Asset.strHelperSource = QString::fromStdU16String( pDefinition->StudioSource.generic_u16string() );
         }
-        else
+        else if ( Asset.strPath.isEmpty() )
         {
             for ( const auto &Field : pDefinition->Properties )
             {
@@ -362,10 +370,11 @@ PointEntityAsset_t ResolvePointEntityAsset( const MapEntity_t &Entity, const FGD
                      !( pDefinition->Studio && strType.compare( "studio", Qt::CaseInsensitive ) == 0 ) )
                     continue;
 
+                Asset.bAssetField = true;
                 Asset.bExpectsSprite |= strType.compare( "sprite", Qt::CaseInsensitive ) == 0;
                 Asset.strPath = QString::fromStdString( PropertyValue( Entity, Field.strKey.c_str() ) ).trimmed();
 
-                if ( Asset.strPath.isEmpty() && Field.DefaultValue )
+                if ( Asset.strPath.isEmpty() && Field.DefaultValue && !pDefinition->VisualHelper )
                     Asset.strPath = QString::fromStdString( *Field.DefaultValue ).trimmed();
 
                 if ( !Asset.strPath.isEmpty() )
@@ -632,7 +641,7 @@ PointSpriteView_t MakePointSpriteView( std::shared_ptr<const SpritePreview_t> pP
     if ( Asset.bIcon )
     {
         const auto Size = View.pPreview->FramesValue.front().Image.size();
-        View.dblScale = 32.0 / std::max( Size.width(), Size.height() );
+        View.dblScale = 16.0 / std::max( 1, std::max( Size.width(), Size.height() ) );
         View.dblFrameRate = 0;
         View.bIcon = true;
 
@@ -651,7 +660,8 @@ PointSpriteView_t MakePointSpriteView( std::shared_ptr<const SpritePreview_t> pP
     if ( View.vecColor == Vec3{} )
         View.vecColor = { 1, 1, 1 };
 
-    View.dblScale = Asset.bNoScale ? 1.0 : EntityScale( Entity );
+    View.dblScale = Asset.bFlare ? 0.5 * EntityScale( Entity ) : Asset.bNoScale ? 1.0
+                                                                                : EntityScale( Entity );
     View.dblFrameRate = std::clamp( NumericProperty( Entity, "framerate", 10 ), 0.0, 240.0 );
     View.iInitialFrame = std::size_t( std::clamp( NumericProperty( Entity, "frame", 0 ), 0.0, double( MAX_SPRITE_FRAMES - 1 ) ) );
     const auto dblMode = NumericProperty( Entity, "rendermode", 0 );

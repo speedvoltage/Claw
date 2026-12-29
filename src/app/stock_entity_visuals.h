@@ -26,6 +26,8 @@ struct PointEntityAsset_t
     std::optional<int> Body;
     std::optional<int> Skin;
     bool bNoScale{};
+    bool bFlare{};
+    bool bAssetField{};
 };
 
 PointEntityAsset_t ResolvePointEntityAsset( const MapEntity_t &Entity, const FGDClass_t *pDefinition );

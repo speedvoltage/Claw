@@ -165,7 +165,8 @@ using FGDReadResult = std::variant<FGDCatalog_t, FGDDiagnostic_t>;
 enum class FGDReadMode
 {
     Validate,
-    Editor
+    Editor,
+    Jack
 };
 
 std::string_view FGDValueError( const FGDProperty_t &Field, std::string_view strValue );

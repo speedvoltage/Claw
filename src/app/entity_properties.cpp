@@ -25,6 +25,7 @@
 #include <QComboBox>
 #include <QCompleter>
 #include <QStringListModel>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDial>
@@ -39,7 +40,7 @@
 #include <QLineEdit>
 #include <QValidator>
 #include <QListWidget>
-#include <QMessageBox>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPainter>
@@ -57,6 +58,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -1703,23 +1705,106 @@ private:
 
     void ShowDefinitionHelp()
     {
-        auto strHelp = ClassHelp();
-        const int iRow = CurrentFieldRow();
+        QDialog Help( this );
+        Help.setObjectName( "EntityDefinitionHelp" );
+        Help.setWindowTitle( tr( "Entity Help - %1" ).arg( m_pClass->text() ) );
+        Help.resize( 520, 460 );
+        auto *pLayout = new QVBoxLayout( &Help );
+        auto *pText = new QPlainTextEdit;
+        pText->setReadOnly( true );
+        pLayout->addWidget( pText );
+        QStringList Lines{ ClassHelp() };
+        auto *pButtons = new QDialogButtonBox( QDialogButtonBox::Close );
 
-        if ( m_bDefinitionActive && m_pSmart->isChecked() && iRow >= 0 && std::size_t( iRow ) < m_Defined.size() )
+        if ( m_bDefinitionActive )
         {
-            const auto &Field = *m_Defined[iRow];
-            strHelp += "\n\n" + Text( Field.strLabel ) + " (" + Text( Field.strKey ) + ")";
+            const QUrl Url( Text( m_pDefinition->strDescription ), QUrl::StrictMode );
 
-            if ( !Field.strDescription.empty() )
-                strHelp += "\n" + Text( Field.strDescription );
+            if ( Url.isValid() && !Url.host().isEmpty() && Url.userInfo().isEmpty() && ( Url.scheme() == "https" || Url.scheme() == "http" ) )
+            {
+                auto *pMore = pButtons->addButton( tr( "Read more..." ), QDialogButtonBox::ActionRole );
+                pMore->setToolTip( Url.toDisplayString() );
+                connect( pMore, &QPushButton::clicked, &Help, [Url]
+                         {
+                             QDesktopServices::openUrl( Url );
+                         } );
+            }
 
-            if ( Field.DefaultValue )
-                strHelp += tr( "\nDefault value - %1" ).arg( Text( *Field.DefaultValue ) );
+            const auto &Definition = *m_pDefinition;
+            const auto fnVector = []( Vec3 vecValue )
+            {
+                return QString( "%1 %2 %3" ).arg( vecValue.dblX ).arg( vecValue.dblY ).arg( vecValue.dblZ );
+            };
+
+            if ( Definition.Bounds )
+                Lines << tr( "Class bounds - %1 to %2" ).arg( fnVector( Definition.Bounds->vecMins ), fnVector( Definition.Bounds->vecMaxs ) );
+
+            if ( Definition.Offset )
+                Lines << tr( "Placement offset - %1" ).arg( fnVector( *Definition.Offset ) );
+
+            if ( Definition.VisualHelper )
+            {
+                const bool bStudio = Definition.VisualHelper == FGDVisualHelper::Studio;
+                const bool bIcon = Definition.VisualHelper == FGDVisualHelper::IconSprite;
+                const auto &Path = bStudio ? Definition.Studio : bIcon ? Definition.IconSprite
+                                                                       : Definition.Sprite;
+                const auto strType = bStudio ? tr( "Model" ) : bIcon ? tr( "Icon" )
+                                                                     : tr( "Sprite" );
+                Lines << tr( "%1 - %2" ).arg( strType, Path && !Path->empty() ? Text( *Path ) : tr( "From entity properties" ) );
+            }
+
+            // Peter: Shared game data can include hints for other engines. Make
+            // these inspectable without applying foreign effects to a GoldSrc map.
+            QStringList Hints;
+
+            if ( Definition.HasFlag( FGDClassFlag::Radius ) )
+                Hints << "Radius";
+            if ( Definition.HasFlag( FGDClassFlag::Alpha ) )
+                Hints << "Alpha";
+            if ( Definition.HasFlag( FGDClassFlag::Spline ) )
+                Hints << "Spline";
+            if ( Definition.HasFlag( FGDClassFlag::EccentricFix ) )
+                Hints << "EccentricFix";
+            if ( Definition.Shape )
+                Hints << QString( "shape(%1)" ).arg( Text( *Definition.Shape ) );
+            if ( Definition.Instance )
+                Hints << QString( "instance(%1)" ).arg( Text( *Definition.Instance ) );
+            if ( Definition.Particle )
+                Hints << QString( "particle(%1)" ).arg( Text( *Definition.Particle ) );
+            if ( Definition.BobParameters )
+            {
+                auto strParameters = fnVector( *Definition.BobParameters );
+
+                if ( Definition.AlternateBobParameters )
+                    strParameters += ", " + fnVector( *Definition.AlternateBobParameters );
+
+                Hints << QString( "bobparms(%1)" ).arg( strParameters );
+            }
+
+            if ( !Hints.isEmpty() )
+                Lines << tr( "Additional FGD hints without a GoldSrc preview - %1" ).arg( Hints.join( ", " ) );
+
+            for ( const auto &Field : Definition.Properties )
+            {
+                Lines << "" << tr( "%1 (%2) - %3" ).arg( Text( Field.strKey ), Text( Field.strType ), Text( Field.strLabel ) );
+
+                if ( !Field.strDescription.empty() )
+                    Lines << Text( Field.strDescription );
+
+                if ( Field.DefaultValue )
+                    Lines << tr( "Default value - %1" ).arg( Text( *Field.DefaultValue ) );
+
+                for ( const auto &Choice : Field.Choices )
+                    Lines << QString( "    %1  %2  %3" ).arg( Text( Choice.strValue ), Text( Choice.strLabel ), Text( Choice.strDescription ) );
+
+                for ( const auto &Flag : Field.Flags )
+                    Lines << QString( "    %1  %2  %3  %4" ).arg( Flag.iBit ).arg( Text( Flag.strLabel ), Flag.bEnabledByDefault ? tr( "(on)" ) : tr( "(off)" ), Text( Flag.strDescription ) );
+            }
         }
 
-        QMessageBox Help( QMessageBox::Information, m_pClass->text(), strHelp, QMessageBox::Ok, this );
-        Help.setTextFormat( Qt::PlainText );
+        pText->setPlainText( Lines.join( '\n' ) );
+        pLayout->addWidget( pButtons );
+        connect( pButtons, &QDialogButtonBox::rejected, &Help, &QDialog::reject );
         Help.exec();
     }
 
@@ -1913,25 +1998,22 @@ private:
             pSwitch->setCheckable( true );
             pSwitch->setAutoDefault( false );
             m_pSmart = pSwitch;
-
-            auto pHelp = new QPushButton( tr( "Help" ) );
-            pHelp->setAutoDefault( false );
-            pHelp->setObjectName( "EntityClassHelp" );
-            connect( pHelp, &QPushButton::clicked, this, &CEntityPropertiesDialog::ShowDefinitionHelp );
-
-            auto pTools = new QHBoxLayout;
-            pTools->addStretch();
-            pTools->addWidget( pSwitch );
-            pTools->addWidget( pHelp );
-            pHeading->addLayout( pTools, 1, 1 );
         }
         else
         {
             m_pSmart = new QCheckBox( tr( "SmartEdit" ) );
-            pHeading->addWidget( m_pSmart, 1, 1 );
         }
 
         m_pSmart->setObjectName( "EntitySmartEdit" );
+        auto *pHelpButton = new QPushButton( tr( "Help" ) );
+        pHelpButton->setAutoDefault( false );
+        pHelpButton->setObjectName( "EntityClassHelp" );
+        connect( pHelpButton, &QPushButton::clicked, this, &CEntityPropertiesDialog::ShowDefinitionHelp );
+        auto *pTools = new QHBoxLayout;
+        pTools->addStretch();
+        pTools->addWidget( m_pSmart );
+        pTools->addWidget( pHelpButton );
+        pHeading->addLayout( pTools, 1, 1 );
 
         AddAngleControls( *pHeading );
 
@@ -3492,10 +3574,13 @@ private:
         const auto KindValue = BindingValue.KindValue != SoundKind::Files ? AssetKind::Sound : GetAssetKind( *pField, m_pDefinition, strAsset );
         const auto strType = FoldedEntityName( pField->strType );
         const bool bDecal = strType == "decal" && m_Target.fnPickDecal;
-        const bool bFile = strType == "script" || strType == "file" || ( strType == "string" && !pField->strExtension.empty() );
-        m_pBrowse->setVisible( bEditable && ( bDecal || bFile || KindValue != AssetKind::None ) && BindingValue.KindValue != SoundKind::CDTrack &&
+        const bool bFile = strType == "script" || strType == "file" || strType == "particle" || strType == "instance" ||
+                           strType == "shader" || strType == "effect" || ( strType == "string" && !pField->strExtension.empty() );
+        const bool bFlags = !pField->Flags.empty() && !bMixed;
+        m_pBrowse->setText( bFlags ? tr( "Flags..." ) : tr( "Browse..." ) );
+        m_pBrowse->setVisible( bEditable && ( bFlags || bDecal || bFile || KindValue != AssetKind::None ) && BindingValue.KindValue != SoundKind::CDTrack &&
                                !( BindingValue.KindValue == SoundKind::Presets && !pField->Choices.empty() ) );
-        m_pBrowse->setEnabled( bDecal || ( m_Profile && !m_Profile->ResourceRoots().isEmpty() ) );
+        m_pBrowse->setEnabled( bFlags || bDecal || ( m_Profile && !m_Profile->ResourceRoots().isEmpty() ) );
 
         if ( m_pSkyChoices && ( ( m_bWorld && pField->strKey == "skyname" ) || FoldedEntityName( pField->strType ) == "sky" ) )
         {
@@ -3825,7 +3910,38 @@ private:
         const auto strExtension = Text( pField->strExtension );
         std::optional<QString> Chosen;
 
-        if ( FoldedEntityName( pField->strType ) == "decal" && m_Target.fnPickDecal )
+        if ( !pField->Flags.empty() )
+        {
+            MapEntity_t Value;
+            Value.Properties.emplace_back( "spawnflags", strCurrent.isEmpty() ? "0" : strCurrent.toStdString() );
+            const auto Mask = EntitySpawnFlags( Value );
+
+            if ( !Mask )
+            {
+                ShowError( tr( "Enter a valid flag mask before toggling individual bits." ) );
+
+                return;
+            }
+
+            QMenu Options( this );
+            Options.setToolTipsVisible( true );
+
+            for ( const auto &Flag : pField->Flags )
+            {
+                auto *pAction = Options.addAction( Text( Flag.strLabel ) );
+                pAction->setToolTip( Text( Flag.strDescription ) );
+                pAction->setCheckable( true );
+                pAction->setChecked( ( *Mask & Flag.iBit ) == Flag.iBit );
+                pAction->setData( Flag.iBit );
+            }
+
+            if ( const auto *pAction = Options.exec( m_pBrowse->mapToGlobal( m_pBrowse->rect().bottomLeft() ) ) )
+            {
+                const auto iBit = pAction->data().toUInt();
+                Chosen = QString::number( pAction->isChecked() ? *Mask | iBit : *Mask & ~iBit );
+            }
+        }
+        else if ( FoldedEntityName( pField->strType ) == "decal" && m_Target.fnPickDecal )
         {
             const auto fnPick = m_Target.fnPickDecal;
             Chosen = fnPick( *this, strCurrent );

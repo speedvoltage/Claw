@@ -56,6 +56,7 @@ bool Equivalent( string_view strLeft, string_view strRight )
 struct FGDFailure_t
 {
     FGDDiagnostic_t Diagnostic;
+    bool bSyntax{};
 };
 
 [[noreturn]] void Fail( FGDLocation_t Location, string strMessage )
@@ -174,7 +175,17 @@ public:
 
     [[noreturn]] void Error( string strMessage ) const
     {
-        Fail( Location(), std::move( strMessage ) );
+        throw FGDFailure_t{ { Location(), std::move( strMessage ) }, true };
+    }
+
+    bool NextDirective()
+    {
+        // Peter: Advance through complete tokens so an @ in a comment or a
+        // quoted description cannot turn into a recovery boundary.
+        while ( !At( TokenKind::Directive ) && !At( TokenKind::End ) )
+            Advance();
+
+        return At( TokenKind::Directive );
     }
 
     string Word( string strMessage )
@@ -247,7 +258,7 @@ public:
                 Error( "Expected a quoted string after '+'." );
 
             if ( m_Token.strText.size() > MAX_TEXT_BYTES - strValue.size() )
-                Error( "The joined FGD text exceeds the size limit." );
+                Fail( Location(), "The joined FGD text exceeds the size limit." );
 
             strValue += Consume();
         }
@@ -285,10 +296,10 @@ public:
         while ( iDepth )
         {
             if ( At( TokenKind::End ) || At( TokenKind::Directive ) )
-                Fail( Start, "Unterminated FGD helper arguments." );
+                throw FGDFailure_t{ { Start, "Unterminated FGD helper arguments." }, true };
 
             if ( At( TokenKind::Open ) && ++iDepth > MAX_INCLUDE_DEPTH )
-                Error( "FGD helper nesting exceeds the limit." );
+                Fail( Location(), "FGD helper nesting exceeds the limit." );
 
             if ( At( TokenKind::Close ) )
                 --iDepth;
@@ -367,10 +378,10 @@ private:
     void Append( char iCh )
     {
         if ( Control( static_cast<unsigned char>( iCh ) ) )
-            Error( "Invalid control character in FGD text." );
+            Fail( Location(), "Invalid control character in FGD text." );
 
         if ( m_Token.strText.size() >= MAX_TEXT_BYTES )
-            Error( "The FGD token exceeds the size limit." );
+            Fail( Location(), "The FGD token exceeds the size limit." );
 
         m_Token.strText.push_back( iCh );
     }
@@ -400,7 +411,7 @@ private:
             }
 
             if ( m_strText.empty() )
-                Error( "Unterminated FGD quoted string." );
+                Fail( Location(), "Unterminated FGD quoted string." );
 
             Pop();
         }
@@ -440,7 +451,7 @@ void overlayHint( optional<T> &Target, const optional<T> &Incoming )
         Target = Incoming;
 }
 
-void OverlayHints( FGDClass_t &Target, const FGDClass_t &Incoming )
+void OverlayHints( FGDClass_t &Target, const FGDClass_t &Incoming, bool bJack )
 {
     Target.EditorFlags |= Incoming.EditorFlags;
     overlayHint( Target.Offset, Incoming.Offset );
@@ -458,9 +469,6 @@ void OverlayHints( FGDClass_t &Target, const FGDClass_t &Incoming )
 
     overlayHint( Target.Bounds, Incoming.Bounds );
     overlayHint( Target.Color, Incoming.Color );
-    overlayHint( Target.Studio, Incoming.Studio );
-    overlayHint( Target.Sprite, Incoming.Sprite );
-    overlayHint( Target.IconSprite, Incoming.IconSprite );
     overlayHint( Target.VisualHelper, Incoming.VisualHelper );
 
     if ( Incoming.Sequence || Incoming.SequenceName )
@@ -472,14 +480,20 @@ void OverlayHints( FGDClass_t &Target, const FGDClass_t &Incoming )
     overlayHint( Target.Body, Incoming.Body );
     overlayHint( Target.Skin, Incoming.Skin );
 
-    if ( Incoming.Studio )
-        Target.StudioSource = Incoming.StudioSource;
+    // Peter: An empty studio() or sprite() enables the helper without
+    // clearing a path inherited from a base. Keep the declaring file with it.
+    const auto fnAsset = [&]( auto &Path, auto &Source, const auto &NewPath, const auto &NewSource )
+    {
+        if ( NewPath && ( !bJack || !Path || !NewPath->empty() ) )
+        {
+            Path = NewPath;
+            Source = NewSource;
+        }
+    };
 
-    if ( Incoming.Sprite )
-        Target.SpriteSource = Incoming.SpriteSource;
-
-    if ( Incoming.IconSprite )
-        Target.IconSource = Incoming.IconSource;
+    fnAsset( Target.Studio, Target.StudioSource, Incoming.Studio, Incoming.StudioSource );
+    fnAsset( Target.Sprite, Target.SpriteSource, Incoming.Sprite, Incoming.SpriteSource );
+    fnAsset( Target.IconSprite, Target.IconSource, Incoming.IconSprite, Incoming.IconSource );
 
     Target.bDecal = Target.bDecal || Incoming.bDecal;
     Target.bOriginHelper = Target.bOriginHelper || Incoming.bOriginHelper;
@@ -526,7 +540,7 @@ class CReader
 {
 public:
     CReader( const FGDReadFile &fnReadFile, int nWorldSize, FGDReadMode Mode )
-        : m_fnReadFile( fnReadFile ), m_nWorldSize( nWorldSize ), m_bEditor( Mode == FGDReadMode::Editor )
+        : m_fnReadFile( fnReadFile ), m_nWorldSize( nWorldSize ), m_bEditor( Mode != FGDReadMode::Validate ), m_bJack( Mode == FGDReadMode::Jack )
     {
     }
 
@@ -534,10 +548,14 @@ public:
     {
         for ( const auto &Root : Roots )
         {
+            m_RootClasses.clear();
             std::set<std::filesystem::path> Seen;
             const auto Path = Root.lexically_normal();
             Load( Path, { Path, 1, 1 }, Seen, 0 );
         }
+
+        if ( m_IncludeError && m_Catalog.Classes.empty() )
+            throw FGDFailure_t{ *m_IncludeError };
 
         m_State.resize( m_Catalog.Classes.size() );
         m_InheritanceDepth.resize( m_Catalog.Classes.size() );
@@ -572,13 +590,24 @@ private:
             m_Catalog.Diagnostics.push_back( { Location, "Additional FGD diagnostics were omitted after the limit." } );
     }
 
+    void IncludeError( const FGDLocation_t &Site, string strMessage )
+    {
+        if ( !m_bJack )
+            Fail( Site, std::move( strMessage ) );
+
+        if ( !m_IncludeError )
+            m_IncludeError = FGDDiagnostic_t{ Site, strMessage };
+
+        Warn( Site, std::move( strMessage ) + " Definitions from this include may be missing." );
+    }
+
     void Load( const std::filesystem::path &File, const FGDLocation_t &Site, SourceSet &Seen, std::size_t iDepth, bool bStrict = false )
     {
         if ( File.empty() )
             Fail( Site, "An FGD source path is empty." );
 
         if ( m_Active.contains( File ) )
-            Fail( Site, "FGD include cycle reaches " + File.generic_string() + '.' );
+            return IncludeError( Site, "FGD include cycle reaches " + File.generic_string() + '.' );
 
         if ( Seen.contains( File ) )
             return;
@@ -595,11 +624,18 @@ private:
         }
         catch ( const std::exception & )
         {
-            Fail( Site, "Could not read the FGD source " + File.generic_string() + '.' );
+            BytesValue.reset();
         }
 
         if ( !BytesValue )
-            Fail( Site, "Could not read the FGD source " + File.generic_string() + '.' );
+        {
+            const auto strMessage = "Could not read the FGD source " + File.generic_string() + '.';
+
+            if ( !iDepth )
+                Fail( Site, strMessage );
+
+            return IncludeError( Site, strMessage );
+        }
 
         if ( BytesValue->size() > MAX_SOURCE_BYTES || BytesValue->size() > MAX_CATALOG_BYTES - m_nSourceBytes )
             Fail( Site, "The FGD source or include set exceeds the byte limit." );
@@ -671,24 +707,44 @@ private:
             {
                 FGDClassKind KindValue;
 
-                if ( strDirective == "baseclass" )
+                if ( strDirective == "baseclass" || strDirective == "groupclass" )
                     KindValue = FGDClassKind::Base;
                 else if ( strDirective == "pointclass" )
                     KindValue = FGDClassKind::Point;
-                else if ( strDirective == "groupclass" )
+                else if ( strDirective == "solidclass" || strDirective == "worldclass" )
+                    KindValue = FGDClassKind::Solid;
+                else
+                {
+                    if ( !m_bJack || ( !SourceValue.NextDirective() && m_Catalog.Classes.empty() ) )
+                        Fail( Location, "Unsupported FGD directive @" + strDirective + '.' );
+
+                    Warn( Location, "Skipped unsupported FGD directive @" + strDirective + '.' );
+                    continue;
+                }
+
+                FGDClass_t Definition;
+
+                try
+                {
+                    Definition = Declaration( SourceValue, KindValue, Location, bStrict );
+                }
+                catch ( const FGDFailure_t &Failure )
+                {
+                    if ( !m_bJack || !Failure.bSyntax || ( !SourceValue.NextDirective() && m_Catalog.Classes.empty() ) )
+                        throw;
+
+                    Warn( Failure.Diagnostic.Location, Failure.Diagnostic.strMessage + " Could not identify the class. Skipped this declaration." );
+                    continue;
+                }
+
+                if ( strDirective == "groupclass" )
                 {
                     if ( ++m_nDeclarationCount > MAX_DECLARATIONS )
                         Fail( Location, "The FGD class count exceeds the limit." );
 
-                    m_Catalog.ClassGroups.push_back( Declaration( SourceValue, FGDClassKind::Base, Location, bStrict ) );
+                    m_Catalog.ClassGroups.push_back( std::move( Definition ) );
                     continue;
                 }
-                else if ( strDirective == "solidclass" || strDirective == "worldclass" )
-                    KindValue = FGDClassKind::Solid;
-                else
-                    Fail( Location, "Unsupported FGD directive @" + strDirective + '.' );
-
-                auto Definition = Declaration( SourceValue, KindValue, Location, bStrict );
 
                 if ( strDirective == "worldclass" && !Equivalent( Definition.strName, "worldspawn" ) )
                 {
@@ -799,6 +855,21 @@ private:
                                            Previous.File.generic_string() + " at line " + std::to_string( Previous.iLine ) + '.' );
             m_Catalog.Classes[*Slot] = std::move( Definition );
         }
+
+        if ( m_bJack )
+        {
+            // Peter: J.A.C.K. looks up bases as it reads each profile file. Includes
+            // share the current scope, but a second game data file starts a new one.
+            m_State.resize( m_Catalog.Classes.size() );
+            m_InheritanceDepth.resize( m_Catalog.Classes.size() );
+            m_State[*Slot] = Visit::Unvisited;
+            m_InheritanceDepth[*Slot] = 0;
+            Resolve( *Slot, 0 );
+
+            const auto &Resolved = m_Catalog.Classes[*Slot];
+            auto &Local = m_RootClasses[Resolved.strName];
+            ( Resolved.KindValue == FGDClassKind::Base ? Local.Base : Local.Entity ) = *Slot;
+        }
     }
 
     FGDClass_t Declaration( CSource &SourceValue, FGDClassKind KindValue, const FGDLocation_t &Location, bool bStrict )
@@ -851,7 +922,21 @@ private:
                 break;
             }
 
-            auto Field = Property( SourceValue, bStrict );
+            FGDProperty_t Field;
+
+            try
+            {
+                Field = Property( SourceValue, bStrict );
+            }
+            catch ( const FGDFailure_t &Failure )
+            {
+                if ( !m_bJack || !Failure.bSyntax )
+                    throw;
+
+                SourceValue.NextDirective();
+                Warn( Failure.Diagnostic.Location, Failure.Diagnostic.strMessage + " Kept the preceding fields of " + ResultValue.strName + ". Check the rest of the property list." );
+                break;
+            }
 
             if ( !Keys.insert( Folded( Field.strKey ) ).second )
                 Warn( Site, "A later FGD declaration of " + Field.strKey + " takes precedence." );
@@ -883,17 +968,6 @@ private:
         }
 
         return Value;
-    }
-
-    Vec3 HelperVector( CSource &SourceValue )
-    {
-        const auto Site = SourceValue.Location();
-        const auto Value = ReadVector( SourceValue );
-
-        if ( !Value )
-            Fail( Site, "Expected three finite coordinates in the FGD vector." );
-
-        return *Value;
     }
 
     void Helper( CSource &SourceValue, FGDClass_t &Definition )
@@ -942,7 +1016,7 @@ private:
         }
         else if ( strName == "offset" )
         {
-            if ( const auto Offset = ReadVector( SourceValue ) )
+            if ( const auto Offset = ReadVector( SourceValue ); Offset && SourceValue.At( TokenKind::Close ) )
                 Definition.Offset = *Offset;
             else if ( m_bEditor )
             {
@@ -988,27 +1062,28 @@ private:
             else
                 Definition.Shape = std::move( strValue );
         }
-        else if ( strName == "bobparms" )
-        {
-            Definition.BobParameters = HelperVector( SourceValue );
-            Definition.AlternateBobParameters.reset();
-
-            if ( SourceValue.Take( TokenKind::Comma ) )
-                Definition.AlternateBobParameters = HelperVector( SourceValue );
-        }
-        else if ( strName == "size" )
+        else if ( strName == "size" || strName == "bobparms" )
         {
             const auto First = ReadVector( SourceValue );
             const bool bPair = SourceValue.Take( TokenKind::Comma );
             const auto Second = bPair ? ReadVector( SourceValue ) : optional<Vec3>{};
 
-            if ( !First || ( bPair && !Second ) )
+            if ( !First || ( bPair && !Second ) || !SourceValue.At( TokenKind::Close ) )
             {
                 if ( !m_bEditor )
                     Fail( Location, "Expected three finite coordinates in the FGD vector." );
 
-                Warn( Location, "Ignoring invalid size. Use one or two vectors of three finite coordinates." );
+                Warn( Location, "Ignoring invalid " + strName + ". Use one or two vectors of three finite coordinates." );
                 SourceValue.SkipHelper( Location );
+
+                return;
+            }
+
+            if ( strName == "bobparms" )
+            {
+                Definition.BobParameters = First;
+                Definition.AlternateBobParameters = Second;
+                SourceValue.Take( TokenKind::Close );
 
                 return;
             }
@@ -1017,9 +1092,13 @@ private:
             const auto vecExtent = Bounds.vecMaxs - Bounds.vecMins;
 
             if ( !IsFinite( vecExtent ) || vecExtent.dblX < 0 || vecExtent.dblY < 0 || vecExtent.dblZ < 0 || vecExtent == Vec3{} )
-                Fail( Location, "FGD size bounds must increase along each axis." );
+            {
+                if ( !m_bJack )
+                    Fail( Location, "FGD size bounds must increase along each axis." );
 
-            if ( vecExtent.dblX == 0 || vecExtent.dblY == 0 || vecExtent.dblZ == 0 )
+                Warn( Location, "Invalid FGD size. Using inherited or default bounds for picking." );
+            }
+            else if ( vecExtent.dblX == 0 || vecExtent.dblY == 0 || vecExtent.dblZ == 0 )
             {
                 if ( Definition.bStrict && !m_bEditor )
                     Fail( Location, "FGD size bounds must increase along each axis." );
@@ -1033,14 +1112,24 @@ private:
         }
         else if ( strName == "color" )
         {
-            std::array<double, 3> Channels{};
-            bool bFractional = false;
+            const auto Value = ReadVector( SourceValue );
 
-            for ( auto &dblChannel : Channels )
+            if ( !Value || !SourceValue.At( TokenKind::Close ) )
             {
-                dblChannel = SourceValue.Numeric<double>( "FGD colors need finite channels from 0 to 255." );
-                bFractional |= std::trunc( dblChannel ) != dblChannel;
+                if ( !m_bJack )
+                    Fail( Location, "FGD colors need finite channels from 0 to 255." );
+
+                Warn( Location, "Ignoring invalid color. Supply three finite channels from 0 to 255." );
+                SourceValue.SkipHelper( Location );
+
+                return;
             }
+
+            const std::array Channels{ Value->dblX, Value->dblY, Value->dblZ };
+            const bool bFractional = std::ranges::any_of( Channels, []( double dblChannel )
+                                                          {
+                                                              return std::trunc( dblChannel ) != dblChannel;
+                                                          } );
 
             // Peter: Fractional colors in older definitions use the unit interval.
             // Keep ordinary integer triples such as (0 1 0) in byte units.
@@ -1067,6 +1156,35 @@ private:
         else if ( strName == "studio" || strName == "model" || strName == "sprite" || strName == "iconsprite" )
         {
             auto strPath = SourceValue.At( TokenKind::Close ) ? string{} : SourceValue.ReadValue();
+
+            // Peter: TrenchBroom's HalfLife.fgd wraps literal model paths in
+            // an object. Never send an expression delimiter to the asset loader.
+            if ( strName == "model" && strPath.starts_with( '{' ) )
+            {
+                if ( strPath != "{" || !SourceValue.ValueReady() || SourceValue.ReadValue() != "path" ||
+                     !SourceValue.Take( TokenKind::Colon ) || !SourceValue.At( TokenKind::Quoted ) )
+                {
+                    Warn( Location, "Model expression has no fixed path. Keeping the inherited display or class bounds." );
+                    SourceValue.SkipHelper( Location );
+
+                    return;
+                }
+
+                strPath = SourceValue.ReadValue();
+
+                if ( SourceValue.Take( TokenKind::Comma ) && SourceValue.ValueReady() && SourceValue.ReadValue() == "skin" &&
+                     SourceValue.Take( TokenKind::Colon ) && SourceValue.ValueReady() )
+                {
+                    if ( const auto Skin = ParseFiniteNumber<int>( SourceValue.ReadValue() ) )
+                        Definition.Skin = *Skin;
+                    else
+                        Warn( Location, "Model skin needs a fixed integer index." );
+                }
+
+                if ( SourceValue.At( TokenKind::Word ) && SourceValue.ReadValue() != "}" )
+                    Warn( Location, "Expected '}' after the model path." );
+            }
+
             const bool bStudio = strName == "studio" || strName == "model";
             auto &Target = bStudio ? Definition.Studio : strName == "sprite" ? Definition.Sprite
                                                                              : Definition.IconSprite;
@@ -1210,7 +1328,7 @@ private:
     FGDProperty_t Property( CSource &SourceValue, bool bStrict )
     {
         if ( ++m_nPropertyCount > MAX_PROPERTIES )
-            SourceValue.Error( "The FGD property count exceeds the limit." );
+            Fail( SourceValue.Location(), "The FGD property count exceeds the limit." );
 
         FGDProperty_t ResultValue;
         ResultValue.strKey = SourceValue.PropertyKey();
@@ -1221,15 +1339,20 @@ private:
             SourceValue.Take( TokenKind::Colon );
             ResultValue.strLabel = SourceValue.Quoted( "Expected a quoted label for an untyped FGD property." );
             ResultValue.strType = "string";
-            Warn( Site, "FGD property " + ResultValue.strKey + " has no type. Treating it as text." );
+            if ( m_bJack && Equivalent( ResultValue.strKey, "readonly" ) )
+                Warn( Site, "J.A.C.K. treats readonly as a separate editable key. Its label and default belong to that key." );
+            else
+                Warn( Site, "FGD property " + ResultValue.strKey + " has no type. Treating it as text." );
         }
         else
         {
             PropertyType( SourceValue, ResultValue );
             const auto Hint = SourceValue.Location();
 
-            if ( SourceValue.TakeReadOnlyHint() )
-                Warn( Hint, "The readonly hint on " + ResultValue.strKey + " is not enforced." );
+            // Peter: The GoldSrc editor starts a second, untyped key here. Its
+            // property dialog and saved JMF both expose the literal key readonly.
+            if ( !m_bJack && SourceValue.TakeReadOnlyHint() )
+                Warn( Hint, "Reading readonly as an extended FGD property modifier on " + ResultValue.strKey + '.' );
 
             ResultValue.strLabel = OptionalField( SourceValue ).value_or( "" );
         }
@@ -1269,7 +1392,9 @@ private:
             {
                 const auto Bit = ParseFiniteNumber<std::uint32_t>( strValue );
 
-                if ( !Bit || ( !m_bEditor && !*Bit ) || ( bStrict && !m_bEditor && !std::has_single_bit( *Bit ) ) )
+                const bool bInvalidMask = !Bit || !*Bit || ( bStrict && !std::has_single_bit( *Bit ) );
+
+                if ( ( !m_bEditor && bInvalidMask ) || ( !m_bJack && !Bit ) )
                     Fail( Location, "An FGD flag must use a single unsigned 32-bit mask bit." );
 
                 const auto Selected = OptionalField( SourceValue );
@@ -1284,6 +1409,12 @@ private:
                 }
 
                 auto strDescription = OptionalField( SourceValue ).value_or( "" );
+
+                if ( !Bit )
+                {
+                    Warn( Location, "Invalid flag mask " + strValue + " for " + strLabel + " in " + Property.strKey + ". Supply an unsigned 32-bit mask." );
+                    continue;
+                }
 
                 if ( !*Bit )
                 {
@@ -1319,10 +1450,10 @@ private:
     }
 
     void OverlayProperty( std::vector<FGDProperty_t> &Properties, Index &Indexes,
-                          const FGDProperty_t &Incoming, const FGDLocation_t &Location )
+                          const FGDProperty_t &Incoming, const FGDLocation_t &Location, bool bInherited )
     {
         ChargeInheritance( EstimatedBytes( Incoming ), Location );
-        const auto [Slot, bInserted] = Indexes.try_emplace( Folded( Incoming.strKey ), Properties.size() );
+        const auto [Slot, bInserted] = Indexes.try_emplace( m_bJack ? Incoming.strKey : Folded( Incoming.strKey ), Properties.size() );
 
         if ( bInserted )
         {
@@ -1337,11 +1468,27 @@ private:
         {
             auto Merged = std::move( Current.Flags );
 
-            for ( const auto &Flag : Incoming.Flags )
-                OverlayFlag( Merged, Flag );
+            for ( auto Flag : Incoming.Flags )
+            {
+                if ( m_bJack )
+                {
+                    const auto Earlier = std::ranges::find( Merged, Flag.iBit, &FGDFlag_t::iBit );
+
+                    if ( Earlier != Merged.end() )
+                        Flag.bEnabledByDefault |= Earlier->bEnabledByDefault;
+                }
+
+                OverlayFlag( Merged, std::move( Flag ) );
+            }
 
             Current = Incoming;
             Current.Flags = std::move( Merged );
+        }
+        else if ( m_bJack && bInherited )
+        {
+            // Peter: Each base contributes a row. A local override replaces the
+            // first matching row. The last stored value drives both SmartEdit rows.
+            Properties.push_back( Incoming );
         }
         else
         {
@@ -1369,9 +1516,10 @@ private:
 
         for ( const auto &strBase : Definition.Bases )
         {
-            const auto Found = m_Bindings.find( Folded( strBase ) );
+            const auto &Classes = m_bJack ? m_RootClasses : m_Bindings;
+            const auto Found = Classes.find( m_bJack ? strBase : Folded( strBase ) );
 
-            if ( Found == m_Bindings.end() )
+            if ( Found == Classes.end() )
             {
                 auto strProblem = "FGD class " + Definition.strName + " has an unknown base named " + strBase + '.';
 
@@ -1392,17 +1540,17 @@ private:
             m_InheritanceDepth[iIndex] = std::max( m_InheritanceDepth[iIndex], m_InheritanceDepth[iParent] + 1 );
             const auto &Resolved = m_Catalog.Classes[iParent];
             ChargeInheritance( HintBytes( Resolved ), Definition.Location );
-            OverlayHints( Effective, Resolved );
+            OverlayHints( Effective, Resolved, m_bJack );
 
             for ( const auto &Property : Resolved.Properties )
-                OverlayProperty( Effective.Properties, PropertyIndex, Property, Definition.Location );
+                OverlayProperty( Effective.Properties, PropertyIndex, Property, Definition.Location, true );
         }
 
         ChargeInheritance( HintBytes( Definition ), Definition.Location );
-        OverlayHints( Effective, Definition );
+        OverlayHints( Effective, Definition, m_bJack );
 
         for ( const auto &Property : Definition.Properties )
-            OverlayProperty( Effective.Properties, PropertyIndex, Property, Definition.Location );
+            OverlayProperty( Effective.Properties, PropertyIndex, Property, Definition.Location, false );
 
         Definition.EditorFlags = Effective.EditorFlags;
         Definition.Offset = Effective.Offset;
@@ -1426,6 +1574,17 @@ private:
         Definition.SpriteSource = std::move( Effective.SpriteSource );
         Definition.IconSource = std::move( Effective.IconSource );
         Definition.VisualHelper = Effective.VisualHelper;
+
+        // Peter: J.A.C.K. chooses the display after inheritance. Even an
+        // empty sprite() binds the entity's model key ahead of a fixed icon.
+        if ( m_bJack )
+        {
+            if ( Definition.Sprite )
+                Definition.VisualHelper = FGDVisualHelper::Sprite;
+            else if ( Definition.Studio )
+                Definition.VisualHelper = FGDVisualHelper::Studio;
+        }
+
         Definition.bDecal = Effective.bDecal;
         Definition.bOriginHelper = Effective.bOriginHelper;
         Definition.Properties = std::move( Effective.Properties );
@@ -1435,9 +1594,12 @@ private:
     const FGDReadFile &m_fnReadFile;
     int m_nWorldSize;
     bool m_bEditor;
+    bool m_bJack;
+    optional<FGDDiagnostic_t> m_IncludeError;
     FGDCatalog_t m_Catalog;
     SourceSet m_Active;
     std::map<string, ClassBinding_t> m_Bindings;
+    std::map<string, ClassBinding_t> m_RootClasses;
     std::vector<Visit> m_State;
     std::vector<std::size_t> m_InheritanceDepth;
     std::size_t m_nSourceCount{};
