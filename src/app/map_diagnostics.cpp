@@ -12,10 +12,13 @@
 #include "core/entity_editing.h"
 #include "core/map_path_camera.h"
 #include "io/map_document.h"
+#include "io/source_plane.h"
 #include "texture_catalog.h"
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileInfo>
@@ -38,6 +41,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <set>
 #include <string_view>
@@ -215,6 +219,145 @@ QPushButton *AddAction( QDialogButtonBox &Buttons, const QString &strLabel, cons
     return pButton;
 }
 
+// Peter: Use signed areas in the face plane. Count only proper crossings
+// outside the uncertainty of the two products. Bound work per inspection.
+QString WindingProblem( const std::vector<Vec3> &Points, Vec3 vecNormal, std::size_t &nTests )
+{
+    const auto n = Points.size();
+
+    if ( n > 128 || n * n > nTests )
+        return {};
+
+    nTests -= n * n;
+
+    const auto fnSide = [&]( Vec3 a, Vec3 b, Vec3 c )
+    {
+        const auto u = b - a;
+        const auto v = c - a;
+        const auto dblArea = Dot( Cross( u, v ), vecNormal );
+        const auto dblNoise = 32 * std::numeric_limits<double>::epsilon() * std::hypot( u.dblX, u.dblY, u.dblZ ) * std::hypot( v.dblX, v.dblY, v.dblZ );
+
+        return dblArea > dblNoise ? 1 : dblArea < -dblNoise ? -1
+                                                            : 0;
+    };
+
+    bool bPositive = false;
+    bool bNegative = false;
+
+    for ( std::size_t i = 0; i < n; ++i )
+    {
+        const auto a = Points[i];
+        const auto b = Points[( i + 1 ) % n];
+        const auto iTurn = fnSide( a, b, Points[( i + 2 ) % n] );
+        bPositive |= iTurn > 0;
+        bNegative |= iTurn < 0;
+
+        for ( std::size_t j = i + 2; j < n; ++j )
+        {
+            const auto c = Points[j];
+            const auto d = Points[( j + 1 ) % n];
+
+            if ( fnSide( a, b, c ) * fnSide( a, b, d ) < 0 && fnSide( c, d, a ) * fnSide( c, d, b ) < 0 )
+                return QObject::tr( "Self-intersecting winding. Edges %1 and %2 cross. Correct the vertex order. " ).arg( i + 1 ).arg( j + 1 );
+        }
+    }
+
+    if ( bPositive && bNegative )
+        return QObject::tr( "Non-convex winding. Check the corner positions and order. " );
+
+    return {};
+}
+
+QString SourceProblem( const MapRetainedBrush_t &Record, std::size_t &nTests )
+{
+    const auto strDetail = Text( Record.strProblem );
+
+    if ( Record.bOpaque || Record.strProblem.empty() )
+        return strDetail.isEmpty() ? QObject::tr( "These brush planes enclose no volume. The original faces are retained." ) : strDetail;
+
+    if ( Record.Faces.size() < 4 )
+        return QObject::tr( "Open solid with only %1 faces. " ).arg( Record.Faces.size() ) + strDetail;
+
+    std::map<std::array<double, 4>, std::size_t> Supports;
+    std::optional<std::size_t> FirstLoop;
+    bool bPositive = false;
+
+    for ( std::size_t i = 0; i < Record.Faces.size(); ++i )
+    {
+        const auto &Face = Record.Faces[i];
+        const auto *pLoop = i < Record.Loops.size() ? &Record.Loops[i] : nullptr;
+        const auto Plane = pLoop && pLoop->Plane ? pLoop->Plane : MapFacePlane( Face.Points );
+        const auto Unit = Plane ? Plane->Unit() : std::nullopt;
+        const auto strFace = QObject::tr( "Face %1. " ).arg( i + 1 );
+
+        if ( !Unit )
+            return strFace + QObject::tr( "Invalid plane. Check for coincident or collinear points. " ) + strDetail;
+
+        if ( !Face.Texture.ValidForNormal( Unit->vecNormal ) )
+            return strFace + QObject::tr( "Invalid texture projection. Check axes and nonzero scales. " ) + strDetail;
+
+        const auto vecN = Unit->vecNormal;
+        const auto [It, bUnique] = Supports.emplace( std::array{ vecN.dblX, vecN.dblY, vecN.dblZ, Unit->dblDistance }, i );
+
+        if ( !bUnique )
+            return strFace + QObject::tr( "Coplanar with face %1. Check for a duplicate or redundant support. " ).arg( It->second + 1 ) + strDetail;
+
+        if ( !pLoop || pLoop->Vertices.empty() )
+            continue;
+
+        const auto &Points = pLoop->Vertices;
+
+        if ( Points.size() < 3 )
+            return strFace + QObject::tr( "Incomplete face winding. " ) + strDetail;
+
+        std::set<std::array<double, 3>> Seen;
+        double dblArea{};
+
+        for ( std::size_t j = 0; j < Points.size(); ++j )
+        {
+            const auto v = Points[j];
+            const auto w = Points[( j + 1 ) % Points.size()];
+
+            if ( !IsFinite( v ) || !IsFinite( w ) )
+                return strFace + QObject::tr( "Non-finite corner coordinates. " ) + strDetail;
+
+            if ( v == w )
+                return strFace + QObject::tr( "Degenerate edge at vertex %1. " ).arg( j + 1 ) + strDetail;
+
+            if ( !Seen.insert( { v.dblX, v.dblY, v.dblZ } ).second )
+                return strFace + QObject::tr( "Duplicate vertex %1. " ).arg( j + 1 ) + strDetail;
+
+            const auto dblResidual = std::abs( Dot( v, Unit->vecNormal ) - Unit->dblDistance );
+            const auto dblNoise = 16 * std::numeric_limits<float>::epsilon() * std::max( { 1.0, std::abs( v.dblX ), std::abs( v.dblY ), std::abs( v.dblZ ), std::abs( Unit->dblDistance ) } );
+
+            if ( dblResidual > dblNoise )
+                return strFace + QObject::tr( "Vertex %1 is %2 units off the plane. Check non-planarity or inconsistent samples. " ).arg( j + 1 ).arg( dblResidual, 0, 'g', 8 ) + strDetail;
+
+            dblArea += Dot( Cross( v - Points[0], w - Points[0] ), Unit->vecNormal );
+        }
+
+        const auto strWinding = WindingProblem( Points, vecN, nTests );
+
+        if ( !strWinding.isEmpty() )
+            return strFace + strWinding + strDetail;
+
+        if ( !dblArea )
+            return strFace + QObject::tr( "Zero signed area. Check for crossed edges or a degenerate winding. " ) + strDetail;
+
+        // Peter: Winding conventions vary by format. Compare signed areas
+        // within this brush rather than guessing an absolute orientation.
+        if ( !FirstLoop )
+        {
+            FirstLoop = i;
+            bPositive = dblArea > 0;
+        }
+        else if ( bPositive != ( dblArea > 0 ) )
+            return strFace + QObject::tr( "Winding direction relative to the plane differs from face %1. Check for a reversed plane or vertex order. " ).arg( *FirstLoop + 1 ) + strDetail;
+    }
+
+    return strDetail;
+}
+
 QString TargetLabel( const MapIssueTarget &Target )
 {
     if ( const auto *pEntity = std::get_if<EntityId>( &Target ) )
@@ -228,7 +371,7 @@ QString TargetLabel( const MapIssueTarget &Target )
         const auto strOwner = pSource->Owner ? QObject::tr( "Entity %1" ).arg( pSource->Owner->nNumber ) : QStringLiteral( "worldspawn" );
 
         return pSource->iLine ? QObject::tr( "%1, source line %2" ).arg( strOwner ).arg( pSource->iLine )
-                              : QObject::tr( "%1, empty brush %2" ).arg( strOwner ).arg( pSource->iIndex + 1 );
+                              : QObject::tr( "%1, retained brush %2" ).arg( strOwner ).arg( pSource->iIndex + 1 );
     }
 
     return {};
@@ -258,7 +401,7 @@ void AddIssue( MapCheckResults_t &Results, MapIssueKind KindValue, QString strMe
 {
     ++Results.nTotal;
 
-    if ( Results.Issues.size() < ROW_LIMIT )
+    if ( Results.nTotal > Results.iFirst && Results.Issues.size() < ROW_LIMIT )
         Results.Issues.push_back( { KindValue, std::move( strMessage ), Target, PropertyRow } );
 }
 
@@ -318,6 +461,8 @@ QString IssueLevel( MapIssueKind Kind )
     {
     case MapIssueKind::Geometry:
     case MapIssueKind::EmptySourceBrush:
+    case MapIssueKind::PartialSource:
+    case MapIssueKind::Serialization:
     case MapIssueKind::Projection:
     case MapIssueKind::InvalidProperty:
     case MapIssueKind::PointPosition:
@@ -778,12 +923,40 @@ EntityReportResults_t ReportEntities( const CDocument &Document, const set<Objec
 }
 
 MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClasses, const CTextureCatalog &Textures,
-                            const GameProfile_t *pProfile, int nEntityLimit, int nModelLimit )
+                            const GameProfile_t *pProfile, int nEntityLimit, int nModelLimit,
+                            std::size_t iFirst, const QString &strSerializationProblem )
 {
     MapCheckResults_t Results;
+    Results.iFirst = iFirst;
 
-    for ( const auto &SourceValue : RetainedMapBrushes( Document.Metadata() ) )
-        AddIssue( Results, MapIssueKind::EmptySourceBrush, QObject::tr( "These brush planes enclose no volume. The original faces are retained." ), SourceValue );
+    if ( !strSerializationProblem.isEmpty() )
+        AddIssue( Results, MapIssueKind::Serialization, strSerializationProblem );
+
+    const auto &Map = Document.Metadata();
+
+    if ( Map.pSource && !Map.pSource->strFailure.empty() )
+        AddIssue( Results, MapIssueKind::PartialSource,
+                  QObject::tr( "%1 %2, byte %3. %4 Original source preserved. Save a Claw recovery copy to keep all changes." )
+                      .arg( Text( Map.pSource->strFormat ), Text( Map.pSource->strVersion ) )
+                      .arg( Map.pSource->iUndecoded )
+                      .arg( Text( Map.pSource->strFailure ) ) );
+
+    std::size_t nWindingTests = 1000000;
+
+    for ( const auto &Item : RetainedMapRecords( Map ) )
+    {
+        if ( Results.nTotal < iFirst || Results.Issues.size() >= ROW_LIMIT )
+        {
+            ++Results.nTotal;
+            continue;
+        }
+
+        const auto &Record = *Item.pRecord;
+        const auto *pEntity = Item.Location.Owner ? Document.FindEntity( *Item.Location.Owner ) : nullptr;
+        const auto strOwner = pEntity ? Text( pEntity->strClassName ) : QString{};
+        const auto strReason = SourceProblem( Record, nWindingTests );
+        AddIssue( Results, MapIssueKind::EmptySourceBrush, QObject::tr( "%1brush %2. %3%4" ).arg( strOwner.isEmpty() ? QString{} : strOwner + ", " ).arg( Record.iOrder + 1 ).arg( strReason, Item.bHidden ? QObject::tr( " Hidden by VisGroup." ) : QString{} ), Item.Location );
+    }
 
     const bool bHasStart = std::ranges::any_of( Document.Entities(), [&]( const auto &Entry )
                                                 {
@@ -798,8 +971,6 @@ MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClas
     QSet<QByteArray> Missing;
     QSet<QByteArray> Animations;
     std::set<EntityId> Origins;
-    std::optional<FaceID_t> FirstEmpty;
-    bool bShownEmpty = false;
 
     for ( const auto &[ID, Brush] : Document.Brushes() )
     {
@@ -812,10 +983,6 @@ MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClas
 
             if ( strMaterial.empty() )
             {
-                if ( !FirstEmpty )
-                    FirstEmpty = Face;
-
-                bShownEmpty |= Results.Issues.size() < ROW_LIMIT;
                 AddIssue( Results, MapIssueKind::EmptyMaterial, QObject::tr( "The face has no material assigned." ), Face );
 
                 continue;
@@ -834,9 +1001,6 @@ MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClas
             }
         }
     }
-
-    if ( FirstEmpty && !bShownEmpty )
-        Results.Issues.back() = { MapIssueKind::EmptyMaterial, QObject::tr( "The face has no material assigned." ), *FirstEmpty };
 
     auto Names = MapTargetNames( Document );
     QMap<QByteArray, QSet<QByteArray>> NamedClasses;
@@ -1326,7 +1490,7 @@ vector<std::pair<FaceID_t, TextureProjection_t>> MaterialRepairs( const CDocumen
 
 void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCatalog_t *pClasses,
                          const CTextureCatalog &Textures, const QString &strCurrentMaterial,
-                         const std::function<void( const MapDiagnosticAction_t & )> &fnHandle, const GameProfile_t *pProfile )
+                         const std::function<void( const MapDiagnosticAction_t & )> &fnHandle, const GameProfile_t *pProfile, const QString &strSerializationProblem )
 {
     QDialog Dialog( &Parent );
     Dialog.setObjectName( "MapDiagnostics" );
@@ -1358,6 +1522,8 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
     pLimits->addWidget( new QLabel( bXash ? "Xash3D" : "GoldSrc" ) );
     auto pEntities = fnLimit( "entities", QObject::tr( "Entities" ), bXash ? 8192 : 1024 );
     auto pModels = fnLimit( "models", QObject::tr( "Brush models" ), bXash ? 2048 : 400 );
+    auto pCopy = new QPushButton( QObject::tr( "Copy Details" ) );
+    pLimits->addWidget( pCopy );
     auto pRecheck = new QPushButton( QObject::tr( "Recheck" ) );
     pLimits->addWidget( pRecheck );
     auto pIssues = new QListWidget( &Dialog );
@@ -1374,7 +1540,13 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
 
     auto pSummary = PlainLabel( {}, Dialog );
     pSummary->setObjectName( "MapDiagnosticsSummary" );
-    pLayout->addWidget( pSummary );
+    auto pPages = new QHBoxLayout;
+    auto pPrevious = new QPushButton( QObject::tr( "Previous page" ) );
+    auto pNext = new QPushButton( QObject::tr( "Next page" ) );
+    pPages->addWidget( pSummary, 1 );
+    pPages->addWidget( pPrevious );
+    pPages->addWidget( pNext );
+    pLayout->addLayout( pPages );
 
     auto pButtons = new QDialogButtonBox( QDialogButtonBox::Close, &Dialog );
     auto pNavigate = AddAction( *pButtons, QObject::tr( "Go to error" ), "MapDiagnosticsNavigate" );
@@ -1394,12 +1566,23 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
         return iRow < 0 ? nullptr : &Results.Issues[static_cast<std::size_t>( iRow )];
     };
 
+    QObject::connect( pCopy, &QPushButton::clicked, &Dialog, [&]
+                      {
+                          if ( const auto *pIssue = fnSelected() )
+                              QGuiApplication::clipboard()->setText( TargetLabel( pIssue->Target ) + "\n" + pIssue->strMessage + "\n" + pDetails->text() );
+                      } );
+
     const auto fnUpdateButtons = [&]
     {
         const auto *pIssue = fnSelected();
         const auto *pID = pIssue ? std::get_if<EntityId>( &pIssue->Target ) : nullptr;
-        pNavigate->setEnabled( pID || ( pIssue && std::holds_alternative<FaceID_t>( pIssue->Target ) ) );
-        pProperties->setEnabled( pID || ( pIssue && ( pIssue->PropertyRow || std::holds_alternative<FaceID_t>( pIssue->Target ) ) ) );
+        const bool bRetained = pIssue && std::holds_alternative<RetainedMapBrushLocation_t>( pIssue->Target );
+        const bool bPartial = pIssue && pIssue->KindValue == MapIssueKind::PartialSource;
+        pProperties->setText( bRetained ? QObject::tr( "Inspect / Repair..." ) : bPartial ? QObject::tr( "Show Original..." )
+                                                                                          : QObject::tr( "Properties..." ) );
+        pNavigate->setText( bRetained ? QObject::tr( "Select and Centre" ) : QObject::tr( "Go to error" ) );
+        pNavigate->setEnabled( bRetained || pID || ( pIssue && std::holds_alternative<FaceID_t>( pIssue->Target ) ) );
+        pProperties->setEnabled( bRetained || bPartial || pID || ( pIssue && ( pIssue->PropertyRow || std::holds_alternative<FaceID_t>( pIssue->Target ) ) ) );
         bool bFixable = false;
         QString strHelp;
 
@@ -1419,8 +1602,14 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
                                        : QObject::tr( "Mount the missing texture archive or choose an available material for replacement." );
 
                 break;
+            case MapIssueKind::Serialization:
+                strHelp = QObject::tr( "Keep full precision with Save Recovery Copy. Inspect the reported surfaces before retrying this format." );
+                break;
+            case MapIssueKind::PartialSource:
+                strHelp = QObject::tr( "Some records could not be decoded. Inspect the preserved source at the failure location." );
+                break;
             case MapIssueKind::EmptySourceBrush:
-                strHelp = QObject::tr( "The source planes are preserved for review. There is no safe automatic geometry repair." );
+                strHelp = QObject::tr( "The original brush is preserved. Inspect the vertices, planes and texture projection. Preview a repair before applying it." );
 
                 break;
             case MapIssueKind::PointPosition:
@@ -1463,11 +1652,21 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
         pFixAll->setEnabled( bFixable );
     };
 
+    const auto OpenedVersion = Document.Version();
     const auto fnRefresh = [&]
     {
         const int iRow = pIssues->currentRow();
         const QSignalBlocker Quiet( pIssues );
-        Results = CheckMap( Document, pClasses, Textures, pProfile, pEntities->value(), pModels->value() );
+        const auto strProblem = Document.Version() == OpenedVersion ? strSerializationProblem : QString{};
+        Results = CheckMap( Document, pClasses, Textures, pProfile, pEntities->value(), pModels->value(), Results.iFirst, strProblem );
+
+        if ( Results.iFirst && Results.Issues.empty() )
+            Results = CheckMap( Document, pClasses, Textures, pProfile, pEntities->value(), pModels->value(), 0, strProblem );
+
+        pPrevious->setVisible( Results.nTotal > ROW_LIMIT );
+        pNext->setVisible( Results.nTotal > ROW_LIMIT );
+        pPrevious->setEnabled( Results.iFirst > 0 );
+        pNext->setEnabled( Results.nTotal > Results.iFirst + ROW_LIMIT );
         Version = Document.Version();
         strSwatch = strCurrentMaterial;
         pIssues->clear();
@@ -1483,7 +1682,11 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
             pIssues->setCurrentRow( std::clamp( iRow, 0, pIssues->count() - 1 ) );
 
         const auto strNoun = Results.nTotal == 1 ? QObject::tr( "issue" ) : QObject::tr( "issues" );
-        pSummary->setText( Results.nTotal == 0 ? QObject::tr( "No map issues found." ) : RowCountText( Results.Issues.size(), Results.nTotal, strNoun ) );
+        if ( Results.nTotal > ROW_LIMIT )
+            pSummary->setText( QObject::tr( "Showing issues %1-%2 of %3" ).arg( Results.iFirst + 1 ).arg( Results.iFirst + Results.Issues.size() ).arg( Results.nTotal ) );
+        else
+            pSummary->setText( Results.nTotal == 0 ? QObject::tr( "No map issues found." ) : RowCountText( Results.Issues.size(), Results.nTotal, strNoun ) );
+
         fnUpdateButtons();
     };
 
@@ -1513,6 +1716,18 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
             fnRefresh();
     };
 
+    QObject::connect( pPrevious, &QPushButton::clicked, &Dialog, [&]
+                      {
+                          Results.iFirst -= std::min( ROW_LIMIT, Results.iFirst );
+                          fnRefresh();
+                          pIssues->setCurrentRow( 0 );
+                      } );
+    QObject::connect( pNext, &QPushButton::clicked, &Dialog, [&]
+                      {
+                          Results.iFirst += ROW_LIMIT;
+                          fnRefresh();
+                          pIssues->setCurrentRow( 0 );
+                      } );
     QObject::connect( pRecheck, &QPushButton::clicked, &Dialog, [&]
                       {
                           Settings.setValue( strKey + "entities", pEntities->value() );

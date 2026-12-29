@@ -3760,6 +3760,42 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, PressKind P
             return true;
         }
 
+        if ( Pane.State.pMapAnnotations && m_Tool == ViewTool::Selection && Press == PressKind::Initial &&
+             pMouse->button() == Qt::LeftButton && pMouse->modifiers() == Qt::NoModifier && !m_bEntityPicking )
+        {
+            const auto Size = Pane.pViewport->size();
+            double dblNearest = 5.0;
+            std::uint64_t nIdentity{};
+
+            for ( const auto &Line : Pane.State.pMapAnnotations->Lines )
+            {
+                if ( !Line.nSourceIdentity )
+                    continue;
+
+                const auto A = Pane.State.HandleScreenPosition( Line.vecStart, Size );
+                const auto B = Pane.State.HandleScreenPosition( Line.vecEnd, Size );
+
+                if ( !A || !B )
+                    continue;
+
+                const auto Delta = *B - *A;
+                const auto dblSquared = QPointF::dotProduct( Delta, Delta );
+                const auto dblFraction = dblSquared > 0 ? std::clamp( QPointF::dotProduct( *Pane.Cursor - *A, Delta ) / dblSquared, 0.0, 1.0 ) : 0.0;
+                const auto dblDistance = QLineF( *A + Delta * dblFraction, *Pane.Cursor ).length();
+
+                if ( dblDistance < dblNearest )
+                {
+                    nIdentity = Line.nSourceIdentity;
+                    dblNearest = dblDistance;
+                }
+            }
+
+            emit retainedBrushPicked( nIdentity, Type == QEvent::MouseButtonDblClick );
+
+            if ( nIdentity )
+                return true;
+        }
+
         // Peter: A press over a wall or a grip can still be the start of a box. Wait for movement
         // or release before picking anything, so the inspector and the selection stay put.
         if ( Press == PressKind::Initial && ( m_Tool == ViewTool::Selection || m_Tool == ViewTool::Vertex ) &&

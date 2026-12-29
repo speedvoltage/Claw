@@ -1,4 +1,6 @@
 #include "control_sizes.h"
+#include "brush_repair.h"
+#include <cmath>
 #include "main_window.h"
 #include "compile_staging.h"
 
@@ -200,6 +202,50 @@ void CMainWindow::RunMapDiagnostics( CMapWindow &Window )
                             if ( Siblings.isEmpty() )
                                 return;
 
+                            if ( ActionValue.Issue.KindValue == MapIssueKind::PartialSource )
+                            {
+                                ShowOriginalRecord( *this, *pMap->Document.Metadata().pSource, nullptr );
+
+                                return;
+                            }
+
+                            if ( const auto *pLocation = std::get_if<RetainedMapBrushLocation_t>( &ActionValue.Issue.Target ) )
+                            {
+                                const auto Records = RetainedMapRecords( pMap->Document.Metadata(), pMap->RevealedVISGroups );
+                                const auto Found = std::ranges::find( Records, *pLocation, &RetainedView_t::Location );
+
+                                if ( Found == Records.end() )
+                                    return;
+
+                                SetMapSelection( *pMap, {}, {}, false );
+                                pMap->Annotations.SelectedSource = Found->Location.nIdentity;
+                                UpdateAnnotationViews( *pMap );
+                                const auto Bounds = DrawRetainedBrush( *Found->pRecord, true, nullptr );
+
+                                if ( Bounds && !Found->bHidden )
+                                {
+                                    const auto vecCenter = ( Bounds->vecMins + Bounds->vecMaxs ) * 0.5;
+                                    const auto vecExtent = Bounds->vecMaxs - Bounds->vecMins;
+                                    const auto dblRadius = std::max( 64.0, std::hypot( vecExtent.dblX, vecExtent.dblY, vecExtent.dblZ ) );
+
+                                    for ( auto *pPeer : Siblings )
+                                    {
+                                        pPeer->Views()->CenterOrthographic( { float( vecCenter.dblX ), float( vecCenter.dblY ), float( vecCenter.dblZ ) } );
+                                        pPeer->Views()->ShowSavedCamera( { vecCenter + Vec3{ dblRadius, -dblRadius, dblRadius * 0.6 }, vecCenter } );
+                                    }
+                                }
+
+                                statusBar()->showMessage( tr( "Retained source selected. Use Check for Problems > Inspect / Repair to edit this brush. Solid tools need a validated brush." ), 12000 );
+
+                                if ( ActionValue.Command == MapDiagnosticCommand::Properties )
+                                {
+                                    if ( auto Change = ShowBrushRepair( *this, pMap->Document, *Found ) )
+                                        RefreshDocument( pMap->Document, *Change );
+                                }
+
+                                return;
+                            }
+
                             const auto *pID = std::get_if<EntityId>( &ActionValue.Issue.Target );
                             const auto *pFace = std::get_if<FaceID_t>( &ActionValue.Issue.Target );
 
@@ -262,7 +308,7 @@ void CMainWindow::RunMapDiagnostics( CMapWindow &Window )
                                     RefreshDocument( pMap->Document, *ResultValue );
                             }
                         },
-                        m_GameProfiles.Find( pMap->strProfileID ) );
+                        m_GameProfiles.Find( pMap->strProfileID ), pMap->SerializationVersion == pMap->Document.Version() ? pMap->strSerializationProblem : QString{} );
 }
 
 void CMainWindow::FindCompilerBrush( CMapWindow &Window )

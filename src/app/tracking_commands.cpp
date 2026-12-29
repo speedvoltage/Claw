@@ -6,6 +6,7 @@
 #include "core/entity_editing.h"
 #include "core/map_path_camera.h"
 #include "io/cordon.h"
+#include "brush_repair.h"
 #include "io/pointfile.h"
 #include "map_views.h"
 #include "path_editing.h"
@@ -1182,6 +1183,12 @@ void CMainWindow::UpdateAnnotationViews( OpenMap_t &Map )
     const auto &RMF = Map.Document.Metadata().RMF;
     auto pGraph = std::make_shared<GeometryOverlay_t>();
 
+    for ( const auto &Item : RetainedMapRecords( Map.Document.Metadata(), Map.RevealedVISGroups ) )
+    {
+        if ( !Item.bHidden && pGraph->Lines.size() < 200000 )
+            DrawRetainedBrush( *Item.pRecord, Map.Annotations.SelectedSource == Item.Location.nIdentity, pGraph.get() );
+    }
+
     if ( RMF && RMF->Cameras && Map.Tool == ViewTool::Camera )
     {
         for ( std::size_t iLoopIndex = 0; iLoopIndex < RMF->Cameras->Cameras.size(); ++iLoopIndex )
@@ -1290,6 +1297,7 @@ void CMainWindow::UpdateAnnotationViews( OpenMap_t &Map )
 
     if ( Annotations.bCordonEnabled && Annotations.Cordon )
     {
+        pGraph->PrimitiveTriangles.clear();
         std::erase_if( pGraph->Lines, [&]( const GeometryLine_t &Line )
                        {
                            return !TouchesCordon( Line.vecStart, Line.vecEnd, *Annotations.Cordon );

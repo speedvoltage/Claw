@@ -137,6 +137,7 @@ public:
     }
 
 signals:
+    void retainedBrushPicked( std::uint64_t nIdentity, bool bInspect );
     void backgroundMenuRequested( QMenu *pMenu );
     void terrainCommitted( const EditResult &result );
     void terrainAxisChanged( BuildAxis axis );

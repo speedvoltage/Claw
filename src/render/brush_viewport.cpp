@@ -4178,6 +4178,16 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
             Res.PointDraws.clear();
         }
 
+        if ( bFilled && m_State.pMapAnnotations && !m_State.pMapAnnotations->PrimitiveTriangles.empty() )
+        {
+            const auto iFirst = quint32( SpriteVertices.size() );
+
+            for ( const auto vecPoint : m_State.pMapAnnotations->PrimitiveTriangles )
+                SpriteVertices.push_back( { { float( vecPoint.dblX ), float( vecPoint.dblY ), float( vecPoint.dblZ ) }, {}, { 1, 0.035f, 0.035f, 0.2f }, 0 } );
+
+            Sprites.push_back( { &Res.White, iFirst, quint32( SpriteVertices.size() ) - iFirst, SpriteBlend::Alpha, 0, std::numeric_limits<double>::infinity(), {}, false, m_State.pMapAnnotations->PrimitiveTriangles.front() } );
+        }
+
         if ( bCamera && pTerrain && !pTerrain->BrushTriangles.empty() )
         {
             const auto iFirst = quint32( SpriteVertices.size() );

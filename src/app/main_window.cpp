@@ -1,4 +1,5 @@
 #include "application_identity.h"
+#include "brush_repair.h"
 #include "claw_build.h"
 #include "keyboard_shortcuts.h"
 #include "control_sizes.h"
@@ -859,6 +860,43 @@ CMapWindow *CMainWindow::AddMapWindow( const std::shared_ptr<OpenMap_t> &pMap,
              {
                  if ( pWindow == CurrentMapWindow() )
                      UpdateStatus();
+             } );
+    connect( pViews, &MapViews::retainedBrushPicked, this, [this, pWindow]( std::uint64_t nIdentity, bool bInspect )
+             {
+                 auto pOwner = pWindow->Map();
+                 auto &Map = *pOwner;
+
+                 if ( !nIdentity )
+                 {
+                     if ( Map.Annotations.SelectedSource )
+                     {
+                         Map.Annotations.SelectedSource.reset();
+                         UpdateAnnotationViews( Map );
+                     }
+
+                     return;
+                 }
+
+                 const auto Items = RetainedMapRecords( Map.Document.Metadata(), Map.RevealedVISGroups );
+
+                 for ( const auto &Item : Items )
+                 {
+                     if ( Item.Location.nIdentity != nIdentity || Item.bHidden )
+                         continue;
+
+                     SetMapSelection( Map, {}, {}, false );
+                     Map.Annotations.SelectedSource = nIdentity;
+                     UpdateAnnotationViews( Map );
+                     statusBar()->showMessage( tr( "Unresolved brush. Double-click a highlighted edge to inspect and repair. Solid tools require valid geometry." ), 10000 );
+
+                     if ( bInspect )
+                     {
+                         if ( auto Change = ShowBrushRepair( *this, Map.Document, Item ) )
+                             RefreshDocument( Map.Document, *Change );
+                     }
+
+                     break;
+                 }
              } );
     connect( pViews, &MapViews::objectPropertiesRequested, this, [this, pWindow]
              {
