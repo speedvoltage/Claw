@@ -117,6 +117,7 @@ MapSolid_t RemapSolidFaces( const MapSolid_t &SourceValue, std::size_t nOldFaceC
 {
     MapSolid_t ResultValue{ ID, SourceValue.Header, {} };
     ResultValue.nSourceIdentity = SourceValue.nSourceIdentity;
+    ResultValue.pJMFAdjustment = SourceValue.pJMFAdjustment;
     ResultValue.RedundantPlanes = SourceValue.RedundantPlanes;
 
     if ( SourceValue.FaceFields.size() == nOldFaceCount )
@@ -249,6 +250,20 @@ const CBrush *CDocument::FindBrush( ObjectID_t ID ) const
     const auto Position = m_pGeometry->Brushes.find( ID );
 
     return Position == m_pGeometry->Brushes.end() ? nullptr : &Position->second;
+}
+
+std::map<ObjectID_t, std::string_view> CDocument::ReconstructedBrushes() const
+{
+    std::map<ObjectID_t, std::string_view> Records;
+
+    if ( m_pMetadata )
+    {
+        for ( const auto &[ID, Solid] : m_pMetadata->Solids )
+            if ( Solid.pRecord->pJMFAdjustment && FindBrush( ID ) )
+                Records.emplace( ID, *Solid.pRecord->pJMFAdjustment );
+    }
+
+    return Records;
 }
 
 MapSolid_t CDocument::BrushRecord( ObjectID_t ID ) const

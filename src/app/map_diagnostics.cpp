@@ -360,6 +360,9 @@ QString SourceProblem( const MapRetainedBrush_t &Record, std::size_t &nTests )
 
 QString TargetLabel( const MapIssueTarget &Target )
 {
+    if ( const auto *pBrush = std::get_if<ObjectID_t>( &Target ) )
+        return QObject::tr( "Solid %1" ).arg( pBrush->nNumber );
+
     if ( const auto *pEntity = std::get_if<EntityId>( &Target ) )
         return QObject::tr( "Entity %1" ).arg( pEntity->nNumber );
 
@@ -467,6 +470,7 @@ QString IssueLevel( MapIssueKind Kind )
     case MapIssueKind::InvalidProperty:
     case MapIssueKind::PointPosition:
         return QObject::tr( "Error" );
+    case MapIssueKind::ReconstructedBrush:
     case MapIssueKind::UnknownClass:
     case MapIssueKind::UnknownKey:
     case MapIssueKind::DuplicateKey:
@@ -957,6 +961,9 @@ MapCheckResults_t CheckMap( const CDocument &Document, const FGDCatalog_t *pClas
         const auto strReason = SourceProblem( Record, nWindingTests );
         AddIssue( Results, MapIssueKind::EmptySourceBrush, QObject::tr( "%1brush %2. %3%4" ).arg( strOwner.isEmpty() ? QString{} : strOwner + ", " ).arg( Record.iOrder + 1 ).arg( strReason, Item.bHidden ? QObject::tr( " Hidden by VisGroup." ) : QString{} ), Item.Location );
     }
+
+    for ( const auto &[ID, Detail] : Document.ReconstructedBrushes() )
+        AddIssue( Results, MapIssueKind::ReconstructedBrush, QObject::tr( "Reconstructed on import. %1" ).arg( Text( Detail ) ), ID );
 
     const bool bHasStart = std::ranges::any_of( Document.Entities(), [&]( const auto &Entry )
                                                 {
@@ -1578,10 +1585,11 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
         const auto *pID = pIssue ? std::get_if<EntityId>( &pIssue->Target ) : nullptr;
         const bool bRetained = pIssue && std::holds_alternative<RetainedMapBrushLocation_t>( pIssue->Target );
         const bool bPartial = pIssue && pIssue->KindValue == MapIssueKind::PartialSource;
+        const bool bReconstructed = pIssue && pIssue->KindValue == MapIssueKind::ReconstructedBrush;
         pProperties->setText( bRetained ? QObject::tr( "Inspect / Repair..." ) : bPartial ? QObject::tr( "Show Original..." )
                                                                                           : QObject::tr( "Properties..." ) );
-        pNavigate->setText( bRetained ? QObject::tr( "Select and Centre" ) : QObject::tr( "Go to error" ) );
-        pNavigate->setEnabled( bRetained || pID || ( pIssue && std::holds_alternative<FaceID_t>( pIssue->Target ) ) );
+        pNavigate->setText( bRetained || bReconstructed ? QObject::tr( "Select and Centre" ) : QObject::tr( "Go to error" ) );
+        pNavigate->setEnabled( bRetained || bReconstructed || pID || ( pIssue && std::holds_alternative<FaceID_t>( pIssue->Target ) ) );
         pProperties->setEnabled( bRetained || bPartial || pID || ( pIssue && ( pIssue->PropertyRow || std::holds_alternative<FaceID_t>( pIssue->Target ) ) ) );
         bool bFixable = false;
         QString strHelp;
@@ -1607,6 +1615,10 @@ void ShowMapDiagnostics( QWidget &Parent, const CDocument &Document, const FGDCa
                 break;
             case MapIssueKind::PartialSource:
                 strHelp = QObject::tr( "Some records could not be decoded. Inspect the preserved source at the failure location." );
+                break;
+            case MapIssueKind::ReconstructedBrush:
+                strHelp = QObject::tr( "This editable solid was fitted to the JMF face boundaries. Double-click to inspect it. The shifts describe the original import." );
+
                 break;
             case MapIssueKind::EmptySourceBrush:
                 strHelp = QObject::tr( "The original brush is preserved. Inspect the vertices, planes and texture projection. Preview a repair before applying it." );

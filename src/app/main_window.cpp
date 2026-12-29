@@ -48,6 +48,7 @@
 #include <QListWidget>
 #include <QMdiArea>
 #include <QMenuBar>
+#include <QMouseEvent>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPainter>
@@ -69,6 +70,7 @@
 #include <QTreeWidget>
 #include <QDesktopServices>
 #include <QUrl>
+#include <QTextBlock>
 #include <QTextCursor>
 #include <QScrollBar>
 #include <QToolBar>
@@ -2838,6 +2840,26 @@ void CMainWindow::InitializeBars()
     m_pMessages->setMaximumBlockCount( 2500 );
     m_pMessages->setMinimumHeight( 60 );
     m_pMessages->setLineWrapMode( QPlainTextEdit::NoWrap );
+    m_pMessages->viewport()->installEventFilter( this );
+    m_pMessages->setContextMenuPolicy( Qt::CustomContextMenu );
+    connect( m_pMessages, &QPlainTextEdit::customContextMenuRequested, this, [this]( QPoint Position )
+             {
+                 auto *pMenu = m_pMessages->createStandardContextMenu();
+                 pMenu->setObjectName( "MessagesContextMenu" );
+                 connect( pMenu, &QMenu::aboutToHide, pMenu, &QObject::deleteLater );
+                 pMenu->addSeparator();
+                 const auto ID = MessageBrush( Position );
+
+                 if ( ID.nNumber )
+                     pMenu->addAction( tr( "Go to Brush" ), this, [this, ID]
+                                       {
+                                           GoToBrush( ID );
+                                       } );
+
+                 auto *pClear = pMenu->addAction( tr( "Clear All Messages" ), m_pMessages, &QPlainTextEdit::clear );
+                 pClear->setEnabled( !m_pMessages->document()->isEmpty() );
+                 pMenu->popup( m_pMessages->viewport()->mapToGlobal( Position ) );
+             } );
     m_pMessagesDock->setWidget( m_pMessages );
     addDockWidget( Qt::BottomDockWidgetArea, m_pMessagesDock );
     resizeDocks( { m_pMessagesDock }, { 96 }, Qt::Vertical );
@@ -2915,7 +2937,19 @@ void CMainWindow::CycleMap( int iStep )
         m_pMapTabs->setCurrentIndex( ( m_pMapTabs->currentIndex() + nCount + iStep ) % nCount );
 }
 
-void CMainWindow::LogMessage( const QString &strText, QtMsgType Severity )
+ObjectID_t CMainWindow::MessageBrush( QPoint Position ) const
+{
+    const auto Cursor = m_pMessages->cursorForPosition( Position );
+
+    const auto Bounds = m_pMessages->cursorRect( Cursor );
+
+    if ( Position.y() < Bounds.top() || Position.y() > Bounds.bottom() )
+        return {};
+
+    return Cursor.blockFormat().property( QTextFormat::UserProperty ).value<ObjectID_t>();
+}
+
+void CMainWindow::LogMessage( const QString &strText, QtMsgType Severity, ObjectID_t Brush )
 {
     DiagnosticWarning( strText, Severity );
 
@@ -2927,10 +2961,20 @@ void CMainWindow::LogMessage( const QString &strText, QtMsgType Severity )
     QTextCursor Cursor( m_pMessages->document() );
     Cursor.movePosition( QTextCursor::End );
 
-    if ( !m_pMessages->document()->isEmpty() )
-        Cursor.insertBlock();
-
+    QTextBlockFormat Block;
     QTextCharFormat Format;
+
+    if ( Brush.nNumber )
+    {
+        Block.setProperty( QTextFormat::UserProperty, QVariant::fromValue( Brush ) );
+        Format.setToolTip( tr( "Double-click to select and centre this brush" ) );
+        Format.setFontUnderline( true );
+    }
+
+    if ( m_pMessages->document()->isEmpty() )
+        Cursor.setBlockFormat( Block );
+    else
+        Cursor.insertBlock( Block );
 
     if ( Severity == QtWarningMsg )
         Format.setForeground( QColor( "#e68018" ) );
@@ -2971,6 +3015,19 @@ void CMainWindow::UpdateMessages()
 
 bool CMainWindow::eventFilter( QObject *pObject, QEvent *pEvent )
 {
+    if ( pEvent->type() == QEvent::MouseButtonDblClick && m_pMessages && pObject == m_pMessages->viewport() )
+    {
+        const auto *pMouse = static_cast<QMouseEvent *>( pEvent );
+        const auto ID = MessageBrush( pMouse->pos() );
+
+        if ( pMouse->button() == Qt::LeftButton && ID.nNumber )
+        {
+            GoToBrush( ID );
+
+            return true;
+        }
+    }
+
     if ( pObject == this && pEvent->type() == QEvent::StyleChange && m_pHideUnselected )
         m_pHideUnselected->setIcon( VisibilityIcon( 1, DarkEditorStyleActive() ) );
 

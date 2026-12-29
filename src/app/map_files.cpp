@@ -759,8 +759,15 @@ void CMainWindow::OpenMapFile( const QString &strPath )
 
     Notices << WADProblems;
 
+    // Peter: Bind import details to this document's live IDs. Source numbers can differ
+    // from compiler order, particularly under groups and brush entities.
+    QMap<QString, ObjectID_t> Reconstructed;
+
+    for ( const auto &[ID, Detail] : pMap->Document.ReconstructedBrushes() )
+        Reconstructed.insert( QString::fromUtf8( Detail.data(), Detail.size() ), ID );
+
     for ( const auto &strNotice : Notices )
-        LogMessage( strNotice, QtWarningMsg );
+        LogMessage( strNotice, QtWarningMsg, Reconstructed.value( strNotice ) );
 
     if ( !Notices.isEmpty() )
         statusBar()->showMessage( Notices.first(), SourceBrushes.empty() ? 8000 : 15000 );

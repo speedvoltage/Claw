@@ -1410,7 +1410,7 @@ public:
 
             if ( pWarnings && !m_Adjustments.empty() )
             {
-                pWarnings->push_back( std::format( "Reconstructed {} JMF solids from their face boundaries. See Messages for details.", m_Adjustments.size() ) );
+                pWarnings->push_back( std::format( "Reconstructed {} JMF solids from their face boundaries. Double-click a detail in Messages or use Map > Check for Problems.", m_Adjustments.size() ) );
                 pWarnings->insert( pWarnings->end(), m_Adjustments.begin(), m_Adjustments.end() );
             }
 
@@ -1899,14 +1899,16 @@ private:
                     continue;
                 }
 
+                auto &Solid = std::get<MapSolid_t>( Result );
+
                 if ( !strAdjustment.empty() )
                 {
                     auto strDetail = std::format( "JMF byte {}{}. {}", iBrushStart, m_strContext, strAdjustment );
-                    m_Data.Charge( sizeof( std::string ) + strDetail.size() );
+                    m_Data.Charge( 2 * ( sizeof( std::string ) + strDetail.size() ) );
+                    Solid.pJMFAdjustment = std::make_shared<const std::string>( strDetail );
                     m_Adjustments.push_back( std::move( strDetail ) );
                 }
 
-                auto &Solid = std::get<MapSolid_t>( Result );
                 RememberSamples( m_Data, Solid, Faces );
 
                 if ( bWorld )

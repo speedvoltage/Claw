@@ -33,6 +33,8 @@ constexpr string_view SOURCE_SIGNATURE{ "PWMAP\x02" };
 constexpr string_view WIDE_SIGNATURE{ "PWMAP\x03" };
 constexpr string_view REFERENCE_SIGNATURE{ "PWMAP\x04" };
 constexpr string_view PRESERVED_SIGNATURE{ "PWMAP\x05" };
+constexpr string_view ADJUSTMENT_SIGNATURE{ "PWMAP\x06" };
+constexpr std::size_t MAX_ADJUSTMENT_BYTES = 1024;
 
 constexpr std::size_t POINT_BYTES = 3 * sizeof( double );
 constexpr std::size_t MIN_FACE_BYTES = 15 * sizeof( double ) + sizeof( std::uint32_t ) + 4;
@@ -88,6 +90,7 @@ struct PayloadFeatures_t
     bool bWide{};
     bool bSamples{};
     bool bPreserved{};
+    bool bAdjustments{};
 };
 
 void InspectFeatures( const vector<MapObject_t> &Objects, std::size_t iDepth, PayloadFeatures_t &Features )
@@ -96,6 +99,7 @@ void InspectFeatures( const vector<MapObject_t> &Objects, std::size_t iDepth, Pa
     {
         Features.bSource |= !Solid.SourcePlanePoints.empty() || !Solid.RedundantPlanes.empty();
         Features.bSamples |= bool( Solid.pJMFSamples );
+        Features.bAdjustments |= bool( Solid.pJMFAdjustment );
 
         if ( const auto *pBrush = std::get_if<CBrush>( &Solid.Geometry ) )
             Features.bWide |= pBrush->Faces().size() > 128;
@@ -159,10 +163,11 @@ public:
         PayloadFeatures_t Features{ !Snapshot.RetainedBrushes.empty() };
         InspectFeatures( Snapshot.Objects, 0, Features );
         m_bWide = Features.bWide;
-        m_bPreserved = Snapshot.pSource || Features.bPreserved || std::ranges::any_of( Snapshot.RetainedBrushes, []( const auto &Record )
-                                                                                       {
-                                                                                           return Record.nIdentity != 0;
-                                                                                       } );
+        m_bAdjustments = Features.bAdjustments;
+        m_bPreserved = m_bAdjustments || Snapshot.pSource || Features.bPreserved || std::ranges::any_of( Snapshot.RetainedBrushes, []( const auto &Record )
+                                                                                                         {
+                                                                                                             return Record.nIdentity != 0;
+                                                                                                         } );
         m_bSourceFields = Features.bSource || m_bWide || m_bPreserved;
         const bool bReferences = Snapshot.RMF && ( Snapshot.RMF->Cordon || std::ranges::any_of( Snapshot.RMF->Backgrounds, []( const auto &Image )
                                                                                                 {
@@ -175,7 +180,8 @@ public:
 
         if ( bReferences || m_bSamples || m_bPreserved )
         {
-            Append( m_bPreserved ? PRESERVED_SIGNATURE : REFERENCE_SIGNATURE );
+            Append( m_bAdjustments ? ADJUSTMENT_SIGNATURE : m_bPreserved ? PRESERVED_SIGNATURE
+                                                                         : REFERENCE_SIGNATURE );
             Byte( m_bSourceFields );
             Byte( m_bWide );
             Byte( m_bSamples );
@@ -463,6 +469,19 @@ private:
         if ( m_bPreserved )
             Word( Value.nSourceIdentity );
 
+        if ( m_bAdjustments )
+        {
+            Byte( bool( Value.pJMFAdjustment ) );
+
+            if ( Value.pJMFAdjustment )
+            {
+                if ( Value.pJMFAdjustment->size() > MAX_ADJUSTMENT_BYTES )
+                    Fail( "JMF reconstruction detail exceeds the limit." );
+
+                Text( *Value.pJMFAdjustment );
+            }
+        }
+
         const auto *pBrush = std::get_if<CBrush>( &Value.Geometry );
 
         if ( !pBrush )
@@ -674,6 +693,7 @@ private:
     bool m_bSourceFields{};
     bool m_bWide{};
     bool m_bSamples{};
+    bool m_bAdjustments{};
     std::string m_strBytes;
     std::size_t m_iObjectsLeft = MAX_MAP_OBJECTS;
     std::size_t m_iPropertiesLeft = MAX_MAP_PROPERTIES;
@@ -703,7 +723,8 @@ public:
 
     MapFile_t Read()
     {
-        m_bPreserved = m_strBytes.starts_with( PRESERVED_SIGNATURE );
+        m_bAdjustments = m_strBytes.starts_with( ADJUSTMENT_SIGNATURE );
+        m_bPreserved = m_bAdjustments || m_strBytes.starts_with( PRESERVED_SIGNATURE );
 
         if ( m_strBytes.size() > ( m_bPreserved ? MAX_RECOVERY_BYTES : MAX_MAP_FILE_BYTES ) )
             Fail( "Size limit exceeded." );
@@ -1037,6 +1058,14 @@ private:
     MapSolid_t Solid()
     {
         const auto nSourceIdentity = m_bPreserved ? Word<std::uint64_t>() : 0;
+        std::shared_ptr<const std::string> pAdjustment;
+
+        if ( m_bAdjustments && Flag() )
+        {
+            const auto nBytes = Count( MAX_ADJUSTMENT_BYTES, 1, "Invalid JMF reconstruction detail." );
+            pAdjustment = std::make_shared<const std::string>( Take( nBytes ) );
+        }
+
         const auto Fields = Header();
         const auto nVertexCount = GeometryIndex();
         const auto nFaceCount = GeometryIndex();
@@ -1117,6 +1146,7 @@ private:
         }
 
         ResultValue.nSourceIdentity = nSourceIdentity;
+        ResultValue.pJMFAdjustment = std::move( pAdjustment );
 
         return ResultValue;
     }
@@ -1244,6 +1274,7 @@ private:
     bool m_bSourceFields{};
     bool m_bWide{};
     bool m_bSamples{};
+    bool m_bAdjustments{};
     std::set<std::uint64_t> m_Identities;
     std::size_t m_iLastEnd{};
     string_view m_strBytes;

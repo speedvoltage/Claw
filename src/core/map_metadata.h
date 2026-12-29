@@ -158,6 +158,7 @@ struct MapSolid_t
     std::shared_ptr<const TerrainGroupRange_t> pEntityTerrain{};
     std::shared_ptr<const MapJMFSamples_t> pJMFSamples{};
     std::uint64_t nSourceIdentity{};
+    std::shared_ptr<const std::string> pJMFAdjustment{};
 
     bool operator==( const MapSolid_t &Other ) const
     {
@@ -165,6 +166,9 @@ struct MapSolid_t
             return false;
 
         if ( pJMFSamples != Other.pJMFSamples && ( !pJMFSamples || !Other.pJMFSamples || *pJMFSamples != *Other.pJMFSamples ) )
+            return false;
+
+        if ( pJMFAdjustment != Other.pJMFAdjustment && ( !pJMFAdjustment || !Other.pJMFAdjustment || *pJMFAdjustment != *Other.pJMFAdjustment ) )
             return false;
 
         return nSourceIdentity == Other.nSourceIdentity && Geometry == Other.Geometry && Header == Other.Header && FaceFields == Other.FaceFields && RedundantPlanes == Other.RedundantPlanes && SourcePlanePoints == Other.SourcePlanePoints;

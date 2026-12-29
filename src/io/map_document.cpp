@@ -82,6 +82,7 @@ MapSolid_t DetachSolid( const MapSolid_t &SourceValue, const CBrush &Brush, bool
 
     Copy.pEntityTerrain = SourceValue.pEntityTerrain;
     Copy.nSourceIdentity = SourceValue.nSourceIdentity;
+    Copy.pJMFAdjustment = SourceValue.pJMFAdjustment;
 
     if ( SourceValue.pJMFSamples && SourceValue.pJMFSamples->Vertices.size() == Brush.Vertices().size() &&
          SourceValue.pJMFSamples->Supports.size() == Brush.Faces().size() )

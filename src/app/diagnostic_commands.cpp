@@ -15,6 +15,7 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QMenu>
+#include <QMdiArea>
 #include <QPointer>
 #include <QSpinBox>
 #include <QStatusBar>
@@ -45,6 +46,32 @@ void CMainWindow::InitializeDiagnosticCommands( QMenu *pMenu )
                {
                    RunMapDiagnostics( Window );
                } );
+}
+
+void CMainWindow::GoToBrush( ObjectID_t ID )
+{
+    for ( auto *pWindow : Windows() )
+    {
+        auto &Map = *pWindow->Map();
+
+        if ( Map.Document.Version().iDocumentID != ID.iDocumentID || !Map.Document.FindBrush( ID ) )
+            continue;
+
+        if ( pWindow->isMinimized() )
+            pWindow->showNormal();
+
+        m_pArea->setActiveSubWindow( pWindow );
+        SetMapSelection( Map, { ID }, {}, true );
+        CenterMapSelection( *pWindow );
+        CenterCameraSelection( Map );
+
+        if ( Map.Hidden.contains( ID ) )
+            statusBar()->showMessage( tr( "The selected brush is hidden. Check VisGroups and visibility filters." ), 6000 );
+
+        return;
+    }
+
+    statusBar()->showMessage( tr( "This brush has been removed or its map is closed." ), 5000 );
 }
 
 void CMainWindow::CenterMapSelection( CMapWindow &Window )
@@ -201,6 +228,13 @@ void CMainWindow::RunMapDiagnostics( CMapWindow &Window )
 
                             if ( Siblings.isEmpty() )
                                 return;
+
+                            if ( const auto *pBrush = std::get_if<ObjectID_t>( &ActionValue.Issue.Target ) )
+                            {
+                                GoToBrush( *pBrush );
+
+                                return;
+                            }
 
                             if ( ActionValue.Issue.KindValue == MapIssueKind::PartialSource )
                             {

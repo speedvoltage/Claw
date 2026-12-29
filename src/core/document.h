@@ -10,6 +10,8 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace claw
@@ -125,6 +127,7 @@ public:
 
     std::unique_ptr<const CDocument> ReadSnapshot() const;
     const CBrush *FindBrush( ObjectID_t ID ) const;
+    std::map<ObjectID_t, std::string_view> ReconstructedBrushes() const;
     MapSolid_t BrushRecord( ObjectID_t ID ) const;
     MapColor BrushOutlineColor( ObjectID_t Brush ) const;
     std::optional<ObjectID_t> GroupOf( ObjectID_t Brush ) const;

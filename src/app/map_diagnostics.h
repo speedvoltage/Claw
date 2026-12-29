@@ -122,6 +122,7 @@ enum class MapIssueKind
     MissingMaterial,
     EmptyMaterial,
     UnmatchedTarget,
+    ReconstructedBrush,
     EmptySourceBrush,
     PartialSource,
     Serialization,
@@ -145,7 +146,7 @@ enum class MapDiagnosticCommand
     FixAll
 };
 
-using MapIssueTarget = std::variant<std::monostate, EntityId, FaceID_t, RetainedMapBrushLocation_t>;
+using MapIssueTarget = std::variant<std::monostate, EntityId, FaceID_t, RetainedMapBrushLocation_t, ObjectID_t>;
 
 struct MapIssue_t
 {

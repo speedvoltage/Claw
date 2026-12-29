@@ -58,7 +58,7 @@ class CMainWindow final : public QMainWindow
 {
 public:
     void CycleMap( int iStep );
-    void LogMessage( const QString &strText, QtMsgType Severity = QtInfoMsg );
+    void LogMessage( const QString &strText, QtMsgType Severity = QtInfoMsg, ObjectID_t Brush = {} );
 
     CMainWindow();
     ~CMainWindow() override;
@@ -168,6 +168,7 @@ private:
     void CreatePrefab( CMapWindow &Window );
     void PlacePrefab( CMapWindow &Window, bool bFitDraft, const QString &strSelectedName = {} );
     void SetMapSelection( OpenMap_t &Map, std::set<ObjectID_t> Brushes, std::set<EntityId> Points, bool bIncludeHidden = false );
+    void GoToBrush( ObjectID_t ID );
     void CenterMapSelection( CMapWindow &Window );
     void CenterCameraSelection( const OpenMap_t &Map );
     void SyncOrdinarySelection( OpenMap_t &Map, bool bForce = false );
@@ -239,6 +240,7 @@ private:
     void InitializeFaceInspector();
     void UpdateFaceSheetVisibility( const OpenMap_t *pMap );
     void PlaceFaceSheet();
+    ObjectID_t MessageBrush( QPoint Position ) const;
     void UpdateMessages();
     void SetMapTool( CMapWindow &Window, ViewTool Tool, bool bSeedFaceSelection = true );
     enum class TextureBrowseTarget
