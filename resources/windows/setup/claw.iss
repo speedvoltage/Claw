@@ -566,8 +566,15 @@ begin
         Destination.Caption := 'Install to: ' + Target;
     end;
     Destination.Hint := Destination.Caption;
-    Existing := Upgrade or FileExists(RequestPath) or (not IsPortable and
-        (RegKeyExists(HKCU, 'Software\Claw\Editor') or RegKeyExists(HKCU, 'Software\PBLE\Editor') or
+    Existing := Upgrade or FileExists(RequestPath) or
+        (IsPortable and (FileExists(AddBackslash(Target) + 'data\Editor.json') or
+                         FileExists(AddBackslash(Target) + 'data\Editor.json.bak') or
+                         FileExists(AddBackslash(Target) + 'data\GameProfiles.json') or
+                         FileExists(AddBackslash(Target) + 'data\Editor.ini'))) or (not IsPortable and
+        (FileExists(ExpandConstant('{userappdata}\Claw\Editor.json')) or
+         FileExists(ExpandConstant('{userappdata}\Claw\Editor.json.bak')) or
+         FileExists(ExpandConstant('{userappdata}\Claw\GameProfiles.json')) or
+         RegKeyExists(HKCU, 'Software\Claw\Editor') or RegKeyExists(HKCU, 'Software\PBLE\Editor') or
          RegKeyExists(HKCU, 'Software\Project-W\Editor')));
     if PreviousTarget <> RequestPath then
     begin
