@@ -76,6 +76,153 @@ QVariantList ReadColors( const QJsonValue &Data )
     return Result;
 }
 
+const QStringList FONT_STYLES{ "normal", "italic", "oblique" };
+
+QJsonObject TextFont( const QFont &Font )
+{
+    QJsonObject Typeface{ { "families", QJsonArray::fromStringList( Font.families() ) },
+                          { "styleName", Font.styleName() },
+                          { "style", FONT_STYLES.value( Font.style() ) },
+                          { "weight", int( Font.weight() ) },
+                          { "stretch", Font.stretch() },
+                          { "underline", Font.underline() },
+                          { "strikeOut", Font.strikeOut() },
+                          { "kerning", Font.kerning() } };
+
+    if ( Font.pixelSize() > 0 )
+        Typeface.insert( "pixelSize", Font.pixelSize() );
+    else
+        Typeface.insert( "pointSize", Font.pointSizeF() );
+
+    return Typeface;
+}
+
+QFont ReadTextFont( const QJsonObject &Typeface )
+{
+    QFont Font( Typeface.value( "families" ).toVariant().toStringList() );
+    const int nPixels = Typeface.value( "pixelSize" ).toInt();
+    const double dblPoints = Typeface.value( "pointSize" ).toDouble();
+
+    if ( nPixels > 0 && nPixels <= 65535 )
+        Font.setPixelSize( nPixels );
+    else if ( dblPoints > 0 && dblPoints <= 65535 )
+        Font.setPointSizeF( dblPoints );
+
+    const auto iStyle = FONT_STYLES.indexOf( Typeface.value( "style" ).toString() );
+    const int nWeight = Typeface.value( "weight" ).toInt();
+    const int nStretch = Typeface.value( "stretch" ).toInt();
+
+    if ( iStyle >= 0 )
+        Font.setStyle( QFont::Style( iStyle ) );
+
+    if ( nWeight > 0 && nWeight <= 1000 )
+        Font.setWeight( QFont::Weight( nWeight ) );
+
+    if ( nStretch > 0 && nStretch <= 4000 )
+        Font.setStretch( nStretch );
+
+    Font.setStyleName( Typeface.value( "styleName" ).toString() );
+    Font.setUnderline( Typeface.value( "underline" ).toBool() );
+    Font.setStrikeOut( Typeface.value( "strikeOut" ).toBool() );
+    Font.setKerning( Typeface.value( "kerning" ).toBool( true ) );
+
+    return Font;
+}
+
+bool ReadableValue( const QVariant &Value )
+{
+    switch ( Value.typeId() )
+    {
+    case QMetaType::UnknownType:
+    case QMetaType::Bool:
+    case QMetaType::Int:
+    case QMetaType::UInt:
+    case QMetaType::LongLong:
+    case QMetaType::Float:
+    case QMetaType::Double:
+    case QMetaType::QString:
+    case QMetaType::QStringList:
+        return true;
+
+    case QMetaType::QVariantMap:
+        for ( const auto &Item : Value.toMap() )
+            if ( !ReadableValue( Item ) )
+                return false;
+
+        return true;
+
+    case QMetaType::QVariantList:
+        for ( const auto &Item : Value.toList() )
+            if ( !ReadableValue( Item ) )
+                return false;
+
+        return true;
+
+    default:
+        return false;
+    }
+}
+
+QJsonValue PrimitiveFields( const QVariantMap &Record )
+{
+    QJsonObject Data;
+
+    for ( auto It = Record.cbegin(); It != Record.cend(); ++It )
+    {
+        if ( It.key() == "typeface" )
+            Data.insert( "typeface", TextFont( It.value().value<QFont>() ) );
+        else if ( ReadableValue( It.value() ) )
+            Data.insert( LowerInitial( It.key() ), QJsonValue::fromVariant( It.value() ) );
+        else
+            return QJsonValue::Undefined;
+    }
+
+    return Data;
+}
+
+QVariantMap ReadPrimitiveFields( const QJsonObject &Fields )
+{
+    QVariantMap Data;
+
+    for ( auto It = Fields.begin(); It != Fields.end(); ++It )
+    {
+        auto strKey = It.key();
+
+        if ( strKey == "typeface" )
+        {
+            if ( It.value().isObject() )
+                Data.insert( strKey, ReadTextFont( It.value().toObject() ) );
+        }
+        else if ( !strKey.isEmpty() )
+        {
+            strKey[0] = strKey.at( 0 ).toUpper();
+            Data.insert( strKey, It.value().toVariant() );
+        }
+    }
+
+    return Data;
+}
+
+void ConvertChoice( QJsonObject &Fields, const QString &strKey, const QStringList &Names, bool bWriting )
+{
+    const auto Value = Fields.value( strKey );
+
+    if ( Value.isUndefined() )
+        return;
+
+    if ( bWriting )
+    {
+        const int iIndex = Value.toInt( -1 );
+
+        if ( iIndex >= 0 && iIndex < Names.size() )
+            Fields.insert( strKey, Names[iIndex] );
+    }
+    else if ( Value.isString() )
+    {
+        Fields.insert( strKey, int( Names.indexOf( Value.toString() ) ) );
+    }
+}
+
 }
 
 namespace
@@ -157,6 +304,69 @@ QStringList SettingPath( const QString &strKey )
         Fields[1] = LowerInitial( Fields[1] );
 
     return Fields;
+}
+
+QJsonValue EncodeSetting( const QString &strKey, const QVariant &Value )
+{
+    if ( strKey == "Options/cameraBackground" )
+        return ColorValue( Value.value<QColor>() );
+
+    if ( strKey == "Options/viewportColours" )
+        return ColorList( Value );
+
+    if ( strKey == "Options/colourPresets" )
+    {
+        QJsonObject Presets;
+        const auto Records = Value.toMap();
+
+        for ( auto It = Records.begin(); It != Records.end(); ++It )
+            Presets.insert( It.key(), ColorList( It.value() ) );
+
+        return Presets;
+    }
+
+    if ( strKey.startsWith( "Primitives/" ) && strKey.count( '/' ) == 1 )
+        return PrimitiveFields( Value.toMap() );
+
+    if ( strKey == "Primitives/sphere/detail" )
+        return DETAIL.value( Value.toInt() );
+
+    if ( strKey == "Terrain/mode" )
+        return TERRAIN.value( Value.toInt() );
+
+    return ReadableValue( Value ) ? QJsonValue::fromVariant( Value ) : QJsonValue( QJsonValue::Undefined );
+}
+
+QVariant DecodeSetting( const QString &strKey, const QJsonValue &Value )
+{
+    const auto Data = Value.toObject();
+
+    if ( strKey == "Options/cameraBackground" )
+        return ReadColor( Value );
+
+    if ( strKey == "Options/viewportColours" )
+        return ReadColors( Value );
+
+    if ( strKey == "Options/colourPresets" )
+    {
+        QVariantMap Presets;
+
+        for ( auto It = Data.begin(); It != Data.end(); ++It )
+            Presets.insert( It.key(), ReadColors( It.value() ) );
+
+        return Presets;
+    }
+
+    if ( strKey.startsWith( "Primitives/" ) && strKey.count( '/' ) == 1 )
+        return ReadPrimitiveFields( Data );
+
+    if ( strKey == "Primitives/sphere/detail" )
+        return int( DETAIL.indexOf( Value.toString() ) );
+
+    if ( strKey == "Terrain/mode" )
+        return int( TERRAIN.indexOf( Value.toString() ) );
+
+    return Value.toVariant();
 }
 
 }
