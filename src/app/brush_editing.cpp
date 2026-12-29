@@ -236,9 +236,9 @@ QCursor SelectionMoveCursor( qreal dblDevicePixelRatio )
 }
 
 BrushEditing::BrushEditing( CDocument &Document, std::function<Bounds_t( const MapEntity_t & )> fnPointBounds, EntityLinkSchema fnLinkSchema,
-                            std::function<bool( const MapEntity_t & )> fnPointScalable, ManagerKeyResolver fnManagerKey )
+                            std::function<bool( const MapEntity_t & )> fnPointScalable, ManagerKeyResolver fnManagerKey, PathKeyResolver fnPathKey )
     : m_Document( Document ), m_fnPointBounds( std::move( fnPointBounds ) ), m_fnLinkSchema( std::move( fnLinkSchema ) ),
-      m_fnManagerKey( std::move( fnManagerKey ) ), m_fnPointScalable( std::move( fnPointScalable ) ), m_SeenVersion( Document.Version() )
+      m_fnManagerKey( std::move( fnManagerKey ) ), m_fnPathKey( std::move( fnPathKey ) ), m_fnPointScalable( std::move( fnPointScalable ) ), m_SeenVersion( Document.Version() )
 {
     connect( this, &BrushEditing::changed, this, &BrushEditing::RebuildGeometryOverlay );
 }
@@ -697,7 +697,7 @@ optional<EditResult> BrushEditing::TransformSelection( const BrushTransform_t &T
     if ( bCopy )
     {
         const auto PivotValue = m_Overlay.bDuplicate ? CustomPivot() : std::nullopt;
-        auto ResultValue = DuplicateSelection( m_Document, m_Selection, m_PointSelection, Transform, bLockProjection, bKeepGroup, m_fnLinkSchema, m_fnManagerKey );
+        auto ResultValue = DuplicateSelection( m_Document, m_Selection, m_PointSelection, Transform, bLockProjection, bKeepGroup, m_fnLinkSchema, m_fnManagerKey, m_fnPathKey );
 
         if ( ResultValue )
         {

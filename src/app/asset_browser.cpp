@@ -120,13 +120,16 @@ bool StudioBody( const QString &strPath )
 }
 
 QList<Entry_t> Scan( const GameProfile_t &Profile, AssetKind KindValue, const SoundBinding_t &BindingValue,
-                     const std::atomic_bool *pCancelled = nullptr )
+                     const QString &strExtension, const std::atomic_bool *pCancelled = nullptr )
 {
     QList<Entry_t> ResultValue;
     QSet<QString> Keys;
     const auto strFolder = FolderName( KindValue );
-    const QStringList Extensions = KindValue == AssetKind::Model ? QStringList{ "*.mdl" } : KindValue == AssetKind::Sprite ? QStringList{ "*.spr" }
-                                                                                                                           : QStringList{ "*.wav", "*.mp3", "*.ogg", "*.opus" };
+    QStringList Extensions = KindValue == AssetKind::Model ? QStringList{ "*.mdl" } : KindValue == AssetKind::Sprite ? QStringList{ "*.spr" }
+                                                                                                                     : QStringList{ "*.wav", "*.mp3", "*.ogg", "*.opus" };
+    if ( !strExtension.isEmpty() )
+        Extensions = { "*." + strExtension };
+
     const auto Roots = KindValue != AssetKind::Sound || BindingValue.KindValue == SoundKind::Files ? Profile.ResourceRoots() : QStringList{};
 
     for ( const auto &strSource : Roots )
@@ -155,7 +158,7 @@ QList<Entry_t> Scan( const GameProfile_t &Profile, AssetKind KindValue, const So
 
                 Keys.insert( strFolded );
 
-                if ( KindValue == AssetKind::Model && !StudioBody( strFull ) )
+                if ( KindValue == AssetKind::Model && strFull.endsWith( ".mdl", Qt::CaseInsensitive ) && !StudioBody( strFull ) )
                     continue;
 
                 const auto strDir = QFileInfo( strRelative ).path();
@@ -228,9 +231,9 @@ private:
 class CBrowser final : public QDialog
 {
 public:
-    CBrowser( QWidget &Parent, const GameProfile_t &Profile, AssetKind KindValue, const QString &strCurrent, const SoundBinding_t &BindingValue )
-        : QDialog( &Parent ), m_Profile( Profile ), m_Kind( KindValue ), m_strPrefix( "AssetBrowsers/" + FolderName( KindValue ) +
-                                                                                      ( KindValue == AssetKind::Sound ? QString::number( int( BindingValue.KindValue ) ) : QString{} ) + "/" ),
+    CBrowser( QWidget &Parent, const GameProfile_t &Profile, AssetKind KindValue, const QString &strCurrent, const SoundBinding_t &BindingValue, const QString &strExtension )
+        : QDialog( &Parent ), m_Profile( Profile ), m_Kind( KindValue ), m_strExtension( strExtension ), m_strPrefix( "AssetBrowsers/" + FolderName( KindValue ) +
+                                                                                                                      ( KindValue == AssetKind::Sound ? QString::number( int( BindingValue.KindValue ) ) : QString{} ) + "/" ),
           m_Audition( this )
     {
         setObjectName( KindValue == AssetKind::Model ? "ModelBrowser" : KindValue == AssetKind::Sprite ? "SpriteBrowser"
@@ -400,7 +403,7 @@ public:
                          m_Audition.Play( Recordings() );
                  } );
 
-        auto pCurrentItem = ReplaceEntries( Scan( Profile, KindValue, BindingValue ), QDir::fromNativeSeparators( strCurrent.trimmed() ) );
+        auto pCurrentItem = ReplaceEntries( Scan( Profile, KindValue, BindingValue, strExtension ), QDir::fromNativeSeparators( strCurrent.trimmed() ) );
         auto Prefs = OpenEditorSettings();
         restoreGeometry( OpenLayoutSettings().value( m_strPrefix + ( m_Kind == AssetKind::Model ? "wideGeometry" : "geometry" ) ).toByteArray() );
         m_pRecursive->setChecked( Prefs.value( m_strPrefix + "recursive", true ).toBool() );
@@ -562,9 +565,9 @@ private:
         m_pRescan->setEnabled( false );
         m_pRescan->setText( tr( "Scanning…" ) );
         m_pScanCancelled = std::make_shared<std::atomic_bool>( false );
-        QtFuture::makeReadyVoidFuture().then( QThreadPool::globalInstance(), [Profile = m_Profile, KindValue = m_Kind, pCancel = m_pScanCancelled]
+        QtFuture::makeReadyVoidFuture().then( QThreadPool::globalInstance(), [Profile = m_Profile, KindValue = m_Kind, strExtension = m_strExtension, pCancel = m_pScanCancelled]
                                               {
-                                                  return Scan( Profile, KindValue, {}, pCancel.get() );
+                                                  return Scan( Profile, KindValue, {}, strExtension, pCancel.get() );
                                               } )
             .then( this, [this]( QList<Entry_t> Entries )
                    {
@@ -791,6 +794,7 @@ private:
 
     const GameProfile_t m_Profile;
     AssetKind m_Kind;
+    QString m_strExtension;
     QString m_strPrefix;
     QList<Entry_t> m_Entries;
     CSoundAudition m_Audition;
@@ -818,12 +822,12 @@ private:
 }
 
 std::optional<QString> BrowseEntityAsset( QWidget &Parent, const GameProfile_t &Profile, AssetKind KindValue,
-                                          const QString &strCurrent, const SoundBinding_t *pSound )
+                                          const QString &strCurrent, const SoundBinding_t *pSound, const QString &strExtension )
 {
     if ( KindValue == AssetKind::None )
         return {};
 
-    QPointer<CBrowser> pDialog = new CBrowser( Parent, Profile, KindValue, strCurrent, pSound ? *pSound : SoundBinding_t{} );
+    QPointer<CBrowser> pDialog = new CBrowser( Parent, Profile, KindValue, strCurrent, pSound ? *pSound : SoundBinding_t{}, strExtension );
     const int iResult = pDialog->exec();
     std::optional<QString> Selected;
 

@@ -27,7 +27,7 @@ const QStringList CATEGORIES{
     "Tool Brushes/Clip", "Tool Brushes/NULL", "Tool Brushes/Other", "Tool Brushes/Origin", "Tool Brushes/Nodraw",
     "World Details/Props", "World Details/Func Detail", "Unclassified" };
 
-QString EntityCategory( const MapEntity_t &Entity )
+QString EntityCategory( const MapEntity_t &Entity, const FGDClass_t *pClass )
 {
     const auto strName = QString::fromStdString( Entity.strClassName ).toLower();
 
@@ -41,10 +41,10 @@ QString EntityCategory( const MapEntity_t &Entity )
     {
         const auto strGroup = [&]() -> QString
         {
-            if ( strName.startsWith( "light" ) )
+            if ( strName.startsWith( "light" ) || ( pClass && pClass->HasFlag( FGDClassFlag::Light ) ) )
                 return "Lights";
 
-            if ( strName == "info_node" || strName == "info_node_air" )
+            if ( strName == "info_node" || strName == "info_node_air" || ( pClass && pClass->bNode ) )
                 return "Nodes";
 
             if ( strName.startsWith( "monster_" ) )
@@ -56,7 +56,7 @@ QString EntityCategory( const MapEntity_t &Entity )
             if ( strName.startsWith( "info_player_" ) )
                 return "Player Starts";
 
-            if ( strName.startsWith( "path_" ) )
+            if ( strName.startsWith( "path_" ) || ( pClass && pClass->HasFlag( FGDClassFlag::Path ) ) )
                 return "Paths";
 
             if ( strName.contains( "sprite" ) || strName == "env_glow" )
@@ -167,7 +167,14 @@ class CAutoVisGroups
 public:
     explicit CAutoVisGroups( const FGDCatalog_t *pCatalog )
     {
-        if ( !pCatalog || pCatalog->AutoGroups.empty() )
+        if ( !pCatalog )
+            return;
+
+        for ( const auto &Class : pCatalog->Classes )
+            if ( Class.KindValue == FGDClassKind::Point && ( Class.bNode || Class.EditorFlags.any() ) )
+                m_Classes.emplace( FoldedEntityName( Class.strName ), &Class );
+
+        if ( pCatalog->AutoGroups.empty() )
             return;
 
         QSet<QString> Replaced;
@@ -222,7 +229,8 @@ public:
 
     void Collect( QSet<QString> &Found, const MapEntity_t *pEntity, const CBrush *pBrush ) const
     {
-        const auto strBase = pEntity ? EntityCategory( *pEntity ) : QStringLiteral( "World Geometry/World Brushes" );
+        const auto Class = pEntity && !m_Classes.empty() ? m_Classes.find( FoldedEntityName( pEntity->strClassName ) ) : m_Classes.end();
+        const auto strBase = pEntity ? EntityCategory( *pEntity, Class == m_Classes.end() ? nullptr : Class->second ) : QStringLiteral( "World Geometry/World Brushes" );
         bool bClassified = !m_Disabled.contains( strBase );
 
         if ( bClassified )
@@ -309,6 +317,7 @@ private:
 
     QStringList m_Paths = CATEGORIES;
     QSet<QString> m_Disabled;
+    std::map<std::string, const FGDClass_t *> m_Classes;
     QMap<FGDAutoMatch, Rules_t> m_Rules;
 };
 

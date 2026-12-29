@@ -19,6 +19,6 @@ enum class AssetKind
 };
 
 std::optional<QString> BrowseEntityAsset( QWidget &Parent, const GameProfile_t &Profile, AssetKind KindValue,
-                                          const QString &strCurrent, const SoundBinding_t *pSound = nullptr );
+                                          const QString &strCurrent, const SoundBinding_t *pSound = nullptr, const QString &strExtension = {} );
 
 }

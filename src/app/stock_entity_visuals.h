@@ -25,6 +25,7 @@ struct PointEntityAsset_t
     QString strSequenceName;
     std::optional<int> Body;
     std::optional<int> Skin;
+    bool bNoScale{};
 };
 
 PointEntityAsset_t ResolvePointEntityAsset( const MapEntity_t &Entity, const FGDClass_t *pDefinition );

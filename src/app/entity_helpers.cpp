@@ -144,20 +144,23 @@ optional<string_view> ManagerTargetName( const MapEntity_t &Entity, string_view 
     return Target;
 }
 
-EntityTargets_t::EntityTargets_t( const CDocument &Document, const EntityLinkSchema &fnSchema, std::shared_ptr<const FGDCatalog_t> pDefinitions, std::span<const MapEntity_t> Path )
+EntityTargets_t::EntityTargets_t( const CDocument &Document, const EntityLinkSchema &fnSchema, std::shared_ptr<const FGDCatalog_t> pDefinitions, std::span<const MapEntity_t> Path, CFGDEntityIndex *pClasses )
     : Version( Document.Version() ), pCatalog( std::move( pDefinitions ) )
 {
     const auto *pManagerDefinition = pCatalog ? pCatalog->Find( "multi_manager" ) : nullptr;
     vector<string_view> LightTargets;
+    CFGDEntityIndex LocalClasses;
+    auto &Classes = pClasses ? *pClasses : LocalClasses;
     const auto fnIndex = [&]( const MapEntity_t &Entity )
     {
-        const auto strChain = FoldedEntityName( PathLinkKey( Entity ) );
+        const auto *pClass = Classes.Definition( pCatalog, Entity.strClassName );
+        const auto strChain = FoldedEntityName( PathLinkKey( Entity, pClass && pClass->HasFlag( FGDClassFlag::Path ) ) );
         const auto strClassName = FoldedEntityName( Entity.strClassName );
 
         if ( Entity.IsPoint() && ( strClassName == "env_beam" || strClassName == "env_lightning" || strClassName == "env_laser" ) )
             BeamSources.push_back( &Entity );
 
-        if ( Entity.IsPoint() && ( strClassName == "light" || strClassName == "light_spot" || strClassName == "light_environment" ) )
+        if ( Entity.IsPoint() && ( strClassName == "light" || strClassName == "light_spot" || strClassName == "light_environment" || ( pClass && pClass->HasFlag( FGDClassFlag::Light ) ) ) )
         {
             LightingPositionInputs.insert( Entity.ID );
             const auto strTarget = EntityProperty( Entity, "target" );

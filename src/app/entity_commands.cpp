@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "texture_library.h"
 #include "keyboard_shortcuts.h"
 #include "asset_preview.h"
 
@@ -238,10 +239,18 @@ PointEntityView_t PointView( const MapEntity_t &Entity, const FGDClass_t *pDefin
     const auto Local = LocalPointBounds( pDefinition, Asset );
     PointEntityView_t View{ Entity.ID, vecOrigin, { vecOrigin + Local.vecMins, vecOrigin + Local.vecMaxs }, { 0.25, 0.75, 1.0 }, bSelected, {} };
     View.Direction = ScriptedSequenceDirection( Entity );
+    View.bLight = pDefinition && pDefinition->HasFlag( FGDClassFlag::Light );
+
+    if ( pDefinition && pDefinition->HasFlag( FGDClassFlag::Angle ) )
+        View.Direction = EntityDirection( Entity );
 
     if ( Asset.LightIconColor )
     {
         View.vecColor = *Asset.LightIconColor;
+    }
+    else if ( View.bLight )
+    {
+        View.vecColor = ParseLightColorBrightness( EntityProperty( Entity, "_light" ) ).vecColor;
     }
     else if ( pDefinition && pDefinition->Color )
     {
@@ -652,7 +661,7 @@ void CMainWindow::ConnectEntities( CMapWindow &Window )
 
             if ( Sources.contains( strClass ) )
                 Endpoint.Fields.append( "target" );
-            else if ( const auto Key = PathLinkKey( *pEntity ); !Key.empty() )
+            else if ( const auto Key = Map.Annotations.PathKey( *pEntity ); !Key.empty() )
                 Endpoint.Fields.append( QString::fromUtf8( Key.data(), qsizetype( Key.size() ) ) );
         }
     }
@@ -828,7 +837,7 @@ const EntityTargets_t &OpenMap_t::CurrentEntityTargets()
                                                             {
                                                                 return FGDLinkRole( Entity, strKey );
                                                             },
-                                                            pClassCatalog );
+                                                            pClassCatalog, std::span<const MapEntity_t>{}, &EntityClasses );
         pEntityMotion.reset();
     }
 
@@ -839,10 +848,10 @@ bool OpenMap_t::PointEntityScalable( const MapEntity_t &Entity ) const
 {
     const auto *pDefinition = EntityClass( *this, Entity.strClassName );
 
-    return pDefinition && std::ranges::any_of( pDefinition->Properties, []( const FGDProperty_t &P )
-                                               {
-                                                   return FoldedEntityName( P.strKey ) == "scale";
-                                               } );
+    return pDefinition && !pDefinition->HasFlag( FGDClassFlag::NoScale ) && std::ranges::any_of( pDefinition->Properties, []( const FGDProperty_t &P )
+                                                                                                 {
+                                                                                                     return FoldedEntityName( P.strKey ) == "scale";
+                                                                                                 } );
 }
 
 Vec3 TransformSelectionPivot( const OpenMap_t &Map, Bounds_t Bounds )
@@ -1031,7 +1040,7 @@ void CMainWindow::UpdatePointEntities( OpenMap_t &Map )
                              ( !DragValue->bGroupMove ? DragValue->Entity == ID : Map.Editing.GetSelection().empty() && Map.PointSelection.contains( ID ) );
         const auto vecBase = EntityOrigin( *pEntity ).value_or( Vec3{} );
         const auto vecOrigin = bMoving ? vecBase + ( DragValue->vecCurrent - DragValue->vecStart ) : vecBase;
-        const bool bExtending = bMoving && DragValue->bClone && !DragValue->bGroupMove && vecBase != vecOrigin && !PathLinkKey( *pEntity ).empty();
+        const bool bExtending = bMoving && DragValue->bClone && !DragValue->bGroupMove && vecBase != vecOrigin && !Map.Annotations.PathKey( *pEntity ).empty();
         const bool bSelected = Map.PointSelection.contains( ID );
         optional<MapEntity_t> Preview;
         auto vecDisplayOrigin = vecOrigin;
@@ -1085,7 +1094,7 @@ void CMainWindow::UpdatePointEntities( OpenMap_t &Map )
         {
             Point.Studio = PointStudio( Map, pDisplay->ScalePreview ? *pEntity : Posed, *pProfile, Asset );
 
-            if ( Point.Studio && pDisplay->ScalePreview && Preview && EntityProperty( Posed, "scale" ) != EntityProperty( *pEntity, "scale" ) )
+            if ( Point.Studio && !Asset.bNoScale && pDisplay->ScalePreview && Preview && EntityProperty( Posed, "scale" ) != EntityProperty( *pEntity, "scale" ) )
             {
                 Point.OriginalStudioScale = Point.Studio->dblScale;
                 Point.Studio->dblScale = EntityNumber( Posed, "scale", *Point.OriginalStudioScale );
@@ -1203,7 +1212,20 @@ void CMainWindow::PlacePointOnFace( CMapWindow &Window, FaceHit HitValue )
         return;
 
     const auto &View = Window.Views()->ActiveState();
-    const auto Bounds = LocalPointBounds( Map, NewEntity( Map, Map.strPointClass ) );
+    const auto Entity = NewEntity( Map, Map.strPointClass );
+    const auto *pDefinition = EntityClass( Map, Entity.strClassName );
+
+    // Peter: The FGD anchor already describes the distance from the placement point to the origin.
+    // Lifting by half the box as well would place a player twice as high.
+    if ( pDefinition && pDefinition->Offset )
+    {
+        Map.EntityDraft = HitValue.vecPoint;
+        ConfirmEntityDraft( Map );
+
+        return;
+    }
+
+    const auto Bounds = LocalPointBounds( Map, Entity );
     const auto vecHalf = ( Bounds.vecMaxs - Bounds.vecMins ) * 0.5;
     const auto fnWorldNormal = [&]( Vec3 vecN )
     {
@@ -1283,7 +1305,7 @@ void CMainWindow::ConfirmEntityDraft( OpenMap_t &Map )
         }
     }
 
-    if ( !PathLinkKey( Entity ).empty() && EntityProperty( Entity, "targetname" ).empty() )
+    if ( !Map.Annotations.PathKey( Entity ).empty() && EntityProperty( Entity, "targetname" ).empty() )
     {
         CEntityNameAllocator Names( ReservedEntityNames( Map.Document, [&Map]( const MapEntity_t &Value, string_view strKey )
                                                          {
@@ -1301,7 +1323,9 @@ void CMainWindow::ConfirmEntityDraft( OpenMap_t &Map )
         AssignEntityProperty( Entity, "targetname", strName );
     }
 
-    if ( auto ResultValue = CreatePointEntity( Map.Document, std::move( Entity ), *Map.EntityDraft ) )
+    const auto vecOrigin = *Map.EntityDraft + ( pDefinition && pDefinition->Offset ? *pDefinition->Offset : Vec3{} );
+
+    if ( auto ResultValue = CreatePointEntity( Map.Document, std::move( Entity ), vecOrigin ) )
     {
         Map.EntityDraft.reset();
         SetMapSelection( Map, {}, { ResultValue->AddedEntities.front() } );
@@ -1513,7 +1537,16 @@ void CMainWindow::ShowEntityProperties( std::shared_ptr<OpenMap_t> pMap, const s
 
                                              return Group == Targets.end() ? 0 : Group->second.size();
                                          },
-                                         m_Options.bModernEntityProperties };
+                                         m_Options.bModernEntityProperties, [this, pMap]( QWidget &Parent, const QString &strCurrent ) -> std::optional<QString>
+                                         {
+                                             const auto Choice = BrowseTextures( Parent, m_Settings, pMap->TextureCatalog, strCurrent,
+                                                                                 {}, pMap->RecentTextures, {}, true );
+
+                                             if ( Choice )
+                                                 return Choice->strMaterial;
+
+                                             return {};
+                                         } };
 
     EditMapEntityProperties( InspectorOwner( bActivate ), Target, pMap->pClassCatalog, m_GameProfiles.Find( pMap->strProfileID ), pBrush );
 }

@@ -83,7 +83,7 @@ EntityLinkRole GetEntityLinkRole( const MapEntity_t &Entity, string_view strKey,
     return fnSchema ? fnSchema( Entity, strKey ) : EntityLinkRole::None;
 }
 
-string_view PathLinkKey( const MapEntity_t &Entity )
+string_view PathLinkKey( const MapEntity_t &Entity, bool bPath )
 {
     if ( Same( Entity.strClassName, "path_corner" ) || Same( Entity.strClassName, "path_track" ) ||
          Same( Entity.strClassName, "env_rope" ) || Same( Entity.strClassName, "rope_segment" ) )
@@ -91,6 +91,9 @@ string_view PathLinkKey( const MapEntity_t &Entity )
 
     if ( Same( Entity.strClassName, "move_rope" ) || Same( Entity.strClassName, "keyframe_rope" ) )
         return "NextKey";
+
+    if ( bPath && Entity.IsPoint() )
+        return "target";
 
     return {};
 }

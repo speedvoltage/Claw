@@ -548,6 +548,11 @@ Scene_t Snapshot( const CDocument &Document, const map<EntityId, Vec3> &Moving, 
 
     const EntityTargets_t Targets( Document, {} );
     map<std::string, std::string> Switches;
+    const auto fnLight = [pTextures]( const std::string &strName )
+    {
+        return strName == "light" || strName == "light_spot" || strName == "light_environment" ||
+               ( pTextures && pTextures->PointLights.contains( strName ) );
+    };
 
     for ( const auto &[ID, pEntity] : Document.Entities() )
     {
@@ -558,7 +563,7 @@ Scene_t Snapshot( const CDocument &Document, const map<EntityId, Vec3> &Moving, 
 
         const auto strName = FoldedEntityName( pEntity->strClassName );
 
-        if ( strName == "light" || strName == "light_spot" || strName == "light_environment" )
+        if ( fnLight( strName ) )
             Switches[strKey] = LightAppearance( *pEntity, false );
     }
 
@@ -596,7 +601,7 @@ Scene_t Snapshot( const CDocument &Document, const map<EntityId, Vec3> &Moving, 
         if ( !Origin || !pEntity->IsPoint() )
             continue;
 
-        if ( strName != "light" && strName != "light_spot" && strName != "light_environment" )
+        if ( !fnLight( strName ) )
         {
             Scene.Models.emplace( ID, *Origin );
 
@@ -625,8 +630,20 @@ Scene_t Snapshot( const CDocument &Document, const map<EntityId, Vec3> &Moving, 
                                      EntityProperty( *pEntity, "target" ).empty()
                                  ? Vec3{ 0, 0, -1 }
                                  : Aim.vecDirection;
-        const auto strRaw = EntityProperty( *pEntity, "_light" );
-        const Vec3 vecEnergy = Intensity( strRaw.empty() ? MissingLightBrightness( *pEntity ) : strRaw );
+        auto strRaw = EntityProperty( *pEntity, "_light" );
+
+        if ( strRaw.empty() )
+            strRaw = MissingLightBrightness( *pEntity );
+
+        if ( strRaw.empty() && pTextures )
+        {
+            const auto Class = pTextures->PointLights.find( strName );
+
+            if ( Class != pTextures->PointLights.end() )
+                strRaw = Class->second;
+        }
+
+        const Vec3 vecEnergy = Intensity( strRaw );
 
         if ( bSky )
         {
@@ -3503,10 +3520,11 @@ shared_ptr<const TextureLights_t> ReadTextureLights( const QStringList &Files, c
                                                      const CDocument *pAuthored, const QStringList &GameConfigs,
                                                      shared_ptr<const QMap<QString, QImage>> pMaterials,
                                                      const QStringList &MountedBSPPaths, shared_ptr<const LightCompiler_t> pCompiler,
-                                                     QString strProfileID, GameEngine Engine )
+                                                     QString strProfileID, GameEngine Engine, std::map<std::string, std::string> PointLights )
 {
     auto pResult = std::make_shared<TextureLights_t>();
     pResult->strProfileID = std::move( strProfileID );
+    pResult->PointLights = std::move( PointLights );
     pResult->Gamma.Engine = Engine;
     pResult->dblMaxAnisotropy = Engine == GameEngine::Xash3D ? 8 : 16;
     pResult->pCompiler = std::move( pCompiler );
@@ -3589,6 +3607,7 @@ shared_ptr<const TextureLights_t> ReadTextureLights( const QStringList &Files, c
     pClassic->Gamma.bClassicPreview = true;
     pClassic->pMaterials = pResult->pMaterials;
     pClassic->Emission = pResult->Emission;
+    pClassic->PointLights = pResult->PointLights;
     pClassic->dblMaxAnisotropy = pResult->dblMaxAnisotropy;
     pClassic->pFilteredMaterials = std::make_shared<CLightingMaterials>( pClassic->Gamma );
 

@@ -757,7 +757,7 @@ MapFile_t CapturePrefab( const CDocument &Document, const std::set<ObjectID_t> &
 
 std::optional<EditResult> DuplicateSelection( CDocument &Document, const std::set<ObjectID_t> &Brushes,
                                               const std::set<EntityId> &Points, const BrushTransform_t &Transform,
-                                              bool bTextureLock, bool bKeepGroups, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey )
+                                              bool bTextureLock, bool bKeepGroups, const EntityLinkSchema &fnSchema, const ManagerKeyResolver &fnManagerKey, const PathKeyResolver &fnPathKey )
 {
     auto SelectionValue = CaptureSelection( Document, Brushes, Points );
 
@@ -777,7 +777,12 @@ std::optional<EditResult> DuplicateSelection( CDocument &Document, const std::se
     if ( Copies.empty() )
         return InsertObjects( Document, std::move( SelectionValue.Objects ), false );
 
-    if ( Brushes.empty() && Points.size() == 1 && Copies.size() == 1 && !PathLinkKey( *Copies.front() ).empty() )
+    const auto fnKey = [&]( const MapEntity_t &Entity )
+    {
+        return fnPathKey ? fnPathKey( Entity ) : PathLinkKey( Entity );
+    };
+
+    if ( Brushes.empty() && Points.size() == 1 && Copies.size() == 1 && !fnKey( *Copies.front() ).empty() )
     {
         CEntityNameAllocator Names( ReservedEntityNames( Document, fnSchema ) );
         auto SourceValue = *Document.FindEntity( *Points.begin() );
@@ -794,7 +799,7 @@ std::optional<EditResult> DuplicateSelection( CDocument &Document, const std::se
 
         const auto strName = Names.Next( std::move( strSourceName ) );
         AssignEntityProperty( *Copies.front(), "targetname", strName );
-        AssignEntityProperty( SourceValue, PathLinkKey( SourceValue ), strName );
+        AssignEntityProperty( SourceValue, fnKey( SourceValue ), strName );
 
         return InsertObjects( Document, std::move( SelectionValue.Objects ), false, &SourceValue );
     }
@@ -809,7 +814,7 @@ std::optional<EditResult> DuplicateSelection( CDocument &Document, const std::se
 
     for ( auto pEntity : Copies )
     {
-        if ( !PathLinkKey( *pEntity ).empty() )
+        if ( !fnKey( *pEntity ).empty() )
             Network.insert( pEntity );
 
         for ( const auto &[strKey, strValue] : pEntity->Properties )

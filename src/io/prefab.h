@@ -76,7 +76,7 @@ MapFile_t CapturePrefab( const CDocument &Document, const std::set<ObjectID_t> &
 std::optional<EditResult> DuplicateSelection( CDocument &Document, const std::set<ObjectID_t> &Brushes,
                                               const std::set<EntityId> &Points, const BrushTransform_t &Transform,
                                               bool bTextureLock, bool bKeepGroups, const EntityLinkSchema &fnSchema = {},
-                                              const ManagerKeyResolver &fnManagerKey = {} );
+                                              const ManagerKeyResolver &fnManagerKey = {}, const PathKeyResolver &fnPathKey = {} );
 std::optional<Bounds_t> PrefabBounds( const MapFile_t &Map, const PrefabPointBounds &fnPointBounds = {} );
 std::optional<MapFile_t> TransformPrefabMap( MapFile_t Prefab, const BrushTransform_t &Transform, bool bTextureLock );
 std::optional<EditResult> PastePrefabCopies( CDocument &Document, MapFile_t SourceValue, const PasteSettings_t &Settings,

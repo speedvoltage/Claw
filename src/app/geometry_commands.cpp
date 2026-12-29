@@ -891,9 +891,21 @@ void CMainWindow::InitializePrimitiveControls( QFormLayout *pForm )
 
     connect( m_pObjectCategories, &QComboBox::activated, this, [this]( int iIndex )
              {
-                 if ( auto pActive = CurrentMapWindow(); pActive && pActive->Map()->Tool == ViewTool::Block )
+                 auto *pActive = CurrentMapWindow();
+
+                 if ( !pActive )
+                     return;
+
+                 auto &Map = *pActive->Map();
+
+                 if ( Map.Tool == ViewTool::Entity )
                  {
-                     auto &Map = *pActive->Map();
+                     Map.strPointGroup = m_pObjectCategories->itemData( iIndex ).toString();
+                     Map.bPointClassEntered = false;
+                     UpdateObjectTypes( &Map );
+                 }
+                 else if ( Map.Tool == ViewTool::Block )
+                 {
                      Map.Editing.SetBlockShape( iIndex == 1 ? BlockShape::Prefab : BlockShape::Block );
                      UpdateObjectTypes( &Map );
                  }

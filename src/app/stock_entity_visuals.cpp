@@ -101,7 +101,7 @@ Vec3 RenderColor( const MapEntity_t &Entity )
 std::optional<Vec3> BulbColor( const MapEntity_t &Entity, const FGDClass_t *pDefinition, const QString &strPath )
 {
     const auto strClassname = FoldedEntityName( Entity.strClassName );
-    const bool bLightClass = strClassname == "light" || strClassname == "light_environment";
+    const bool bLightClass = strClassname == "light" || strClassname == "light_environment" || ( pDefinition && pDefinition->HasFlag( FGDClassFlag::Light ) );
     const auto strName = QStringView( strPath ).sliced( strPath.lastIndexOf( '/' ) + 1 );
 
     if ( !bLightClass && strName.compare( u"lightbulb.spr", Qt::CaseInsensitive ) &&
@@ -308,6 +308,7 @@ PointEntityAsset_t ResolvePointEntityAsset( const MapEntity_t &Entity, const FGD
 
     if ( pDefinition )
     {
+        Asset.bNoScale = pDefinition->HasFlag( FGDClassFlag::NoScale );
         Asset.Sequence = pDefinition->Sequence;
 
         if ( pDefinition->SequenceName )
@@ -428,11 +429,10 @@ PointEntityAsset_t ResolvePointEntityAsset( const MapEntity_t &Entity, const FGD
         Asset.strStockIcon = strIcon;
     }
 
-    if ( Asset.bIcon )
-    {
+    if ( Asset.bIcon || ( pDefinition && pDefinition->HasFlag( FGDClassFlag::Light ) ) )
         Asset.LightIconColor = BulbColor( Entity, pDefinition, Asset.strPath );
-    }
-    else
+
+    if ( !Asset.bIcon )
     {
         if ( const auto *pStock = StockModel( Entity ) )
         {
@@ -607,7 +607,7 @@ PointStudioView_t MakePointStudioView( std::shared_ptr<const StudioPreview_t> pP
 
     View.dblInitialFrame = std::clamp( NumericProperty( Entity, "frame", 0 ), 0.0, 255.0 );
     View.dblFrameRate = std::clamp( NumericProperty( Entity, "framerate", View.dblFrameRate ), -100.0, 100.0 );
-    View.dblScale = EntityScale( Entity );
+    View.dblScale = Asset.bNoScale ? 1.0 : EntityScale( Entity );
     View.iRenderMode = fnIndex( "rendermode" );
 
     if ( View.iRenderMode != 0 )
@@ -651,7 +651,7 @@ PointSpriteView_t MakePointSpriteView( std::shared_ptr<const SpritePreview_t> pP
     if ( View.vecColor == Vec3{} )
         View.vecColor = { 1, 1, 1 };
 
-    View.dblScale = EntityScale( Entity );
+    View.dblScale = Asset.bNoScale ? 1.0 : EntityScale( Entity );
     View.dblFrameRate = std::clamp( NumericProperty( Entity, "framerate", 10 ), 0.0, 240.0 );
     View.iInitialFrame = std::size_t( std::clamp( NumericProperty( Entity, "frame", 0 ), 0.0, double( MAX_SPRITE_FRAMES - 1 ) ) );
     const auto dblMode = NumericProperty( Entity, "rendermode", 0 );

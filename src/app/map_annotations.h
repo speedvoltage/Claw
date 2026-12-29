@@ -50,9 +50,16 @@ struct MapAnnotations_t
     QString strCordonMaterial = "SKY";
     std::optional<Bounds_t> Cordon;
 
+    std::set<std::string> PathClasses;
+
+    std::string_view PathKey( const MapEntity_t &Entity ) const
+    {
+        return PathLinkKey( Entity, !PathClasses.empty() && PathClasses.contains( FoldedEntityName( Entity.strClassName ) ) );
+    }
+
     bool ShowsPoint( const MapEntity_t &Entity ) const
     {
-        return bPointsVisible && ( bPathsVisible || PathLinkKey( Entity ).empty() );
+        return bPointsVisible && ( bPathsVisible || PathKey( Entity ).empty() );
     }
 
     std::optional<Bounds_t> ActiveCordon() const

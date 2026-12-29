@@ -129,6 +129,10 @@ struct OpenMap_t
                           [this]( const MapEntity_t &Entity, std::string_view strKey )
                           {
                               return ManagerTarget( Entity, strKey );
+                          },
+                          [this]( const MapEntity_t &Entity )
+                          {
+                              return Annotations.PathKey( Entity );
                           } };
     bool bHistoryDisabled{};
     QString strTitle;
@@ -153,6 +157,7 @@ struct OpenMap_t
     std::shared_ptr<const CEntityMotionSet> pEntityMotion;
     std::shared_ptr<const BrushEntityColors> pBrushEntityColors;
     QString strPointClass;
+    QString strPointGroup;
     bool bPointClassEntered = false;
     std::optional<EntityId> SelectedEntity;
     std::optional<EntityId> FirstConnectionEntity;

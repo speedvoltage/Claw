@@ -16,6 +16,7 @@ enum class EntityLinkRole
 };
 
 using EntityLinkSchema = std::function<EntityLinkRole( const MapEntity_t &, std::string_view )>;
+using PathKeyResolver = std::function<std::string_view( const MapEntity_t & )>;
 using ManagerKeyResolver = std::function<std::optional<std::string_view>( const MapEntity_t &, std::string_view )>;
 
 const char *EntityNameError( std::string_view strText );

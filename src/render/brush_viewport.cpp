@@ -1454,6 +1454,16 @@ void FaceMaskEdges( const CDocument &Document, const ViewState_t &State, const s
     }
 }
 
+std::array<Vec3, 6> LightCorners( const Bounds_t &Bounds )
+{
+    const auto vecCenter = ( Bounds.vecMins + Bounds.vecMaxs ) * 0.5;
+    const auto vecRadius = Bounds.vecMaxs - vecCenter;
+
+    return { vecCenter + Vec3{ vecRadius.dblX, 0, 0 }, vecCenter + Vec3{ 0, vecRadius.dblY, 0 },
+             vecCenter - Vec3{ vecRadius.dblX, 0, 0 }, vecCenter - Vec3{ 0, vecRadius.dblY, 0 },
+             vecCenter + Vec3{ 0, 0, vecRadius.dblZ }, vecCenter - Vec3{ 0, 0, vecRadius.dblZ } };
+}
+
 void PointBounds( const PointEntityView_t &Point, Vec3 vecSelectionColor, vector<Vertex_t> &Lines, const ViewState_t *pExteriorView, double dblModelTime )
 {
     auto [vecLow, vecHigh] = Point.Bounds;
@@ -1476,6 +1486,24 @@ void PointBounds( const PointEntityView_t &Point, Vec3 vecSelectionColor, vector
         return;
 
     const Vec3 vecColor = Point.bSelected ? vecSelectionColor : Point.vecColor;
+
+    if ( Point.bLight && !Point.Studio )
+    {
+        const auto Corners = LightCorners( Point.Bounds );
+
+        for ( int i = 0; i < 4; ++i )
+        {
+            for ( int j : { ( i + 1 ) % 4, 4, 5 } )
+            {
+                Lines.push_back( Vertex( Corners[i], {}, vecColor ) );
+                Lines.push_back( Vertex( Corners[j], {}, vecColor ) );
+            }
+        }
+
+        if ( !Point.bSelected )
+            return;
+    }
+
     const auto fnCorner = [&]( int nBits )
     {
         return Vec3{ nBits & 1 ? vecHigh.dblX : vecLow.dblX, nBits & 2 ? vecHigh.dblY : vecLow.dblY, nBits & 4 ? vecHigh.dblZ : vecLow.dblZ };
@@ -1907,6 +1935,23 @@ void AppendPointSurfaces( const PointEntityView_t &Point, bool bTextured, bool b
         return;
 
     const auto iFirst = Vertices.size();
+    if ( Point.bLight )
+    {
+        const auto Corners = LightCorners( Point.Bounds );
+
+        for ( int i = 0; i < 4; ++i )
+        {
+            const int iNext = ( i + 1 ) % 4;
+
+            for ( int iCorner : { i, iNext, 4, iNext, i, 5 } )
+                fnEmitVertex( Corners[iCorner], {}, vecUntexturedColor, false );
+        }
+
+        fnFinish( iFirst, White );
+
+        return;
+    }
+
     constexpr int FACES[6][4]{ { 0, 4, 6, 2 }, { 1, 3, 7, 5 }, { 0, 1, 5, 4 }, { 2, 6, 7, 3 }, { 0, 2, 3, 1 }, { 4, 5, 7, 6 } };
     constexpr double LIGHT[]{ 0.9, 0.62, 0.95, 0.55, 0.48, 1.0 };
 

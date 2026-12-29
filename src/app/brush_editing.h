@@ -60,7 +60,7 @@ class BrushEditing final : public QObject
 public:
     explicit BrushEditing( CDocument &Document, std::function<Bounds_t( const MapEntity_t & )> fnPointBounds = {},
                            EntityLinkSchema fnLinkSchema = {}, std::function<bool( const MapEntity_t & )> fnPointScalable = {},
-                           ManagerKeyResolver fnManagerKey = {} );
+                           ManagerKeyResolver fnManagerKey = {}, PathKeyResolver fnPathKey = {} );
 
     CDocument &Document() const
     {
@@ -704,6 +704,7 @@ private:
     std::function<Bounds_t( const MapEntity_t & )> m_fnPointBounds;
     EntityLinkSchema m_fnLinkSchema;
     ManagerKeyResolver m_fnManagerKey;
+    PathKeyResolver m_fnPathKey;
     std::function<bool( const MapEntity_t & )> m_fnPointScalable;
     BlockReference_t m_BlockReference;
     DocumentVersion_t m_SeenVersion;

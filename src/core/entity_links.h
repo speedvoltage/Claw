@@ -13,7 +13,7 @@ std::string FoldedEntityName( std::string_view strText );
 std::string_view EntityProperty( const MapEntity_t &Entity, std::string_view strKey );
 void AssignEntityProperty( MapEntity_t &Entity, std::string_view strKey, std::string strValue );
 EntityLinkRole GetEntityLinkRole( const MapEntity_t &Entity, std::string_view strKey, const EntityLinkSchema &fnSchema = {} );
-std::string_view PathLinkKey( const MapEntity_t &Entity );
+std::string_view PathLinkKey( const MapEntity_t &Entity, bool bPath = false );
 std::set<std::string> ReservedEntityNames( const CDocument &Document, const EntityLinkSchema &fnSchema = {} );
 
 std::optional<std::string_view> ManagerTargetName( const MapEntity_t &Entity, std::string_view strKey );

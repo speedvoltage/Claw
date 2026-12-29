@@ -31,6 +31,7 @@ struct TextureLights_t
     QString strProfileID;
     double dblMaxAnisotropy{ 16 };
     std::map<std::string, Vec3> Emission;
+    std::map<std::string, std::string> PointLights;
     LightGamma_t Gamma;
     std::shared_ptr<CompiledLightingSource_t> pCompiled;
     std::shared_ptr<const QMap<QString, QImage>> pMaterials;
@@ -42,7 +43,7 @@ struct TextureLights_t
 std::shared_ptr<const TextureLights_t> ReadTextureLights( const QStringList &Files, const QStringList &CompiledPaths = {},
                                                           const CDocument *pAuthored = nullptr, const QStringList &GameConfigs = {},
                                                           std::shared_ptr<const QMap<QString, QImage>> pMaterials = {}, const QStringList &MountedBSPPaths = {},
-                                                          std::shared_ptr<const LightCompiler_t> pCompiler = {}, QString strProfileID = {}, GameEngine Engine = GameEngine::GoldSrc );
+                                                          std::shared_ptr<const LightCompiler_t> pCompiler = {}, QString strProfileID = {}, GameEngine Engine = GameEngine::GoldSrc, std::map<std::string, std::string> PointLights = {} );
 void RememberCompiledLighting( const QString &strPath, const CDocument &Document, const std::shared_ptr<const TextureLights_t> &pLights );
 std::shared_ptr<const LightingBuildInputs_t> CaptureLightingBuildInputs( const std::shared_ptr<const TextureLights_t> &pLights );
 void RecordStagedLighting( const QString &strProduct, const QString &strStagedProduct, const CDocument &Document, std::shared_ptr<const TextureLights_t> pLights,

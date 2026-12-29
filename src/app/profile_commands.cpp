@@ -142,6 +142,7 @@ void CMainWindow::ActivateMapProfile( OpenMap_t &Map, const GameProfile_t &Profi
     {
         Map.LastAutosave.reset();
         Map.pClassCatalog.reset();
+        Map.strPointGroup.clear();
         Map.strPointClass.clear();
         Map.bPointClassEntered = false;
     }
@@ -185,6 +186,15 @@ void CMainWindow::ActivateMapProfile( OpenMap_t &Map, const GameProfile_t &Profi
 
         if ( Map.pClassCatalog )
             Map.ProfileDiagnostics.push_back( "This map is using the last successfully loaded definitions for the profile." );
+    }
+
+    Map.Annotations.PathClasses.clear();
+
+    if ( Map.pClassCatalog )
+    {
+        for ( const auto &Definition : Map.pClassCatalog->Classes )
+            if ( Definition.KindValue == FGDClassKind::Point && Definition.HasFlag( FGDClassFlag::Path ) )
+                Map.Annotations.PathClasses.insert( FoldedEntityName( Definition.strName ) );
     }
 
     Map.AutoGroupVersion.reset();
@@ -365,8 +375,30 @@ void CMainWindow::UpdateMapLighting( OpenMap_t &Map, const GameProfile_t &Profil
     if ( Profile.strCSG.isEmpty() || Profile.strBSP.isEmpty() || Profile.strRAD.isEmpty() )
         pCompiler.reset();
 
+    std::map<std::string, std::string> PointLights;
+
+    if ( Map.pClassCatalog )
+    {
+        for ( const auto &Class : Map.pClassCatalog->Classes )
+        {
+            if ( Class.KindValue != FGDClassKind::Point || !Class.HasFlag( FGDClassFlag::Light ) )
+                continue;
+
+            const auto strClass = FoldedEntityName( Class.strName );
+
+            if ( strClass == "light" || strClass == "light_environment" || strClass == "light_spot" )
+                continue;
+
+            const auto Field = std::ranges::find_if( Class.Properties, []( const FGDProperty_t &Property )
+                                                     {
+                                                         return FoldedEntityName( Property.strKey ) == "_light";
+                                                     } );
+            PointLights[strClass] = Field != Class.Properties.end() && Field->DefaultValue ? *Field->DefaultValue : "255 255 255 200";
+        }
+    }
+
     Map.pTextureLights = ReadTextureLights( LightFiles, Compiled, &Map.Document, Configs, Map.TextureCatalog.GetImages(),
-                                            Mounted, pCompiler, Profile.strID, Profile.Engine );
+                                            Mounted, pCompiler, Profile.strID, Profile.Engine, std::move( PointLights ) );
 
     for ( auto pWindow : Windows( &Map ) )
         pWindow->Views()->SetTextureLights( Map.pTextureLights );
@@ -528,9 +560,48 @@ void CMainWindow::UpdateObjectTypes( OpenMap_t *pMap )
 
     if ( pMap->pClassCatalog )
     {
+        QMap<QString, QString> Titles;
+        QSet<QString> Listed;
+
+        for ( const auto &Group : pMap->pClassCatalog->ClassGroups )
+            Titles.insert( QString::fromStdString( Group.strName ).toCaseFolded(), QString::fromStdString( Group.strTitle ) );
+
         for ( const auto &Definition : pMap->pClassCatalog->Classes )
-            if ( Definition.KindValue == FGDClassKind::Point )
-                m_pObjectTypes->addItem( QString::fromStdString( Definition.strName ) );
+        {
+            if ( Definition.KindValue != FGDClassKind::Point || !Definition.Group || Definition.Group->empty() )
+                continue;
+
+            const auto strName = QString::fromStdString( *Definition.Group );
+            const auto strID = strName.toCaseFolded();
+
+            if ( Listed.contains( strID ) )
+                continue;
+
+            Listed.insert( strID );
+            const auto strTitle = Titles.value( strID );
+            m_pObjectCategories->addItem( strTitle.isEmpty() ? strName : strTitle, strID );
+        }
+
+        if ( !Listed.contains( pMap->strPointGroup ) )
+            pMap->strPointGroup.clear();
+
+        if ( !pMap->strPointGroup.isEmpty() )
+            m_pObjectCategories->setCurrentIndex( m_pObjectCategories->findData( pMap->strPointGroup ) );
+
+        for ( const auto &Definition : pMap->pClassCatalog->Classes )
+        {
+            if ( Definition.KindValue != FGDClassKind::Point )
+                continue;
+
+            if ( !pMap->strPointGroup.isEmpty() && ( !Definition.Group || QString::fromStdString( *Definition.Group ).toCaseFolded() != pMap->strPointGroup ) )
+                continue;
+
+            m_pObjectTypes->addItem( QString::fromStdString( Definition.strName ) );
+            m_pObjectTypes->setItemData( m_pObjectTypes->count() - 1, QString::fromStdString( Definition.strTitle ), Qt::ToolTipRole );
+        }
+
+        if ( !pMap->strPointGroup.isEmpty() && !pMap->bPointClassEntered && m_pObjectTypes->findText( pMap->strPointClass, Qt::MatchFixedString ) < 0 )
+            pMap->strPointClass.clear();
     }
 
     if ( !m_pObjectTypes->count() )

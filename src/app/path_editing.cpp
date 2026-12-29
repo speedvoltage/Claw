@@ -101,8 +101,8 @@ QString PlanPathChange( OpenMap_t &Map, PathCommand Command, PathChange_t &Chang
 
     const auto pStart = Doc.FindEntity( *Selected.begin() );
 
-    if ( !pStart || ( pStart->strClassName != "path_corner" && pStart->strClassName != "path_track" ) )
-        return "Select a path_corner or path_track.";
+    if ( !pStart || ( pStart->strClassName != "path_corner" && pStart->strClassName != "path_track" && !Map.Annotations.PathClasses.contains( FoldedEntityName( pStart->strClassName ) ) ) )
+        return "Select a path_corner, path_track or an FGD path node.";
 
     const auto &Index = Map.CurrentEntityTargets();
     std::map<EntityId, vector<EntityId>> Neighbors;
@@ -221,7 +221,7 @@ QString PlanPathChange( OpenMap_t &Map, PathCommand Command, PathChange_t &Chang
     }
 
     for ( const auto &[ID, pEntity] : Doc.Entities() )
-        if ( pEntity && !PathLinkKey( *pEntity ).empty() && Names.contains( FoldedEntityName( EntityProperty( *pEntity, "message" ) ) ) )
+        if ( pEntity && !Map.Annotations.PathKey( *pEntity ).empty() && Names.contains( FoldedEntityName( EntityProperty( *pEntity, "message" ) ) ) )
             return "A pass event targets this path.";
 
     for ( const auto &[Key, Value] : Doc.Metadata().WorldProperties )
@@ -362,7 +362,7 @@ QString ResolvePathCorner( OpenMap_t &Map, PathCorner_t &Corner )
     // Peter: Path pass events can target the corner even without a loaded FGD.
     for ( const auto &[ID, pEntity] : Map.Document.Entities() )
     {
-        if ( !PathLinkKey( *pEntity ).empty() && FoldedEntityName( EntityProperty( *pEntity, "message" ) ) == strName )
+        if ( !Map.Annotations.PathKey( *pEntity ).empty() && FoldedEntityName( EntityProperty( *pEntity, "message" ) ) == strName )
             return "A path pass event references the middle node.";
     }
 
@@ -680,7 +680,7 @@ vector<MapEntity_t> PathEntities( OpenMap_t &Map, const PathDraft_t &Draft, cons
     ReserveEntityLinks( Reserved, World, fnSchema, fnManager );
     for ( const auto &[ID, pEntity] : Map.Document.Entities() )
     {
-        if ( !PathLinkKey( *pEntity ).empty() )
+        if ( !Map.Annotations.PathKey( *pEntity ).empty() )
             Reserved.insert( FoldedEntityName( EntityProperty( *pEntity, "message" ) ) );
     }
 

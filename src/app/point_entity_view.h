@@ -86,6 +86,7 @@ struct PointEntityView_t
     std::optional<SpotLightGuide_t> SpotLight{};
     std::optional<Vec3> MoveOrigin{};
     std::optional<double> OriginalStudioScale{};
+    bool bLight{};
 
     Bounds_t BoundsAt( Vec3 vecPosition ) const
     {

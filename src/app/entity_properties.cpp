@@ -29,6 +29,7 @@
 #include <QDialogButtonBox>
 #include <QDial>
 #include <QDir>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QHeaderView>
@@ -1987,7 +1988,7 @@ private:
         m_pValuePages->addWidget( m_pValue );
         m_pValuePages->addWidget( m_pChoices );
 
-        if ( m_bWorld && m_Profile )
+        if ( m_Profile )
         {
             m_pSkyChoices = new QComboBox;
             m_pSkyChoices->setObjectName( "MapSkybox" );
@@ -1998,14 +1999,15 @@ private:
             m_pValuePages->addWidget( m_pSkyChoices );
             connect( m_pSkyChoices, &QComboBox::activated, this, [this]
                      {
-                         Write( "skyname", m_pSkyChoices->currentText().toStdString() );
+                         if ( const auto *pField = SelectedField() )
+                             Write( pField->strKey, m_pSkyChoices->currentText().toStdString() );
                      } );
             connect( m_pSkyChoices->lineEdit(), &QLineEdit::editingFinished, this, [this]
                      {
                          if ( m_pSkyChoices->lineEdit()->isModified() )
                          {
                              m_pSkyChoices->lineEdit()->setModified( false );
-                             Write( "skyname", m_pSkyChoices->currentText().trimmed().toStdString() );
+                             Write( m_strSkyKey, m_pSkyChoices->currentText().trimmed().toStdString() );
                          }
                      } );
         }
@@ -2991,10 +2993,10 @@ private:
                     AddFieldRow( strLabel );
                 }
 
-            if ( m_pSkyChoices && !std::ranges::any_of( m_Defined, []( const FGDProperty_t *pField )
-                                                        {
-                                                            return pField->strKey == "skyname";
-                                                        } ) )
+            if ( m_bWorld && m_pSkyChoices && !std::ranges::any_of( m_Defined, []( const FGDProperty_t *pField )
+                                                                    {
+                                                                        return pField->strKey == "skyname";
+                                                                    } ) )
             {
                 m_Defined.push_back( &m_SkyField );
                 AddFieldRow( Text( m_SkyField.strLabel ) );
@@ -3488,12 +3490,17 @@ private:
         const auto strAsset = DisplayedFieldValue( *pField );
         const auto BindingValue = SoundBinding( *pField );
         const auto KindValue = BindingValue.KindValue != SoundKind::Files ? AssetKind::Sound : GetAssetKind( *pField, m_pDefinition, strAsset );
-        m_pBrowse->setVisible( bEditable && KindValue != AssetKind::None && BindingValue.KindValue != SoundKind::CDTrack &&
+        const auto strType = FoldedEntityName( pField->strType );
+        const bool bDecal = strType == "decal" && m_Target.fnPickDecal;
+        const bool bFile = strType == "script" || strType == "file" || ( strType == "string" && !pField->strExtension.empty() );
+        m_pBrowse->setVisible( bEditable && ( bDecal || bFile || KindValue != AssetKind::None ) && BindingValue.KindValue != SoundKind::CDTrack &&
                                !( BindingValue.KindValue == SoundKind::Presets && !pField->Choices.empty() ) );
-        m_pBrowse->setEnabled( m_Profile && !m_Profile->ResourceRoots().isEmpty() );
+        m_pBrowse->setEnabled( bDecal || ( m_Profile && !m_Profile->ResourceRoots().isEmpty() ) );
 
-        if ( m_pSkyChoices && pField->strKey == "skyname" )
+        if ( m_pSkyChoices && ( ( m_bWorld && pField->strKey == "skyname" ) || FoldedEntityName( pField->strType ) == "sky" ) )
         {
+            m_strSkyKey = pField->strKey;
+            m_pSkyChoices->setEnabled( bEditable );
             m_pValuePages->setCurrentWidget( m_pSkyChoices );
             const QSignalBlocker Blocked( m_pSkyChoices );
 
@@ -3507,7 +3514,7 @@ private:
                 m_bSkyMenuLoaded = true;
             }
 
-            const auto strName = Stored ? strStoredText : Text( pField->DefaultValue.value_or( "desert" ) );
+            const auto strName = Stored ? strStoredText : Text( pField->DefaultValue.value_or( pField->strKey == "skyname" ? "desert" : "" ) );
             const int iIndex = m_pSkyChoices->findText( strName, Qt::MatchFixedString );
             m_pSkyChoices->setCurrentIndex( iIndex );
 
@@ -3665,8 +3672,8 @@ private:
             const QSignalBlocker Quiet( pToggle );
             const bool bMixed = m_Shared && ( !Flags || ( ( *Flags ^ iAny ) & pFlag->iBit ) );
             pToggle->setEnabled( !m_Shared && Flags.has_value() );
-            pToggle->setCheckState( bMixed ? Qt::PartiallyChecked : Flags && ( *Flags & pFlag->iBit ) ? Qt::Checked
-                                                                                                      : Qt::Unchecked );
+            pToggle->setCheckState( bMixed ? Qt::PartiallyChecked : Flags && ( *Flags & pFlag->iBit ) == pFlag->iBit ? Qt::Checked
+                                                                                                                     : Qt::Unchecked );
             iNamed |= pFlag->iBit;
         }
 
@@ -3806,7 +3813,7 @@ private:
     {
         const auto *pField = SelectedField();
 
-        if ( !pField || !m_Profile )
+        if ( !pField )
             return;
 
         const auto strCurrent = DisplayedFieldValue( *pField );
@@ -3815,7 +3822,45 @@ private:
         const auto KindValue = BindingValue.KindValue == SoundKind::Files ? GetAssetKind( *pField, m_pDefinition, strCurrent ) : AssetKind::Sound;
         const auto strKey = pField->strKey;
         const QPointer<CEntityPropertiesDialog> pOwner( this );
-        const auto Chosen = BrowseEntityAsset( *this, *m_Profile, KindValue, strCurrent, &BindingValue );
+        const auto strExtension = Text( pField->strExtension );
+        std::optional<QString> Chosen;
+
+        if ( FoldedEntityName( pField->strType ) == "decal" && m_Target.fnPickDecal )
+        {
+            const auto fnPick = m_Target.fnPickDecal;
+            Chosen = fnPick( *this, strCurrent );
+        }
+        else if ( m_Profile && KindValue != AssetKind::None )
+        {
+            Chosen = BrowseEntityAsset( *this, *m_Profile, KindValue, strCurrent, &BindingValue, strExtension );
+        }
+        else if ( m_Profile )
+        {
+            const auto Roots = m_Profile->ResourceRoots();
+
+            if ( Roots.isEmpty() )
+                return;
+
+            const auto strFilter = strExtension.isEmpty() ? tr( "All files (*)" ) : tr( "Files (*.%1)" ).arg( strExtension );
+            const auto strFile = QFileDialog::getOpenFileName( this, tr( "Select game file" ), Roots.front(), strFilter );
+
+            if ( !pOwner || strFile.isEmpty() )
+                return;
+
+            for ( const auto &strRoot : Roots )
+            {
+                const auto strRelative = QDir( strRoot ).relativeFilePath( strFile );
+
+                if ( !QDir::isRelativePath( strRelative ) || strRelative.startsWith( "../" ) )
+                    continue;
+
+                Chosen = strRelative;
+                break;
+            }
+
+            if ( !Chosen )
+                ShowError( tr( "Select a file inside a configured game resource folder." ) );
+        }
 
         if ( Chosen && pOwner && pOwner->isVisible() && pOwner->TargetsExist() )
             pOwner->Write( strKey, Chosen->toStdString() );
@@ -3909,6 +3954,7 @@ private:
     std::map<string, int> m_MapNameCounts;
     std::map<string, int> m_DraftNameDelta;
     std::map<EntityId, string> m_PendingTargetNames;
+    std::string m_strSkyKey;
     QComboBox *m_pSkyChoices{};
     const FGDProperty_t m_SkyField{ "skyname", "string", "Environment map (cl_skyname)", "desert" };
     bool m_bSkyMenuLoaded{};
