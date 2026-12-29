@@ -69,7 +69,6 @@ enum class MapFormat
     RMF,
     Map,
     JMF,
-    VMF,
     Recovery,
     SMF
 };
@@ -89,9 +88,6 @@ std::optional<MapFormat> GetMapFormat( const QString &strPath )
 
     if ( strSuffix == "jmf" )
         return MapFormat::JMF;
-
-    if ( strSuffix == "vmf" )
-        return MapFormat::VMF;
 
     if ( strSuffix == "smf" )
         return MapFormat::SMF;
@@ -154,7 +150,7 @@ MapWriteResult RecoveryDocument( const MapFile_t &Snapshot )
 
 bool ImportedFormat( std::optional<MapFormat> Format )
 {
-    return Format == MapFormat::JMF || Format == MapFormat::SMF || Format == MapFormat::VMF;
+    return Format == MapFormat::JMF || Format == MapFormat::SMF;
 }
 
 bool SameFile( const QString &strFirst, const QString &strSecond )
@@ -452,17 +448,8 @@ void CMainWindow::InitializeFileCommands( QMenu *pMenu )
                  if ( !QFileInfo( strDirectory ).isDir() )
                      strDirectory = QDir::homePath();
 
-                 OpenMapFile( QFileDialog::getOpenFileName( this, "Open Map", strDirectory, "Maps (*.rmf *.map *.jmf *.smf *.vmf *.clawmap *.RMF *.MAP *.JMF *.SMF *.VMF *.CLAWMAP)" ) );
+                 OpenMapFile( QFileDialog::getOpenFileName( this, "Open Map", strDirectory, "Maps (*.rmf *.map *.jmf *.smf *.clawmap *.RMF *.MAP *.JMF *.SMF *.CLAWMAP)" ) );
              } );
-
-    pMenu->addAction( tr( "Import VMF..." ), this, [this]
-                      {
-                          const auto strFile = QFileDialog::getOpenFileName( this, tr( "Import Source Brush Geometry" ),
-                                                                             m_Settings.value( LAST_OPEN_DIRECTORY_KEY ).toString(), "Source maps (*.vmf *.VMF)" );
-
-                          if ( !strFile.isEmpty() )
-                              OpenMapFile( strFile );
-                      } );
 
     MapAction( pMenu, "&Save", QKeySequence::Save, [this]( CMapWindow &Window )
                {
@@ -496,7 +483,7 @@ void CMainWindow::InitializeFileCommands( QMenu *pMenu )
 
     m_pRecentMaps = pMenu->addMenu( "Open Recent" );
     connect( m_pRecentMaps, &QMenu::aboutToShow, this, &CMainWindow::UpdateRecentMaps );
-    m_pRecentMaps->setEnabled( !m_Settings.value( RECENT_KEY ).toStringList().isEmpty() );
+    UpdateRecentMaps();
     pMenu->addSeparator();
     MapAction( pMenu, "Export MAP...", {}, [this]( CMapWindow &Window )
                {
@@ -578,7 +565,7 @@ void CMainWindow::OpenMapFile( const QString &strPath )
 
     if ( !Format )
     {
-        FileError( *this, "Cannot open map", strFilePath, "Choose an RMF, MAP, JMF, SMF, VMF or Claw recovery file." );
+        FileError( *this, "Cannot open map", strFilePath, "Choose an RMF, MAP, JMF, SMF or Claw recovery file." );
 
         return;
     }
@@ -1396,12 +1383,17 @@ void CMainWindow::UpdateRecentMaps()
 
     for ( const auto &strPath : m_Settings.value( RECENT_KEY ).toStringList() )
     {
+        if ( !GetMapFormat( strPath ) )
+            continue;
+
         const auto strLabel = QDir::toNativeSeparators( strPath ).replace( '&', "&&" );
         m_pRecentMaps->addAction( strLabel, this, [this, strPath]
                                   {
                                       OpenMapFile( strPath );
                                   } );
     }
+
+    m_pRecentMaps->setEnabled( !m_pRecentMaps->isEmpty() );
 }
 
 }

@@ -115,7 +115,7 @@ void ObserveEditor( CMainWindow &Window )
                           static constexpr const char *Modes[]{ "Wireframe", "Flat", "Textured", "Shaded", "Lighting", "Orthographic shaded" };
                           auto strFormat = QFileInfo( Map.strFilePath ).suffix().toUpper();
 
-                          if ( strFormat != "MAP" && strFormat != "JMF" && strFormat != "RMF" && strFormat != "SMF" && strFormat != "VMF" )
+                          if ( strFormat != "MAP" && strFormat != "JMF" && strFormat != "RMF" && strFormat != "SMF" )
                               strFormat = "Untitled";
 
                           char State[256];

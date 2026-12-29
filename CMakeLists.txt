@@ -78,7 +78,6 @@ add_library(claw-map-io STATIC
     src/io/jmf.cpp
     src/io/jmf_write.cpp
     src/io/smf.cpp
-    src/io/vmf.cpp
     src/io/rmf.cpp
     src/io/editor_metadata.cpp
     src/io/map_document.cpp

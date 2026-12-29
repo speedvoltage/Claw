@@ -246,13 +246,13 @@ try
         if ( strFormat == "RMF" )
             return pRecovery ? ReadRecoveredRMF( strBytes, *pRecovery ) : ReadRMF( strBytes );
 
-        if ( strFormat == "VMF" )
-            return ReadVMF( strBytes, &Warnings, pRecovery );
-
         if ( strFormat == "SMF" )
             return ReadSMF( strBytes, &Warnings, pRecovery );
 
-        return pRecovery ? ReadDecompiledMap( strBytes, *pRecovery ) : ReadMap( strBytes );
+        if ( strFormat == "MAP" )
+            return pRecovery ? ReadDecompiledMap( strBytes, *pRecovery ) : ReadMap( strBytes );
+
+        return MapFileError_t{ "Unsupported map format." };
     };
 
     auto Result = fnRead( nullptr );
@@ -273,7 +273,7 @@ try
 
     Warnings.insert( Warnings.end(), Recovery.Details.begin(), Recovery.Details.end() );
 
-    if ( bRetry || !Warnings.empty() || strFormat == "JMF" || strFormat == "SMF" || strFormat == "VMF" )
+    if ( bRetry || !Warnings.empty() || strFormat == "JMF" || strFormat == "SMF" )
     {
         auto pSource = std::make_shared<MapSource_t>();
         pSource->strFormat = strFormat;
