@@ -539,7 +539,6 @@ CMainWindow::CMainWindow()
                             } );
 
     DiagnosticEvent( "Restore main window layout" );
-    restoreGeometry( m_Layout.value( "Layout/geometry" ).toByteArray() );
     const auto SavedBars = m_Layout.value( "Layout/bars" ).toByteArray();
 
     if ( !SavedBars.isEmpty() && !restoreState( SavedBars, DOCK_STATE_VERSION ) )
@@ -550,6 +549,10 @@ CMainWindow::CMainWindow()
     m_pSidebar->Restore( ReadSettingsRecord( m_Settings, "Layout/sidebarHeights" ).toMap() );
     m_pStatusVisible->setChecked( m_Settings.value( "Layout/status", true ).toBool() );
     statusBar()->setVisible( m_pStatusVisible->isChecked() );
+
+    // Peter: I restore maximization last because Qt can defer a hidden maximized
+    // window's dock layout until show(), keeping pointers to items we just replaced.
+    restoreGeometry( m_Layout.value( "Layout/geometry" ).toByteArray() );
     UpdatePanels();
     UpdateActions();
     UpdateStatus();
