@@ -20,7 +20,8 @@ struct MapAnnotationDrag_t
         PathNode,
         InsertNode,
         Cordon,
-        PointMove
+        PointMove,
+        PointRadius
     };
     Kind KindValue;
     Projection ProjectionValue;
@@ -34,6 +35,7 @@ struct MapAnnotationDrag_t
     bool bGroupMove{};
     std::optional<Vec3> CordonHandle;
     bool bClone{};
+    std::optional<double> Radius;
 };
 
 struct MapAnnotations_t

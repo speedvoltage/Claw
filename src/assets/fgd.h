@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -120,6 +122,8 @@ struct FGDClass_t
     std::optional<Vec3> AlternateBobParameters{};
     bool bNode{};
 
+    std::string_view KeyFor( std::string_view strType, std::string_view strDefault ) const;
+
     bool HasFlag( FGDClassFlag Flag ) const
     {
         return EditorFlags.test( static_cast<std::size_t>( Flag ) );
@@ -155,6 +159,7 @@ struct FGDCatalog_t
     std::vector<FGDAutoGroup_t> AutoGroups;
     std::vector<FGDClass_t> ClassGroups{};
     std::int64_t nRequiredWorldSize{};
+    std::map<std::filesystem::path, std::shared_ptr<const std::string>> ExtensionSources{};
 
     const FGDClass_t *Find( std::string_view strName ) const;
 };

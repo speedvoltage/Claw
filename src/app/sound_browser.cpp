@@ -340,6 +340,7 @@ SoundBinding_t BindSoundField( const QString &strClassname, const FGDProperty_t 
                                  strMessage, strMapFile, &Field };
     const auto &strName = BindingValue.strClassname;
     const auto &strKey = BindingValue.strKey;
+    const auto strType = QString::fromStdString( Field.strType ).toCaseFolded();
 
     if ( ( strName == "trigger_cdaudio" || strName == "target_cdaudio" ) && strKey == "health" )
     {
@@ -347,12 +348,12 @@ SoundBinding_t BindSoundField( const QString &strClassname, const FGDProperty_t 
     }
     else if ( ( ( strName == "speaker" || strName == "player_hevsentence" ) && strKey == "message" ) ||
               strKey == "sentence" || strKey == "usesentence" || strKey == "unusesentence" || strKey == "refusalsentence" ||
-              ( Field.strType == "string" && ( strKey.endsWith( "_sentence" ) || strKey.endsWith( "_sentence_override" ) ) ) ||
-              Field.strType == "sentence" )
+              ( strType == "string" && ( strKey.endsWith( "_sentence" ) || strKey.endsWith( "_sentence_override" ) ) ) ||
+              strType == "sentence" )
     {
         BindingValue.KindValue = SoundKind::Sentences;
     }
-    else if ( Field.strType == "soundscape" || ( strName.startsWith( "env_soundscape" ) && strKey == "soundscape" ) )
+    else if ( strType == "soundscape" || ( strName.startsWith( "env_soundscape" ) && strKey == "soundscape" ) )
     {
         BindingValue.KindValue = SoundKind::Soundscapes;
     }

@@ -3,6 +3,7 @@
 #include "editor_metadata.h"
 #include "terrain_groups.h"
 #include "core/entity_editing.h"
+#include "core/entity_links.h"
 #include "core/entity_names.h"
 #include "core/map_path_camera.h"
 #include "core/number_token.h"
@@ -1099,6 +1100,9 @@ private:
 
         Append( "{\n" );
         auto Origin = Entity.RMFOrigin;
+
+        if ( Entity.TransformKeys().strOrigin != "origin" && !EntityProperty( Entity, Entity.TransformKeys().strOrigin ).empty() )
+            Origin.reset();
 
         if ( !Entity.IsPoint() && Origin == Vec3{} )
             Origin.reset();

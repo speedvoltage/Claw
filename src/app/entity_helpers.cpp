@@ -450,6 +450,13 @@ Vec3 EntityDirection( const MapEntity_t &Entity )
     if ( const auto Move = VectorValue( EntityProperty( Entity, "movedir" ) ) )
         return Unit( *Move, { 1, 0, 0 } );
 
+    if ( Entity.TransformKeys().strAngles != "angles" )
+    {
+        const auto Angles = EntityViewAngles( Entity );
+
+        return Forward( Angles.dblY, -Angles.dblX );
+    }
+
     if ( const auto Angles = VectorValue( EntityProperty( Entity, "angles" ) ) )
         return Forward( Angles->dblY, -Angles->dblX );
 
@@ -552,8 +559,7 @@ SpotLightGuide_t SpotLightGuide( const EntityTargets_t &Targets, const MapEntity
 
     if ( !EntityProperty( Entity, "pitch" ).empty() )
     {
-        const auto Angles = VectorValue( EntityProperty( Entity, "angles" ) );
-        const double dblYaw = Angles ? Angles->dblY : EntityNumber( Entity, "angle", 0 );
+        const double dblYaw = EntityViewAngles( Entity ).dblY;
         vecDirection = Forward( dblYaw, EntityNumber( Entity, "pitch", 0 ) );
     }
 

@@ -154,7 +154,7 @@ signals:
     void pointEntityClicked( EntityId id, Qt::KeyboardModifiers modifiers );
     void brushOriginMoved( EntityId id, Vec3 origin );
     void pointEntityClickMissed( Qt::KeyboardModifiers modifiers );
-    void pointMoveStarted( EntityId id, Projection projection, Vec3 point, bool clone );
+    void pointMoveStarted( EntityId id, Projection projection, Vec3 point, bool clone, bool radius = false );
     void pointPlacementMoved( Vec3 point, Projection projection );
     void pointPlacementOnFace( FaceHit hit, Qt::KeyboardModifiers modifiers );
     void pointPlacementConfirmed();

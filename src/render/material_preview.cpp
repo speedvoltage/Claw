@@ -178,6 +178,17 @@ EntityAppearance_t EntityAppearance( const MapEntity_t &Entity )
     return Style;
 }
 
+void EntityAppearance_t::ApplyFGDAlpha()
+{
+    dblAmount = std::trunc( dblAmount * 255 ) / 255;
+
+    if ( iMode == 4 && dblAmount > 0 )
+        dblAmount = 1;
+
+    if ( iMode == 0 && dblAmount > 0 && dblAmount < 1 )
+        iMode = 5;
+}
+
 SpriteBlend EntityAppearance_t::Blend() const
 {
     if ( iMode == 3 || iMode == 5 )

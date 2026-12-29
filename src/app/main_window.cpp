@@ -926,13 +926,18 @@ CMapWindow *CMainWindow::AddMapWindow( const std::shared_ptr<OpenMap_t> &pMap,
                  if ( const auto Edit = MoveBrushEntityOrigin( Document, ID, vecOrigin ) )
                      RefreshDocument( Document, *Edit );
              } );
-    connect( pViews, &MapViews::pointMoveStarted, this, [this, pWindow]( EntityId ID, Projection ProjectionValue, Vec3 vecPoint, bool bClone )
+    connect( pViews, &MapViews::pointMoveStarted, this, [this, pWindow]( EntityId ID, Projection ProjectionValue, Vec3 vecPoint, bool bClone, bool bRadius )
              {
                  auto &Map = *pWindow->Map();
                  BeginPointMove( Map, ID, ProjectionValue, vecPoint );
 
                  if ( Map.Annotations.DragValue )
+                 {
                      Map.Annotations.DragValue->bClone = bClone;
+
+                     if ( bRadius )
+                         Map.Annotations.DragValue->KindValue = MapAnnotationDrag_t::Kind::PointRadius;
+                 }
              } );
     connect( pViews, &MapViews::pointEntityClickMissed, this, [this, pWindow]( Qt::KeyboardModifiers Modifiers )
              {

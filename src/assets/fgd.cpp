@@ -584,6 +584,8 @@ private:
 
     void Warn( const FGDLocation_t &Location, string strMessage )
     {
+        m_Preserve.insert( Location.File );
+
         if ( m_Catalog.Diagnostics.size() < MAX_WARNINGS )
             m_Catalog.Diagnostics.push_back( { Location, std::move( strMessage ) } );
         else if ( m_Catalog.Diagnostics.size() == MAX_WARNINGS )
@@ -755,6 +757,12 @@ private:
                 AddClass( std::move( Definition ) );
             }
         }
+
+        // Peter: Keep unsupported syntax and original arguments available even
+        // after includes close. Share one bounded input per file across copies
+        // of the catalog, without copying it into every derived class or map.
+        if ( m_Preserve.contains( File ) && !m_Catalog.ExtensionSources.contains( File ) )
+            m_Catalog.ExtensionSources.emplace( File, std::make_shared<const string>( std::move( *BytesValue ) ) );
 
         m_Active.erase( File );
         Seen.insert( File );
@@ -976,6 +984,9 @@ private:
         const auto strName = Folded( SourceValue.Word( "Expected an FGD class helper or '='." ) );
         SourceValue.Expect( TokenKind::Open, "Expected '(' after an FGD class helper." );
 
+        if ( strName == "particle" || strName == "instance" || strName == "shape" || strName == "bobparms" )
+            m_Preserve.insert( Location.File );
+
         if ( strName == "base" )
         {
             while ( !SourceValue.At( TokenKind::Close ) )
@@ -1005,6 +1016,9 @@ private:
                 const auto Site = SourceValue.Location();
                 const auto strFlag = SourceValue.ReadValue();
                 const auto Found = std::ranges::find( NAMES, Folded( strFlag ) );
+
+                if ( Folded( strFlag ) == "spline" || Folded( strFlag ) == "eccentricfix" )
+                    m_Preserve.insert( Location.File );
 
                 if ( Found == std::end( NAMES ) )
                     Warn( Site, "Unknown FGD class flag " + strFlag + '.' );
@@ -1239,6 +1253,11 @@ private:
         {
             if ( SourceValue.At( TokenKind::Close ) || Folded( SourceValue.ReadValue() ) == "origin" )
                 Definition.bOriginHelper = true;
+            else
+                Warn( Location, "A named origin helper does not define the brush pivot. Use origin() or a typed origin field." );
+
+            if ( !SourceValue.At( TokenKind::Close ) )
+                Warn( Location, "Extra origin helper arguments ignored." );
 
             SourceValue.SkipHelper( Location );
 
@@ -1247,6 +1266,10 @@ private:
         else if ( strName == "decal" )
         {
             Definition.bDecal = true;
+
+            if ( !SourceValue.At( TokenKind::Close ) && ( Folded( SourceValue.ReadValue() ) != "texture" || !SourceValue.At( TokenKind::Close ) ) )
+                Warn( Location, "Unrecognized decal helper arguments. The texture property determines the decal." );
+
             SourceValue.SkipHelper( Location );
 
             return;
@@ -1318,7 +1341,9 @@ private:
                 SourceValue.Error( "Expected a file extension after the property type." );
 
             if ( strType != "studio" && strType != "model" && strType != "sprite" && strType != "sound" &&
-                 strType != "script" && strType != "string" && strType != "file" )
+                 strType != "script" && strType != "string" && strType != "file" && strType != "effect" &&
+                 strType != "particle" && strType != "instance" && strType != "shader" &&
+                 strType != "soundfile" && strType != "soundscript" && strType != "soundscape" && strType != "texture" )
                 Warn( SourceValue.Location(), "Unsupported asset extension for " + Field.strKey + ". The stored value remains editable." );
         }
 
@@ -1433,7 +1458,9 @@ private:
                 const auto [Slot, bInserted] = Choices.try_emplace( strValue, Property.Choices.size() );
                 FGDChoice_t Choice{ std::move( strValue ), std::move( strLabel ), std::move( strDescription ) };
 
-                if ( bInserted )
+                // Peter: SmartEdit lists every alias for a choice value and
+                // resolves a stored key to the first label in declaration order.
+                if ( bInserted || m_bJack )
                     Property.Choices.push_back( std::move( Choice ) );
                 else
                     Property.Choices[Slot->second] = std::move( Choice );
@@ -1598,6 +1625,7 @@ private:
     optional<FGDDiagnostic_t> m_IncludeError;
     FGDCatalog_t m_Catalog;
     SourceSet m_Active;
+    SourceSet m_Preserve;
     std::map<string, ClassBinding_t> m_Bindings;
     std::map<string, ClassBinding_t> m_RootClasses;
     std::vector<Visit> m_State;
@@ -1684,6 +1712,27 @@ string_view FGDValueError( const FGDProperty_t &Field, string_view strValue )
     }
 
     return strValue.empty() ? string_view{} : "Too many components.";
+}
+
+std::string_view FGDClass_t::KeyFor( std::string_view strType, std::string_view strDefault ) const
+{
+    // Peter: J.A.C.K. uses the first typed property unless the class
+    // also declares the standard key for that role.
+    const FGDProperty_t *pFirst = nullptr;
+
+    for ( const auto &Field : Properties )
+    {
+        if ( !Equivalent( Field.strType, strType ) )
+            continue;
+
+        if ( Equivalent( Field.strKey, strDefault ) )
+            return Field.strKey;
+
+        if ( !pFirst )
+            pFirst = &Field;
+    }
+
+    return pFirst ? std::string_view( pFirst->strKey ) : strDefault;
 }
 
 const FGDClass_t *FGDCatalog_t::Find( string_view strName ) const

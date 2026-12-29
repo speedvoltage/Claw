@@ -136,6 +136,9 @@ public:
     const MapFile_t &Metadata() const;
     const std::map<EntityId, const MapEntity_t *> &Entities() const;
     const MapEntity_t *FindEntity( EntityId ID ) const;
+    using TransformKeys = std::map<std::string, std::shared_ptr<const EntityTransformKeys_t>>;
+    void SetTransformKeys( TransformKeys Keys );
+    std::shared_ptr<const EntityTransformKeys_t> ClassTransformKeys( std::string_view strClass ) const;
     std::optional<EntityId> OwnerOf( ObjectID_t Brush ) const;
 
     std::size_t UndoDepth() const
@@ -209,6 +212,8 @@ private:
     friend bool ImportMap( MapFile_t Detached, CDocument &Fresh );
 
     EntityLinkSchema m_fnLinkSchema;
+    TransformKeys m_TransformKeys;
+    void RefreshTransformKeys();
     ManagerKeyResolver m_fnManagerKey;
     std::string m_strNameError;
 
@@ -221,6 +226,7 @@ private:
         };
 
         MapFile_t Map;
+        bool bCustomKeys{};
         std::map<EntityId, const MapEntity_t *> Entities;
         std::map<ObjectID_t, EntityId> Owners;
         std::map<ObjectID_t, ObjectID_t> GroupsByBrush;

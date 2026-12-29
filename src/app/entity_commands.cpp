@@ -187,6 +187,7 @@ MapEntity_t NewEntity( const OpenMap_t &Map, const QString &strName )
 {
     MapEntity_t Entity;
     Entity.strClassName = strName.trimmed().toStdString();
+    Entity.pTransformKeys = Map.Document.ClassTransformKeys( Entity.strClassName );
     const auto *pDefinition = EntityClass( Map, Entity.strClassName );
 
     if ( !pDefinition )
@@ -230,7 +231,8 @@ MapEntity_t NewEntity( const OpenMap_t &Map, const QString &strName )
 
 Bounds_t LocalPointBounds( const FGDClass_t *pDefinition, const PointEntityAsset_t &Asset )
 {
-    if ( pDefinition && pDefinition->VisualHelper && ( !Asset.strPath.isEmpty() || Asset.bAssetField ) )
+    if ( pDefinition && pDefinition->VisualHelper &&
+         ( !Asset.strPath.isEmpty() || Asset.bAssetField || pDefinition->VisualHelper == FGDVisualHelper::IconSprite ) )
         return pDefinition->Bounds.value_or( DEFAULT_POINT_ENTITY_BOUNDS );
 
     if ( Asset.bExpectsSprite && !Asset.strPath.endsWith( ".mdl", Qt::CaseInsensitive ) )
@@ -267,6 +269,14 @@ PointEntityView_t PointView( const MapEntity_t &Entity, const FGDClass_t *pDefin
     PointEntityView_t View{ Entity.ID, vecOrigin, { vecOrigin + Local.vecMins, vecOrigin + Local.vecMaxs }, { 0.25, 0.75, 1.0 }, bSelected, {} };
     View.Direction = ScriptedSequenceDirection( Entity );
     View.bLight = pDefinition && pDefinition->HasFlag( FGDClassFlag::Light );
+
+    if ( bSelected && pDefinition && pDefinition->HasFlag( FGDClassFlag::Radius ) )
+    {
+        const auto dblRadius = EntityNumber( Entity, "radius", 0 );
+
+        if ( dblRadius >= 1 && dblRadius <= std::numeric_limits<float>::max() / 4 )
+            View.dblRadius = dblRadius;
+    }
 
     if ( pDefinition && pDefinition->HasFlag( FGDClassFlag::Angle ) )
         View.Direction = EntityDirection( Entity );
@@ -898,7 +908,7 @@ bool OpenMap_t::PointEntityScalable( const MapEntity_t &Entity ) const
 
     return pDefinition && !pDefinition->HasFlag( FGDClassFlag::NoScale ) && std::ranges::any_of( pDefinition->Properties, []( const FGDProperty_t &P )
                                                                                                  {
-                                                                                                     return FoldedEntityName( P.strKey ) == "scale";
+                                                                                                     return FoldedEntityName( P.strKey ) == "scale" || FoldedEntityName( P.strType ) == "scale";
                                                                                                  } );
 }
 
@@ -1043,6 +1053,11 @@ void CMainWindow::UpdatePointEntities( OpenMap_t &Map )
 
     for ( const auto &[ID, pEntity] : Map.Document.Entities() )
     {
+        const auto *pDefinition = EntityClass( Map, pEntity->strClassName );
+
+        if ( pDefinition && pDefinition->HasFlag( FGDClassFlag::Alpha ) )
+            pDisplay->AlphaEntities.insert( ID );
+
         if ( !pEntity->IsPoint() )
         {
             if ( std::ranges::all_of( pEntity->Solids, [&]( const MapSolid_t &Solid )
@@ -1106,9 +1121,11 @@ void CMainWindow::UpdatePointEntities( OpenMap_t &Map )
 
         const auto &Posed = Preview ? *Preview : *pEntity;
         Positions.emplace( pEntity, bExtending ? vecBase : vecDisplayOrigin );
-        const auto *pDefinition = EntityClass( Map, pEntity->strClassName );
         const auto Asset = ResolvePointEntityAsset( *pEntity, pDefinition );
         auto Point = PointView( Posed, pDefinition, Asset, vecOrigin, bSelected );
+
+        if ( DragValue && DragValue->KindValue == MapAnnotationDrag_t::Kind::PointRadius && DragValue->Entity == ID && DragValue->Radius )
+            Point.dblRadius = *DragValue->Radius;
 
         if ( bSelected && !Point.Direction )
             Point.Direction = EntityDirection( Posed );
@@ -1142,10 +1159,12 @@ void CMainWindow::UpdatePointEntities( OpenMap_t &Map )
         {
             Point.Studio = PointStudio( Map, pDisplay->ScalePreview ? *pEntity : Posed, *pProfile, Asset );
 
-            if ( Point.Studio && !Asset.bNoScale && pDisplay->ScalePreview && Preview && EntityProperty( Posed, "scale" ) != EntityProperty( *pEntity, "scale" ) )
+            const auto &strScale = Posed.TransformKeys().strScale;
+
+            if ( Point.Studio && !Asset.bNoScale && pDisplay->ScalePreview && Preview && EntityProperty( Posed, strScale ) != EntityProperty( *pEntity, strScale ) )
             {
                 Point.OriginalStudioScale = Point.Studio->dblScale;
-                Point.Studio->dblScale = EntityNumber( Posed, "scale", *Point.OriginalStudioScale );
+                Point.Studio->dblScale = EntityNumber( Posed, strScale, *Point.OriginalStudioScale );
             }
         }
         else if ( pProfile && Asset.strPath.endsWith( ".spr", Qt::CaseInsensitive ) )
@@ -1355,15 +1374,17 @@ void CMainWindow::ConfirmEntityDraft( OpenMap_t &Map )
                                                                            return FoldedEntityName( Field.strKey ) == "angles";
                                                                        } );
 
-        if ( bVectorAngles || !EntityProperty( Entity, "angles" ).empty() )
+        const auto &strAngles = Entity.TransformKeys().strAngles;
+
+        if ( strAngles != "angles" || bVectorAngles || !EntityProperty( Entity, "angles" ).empty() )
         {
-            auto Parts = QString::fromStdString( PropertyValue( Entity, "angles" ) ).simplified().split( ' ' );
+            auto Parts = QString::fromStdString( PropertyValue( Entity, strAngles.c_str() ) ).simplified().split( ' ' );
 
             if ( Parts.size() != 3 )
                 Parts = { "0", "0", "0" };
 
             Parts[1] = strYaw;
-            AssignEntityProperty( Entity, "angles", Parts.join( ' ' ).toStdString() );
+            AssignEntityProperty( Entity, strAngles, Parts.join( ' ' ).toStdString() );
         }
         else
         {
@@ -1422,12 +1443,14 @@ void CMainWindow::PlaceDecal( CMapWindow &Window, FaceHit HitValue )
     }
 
     auto Entity = NewEntity( Map, "infodecal" );
-    std::erase_if( Entity.Properties, []( const auto &Property )
+    const auto *pDefinition = EntityClass( Map, Entity.strClassName );
+    const std::string_view strKey = pDefinition ? pDefinition->KeyFor( "texture", "texture" ) : "texture";
+    std::erase_if( Entity.Properties, [&]( const auto &Property )
                    {
-                       return Property.first == "texture";
+                       return FoldedEntityName( Property.first ) == FoldedEntityName( strKey );
                    } );
 
-    Entity.Properties.emplace_back( "texture", Map.strCurrentTexture.toStdString() );
+    Entity.Properties.emplace_back( strKey, Map.strCurrentTexture.toStdString() );
 
     if ( auto ResultValue = CreatePointEntity( Map.Document, std::move( Entity ), HitValue.vecPoint ) )
     {

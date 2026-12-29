@@ -189,14 +189,32 @@ void CMainWindow::ActivateMapProfile( OpenMap_t &Map, const GameProfile_t &Profi
     }
 
     Map.Annotations.PathClasses.clear();
+    CDocument::TransformKeys Keys;
 
     if ( Map.pClassCatalog )
     {
         for ( const auto &Definition : Map.pClassCatalog->Classes )
+        {
+            if ( Definition.KindValue == FGDClassKind::Base )
+                continue;
+
+            EntityTransformKeys_t Names;
+            Names.strOrigin = Definition.KeyFor( "origin", "origin" );
+            Names.strAngles = Definition.KeyFor( "angle", "angles" );
+            Names.strScale = Definition.KeyFor( "scale", "scale" );
+
+            if ( Names.strAngles == "angle" )
+                Names.strAngles = "angles";
+
+            if ( Names != EntityTransformKeys_t{} )
+                Keys.emplace( FoldedEntityName( Definition.strName ), std::make_shared<const EntityTransformKeys_t>( std::move( Names ) ) );
+
             if ( Definition.KindValue == FGDClassKind::Point && Definition.HasFlag( FGDClassFlag::Path ) )
                 Map.Annotations.PathClasses.insert( FoldedEntityName( Definition.strName ) );
+        }
     }
 
+    Map.Document.SetTransformKeys( std::move( Keys ) );
     Map.AutoGroupVersion.reset();
     const bool bCurrentWasLoaded = Map.TextureCatalog.Find( Map.strCurrentTexture ) != nullptr;
     Map.TextureCatalog.ClearConfiguredWads();

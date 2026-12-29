@@ -26,7 +26,7 @@ struct EntityPropertyTarget_t
     std::function<void( QWidget &, std::function<void( EntityId )> )> fnPickEntity{};
     std::function<std::size_t( const std::string & )> fnNamedEntityCount{};
     bool bModern{};
-    std::function<std::optional<QString>( QWidget &, const QString & )> fnPickDecal{};
+    std::function<std::optional<QString>( QWidget &, const QString & )> fnPickMaterial{};
 };
 
 struct BrushEntityOptions_t

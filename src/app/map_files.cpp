@@ -431,6 +431,26 @@ QString CMainWindow::WithExtension( QWidget &Parent, QString strPath, const char
     return strPath;
 }
 
+JMFEntityKeys_t OpenMap_t::JMFKeys( std::string_view strClass ) const
+{
+    JMFEntityKeys_t Keys;
+
+    if ( const auto *pClass = EntityClasses.Definition( pClassCatalog, strClass ) )
+    {
+        // Peter: The first slot stays spawnflags even when the class declares
+        // another mask. The remaining slots identify the typed properties.
+        constexpr std::string_view TYPES[]{ "", "origin", "angle", "scale", "target_source", "target_destination", "sky", "studio", "sprite", "texture", "particle", "instance", "script" };
+        static_assert( std::size( TYPES ) == Keys.Names.size() );
+
+        for ( std::size_t i = 1; i < Keys.Names.size(); ++i )
+            Keys.Names[i] = pClass->KeyFor( TYPES[i], Keys.Names[i] );
+
+        Keys.bAlpha = pClass->HasFlag( FGDClassFlag::Alpha );
+    }
+
+    return Keys;
+}
+
 void CMainWindow::InitializeFileCommands( QMenu *pMenu )
 {
     setAcceptDrops( true );
@@ -1265,7 +1285,10 @@ void CMainWindow::ExportJMFFile( std::shared_ptr<OpenMap_t> pMap )
         Record.iInvert = pImage->bInvert;
     }
 
-    auto Result = WriteJMF( Snapshot, Warnings );
+    auto Result = WriteJMF( Snapshot, Warnings, [&]( std::string_view strClass )
+                            {
+                                return pMap->JMFKeys( strClass );
+                            } );
 
     if ( const auto *pProblem = std::get_if<MapFileError_t>( &Result ) )
     {

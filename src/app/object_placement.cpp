@@ -150,7 +150,9 @@ bool BrushEditing::TransformPointHandle( MapEntity_t &Entity, const BrushTransfo
     {
         const bool bUniform = ActiveGizmo() == GizmoHandle::Uniform;
 
-        if ( !CanScalePoint( Entity ) && ( bUniform || EntityProperty( Entity, "scale" ).empty() ) )
+        const auto &strScale = Entity.TransformKeys().strScale;
+
+        if ( !CanScalePoint( Entity ) && ( bUniform || EntityProperty( Entity, strScale ).empty() ) )
             return true;
 
         const std::array Factors{ std::abs( Transform.vecXAxis.dblX ), std::abs( Transform.vecYAxis.dblY ), std::abs( Transform.vecZAxis.dblZ ) };
@@ -159,7 +161,7 @@ bool BrushEditing::TransformPointHandle( MapEntity_t &Entity, const BrushTransfo
                                                                 return std::abs( dblValue - 1 );
                                                             } );
 
-        const double dblOriginal = EntityNumber( Entity, "scale", 1 );
+        const double dblOriginal = EntityNumber( Entity, strScale, 1 );
         const double dblScale = ( dblOriginal > 0 ? dblOriginal : 1 ) * dblFactor;
 
         // Peter: Keep a uniform drag within the scale range shown by the sprite and studio previews.
@@ -167,7 +169,7 @@ bool BrushEditing::TransformPointHandle( MapEntity_t &Entity, const BrushTransfo
             return false;
 
         if ( dblFactor != 1 && dblScale > TOLERANCE )
-            AssignEntityProperty( Entity, "scale", QString::number( dblScale, 'g', 14 ).toStdString() );
+            AssignEntityProperty( Entity, strScale, QString::number( dblScale, 'g', 14 ).toStdString() );
     }
     else if ( Handle == HandleMode::Rotate )
     {

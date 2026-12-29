@@ -212,6 +212,16 @@ bool SyncEditedProperty( const MapProperties &Before, const MapProperties &After
     return true;
 }
 
+void CacheEntityOrigin( MapEntity_t &Entity, Vec3 vecOrigin )
+{
+    // Peter: A profile can bind a different position key without overriding
+    // the map's explicit origin when the user switches back to another FGD.
+    if ( Entity.TransformKeys().strOrigin != "origin" )
+        vecOrigin = ParsePosition( EntityProperty( Entity, "origin" ) ).value_or( vecOrigin );
+
+    Entity.RMFOrigin = vecOrigin;
+}
+
 void UpdateStoredProperty( MapEntity_t &Entity, string_view strKey, const std::string &strValue )
 {
     for ( auto &[strName, strCurrent] : Entity.Properties )
@@ -440,9 +450,34 @@ void ReturnToParent( vector<MapObject_t> &Objects, std::set<ObjectID_t> &Selecte
 
 }
 
+Vec3 EntityViewAngles( const MapEntity_t &Entity )
+{
+    auto angAngles = EntityAngles( Entity );
+    const auto &strKey = Entity.TransformKeys().strAngles;
+
+    if ( strKey != "angles" )
+    {
+        auto strValue = Trim( EntityProperty( Entity, strKey ) );
+
+        for ( auto *pChannel : { &angAngles.dblX, &angAngles.dblY, &angAngles.dblZ } )
+        {
+            const auto iEnd = strValue.find_first_of( " \t\r\n" );
+            const auto Number = ParseNumber<double>( strValue.substr( 0, iEnd ) );
+
+            if ( !Number || !std::isfinite( *Number ) )
+                break;
+
+            *pChannel = *Number;
+            strValue = Trim( strValue.substr( std::min( iEnd, strValue.size() ) ) );
+        }
+    }
+
+    return angAngles;
+}
+
 BrushTransform_t EntityBasis( const MapEntity_t &Entity )
 {
-    const auto angAngles = EntityAngles( Entity );
+    const auto angAngles = EntityViewAngles( Entity );
 
     return BrushTransform_t::Rotation( { angAngles.dblZ, angAngles.dblX, angAngles.dblY } );
 }
@@ -461,13 +496,20 @@ std::string AnglesFor( const BrushTransform_t &Basis )
 void RotatePointHandle( MapEntity_t &Entity, const BrushTransform_t &Transform )
 {
     const auto strType = FoldedEntityName( Entity.strClassName );
-    auto angAngles = EntityAngles( Entity );
+    auto angAngles = EntityViewAngles( Entity );
     const bool bSpotlightPitch = ( strType == "light_spot" || strType == "light_environment" ) && !EntityProperty( Entity, "pitch" ).empty();
 
     if ( bSpotlightPitch )
         angAngles.dblX = -AngleValue( Entity, "pitch" );
 
     const auto Rotated = BrushTransform_t::Rotation( { angAngles.dblZ, angAngles.dblX, angAngles.dblY } ).Then( Transform );
+    if ( Entity.TransformKeys().strAngles != "angles" )
+    {
+        AssignEntityProperty( Entity, Entity.TransformKeys().strAngles, AnglesFor( Rotated ) );
+
+        return;
+    }
+
     const bool bLegacy = !EntityProperty( Entity, "angle" ).empty() && EntityProperty( Entity, "angles" ).empty();
 
     const bool bYawOnly = Transform.vecZAxis == Vec3{ 0, 0, 1 };
@@ -501,6 +543,10 @@ void RotatePointHandle( MapEntity_t &Entity, const BrushTransform_t &Transform )
 
 optional<Vec3> EntityOrigin( const MapEntity_t &Entity )
 {
+    if ( Entity.pTransformKeys && Entity.pTransformKeys->strOrigin != "origin" )
+        if ( const auto Origin = ParsePosition( EntityProperty( Entity, Entity.pTransformKeys->strOrigin ) ) )
+            return Origin;
+
     if ( Entity.RMFOrigin )
     {
         return IsFinite( *Entity.RMFOrigin ) ? Entity.RMFOrigin : std::nullopt;
@@ -524,8 +570,12 @@ bool SetEntityOrigin( MapEntity_t &Entity, Vec3 vecOrigin )
         return false;
     }
 
-    UpdateStoredProperty( Entity, "origin", OriginText( vecOrigin ) );
-    Entity.RMFOrigin = vecOrigin;
+    if ( Entity.TransformKeys().strOrigin != "origin" )
+        AssignEntityProperty( Entity, Entity.TransformKeys().strOrigin, OriginText( vecOrigin ) );
+    else
+        UpdateStoredProperty( Entity, "origin", OriginText( vecOrigin ) );
+
+    CacheEntityOrigin( Entity, vecOrigin );
 
     return true;
 }
@@ -569,7 +619,7 @@ optional<BrushEntityFrame_t> BrushEntityFrame( const MapEntity_t &Entity, const 
                                        } ) )
         return BrushEntityFrame_t{ *Bounds, Hinge.value_or( vecCenter ), BrushOriginSource::Brush };
 
-    auto Origin = ParsePosition( EntityProperty( Entity, "origin" ) );
+    auto Origin = ParsePosition( EntityProperty( Entity, Entity.TransformKeys().strOrigin ) );
 
     if ( !Origin && Entity.RMFOrigin && *Entity.RMFOrigin != Vec3{} )
         Origin = Entity.RMFOrigin;
@@ -582,8 +632,8 @@ bool SetBrushEntityOrigin( MapEntity_t &Entity, Vec3 vecOrigin )
     if ( Entity.IsPoint() || !IsFinite( vecOrigin ) )
         return false;
 
-    AssignEntityProperty( Entity, "origin", OriginText( vecOrigin ) );
-    Entity.RMFOrigin = vecOrigin;
+    AssignEntityProperty( Entity, Entity.TransformKeys().strOrigin, OriginText( vecOrigin ) );
+    CacheEntityOrigin( Entity, vecOrigin );
 
     return true;
 }
@@ -691,7 +741,7 @@ optional<PointOriginProblem_t> PointOriginProblem( const MapEntity_t &Entity )
     {
         const auto &[strKey, strValue] = Entity.Properties[iLoopIndex];
 
-        if ( strKey != "origin" )
+        if ( strKey != Entity.TransformKeys().strOrigin )
             continue;
 
         const auto Origin = ParsePosition( strValue );
@@ -704,7 +754,7 @@ optional<PointOriginProblem_t> PointOriginProblem( const MapEntity_t &Entity )
         else
         {
             if ( ( RawPosition && *RawPosition != *Origin ) ||
-                 ( Entity.RMFOrigin && !MatchesStoredPosition( *Origin, *Entity.RMFOrigin ) ) )
+                 ( Entity.TransformKeys().strOrigin == "origin" && Entity.RMFOrigin && !MatchesStoredPosition( *Origin, *Entity.RMFOrigin ) ) )
             {
                 bConflict = true;
 
@@ -848,13 +898,19 @@ optional<EditResult> ReplaceEntity( CDocument &Document, EntityId ID, MapEntity_
                                     const std::map<EntityId, std::string> &NameTargets, bool bOriginHelper )
 {
     const auto *pEntity = Document.FindEntity( ID );
+    Replacement.pTransformKeys = Document.ClassTransformKeys( Replacement.strClassName );
 
     if ( !pEntity || ( Replacement.ID != EntityId{} && Replacement.ID != ID ) ||
-         !SyncEditedProperty( pEntity->Properties, Replacement.Properties, "origin", Replacement.RMFOrigin, ParsePosition, !pEntity->IsPoint() ) ||
+         !SyncEditedProperty( pEntity->Properties, Replacement.Properties, Replacement.TransformKeys().strOrigin, Replacement.RMFOrigin, ParsePosition, !pEntity->IsPoint() ) ||
          !SyncEditedProperty( pEntity->Properties, Replacement.Properties, "spawnflags", Replacement.RMFSpawnFlags, ParseFlags ) )
     {
         return {};
     }
+
+    if ( Replacement.RMFOrigin && Replacement.TransformKeys().strOrigin != "origin" &&
+         ( ValuesFor( pEntity->Properties, "origin" ) != ValuesFor( Replacement.Properties, "origin" ) ||
+           pEntity->RMFOrigin != Replacement.RMFOrigin ) )
+        CacheEntityOrigin( Replacement, *Replacement.RMFOrigin );
 
     Replacement.ID = ID;
     Replacement.Solids = pEntity->Solids;

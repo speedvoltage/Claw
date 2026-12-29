@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -178,6 +179,15 @@ struct MapSolid_t
 MapSolid_t RemapSolidFaces( const MapSolid_t &SourceValue, std::size_t nOldFaceCount, const CBrush &Brush,
                             std::span<const std::optional<std::size_t>> SourceFaces, ObjectID_t ID );
 
+struct EntityTransformKeys_t
+{
+    std::string strOrigin = "origin";
+    std::string strAngles = "angles";
+    std::string strScale = "scale";
+
+    bool operator==( const EntityTransformKeys_t & ) const = default;
+};
+
 struct MapEntity_t
 {
     std::string strClassName;
@@ -192,13 +202,33 @@ struct MapEntity_t
     EntityId ID{};
     std::vector<MapRetainedBrush_t> RetainedBrushes{};
     std::string strEditorComments{};
+    std::shared_ptr<const EntityTransformKeys_t> pTransformKeys{};
+
+    const EntityTransformKeys_t &TransformKeys() const
+    {
+        static const EntityTransformKeys_t Standard;
+
+        return pTransformKeys ? *pTransformKeys : Standard;
+    }
 
     bool IsPoint() const
     {
         return Solids.empty() && RetainedBrushes.empty();
     }
 
-    bool operator==( const MapEntity_t & ) const = default;
+    bool operator==( const MapEntity_t &Other ) const
+    {
+        // Peter: Game data changes how the editor interprets the same record.
+        // An FGD reload must not manufacture a map edit.
+        const auto fnStored = []( const MapEntity_t &Value )
+        {
+            return std::tie( Value.strClassName, Value.Properties, Value.Solids, Value.Header, Value.RMFOrigin,
+                             Value.RMFSpawnFlags, Value.RMFClassFields, Value.RMFPointFields, Value.RMFTrailingFields,
+                             Value.ID, Value.RetainedBrushes, Value.strEditorComments );
+        };
+
+        return fnStored( *this ) == fnStored( Other );
+    }
 };
 
 struct MapObject_t;

@@ -1,6 +1,7 @@
 #include "entity_colors.h"
 
 #include "assets/fgd.h"
+#include "core/entity_links.h"
 #include "editor_options.h"
 
 #include <QDialog>
@@ -393,7 +394,10 @@ std::optional<ChosenMapColor_t> ChooseMapColor( QWidget &Parent, QColor Initial,
 
 bool IsEntityColor( const FGDProperty_t &Field )
 {
-    return Field.strType == "color255" || Field.strType == "color1" || Field.strKey == "rendercolor" || Field.strKey == "_light";
+    const auto strType = FoldedEntityName( Field.strType );
+
+    return strType == "color255" || strType == "color1" || strType == "color" || strType == "color255alpha" ||
+           Field.strKey == "rendercolor" || Field.strKey == "_light";
 }
 
 const FGDProperty_t *PreferredEntityColor( const FGDClass_t *pDefinition )
@@ -418,7 +422,8 @@ QColor FieldColor( const FGDProperty_t &Field, const QString &strValue )
     if ( Parts.size() < 3 )
         return Qt::white;
 
-    const double dblScale = Field.strType == "color1" ? 255 : 1;
+    const auto strType = FoldedEntityName( Field.strType );
+    const double dblScale = strType == "color1" ? 255 : 1;
     const auto fnChannel = [&]( int iLoopIndex )
     {
         const double dblNumber = Parts[iLoopIndex].toDouble() * dblScale;
@@ -426,7 +431,9 @@ QColor FieldColor( const FGDProperty_t &Field, const QString &strValue )
         return std::isnan( dblNumber ) ? 0 : qRound( std::clamp( dblNumber, 0.0, 255.0 ) );
     };
 
-    return { fnChannel( 0 ), fnChannel( 1 ), fnChannel( 2 ) };
+    const int iAlpha = strType == "color255alpha" && Parts.size() >= 4 ? fnChannel( 3 ) : 255;
+
+    return { fnChannel( 0 ), fnChannel( 1 ), fnChannel( 2 ), iAlpha };
 }
 
 std::string ColorFieldValue( const FGDProperty_t &Field, const QColor &Color, QString strPrevious )
@@ -438,9 +445,18 @@ std::string ColorFieldValue( const FGDProperty_t &Field, const QColor &Color, QS
         Parts.append( QString{} );
 
     const int Channels[]{ Color.red(), Color.green(), Color.blue() };
+    const auto strType = FoldedEntityName( Field.strType );
 
     for ( int iLoopIndex = 0; iLoopIndex < 3; ++iLoopIndex )
-        Parts[iLoopIndex] = Field.strType == "color1" ? QString::number( Channels[iLoopIndex] / 255.0, 'g', 6 ) : QString::number( Channels[iLoopIndex] );
+        Parts[iLoopIndex] = strType == "color1" ? QString::number( Channels[iLoopIndex] / 255.0, 'g', 6 ) : QString::number( Channels[iLoopIndex] );
+
+    if ( strType == "color255alpha" )
+    {
+        if ( Parts.size() == 3 )
+            Parts.append( QString{} );
+
+        Parts[3] = QString::number( Color.alpha() );
+    }
 
     if ( !strBrightness.isEmpty() )
         Parts.append( strBrightness );
@@ -549,7 +565,11 @@ std::optional<EditResult> EditEntityColors( QWidget &Parent, CDocument &Document
         return {};
 
     const auto &Native = Document.Metadata().RMF;
-    auto Chosen = ChooseMapColor( Parent, FieldColor( Field, fnRead( *pKeys, Field ) ), Native ? Native->ColorPalette : std::vector<MapColor>{} );
+    const bool bEditAlpha = std::ranges::all_of( Fields, []( const auto &Entry )
+                                                 {
+                                                     return FoldedEntityName( Entry.second.strType ) == "color255alpha";
+                                                 } );
+    auto Chosen = ChooseMapColor( Parent, FieldColor( Field, fnRead( *pKeys, Field ) ), Native ? Native->ColorPalette : std::vector<MapColor>{}, bEditAlpha );
 
     if ( !Chosen )
         return {};
@@ -564,7 +584,13 @@ std::optional<EditResult> EditEntityColors( QWidget &Parent, CDocument &Document
             return {};
 
         auto &Next = Replacements.emplace( ID, *pCurrent ).first->second;
-        ReplaceVisualField( Next, Target.strKey, ColorFieldValue( Target, Chosen->Color, fnRead( *pCurrent, Target ) ) );
+        auto Color = Chosen->Color;
+        const auto strPrevious = fnRead( *pCurrent, Target );
+
+        if ( !bEditAlpha && FoldedEntityName( Target.strType ) == "color255alpha" )
+            Color.setAlpha( FieldColor( Target, strPrevious ).alpha() );
+
+        ReplaceVisualField( Next, Target.strKey, ColorFieldValue( Target, Color, strPrevious ) );
     }
 
     return CommitVisualFields( Document, Replacements, &Chosen->PaletteValue );

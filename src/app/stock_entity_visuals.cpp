@@ -1,6 +1,8 @@
 #include "stock_entity_visuals.h"
 
 #include "assets/fgd.h"
+#include "core/entity_editing.h"
+#include "core/entity_links.h"
 #include "game_profiles.h"
 #include "pack_directory.h"
 
@@ -83,11 +85,7 @@ Vec3 VectorProperty( const MapEntity_t &Entity, const char *pszKey, Vec3 vecFall
 
 Vec3 PointAngles( const MapEntity_t &Entity )
 {
-    const auto dblYaw = NumericProperty( Entity, "angle", 0 );
-
-    return VectorProperty( Entity, "angles",
-                           dblYaw == -1 ? Vec3{ -90, 0, 0 } : dblYaw == -2 ? Vec3{ 90, 0, 0 }
-                                                                           : Vec3{ 0, dblYaw, 0 } );
+    return EntityViewAngles( Entity );
 }
 
 Vec3 RenderColor( const MapEntity_t &Entity )
@@ -129,7 +127,8 @@ std::optional<Vec3> BulbColor( const MapEntity_t &Entity, const FGDClass_t *pDef
 
 double EntityScale( const MapEntity_t &Entity )
 {
-    const auto dblValue = NumericProperty( Entity, "scale", 1 );
+    const auto &strScale = Entity.TransformKeys().strScale;
+    const auto dblValue = NumericProperty( Entity, strScale.c_str(), strScale == "scale" ? 1 : NumericProperty( Entity, "scale", 1 ) );
 
     return dblValue > 0 ? std::clamp( dblValue, MIN_POINT_SCALE, MAX_POINT_SCALE ) : 1;
 }
@@ -319,7 +318,18 @@ PointEntityAsset_t ResolvePointEntityAsset( const MapEntity_t &Entity, const FGD
         Asset.Skin = pDefinition->Skin;
 
         if ( pDefinition->VisualHelper )
+        {
             Asset.bExpectsSprite = *pDefinition->VisualHelper != FGDVisualHelper::Studio;
+            const auto strKey = pDefinition->KeyFor( Asset.bExpectsSprite ? "sprite" : "studio", "model" );
+
+            if ( strKey != "model" )
+            {
+                const auto strCustom = QString::fromUtf8( EntityProperty( Entity, strKey ) ).trimmed();
+
+                if ( !strCustom.isEmpty() )
+                    Asset.strPath = strCustom;
+            }
+        }
         else
         {
             Asset.bExpectsSprite |= pDefinition->Sprite.has_value() || pDefinition->IconSprite.has_value();
@@ -386,9 +396,17 @@ PointEntityAsset_t ResolvePointEntityAsset( const MapEntity_t &Entity, const FGD
     Asset.strPath.replace( '\\', '/' );
     Asset.bExpectsSprite |= Asset.strPath.endsWith( ".spr", Qt::CaseInsensitive );
 
-    if ( pDefinition && pDefinition->VisualHelper == FGDVisualHelper::IconSprite && pDefinition->IconSprite == "" &&
-         Asset.strPath.endsWith( ".spr", Qt::CaseInsensitive ) )
+    if ( pDefinition && pDefinition->VisualHelper == FGDVisualHelper::IconSprite && pDefinition->IconSprite == "" )
     {
+        // Peter: An empty icon has no fixed filename. Keep the class bounds
+        // when the game uses model for something other than a sprite.
+        if ( !Asset.strPath.endsWith( ".spr", Qt::CaseInsensitive ) )
+        {
+            Asset.strPath.clear();
+
+            return Asset;
+        }
+
         Asset.bIcon = true;
         Asset.strHelperSource = QString::fromStdU16String( pDefinition->IconSource.generic_u16string() );
     }

@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -67,7 +68,14 @@ MapResult<std::optional<ObjectID_t>> MapBrushSourceAt( const MapFile_t &Map, std
                                                        std::size_t nBrushNumber );
 MapReadResult ReadRMF( std::string_view strBytes );
 MapReadResult ReadRecoveredRMF( std::string_view strBytes, MapRecovery_t &Recovery );
-MapWriteResult WriteJMF( const MapFile_t &Map, std::vector<std::string> &Warnings );
+struct JMFEntityKeys_t
+{
+    std::array<std::string_view, 13> Names{ "spawnflags", "origin", "angles", "scale", "targetname", "target", "skyname", "model", "model", "texture", "model", "model", "script" };
+    bool bAlpha{};
+};
+
+using JMFClassKeys = std::function<JMFEntityKeys_t( std::string_view )>;
+MapWriteResult WriteJMF( const MapFile_t &Map, std::vector<std::string> &Warnings, const JMFClassKeys &fnKeys = {} );
 MapWriteResult WriteRMF( const MapFile_t &Map );
 MapWriteResult WriteRMF( const MapFile_t &Map, std::string &strNotice );
 

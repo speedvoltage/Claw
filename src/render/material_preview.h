@@ -29,6 +29,7 @@ struct EntityAppearance_t
     bool operator==( const EntityAppearance_t & ) const = default;
 
     SpriteBlend Blend() const;
+    void ApplyFGDAlpha();
     double Opacity( double dblSeconds, double dblDepth ) const;
 
     bool TimeDependent() const

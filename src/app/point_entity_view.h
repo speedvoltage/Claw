@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 namespace claw
@@ -87,6 +88,7 @@ struct PointEntityView_t
     std::optional<Vec3> MoveOrigin{};
     std::optional<double> OriginalStudioScale{};
     bool bLight{};
+    double dblRadius{};
 
     Bounds_t BoundsAt( Vec3 vecPosition ) const
     {
@@ -125,6 +127,7 @@ struct PointEntityDisplay_t
     std::optional<BrushTransform_t> RotationPreview;
     std::optional<BrushTransform_t> ScalePreview;
     std::vector<EntityBeam_t> Beams;
+    std::set<EntityId> AlphaEntities;
 
     bool HasMotion() const
     {

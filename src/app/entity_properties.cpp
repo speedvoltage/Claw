@@ -62,6 +62,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -1038,7 +1039,7 @@ private:
         std::map<EntityId, MapProperties> Updates;
         std::map<string, optional<string>> Accepted;
 
-        for ( const string strKey : { "rendermode", "renderfx", "renderamt", "rendercolor", "_light", "_cone", "_cone2", "pitch", "WaveHeight" } )
+        for ( const string strKey : { "rendermode", "renderfx", "renderamt", "rendercolor", "_light", "_cone", "_cone2", "pitch", "WaveHeight", "radius" } )
         {
             if ( m_pModel->IsMixed( strKey ) )
                 continue;
@@ -1753,24 +1754,35 @@ private:
                 Lines << tr( "%1 - %2" ).arg( strType, Path && !Path->empty() ? Text( *Path ) : tr( "From entity properties" ) );
             }
 
-            // Peter: Shared game data can include hints for other engines. Make
-            // these inspectable without applying foreign effects to a GoldSrc map.
+            if ( Definition.HasFlag( FGDClassFlag::Radius ) )
+                Lines << tr( "Radius - drag the selected circle in a 2D view to edit radius." );
+
+            if ( Definition.HasFlag( FGDClassFlag::Alpha ) )
+                Lines << tr( "Alpha - renderamt from 1 to 254 previews additive transparency in normal render mode." );
+
             QStringList Hints;
 
-            if ( Definition.HasFlag( FGDClassFlag::Radius ) )
-                Hints << "Radius";
-            if ( Definition.HasFlag( FGDClassFlag::Alpha ) )
-                Hints << "Alpha";
             if ( Definition.HasFlag( FGDClassFlag::Spline ) )
                 Hints << "Spline";
             if ( Definition.HasFlag( FGDClassFlag::EccentricFix ) )
                 Hints << "EccentricFix";
             if ( Definition.Shape )
                 Hints << QString( "shape(%1)" ).arg( Text( *Definition.Shape ) );
-            if ( Definition.Instance )
-                Hints << QString( "instance(%1)" ).arg( Text( *Definition.Instance ) );
-            if ( Definition.Particle )
-                Hints << QString( "particle(%1)" ).arg( Text( *Definition.Particle ) );
+
+            const auto fnResource = [&]( const char *pszType, const std::optional<string> &Path )
+            {
+                if ( !Path )
+                    return;
+
+                const auto strKey = string( Definition.KeyFor( pszType, "model" ) );
+                const auto Value = m_pModel->Value( strKey );
+                const auto strFile = Path->empty() && Value ? Text( *Value ) : Text( *Path );
+                Lines << QString( "%1(%2) - %3" ).arg( QLatin1StringView( pszType ), strFile, Text( strKey ) );
+            };
+
+            fnResource( "instance", Definition.Instance );
+            fnResource( "particle", Definition.Particle );
+
             if ( Definition.BobParameters )
             {
                 auto strParameters = fnVector( *Definition.BobParameters );
@@ -2474,7 +2486,7 @@ private:
                      std::uint32_t iKnown = 0;
 
                      for ( const auto &Entry : m_FlagEditors )
-                         iKnown |= Entry.first->iBit;
+                         iKnown |= Entry.first;
 
                      if ( m_Shared )
                      {
@@ -2510,13 +2522,13 @@ private:
                 if ( Text( Field.strKey ).compare( "spawnflags", Qt::CaseInsensitive ) != 0 )
                     continue;
 
-                for ( const auto &Flag : Field.Flags )
+                const auto fnToggle = [&]( std::uint32_t iBit, const QString &strLabel, const QString &strDescription )
                 {
-                    auto pToggle = new QCheckBox( Text( Flag.strLabel ) );
-                    pToggle->setObjectName( QStringLiteral( "EntityFlag%1" ).arg( Flag.iBit ) );
+                    auto pToggle = new QCheckBox( strLabel );
+                    pToggle->setObjectName( QStringLiteral( "EntityFlag%1" ).arg( iBit ) );
 
-                    const auto strMask = QStringLiteral( "%1 (0x%2)" ).arg( Flag.iBit ).arg( Flag.iBit, 8, 16, QLatin1Char( '0' ) );
-                    auto strTip = Text( Flag.strDescription ).toHtmlEscaped();
+                    const auto strMask = QStringLiteral( "%1 (0x%2)" ).arg( iBit ).arg( iBit, 8, 16, QLatin1Char( '0' ) );
+                    auto strTip = strDescription.toHtmlEscaped();
 
                     if ( !strTip.isEmpty() )
                         strTip += "<br>";
@@ -2524,8 +2536,8 @@ private:
                     pToggle->setToolTip( "<qt>" + strTip + strMask + "</qt>" );
 
                     m_pFlags->addWidget( pToggle );
-                    m_FlagEditors.push_back( { &Flag, pToggle } );
-                    connect( pToggle, &QCheckBox::toggled, this, [this, iBit = Flag.iBit]( bool bChecked )
+                    m_FlagEditors.push_back( { iBit, pToggle } );
+                    connect( pToggle, &QCheckBox::toggled, this, [this, iBit]( bool bChecked )
                              {
                                  if ( auto Mask = DisplayedFlags() )
                                  {
@@ -2535,7 +2547,31 @@ private:
                                      Write( "spawnflags", Value.Properties.front().second, true );
                                  }
                              } );
+                };
+
+                // Peter: J.A.C.K. applies a combined mask in full at creation,
+                // but labels its highest bit in the Flags tab. Keep the whole
+                // mask action separate so either operation is unambiguous.
+                std::map<std::uint32_t, const FGDFlag_t *> Labels;
+                std::uint32_t iRemaining{};
+
+                for ( const auto &Flag : Field.Flags )
+                {
+                    Labels[std::bit_floor( Flag.iBit )] = &Flag;
+                    iRemaining |= Flag.iBit;
                 }
+
+                while ( iRemaining )
+                {
+                    const auto iBit = std::uint32_t{ 1 } << std::countr_zero( iRemaining );
+                    const auto *pFlag = Labels[iBit];
+                    fnToggle( iBit, pFlag ? Text( pFlag->strLabel ) : tr( "Flag %1" ).arg( iBit ), pFlag ? Text( pFlag->strDescription ) : QString{} );
+                    iRemaining &= ~iBit;
+                }
+
+                for ( const auto &Flag : Field.Flags )
+                    if ( Flag.iBit && !std::has_single_bit( Flag.iBit ) )
+                        fnToggle( Flag.iBit, tr( "%1 (all bits in %2)" ).arg( Text( Flag.strLabel ) ).arg( Flag.iBit ), Text( Flag.strDescription ) );
             }
 
         m_pFlags->addStretch();
@@ -2680,6 +2716,14 @@ private:
 
     string OrientationKey() const
     {
+        if ( m_pDefinition )
+        {
+            const auto strKey = m_pDefinition->KeyFor( "angle", "angles" );
+
+            if ( strKey != "angles" && strKey != "angle" )
+                return string( strKey );
+        }
+
         optional<string> Scalar;
         optional<string> Vector;
         const auto &Properties = m_pModel->Properties();
@@ -2827,7 +2871,7 @@ private:
     bool PrepareSharedAngles( std::map<EntityId, std::pair<string, string>> &Angles )
     {
         const auto strKey = OrientationKey();
-        const bool bVector = FoldedEntityName( strKey ) == "angles";
+        const bool bVector = FoldedEntityName( strKey ) != "angle";
 
         for ( auto ID : m_Target.Entities )
         {
@@ -2875,7 +2919,7 @@ private:
         bool bOk;
         const double dblYaw = strInput.toDouble( &bOk );
         const auto strKey = OrientationKey();
-        const bool bVector = Text( strKey ).compare( "angles", Qt::CaseInsensitive ) == 0;
+        const bool bVector = Text( strKey ).compare( "angle", Qt::CaseInsensitive ) != 0;
         string strStored;
 
         if ( !bVector && ( strInput == tr( "Up" ) || strInput == "-1" ) )
@@ -2932,7 +2976,7 @@ private:
     void RefreshAngle()
     {
         const auto strKey = OrientationKey();
-        const bool bVector = Text( strKey ).compare( "angles", Qt::CaseInsensitive ) == 0;
+        const bool bVector = Text( strKey ).compare( "angle", Qt::CaseInsensitive ) != 0;
         const QSignalBlocker Quiet( m_pAngle );
         const auto iUpIndex = m_pAngle->findText( tr( "Up" ) );
 
@@ -3573,14 +3617,14 @@ private:
         const auto BindingValue = SoundBinding( *pField );
         const auto KindValue = BindingValue.KindValue != SoundKind::Files ? AssetKind::Sound : GetAssetKind( *pField, m_pDefinition, strAsset );
         const auto strType = FoldedEntityName( pField->strType );
-        const bool bDecal = strType == "decal" && m_Target.fnPickDecal;
+        const bool bMaterial = ( strType == "decal" || strType == "shader" || strType == "effect" ) && m_Target.fnPickMaterial;
         const bool bFile = strType == "script" || strType == "file" || strType == "particle" || strType == "instance" ||
-                           strType == "shader" || strType == "effect" || ( strType == "string" && !pField->strExtension.empty() );
+                           strType == "texture" || ( strType == "string" && !pField->strExtension.empty() );
         const bool bFlags = !pField->Flags.empty() && !bMixed;
         m_pBrowse->setText( bFlags ? tr( "Flags..." ) : tr( "Browse..." ) );
-        m_pBrowse->setVisible( bEditable && ( bFlags || bDecal || bFile || KindValue != AssetKind::None ) && BindingValue.KindValue != SoundKind::CDTrack &&
+        m_pBrowse->setVisible( bEditable && ( bFlags || bMaterial || bFile || KindValue != AssetKind::None ) && BindingValue.KindValue != SoundKind::CDTrack &&
                                !( BindingValue.KindValue == SoundKind::Presets && !pField->Choices.empty() ) );
-        m_pBrowse->setEnabled( bFlags || bDecal || ( m_Profile && !m_Profile->ResourceRoots().isEmpty() ) );
+        m_pBrowse->setEnabled( bFlags || bMaterial || ( m_Profile && !m_Profile->ResourceRoots().isEmpty() ) );
 
         if ( m_pSkyChoices && ( ( m_bWorld && pField->strKey == "skyname" ) || FoldedEntityName( pField->strType ) == "sky" ) )
         {
@@ -3628,7 +3672,7 @@ private:
 
             for ( const auto &Choice : pField->Choices )
             {
-                if ( !bMixed && strEffective == Choice.strValue && ( Stored || pField->DefaultValue ) )
+                if ( iCurrent < 0 && !bMixed && strEffective == Choice.strValue && ( Stored || pField->DefaultValue ) )
                     iCurrent = m_pChoices->count();
 
                 m_pChoices->addItem( Text( Choice.strLabel ), QByteArray::fromStdString( Choice.strValue ) );
@@ -3752,14 +3796,14 @@ private:
 
         std::uint32_t iNamed{};
 
-        for ( const auto &[pFlag, pToggle] : m_FlagEditors )
+        for ( const auto &[iBit, pToggle] : m_FlagEditors )
         {
             const QSignalBlocker Quiet( pToggle );
-            const bool bMixed = m_Shared && ( !Flags || ( ( *Flags ^ iAny ) & pFlag->iBit ) );
+            const bool bMixed = m_Shared && ( !Flags || ( ( *Flags ^ iAny ) & iBit ) );
             pToggle->setEnabled( !m_Shared && Flags.has_value() );
-            pToggle->setCheckState( bMixed ? Qt::PartiallyChecked : Flags && ( *Flags & pFlag->iBit ) == pFlag->iBit ? Qt::Checked
-                                                                                                                     : Qt::Unchecked );
-            iNamed |= pFlag->iBit;
+            pToggle->setCheckState( bMixed ? Qt::PartiallyChecked : Flags && ( *Flags & iBit ) == iBit ? Qt::Checked
+                                                                                                       : Qt::Unchecked );
+            iNamed |= iBit;
         }
 
         m_pClearFlags->setEnabled( m_bDefinitionActive && Flags && ( iAny & iNamed ) );
@@ -3907,7 +3951,8 @@ private:
         const auto KindValue = BindingValue.KindValue == SoundKind::Files ? GetAssetKind( *pField, m_pDefinition, strCurrent ) : AssetKind::Sound;
         const auto strKey = pField->strKey;
         const QPointer<CEntityPropertiesDialog> pOwner( this );
-        const auto strExtension = Text( pField->strExtension );
+        const auto strType = FoldedEntityName( pField->strType );
+        const auto strExtension = strType == "particle" && pField->strExtension.empty() ? QStringLiteral( "aur" ) : Text( pField->strExtension );
         std::optional<QString> Chosen;
 
         if ( !pField->Flags.empty() )
@@ -3941,9 +3986,9 @@ private:
                 Chosen = QString::number( pAction->isChecked() ? *Mask | iBit : *Mask & ~iBit );
             }
         }
-        else if ( FoldedEntityName( pField->strType ) == "decal" && m_Target.fnPickDecal )
+        else if ( ( strType == "decal" || strType == "shader" || strType == "effect" ) && m_Target.fnPickMaterial )
         {
-            const auto fnPick = m_Target.fnPickDecal;
+            const auto fnPick = m_Target.fnPickMaterial;
             Chosen = fnPick( *this, strCurrent );
         }
         else if ( m_Profile && KindValue != AssetKind::None )
@@ -4036,7 +4081,7 @@ private:
     bool m_bDefinitionActive{};
     bool m_bClassInitialized{};
     std::vector<const FGDProperty_t *> m_Defined;
-    std::vector<std::pair<const FGDFlag_t *, QCheckBox *>> m_FlagEditors;
+    std::vector<std::pair<std::uint32_t, QCheckBox *>> m_FlagEditors;
     CPropertyModel *m_pModel{};
     QLineEdit *m_pClass{};
     QAbstractButton *m_pSmart{};

@@ -3964,6 +3964,37 @@ bool MapViews::RouteViewportEvent( QObject *pObject, QEvent *pEvent, PressKind P
              ( bToggle || !Pane.State.EditHandleAt( *Pane.Cursor, Pane.pViewport->size() ) ) )
         {
             const auto Size = Pane.pViewport->size();
+
+            if ( !bCamera && !bToggle && !GestureActive( "drag.copy", pMouse->modifiers() ) )
+            {
+                for ( const auto &Target : Pane.State.pPointEntities->Points )
+                {
+                    if ( !Target.bSelected || Target.dblRadius < 1 )
+                        continue;
+
+                    const auto Center = Pane.State.HandleScreenPosition( Target.vecOrigin, Size );
+
+                    if ( !Center )
+                        continue;
+
+                    const auto Delta = *Pane.Cursor - *Center;
+                    const auto dblDistance = std::hypot( Delta.x(), Delta.y() );
+
+                    if ( dblDistance < 3 || std::abs( dblDistance - Target.dblRadius * Pane.State.dblZoom ) > 4 )
+                        continue;
+
+                    m_iAnnotationPane = iIndex;
+                    m_AnnotationOrigin = *Pane.Cursor;
+                    m_bPlainPointMove = false;
+                    m_bCyclePointHandles = false;
+
+                    emit pointMoveStarted( Target.ID, Pane.State.ProjectionValue, PointAt( Pane.State, *Pane.Cursor, Size, false ), false, true );
+                    UpdateCursor( iIndex );
+
+                    return true;
+                }
+            }
+
             const auto Point = Pane.State.PickPointEntity( m_Document, *Pane.Cursor, Size, Pane.pViewport->SpriteSeconds(), !bToggle );
             const bool bSelected = Point && m_Editing.SelectedPoints().contains( *Point );
 

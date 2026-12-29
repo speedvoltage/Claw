@@ -1534,6 +1534,28 @@ void PointBounds( const PointEntityView_t &Point, Vec3 vecSelectionColor, vector
     }
 }
 
+void DrawEntityRadius( const PointEntityView_t &Point, const ViewState_t &View, Vec3 vecColor, vector<Vertex_t> &Lines )
+{
+    const auto fnAxis = []( QVector3D vecAxis ) -> Vec3
+    {
+        return { vecAxis.x(), vecAxis.y(), vecAxis.z() };
+    };
+
+    const auto vecRight = fnAxis( View.RightAxis() ) * Point.dblRadius;
+    const auto vecUp = fnAxis( View.UpAxis() ) * Point.dblRadius;
+    constexpr int SEGMENTS = 64;
+    auto vecPrevious = Point.vecOrigin + vecRight;
+
+    for ( int i = 1; i <= SEGMENTS; ++i )
+    {
+        const auto dblAngle = i * ( 2 * std::numbers::pi / SEGMENTS );
+        const auto vecNext = Point.vecOrigin + vecRight * std::cos( dblAngle ) + vecUp * std::sin( dblAngle );
+        Lines.push_back( Vertex( vecPrevious, {}, vecColor ) );
+        Lines.push_back( Vertex( vecNext, {}, vecColor ) );
+        vecPrevious = vecNext;
+    }
+}
+
 void DrawEntityDirection( const PointEntityView_t &Point, vector<Vertex_t> &Lines )
 {
     if ( !Point.Direction )
@@ -3234,6 +3256,11 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
 
             auto Style = Entry->second;
 
+            // Peter: Alpha is an FGD preview rule. Resolve it after the cache
+            // lookup so changing game data never changes an authored render mode.
+            if ( m_State.pPointEntities && m_State.pPointEntities->AlphaEntities.contains( *Owner ) )
+                Style.ApplyFGDAlpha();
+
             if ( !bPreviewOpacity )
             {
                 Style.dblAmount = 1.0;
@@ -4248,7 +4275,8 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                 const auto &Point = Preview ? *Preview : Original;
                 const bool bSelected = bFillSelection && Point.bSelected;
                 const double dblDepth = fnDepthAt( Point.vecOrigin );
-                const auto Appearance = bCamera && ( Point.Studio || Point.Sprite || Point.pDecal )
+                const bool bAlpha = bCamera && m_State.pPointEntities->AlphaEntities.contains( Point.ID );
+                const auto Appearance = bCamera && ( Point.Studio || Point.Sprite || Point.pDecal || bAlpha )
                                             ? fnStyleAt( Point.ID, dblDepth )
                                             : EntityAppearance_t{};
 
@@ -4296,12 +4324,15 @@ void CBrushViewport::render( QRhiCommandBuffer *pCommands )
                         }
 
                         AppendPointSurfaces( Point, bTextured || !bCamera, bSelected && !Point.Studio, dblModelTime,
-                                             Point.Studio ? Appearance : EntityAppearance_t{}, dblDepth,
+                                             Point.Studio || bAlpha ? Appearance : EntityAppearance_t{}, dblDepth,
                                              Res.White, vecIrradiance, PointVertices, Res.PointDraws );
                     }
                 }
 
                 DrawEntityDirection( Point, PointLines );
+
+                if ( !bCamera && Point.bSelected && Point.dblRadius >= 1 )
+                    DrawEntityRadius( Point, m_State, vecSelectionEdges, PointLines );
 
                 if ( Point.bSelected || ( !bCamera ? !( bOrthoModels && Point.Studio ) : !Point.pDecal && ( !Point.Sprite || !Prefs.bShowEntitySprites ) && !( bFilled && Point.Studio ) ) )
                     PointBounds( Point, vecSelectionEdges, PointLines, bCamera && bFilled && !Point.bSelected ? &m_State : nullptr, dblModelTime );

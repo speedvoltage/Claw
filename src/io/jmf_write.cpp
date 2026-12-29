@@ -48,16 +48,32 @@ std::string_view Property( const MapProperties &Fields, std::string_view strKey 
     return {};
 }
 
-Vec3 Angles( const MapProperties &Fields )
+Vec3 Angles( const MapProperties &Fields, std::string_view strKey = "angles" )
 {
     std::istringstream Input{ std::string( Property( Fields, "angles" ) ) };
     Input.imbue( std::locale::classic() );
     Vec3 vecAngles{};
 
-    if ( Input >> vecAngles.dblX >> vecAngles.dblY >> vecAngles.dblZ )
-        return vecAngles;
+    if ( !( Input >> vecAngles.dblX >> vecAngles.dblY >> vecAngles.dblZ ) )
+        vecAngles = { 0, ParseFiniteNumber<double>( Property( Fields, "angle" ) ).value_or( 0 ), 0 };
 
-    return { 0, ParseFiniteNumber<double>( Property( Fields, "angle" ) ).value_or( 0 ), 0 };
+    if ( strKey != "angles" )
+    {
+        std::istringstream Override{ std::string( Property( Fields, strKey ) ) };
+        Override.imbue( std::locale::classic() );
+
+        for ( auto *pChannel : { &vecAngles.dblX, &vecAngles.dblY, &vecAngles.dblZ } )
+        {
+            double dblValue;
+
+            if ( !( Override >> dblValue ) || !std::isfinite( dblValue ) )
+                break;
+
+            *pChannel = dblValue;
+        }
+    }
+
+    return vecAngles;
 }
 
 // Peter: A readable JMF can still have a collapsed corner or a rotated
@@ -224,6 +240,11 @@ bool SameDecodedCorners( const CBrush &First, const CBrush &Second )
 class CJMFWriter
 {
 public:
+    explicit CJMFWriter( const JMFClassKeys &fnKeys )
+        : m_fnKeys( fnKeys )
+    {
+    }
+
     MapWriteResult Write( const MapFile_t &Map, std::vector<std::string> &Warnings )
     {
         if ( !Map.RetainedBrushes.empty() )
@@ -435,12 +456,12 @@ private:
         Number( vecPoint.dblZ );
     }
 
-    void Color( MapColor RGB )
+    void Color( MapColor RGB, std::uint8_t iAlpha = 255 )
     {
         for ( auto i : RGB )
             Byte( i );
 
-        Byte( 255 );
+        Byte( iAlpha );
     }
 
     void String( std::string_view strValue )
@@ -516,21 +537,50 @@ private:
         Header( Value.Header, iGroup, bWorld ? 32 : Value.IsPoint() ? 1
                                                                     : 0 );
 
-        for ( const auto pszKey : { "spawnflags", "origin", "angles", "scale", "targetname", "target", "skyname", "model", "model", "texture", "model", "model", "script" } )
-            String( pszKey );
+        const auto Keys = m_fnKeys ? m_fnKeys( Value.strClassName ) : JMFEntityKeys_t{};
+
+        for ( const auto strKey : Keys.Names )
+            String( strKey );
+
+        const auto iMode = ParseFiniteNumber<int>( EntityProperty( Value, "rendermode" ) ).value_or( 0 );
+        const auto dblAmount = ParseFiniteNumber<double>( EntityProperty( Value, "renderamt" ) ).value_or( 255 );
+        const auto iAmount = std::uint8_t( std::clamp( dblAmount, 0.0, 255.0 ) );
+        const auto iPreviewMode = Keys.bAlpha && !iMode && iAmount > 0 && iAmount < 255 ? 5 : iMode;
+        MapColor RGB{ 255, 255, 255 };
+        const auto strColor = EntityProperty( Value, "rendercolor" );
+
+        if ( !strColor.empty() )
+        {
+            std::istringstream Input{ std::string( strColor ) };
+            Input.imbue( std::locale::classic() );
+
+            for ( auto &Channel : RGB )
+            {
+                double dblValue;
+
+                if ( !( Input >> dblValue ) || !std::isfinite( dblValue ) )
+                    break;
+
+                Channel = std::uint8_t( std::clamp( dblValue, 0.0, 255.0 ) );
+            }
+        }
 
         Int( *Flags );
-        Point( Angles( Value.Properties ) );
-        Int( 256 );
-        Color( { 255, 255, 255 } );
-        Int( ParseFiniteNumber<int>( EntityProperty( Value, "rendermode" ) ).value_or( 0 ) );
+        Point( Angles( Value.Properties, Keys.Names[2] ) );
+        // Peter: These are the six appearance words from controlled GoldSrc
+        // exports in J.A.C.K. I keep them separate from the authored keys.
+        constexpr int APPEARANCE[]{ 0x100, 0x40065, 0x40065, 0x25, 0x40165, 0x25 };
+        Int( iPreviewMode >= 0 && std::size_t( iPreviewMode ) < std::size( APPEARANCE ) ? APPEARANCE[iPreviewMode] : APPEARANCE[0] );
+        Color( RGB, iPreviewMode == 4 && iAmount ? 255 : iAmount );
+        Int( iPreviewMode );
         Int( ParseFiniteNumber<int>( EntityProperty( Value, "renderfx" ) ).value_or( 0 ) );
         const auto iBody = ParseFiniteNumber<int>( EntityProperty( Value, "body" ) ).value_or( 0 );
         const auto iSkin = ParseFiniteNumber<int>( EntityProperty( Value, "skin" ) ).value_or( 0 );
         Int( std::uint16_t( iBody ) | ( std::uint32_t( iSkin ) << 16 ) );
         Int( ParseFiniteNumber<int>( EntityProperty( Value, "sequence" ) ).value_or( 0 ) );
         Number( ParseFiniteNumber<double>( EntityProperty( Value, "framerate" ) ).value_or( 10 ) );
-        Number( ParseFiniteNumber<double>( EntityProperty( Value, "scale" ) ).value_or( 1 ) );
+        const auto Scale = ParseFiniteNumber<double>( EntityProperty( Value, Keys.Names[3] ) );
+        Number( Scale.value_or( ParseFiniteNumber<double>( EntityProperty( Value, "scale" ) ).value_or( 1 ) ) );
         Number( ParseFiniteNumber<double>( EntityProperty( Value, "radius" ) ).value_or( 0 ) );
         Bytes( std::string( 28, 0 ) );
 
@@ -883,19 +933,20 @@ private:
     std::vector<GroupRecord_t> m_Groups;
     std::vector<SolidRecord_t> m_World;
     std::vector<EntityRecord_t> m_Entities;
+    const JMFClassKeys &m_fnKeys;
     std::set<std::string> m_Warnings;
 };
 
 }
 
-MapWriteResult WriteJMF( const MapFile_t &Map, std::vector<std::string> &Warnings )
+MapWriteResult WriteJMF( const MapFile_t &Map, std::vector<std::string> &Warnings, const JMFClassKeys &fnKeys )
 {
     if ( ( Map.pSource || Map.RetainedBrushes.empty() ) && NeedsRecoveryCopy( Map ) )
         return MapFileError_t{ "Unresolved source brushes or partial records require a Claw recovery copy. See Map > Check for Problems." };
 
     try
     {
-        return CJMFWriter().Write( Map, Warnings );
+        return CJMFWriter( fnKeys ).Write( Map, Warnings );
     }
     catch ( const MapFileError_t &Error )
     {

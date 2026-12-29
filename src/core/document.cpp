@@ -1,4 +1,5 @@
 #include "document.h"
+#include "entity_links.h"
 
 #include <algorithm>
 #include <atomic>
@@ -828,6 +829,46 @@ optional<EditResult> CDocument::Commit( const CBrushEdit &Edit, MapFile_t *pMeta
     return ResultValue;
 }
 
+std::shared_ptr<const EntityTransformKeys_t> CDocument::ClassTransformKeys( std::string_view strClass ) const
+{
+    if ( m_TransformKeys.empty() )
+        return {};
+
+    const auto Found = m_TransformKeys.find( FoldedEntityName( strClass ) );
+
+    return Found != m_TransformKeys.end() ? Found->second : nullptr;
+}
+
+void CDocument::SetTransformKeys( TransformKeys Keys )
+{
+    m_TransformKeys = std::move( Keys );
+    RefreshTransformKeys();
+}
+
+void CDocument::RefreshTransformKeys()
+{
+    if ( !m_pMetadata || ( !m_pMetadata->bCustomKeys && m_TransformKeys.empty() ) )
+        return;
+
+    // Peter: Rebind an older history entry or a new game profile without
+    // touching the properties, revision, or a concurrent read snapshot.
+    for ( const auto &[ID, pEntity] : m_pMetadata->Entities )
+    {
+        if ( pEntity->pTransformKeys == ClassTransformKeys( pEntity->strClassName ) )
+            continue;
+
+        HistoryStep_t Step;
+        std::vector<EntityId> Added;
+        auto iObject = m_nLastObjectNumber;
+        auto iEntity = m_nLastEntityNumber;
+
+        if ( PrepareMetadata( Metadata(), Step, iObject, iEntity, Added, {} ) )
+            m_pMetadata = std::move( *Step.AlternateMetadata );
+
+        return;
+    }
+}
+
 bool CDocument::PrepareMetadata( const MapFile_t &SourceValue, HistoryStep_t &Step, std::uint64_t &iLastObject,
                                  std::uint64_t &iLastEntity, std::vector<EntityId> &AddedEntities,
                                  const map<ObjectID_t, ObjectID_t> &FragmentIDs ) const
@@ -961,6 +1002,9 @@ bool CDocument::PrepareMetadata( const MapFile_t &SourceValue, HistoryStep_t &St
                     return false;
                 }
 
+                pEntity->pTransformKeys = ClassTransformKeys( pEntity->strClassName );
+                pPrepared->bCustomKeys |= bool( pEntity->pTransformKeys );
+
                 if ( !pPrepared->Entities.emplace( pEntity->ID, pEntity ).second )
                 {
                     return false;
@@ -1089,6 +1133,7 @@ EditResult CDocument::ExchangeStep( HistoryStep_t &Step, bool bForward )
     if ( Step.AlternateMetadata )
     {
         m_pMetadata.swap( *Step.AlternateMetadata );
+        RefreshTransformKeys();
     }
 
     std::swap( Step.iAlternateStateID, m_iCurrentStateID );

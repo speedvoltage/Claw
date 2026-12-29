@@ -4,6 +4,7 @@
 #include "compile_staging.h"
 
 #include "core/entity_editing.h"
+#include "core/entity_links.h"
 #include "core/map_path_camera.h"
 #include "io/cordon.h"
 #include "brush_repair.h"
@@ -63,6 +64,13 @@ CameraPose_t CurrentCamera( const CMapWindow &Window )
     const auto &Last = Window.Map()->LastCameraView;
 
     return Last ? Last->Pose : Window.Views()->PaneState( 0 ).CameraPose();
+}
+
+double DragRadius( const Drag &DragValue, const ViewState_t &View, Vec3 vecPoint, bool bSnap )
+{
+    const auto vecDelta = View.PlanarTranslation( vecPoint - DragValue.vecStart, DragValue.vecStart, bSnap );
+
+    return std::max( 4.0, std::round( std::sqrt( Dot( vecDelta, vecDelta ) ) ) );
 }
 
 Vec3 DragPosition( const Drag &DragValue, const ViewState_t &View, Vec3 vecPoint, bool bSnap )
@@ -819,6 +827,14 @@ void CMainWindow::MoveAnnotationDrag( CMapWindow &Window, Vec3 vecPoint, bool bS
             return;
         }
 
+        if ( DragValue->KindValue == Drag::Kind::PointRadius )
+        {
+            DragValue->Radius = DragRadius( *DragValue, Window.Views()->ActiveState(), vecPoint, bSnap );
+            UpdatePointEntities( Map );
+
+            return;
+        }
+
         DragValue->vecCurrent = DragPosition( *DragValue, Window.Views()->ActiveState(), vecPoint, bSnap );
 
         if ( DragValue->KindValue == Drag::Kind::PointMove )
@@ -853,7 +869,11 @@ void CMainWindow::EndAnnotationDrag( CMapWindow &Window, Vec3 vecPoint, bool bMo
         return;
     }
 
-    vecPoint = bMoved ? DragPosition( DragValue, Window.Views()->ActiveState(), vecPoint, bSnap ) : DragValue.vecStart;
+    if ( DragValue.KindValue == Drag::Kind::PointRadius && bMoved )
+        DragValue.Radius = DragRadius( DragValue, Window.Views()->ActiveState(), vecPoint, bSnap );
+    else
+        vecPoint = bMoved ? DragPosition( DragValue, Window.Views()->ActiveState(), vecPoint, bSnap ) : DragValue.vecStart;
+
     DragValue.vecCurrent = vecPoint;
     auto &Doc = pM->Document;
     const auto &RMF = Doc.Metadata().RMF;
@@ -947,6 +967,22 @@ void CMainWindow::EndAnnotationDrag( CMapWindow &Window, Vec3 vecPoint, bool bMo
             ResultValue = InsertMapPathNode( Doc, DragValue.iObject, DragValue.iNode, vecPoint );
 
         break;
+    case Drag::Kind::PointRadius:
+    {
+        const auto *pEntity = Doc.FindEntity( DragValue.Entity );
+
+        if ( bMoved && DragValue.Radius && pEntity && pEntity->IsPoint() && *DragValue.Radius != EntityNumber( *pEntity, "radius", 0 ) )
+        {
+            auto Replacement = *pEntity;
+            AssignEntityProperty( Replacement, "radius", QString::number( *DragValue.Radius, 'f', 0 ).toStdString() );
+            ResultValue = ReplaceEntity( Doc, DragValue.Entity, std::move( Replacement ) );
+        }
+
+        if ( !ResultValue )
+            UpdatePointEntities( *pM );
+
+        break;
+    }
     case Drag::Kind::PointMove:
         if ( DragValue.bGroupMove || DragValue.bClone )
         {
@@ -1004,12 +1040,13 @@ void CMainWindow::CancelAnnotationDrag( OpenMap_t &Map )
     if ( Map.Annotations.DragValue )
     {
         const bool bMovingPoint = Map.Annotations.DragValue->KindValue == Drag::Kind::PointMove;
+        const bool bRadius = Map.Annotations.DragValue->KindValue == Drag::Kind::PointRadius;
         const bool bGroupMove = Map.Annotations.DragValue->bGroupMove;
         Map.Annotations.DragValue.reset();
 
         if ( bMovingPoint && bGroupMove && !Map.Editing.GetSelection().empty() )
             Map.Editing.PreviewGroupTranslation( {} );
-        else if ( bMovingPoint )
+        else if ( bMovingPoint || bRadius )
             UpdatePointEntities( Map );
         else
             UpdateAnnotationViews( Map );

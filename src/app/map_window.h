@@ -104,6 +104,8 @@ private:
     std::vector<FaceID_t> m_Order;
 };
 
+struct JMFEntityKeys_t;
+
 struct OpenMap_t
 {
     OpenMap_t();
@@ -111,6 +113,7 @@ struct OpenMap_t
     CDocument Document;
     Bounds_t PointEntityBounds( const MapEntity_t &Entity ) const;
     bool PointEntityScalable( const MapEntity_t &Entity ) const;
+    JMFEntityKeys_t JMFKeys( std::string_view strClass ) const;
     EntityLinkRole FGDLinkRole( const MapEntity_t &Entity, std::string_view strKey ) const;
     std::optional<std::string_view> ManagerTarget( const MapEntity_t &Entity, std::string_view strKey ) const;
     const EntityTargets_t &CurrentEntityTargets();

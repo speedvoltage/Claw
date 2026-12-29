@@ -26,11 +26,12 @@ bool FitsViewCoordinates( Vec3 vecPoint )
     return std::abs( vecPoint.dblX ) <= MAX_COORDINATE && std::abs( vecPoint.dblY ) <= MAX_COORDINATE && std::abs( vecPoint.dblZ ) <= MAX_COORDINATE;
 }
 
-const CatalogTexture_t *DecalTexture( const MapEntity_t &Entity, const CTextureCatalog &Catalog )
+const CatalogTexture_t *DecalTexture( const MapEntity_t &Entity, const CTextureCatalog &Catalog, const FGDClass_t *pDefinition )
 {
-    const auto Texture = std::find_if( Entity.Properties.rbegin(), Entity.Properties.rend(), []( const auto &Property )
+    const auto strKey = pDefinition ? QString::fromUtf8( pDefinition->KeyFor( "texture", "texture" ) ) : QStringLiteral( "texture" );
+    const auto Texture = std::find_if( Entity.Properties.rbegin(), Entity.Properties.rend(), [&]( const auto &Property )
                                        {
-                                           return QString::fromStdString( Property.first ).compare( QStringLiteral( "texture" ), Qt::CaseInsensitive ) == 0;
+                                           return QString::fromStdString( Property.first ).compare( strKey, Qt::CaseInsensitive ) == 0;
                                        } );
 
     return Texture == Entity.Properties.rend() ? nullptr : Catalog.Find( QString::fromStdString( Texture->second ) );
@@ -232,7 +233,7 @@ std::optional<DecalView_t> ProjectDecal( const MapEntity_t &Entity, const FGDCla
     if ( !bEnabled || !Entity.IsPoint() )
         return {};
 
-    const auto *pTexture = DecalTexture( Entity, Catalog );
+    const auto *pTexture = DecalTexture( Entity, Catalog, pDefinition );
     const auto Origin = EntityOrigin( Entity );
 
     if ( !pTexture || pTexture->Image.isNull() || !Origin || !FitsViewCoordinates( *Origin ) )
