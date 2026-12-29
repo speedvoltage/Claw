@@ -329,6 +329,9 @@ QString CEditorSettings::Load( const QDir &Directory, const Import &fnImport )
     {
         m_bBlocked = true;
 
+        if ( bBackup )
+            m_Data = Backup;
+
         Warn( QObject::tr( "Cannot read %1 or its schema version. Changes will not be saved. Check the original and its backup." ).arg( strPath ) );
 
         return {};
@@ -369,6 +372,8 @@ QString CEditorSettings::Load( const QDir &Directory, const Import &fnImport )
 
     if ( bCurrent )
         m_Data = Previous;
+    else if ( !bExisting && bBackup )
+        m_Data = Backup;
     else if ( bExisting || Directory.exists( ".settings-migration" ) || Directory.exists( ".settings-migrated" ) ||
               Directory.exists( "GameProfiles.json" ) || Directory.exists( "Shortcuts.json" ) || Directory.exists( "Layout.json" ) )
     {
@@ -435,6 +440,16 @@ QString CEditorSettings::Load( const QDir &Directory, const Import &fnImport )
         return strError;
 
     const QDir ArchiveDirectory( strArchive );
+
+    if ( !bBackup )
+    {
+        if ( Directory.exists( "Editor.json.bak" ) &&
+             ( !SameFileContents( strBackup, ArchiveDirectory.filePath( "Editor.json.bak" ) ) || !QFile::remove( strBackup ) ) )
+            return strError;
+
+        if ( !WriteObject( strBackup, m_Data ) )
+            return strError;
+    }
 
     for ( const auto &strName : Retire )
     {

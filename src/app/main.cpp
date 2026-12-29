@@ -49,6 +49,11 @@ int RunEditor( int nArgc, char *Argv[] )
         return 1;
     }
 
+    const auto Warnings = claw::EditorSettings().TakeWarnings();
+
+    if ( !Warnings.isEmpty() )
+        QMessageBox::warning( nullptr, "Settings", Warnings.join( "\n" ) );
+
     DiagnosticEvent( "Create main window" );
     claw::CMainWindow Window;
     ObserveEditor( Window );
@@ -62,6 +67,11 @@ int RunEditor( int nArgc, char *Argv[] )
 
     const int iResult = Application.exec();
     DiagnosticEvent( "Shutting down" );
+    claw::EditorSettings().Sync();
+    const auto SaveWarnings = claw::EditorSettings().TakeWarnings();
+
+    if ( !SaveWarnings.isEmpty() )
+        QMessageBox::warning( nullptr, "Settings", SaveWarnings.join( "\n" ) );
 
     return iResult;
 }
