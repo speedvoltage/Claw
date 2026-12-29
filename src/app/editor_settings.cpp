@@ -53,6 +53,20 @@ QJsonValue MergeChanges( const QJsonValue &Original, const QJsonValue &Edited, c
     if ( Disk == Original )
         return Edited;
 
+    if ( ( Original.isObject() || Original.isUndefined() ) && Edited.isObject() && Disk.isObject() )
+    {
+        const auto Before = Original.toObject();
+        const auto After = Edited.toObject();
+        auto Result = Disk.toObject();
+        auto Keys = Before.keys() + After.keys();
+        Keys.removeDuplicates();
+
+        for ( const auto &strKey : Keys )
+            Result.insert( strKey, MergeChanges( Before.value( strKey ), After.value( strKey ), Result.value( strKey ), bConflict ) );
+
+        return Result;
+    }
+
     bConflict = true;
 
     return Disk;
