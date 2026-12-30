@@ -188,6 +188,13 @@ bool CEditorSettings::Sync()
     bool bConflict = false;
     const auto Updated = MergeChanges( m_Original, m_Data, Disk, bConflict ).toObject();
 
+    if ( bConflict )
+    {
+        Warn( QObject::tr( "Another editor changed the same settings in %1. Reopen Claw to reload them." ).arg( strPath ) );
+
+        return false;
+    }
+
     if ( Updated != Disk && !SaveConfiguration( strPath, Disk, Updated ) )
     {
         Warn( QObject::tr( "Could not save %1. Check permissions and available space." ).arg( strPath ) );
@@ -198,10 +205,7 @@ bool CEditorSettings::Sync()
     m_Original = m_Data;
     m_bDirty = false;
 
-    if ( bConflict )
-        Warn( QObject::tr( "Kept conflicting changes made outside this instance in %1. Reopen Claw to reload them." ).arg( strPath ) );
-
-    return !bConflict;
+    return true;
 }
 
 QVariant CEditorSettings::Value( const QString &strKey, const QVariant &Default ) const
