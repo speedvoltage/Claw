@@ -1950,7 +1950,13 @@ void ReviewRing( const BrushFragment_t &Source, const Ring_t &Ring, std::string_
         // Peter: Ignore roundoff-sized differences when ranking the span.
         const bool bThicker = dblNewSpan - dblSpan > 1e-8 * dblSpan;
 
-        if ( ( bThicker && After.dblSmallestArea > Before.dblSmallestArea ) ||
+        // Peter: An enclosure can add dividers that float32 cannot store
+        // exactly. Prefer fewer pieces when all seam measures hold up.
+        const bool bSimpler = Alternative->size() < Parts.size() && !After.bCollapsed && dblNewSpan == GOAL &&
+                              After.nShortEdges <= Before.nShortEdges && After.dblSmallestArea >= Before.dblSmallestArea &&
+                              ShortestEdge( *Alternative ) >= ShortestEdge( Parts );
+
+        if ( bSimpler || ( bThicker && After.dblSmallestArea > Before.dblSmallestArea ) ||
              ( dblNewSpan == GOAL && dblSpan < GOAL ) ||
              ( dblNewSpan == GOAL && After.dblSmallestArea > Before.dblSmallestArea && ShortestEdge( *Alternative ) > ShortestEdge( Parts ) ) )
             Parts = std::move( *Alternative );
