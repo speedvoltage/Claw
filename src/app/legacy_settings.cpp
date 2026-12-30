@@ -12,6 +12,10 @@
 #include <QStandardPaths>
 #include <QWidget>
 
+#ifdef Q_OS_WIN
+#include <QtCore/qt_windows.h>
+#endif
+
 namespace claw
 {
 
@@ -121,6 +125,22 @@ bool ReadPrevious( const QDir &Directory, const QString &strOrganization, const 
 {
     if ( bScoped )
         return ReadIni( Directory, strOrganization + "/" + strApp + ".ini", Values, strApp == "Project-W" );
+
+#ifdef Q_OS_WIN
+    // Peter: QSettings creates an empty registry key even on a read.
+    // Setup uses the presence of that key to recognize an existing user.
+    const auto strKey = QStringLiteral( "Software\\%1\\%2" ).arg( strOrganization, strApp ).toStdWString();
+    HKEY hKey = nullptr;
+    const auto iResult = RegOpenKeyExW( HKEY_CURRENT_USER, strKey.c_str(), 0, KEY_READ, &hKey );
+
+    if ( iResult == ERROR_FILE_NOT_FOUND || iResult == ERROR_PATH_NOT_FOUND )
+        return true;
+
+    if ( iResult != ERROR_SUCCESS )
+        return false;
+
+    RegCloseKey( hKey );
+#endif
 
     QSettings Source( QSettings::NativeFormat, QSettings::UserScope, strOrganization, strApp );
 
@@ -381,12 +401,9 @@ QString ImportLegacySettings( CEditorSettings &Settings, const QString &strDirec
         if ( !ReadIni( Directory, "Editor.ini", Values ) )
             return strError;
     }
-    else
+    else if ( !ReadPrevious( Directory, "Claw", "Editor", false, Values ) )
     {
-        QSettings Native( QSettings::NativeFormat, QSettings::UserScope, "Claw", "Editor" );
-
-        if ( !ReadKeys( Native, Values ) )
-            return strError;
+        return strError;
     }
 
     auto Layout = ReadLayoutFiles( Directory, Settings );
