@@ -1,4 +1,5 @@
 #include "settings_json.h"
+#include "settings_storage.h"
 #include "editor_settings.h"
 
 #include <QColor>
@@ -416,7 +417,7 @@ QString OptionSection( const QString &strName )
 
 QJsonObject ConsolidateSettings( QJsonObject Editor, QJsonObject Profiles, QJsonObject Shortcuts, QJsonObject Layout )
 {
-    Editor.insert( "schemaVersion", 2 );
+    Editor.insert( "schemaVersion", SETTINGS_SCHEMA_VERSION );
     const auto Options = Editor.take( "options" ).toObject();
 
     for ( auto It = Options.begin(); It != Options.end(); ++It )
@@ -450,6 +451,26 @@ QJsonObject ConsolidateSettings( QJsonObject Editor, QJsonObject Profiles, QJson
     Editor.insert( "layout", Layout );
 
     return Editor;
+}
+
+void AssignSetting( QJsonObject &Data, const QStringList &Fields, const QJsonValue &Value, qsizetype iField )
+{
+    const auto &strName = Fields.at( iField );
+
+    if ( iField + 1 == Fields.size() )
+    {
+        Data.insert( strName, Value );
+
+        return;
+    }
+
+    auto Child = Data.value( strName ).toObject();
+    AssignSetting( Child, Fields, Value, iField + 1 );
+
+    if ( Child.isEmpty() )
+        Data.remove( strName );
+    else
+        Data.insert( strName, Child );
 }
 
 QStringList SettingPath( const QString &strKey )

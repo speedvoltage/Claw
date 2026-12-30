@@ -5,6 +5,8 @@
 namespace claw
 {
 
+constexpr int SETTINGS_SCHEMA_VERSION = 2;
+
 bool SafeFile( const QString &strPath );
 bool ReadConfiguration( const QString &strPath, QJsonObject &Data );
 bool SaveConfiguration( const QString &strPath, const QJsonObject &Previous, const QJsonObject &Updated );

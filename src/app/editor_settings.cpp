@@ -23,26 +23,6 @@ QJsonValue Lookup( QJsonValue Value, const QStringList &Fields )
     return Value;
 }
 
-void Assign( QJsonObject &Data, const QStringList &Fields, const QJsonValue &Value, qsizetype iField = 0 )
-{
-    const auto &strName = Fields.at( iField );
-
-    if ( iField + 1 == Fields.size() )
-    {
-        Data.insert( strName, Value );
-
-        return;
-    }
-
-    auto Child = Data.value( strName ).toObject();
-    Assign( Child, Fields, Value, iField + 1 );
-
-    if ( Child.isEmpty() )
-        Data.remove( strName );
-    else
-        Data.insert( strName, Child );
-}
-
 // Peter: I compare against what this instance actually loaded. A stale
 // window closing later mustn't undo a manual edit or a second window's save.
 QJsonValue MergeChanges( const QJsonValue &Original, const QJsonValue &Edited, const QJsonValue &Disk, bool &bConflict )
@@ -88,6 +68,43 @@ CEditorSettings::CEditorSettings()
                       {
                           Sync();
                       } );
+}
+
+CEditorSettings::CEditorSettings( const QJsonObject &Values )
+    : m_Data( Values )
+{
+}
+
+const QJsonObject &CEditorSettings::Values() const
+{
+    return m_Data;
+}
+
+bool CEditorSettings::Commit( const QJsonObject &Before, const QJsonObject &Draft )
+{
+    // Peter: The Options dialog can stay open while other windows write
+    // settings. Only publish its edits after the complete save succeeds.
+    bool bConflict = false;
+    const auto Merged = MergeChanges( Before, Draft, m_Data, bConflict ).toObject();
+
+    if ( bConflict || m_bBlocked )
+        return false;
+
+    const auto Previous = m_Data;
+    const bool bDirty = m_bDirty;
+    m_Data = Merged;
+    m_bDirty = bDirty || Previous != Merged;
+
+    if ( Sync() )
+        return true;
+
+    m_Data = Previous;
+    m_bDirty = bDirty;
+
+    if ( bDirty )
+        m_Timer.start( 500 );
+
+    return false;
 }
 
 CEditorSettings::~CEditorSettings()
@@ -263,7 +280,7 @@ void CEditorSettings::SetValue( const QString &strKey, const QVariant &Value )
     if ( Lookup( m_Data, Fields ) == Data )
         return;
 
-    Assign( m_Data, Fields, Data );
+    AssignSetting( m_Data, Fields, Data );
     m_bDirty = true;
 
     if ( !m_strDirectory.isEmpty() )
@@ -292,8 +309,8 @@ QString CEditorSettings::MapKey( const QString &strGroup, QString strPath )
 
     if ( !Entry.isUndefined() && Lookup( m_Data, Fields ).isUndefined() )
     {
-        Assign( m_Data, Fields, Entry );
-        Assign( m_Data, Old, QJsonValue::Undefined );
+        AssignSetting( m_Data, Fields, Entry );
+        AssignSetting( m_Data, Old, QJsonValue::Undefined );
         m_bDirty = true;
 
         if ( !m_strDirectory.isEmpty() )

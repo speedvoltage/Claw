@@ -340,6 +340,28 @@ bool Conflict( const Command_t &A, const Command_t &B )
     return ToolA.isEmpty() || ToolB.isEmpty() || ToolA == ToolB;
 }
 
+bool BindingConflict( const Command_t &Command, const QKeySequence &Key, const Command_t &Other, const QKeySequence &Assigned )
+{
+    if ( Key != Assigned )
+    {
+        if ( !Command.bGesture )
+            return false;
+
+        // Peter: A modifier chord also activates a gesture bound to a subset of its modifiers.
+        const auto A = Key[0].keyboardModifiers();
+        const auto B = Assigned[0].keyboardModifiers();
+
+        if ( !A.testFlags( B ) && !B.testFlags( A ) )
+            return false;
+    }
+
+    // Peter: The editor already resolves shared defaults such as Escape and the camera grid key by context.
+    if ( Command.Defaults.contains( Key ) && Other.Defaults.contains( Assigned ) )
+        return false;
+
+    return true;
+}
+
 class CShortcutRecorder final : public QDialog
 {
 public:
@@ -646,21 +668,7 @@ private:
 
                 for ( const auto &Assigned : Bindings( Other.strID, m_Draft ) )
                 {
-                    if ( Key != Assigned )
-                    {
-                        if ( !Command.bGesture )
-                            continue;
-
-                        // Peter: A modifier chord also activates a gesture bound to a subset of its modifiers.
-                        const auto A = Key[0].keyboardModifiers();
-                        const auto B = Assigned[0].keyboardModifiers();
-
-                        if ( !A.testFlags( B ) && !B.testFlags( A ) )
-                            continue;
-                    }
-
-                    // Peter: The editor already resolves shared defaults such as Escape and the camera grid key by context.
-                    if ( Command.Defaults.contains( Key ) && Other.Defaults.contains( Assigned ) )
+                    if ( !BindingConflict( Command, Key, Other, Assigned ) )
                         continue;
 
                     Messages.append( tr( "%1 is assigned to %2 (%3)." ).arg( KeyText( Assigned ), Other.strName, Other.strContext ) );
@@ -706,6 +714,37 @@ private:
     QPushButton *m_pReset{};
 };
 
+}
+
+QString ValidateShortcuts( const ShortcutBindings &Overrides )
+{
+    const auto &Items = CommandsList();
+
+    for ( auto It = Overrides.cbegin(); It != Overrides.cend(); ++It )
+    {
+        const auto Command = Items.constFind( It.key() );
+
+        if ( Command == Items.cend() )
+            continue;
+
+        for ( const auto &Key : It.value() )
+        {
+            if ( Command->bGesture != ( Key[0].key() == 0 ) )
+                return QObject::tr( "Invalid binding for %1." ).arg( Command->strName );
+
+            for ( const auto &Other : Items )
+            {
+                if ( !Conflict( *Command, Other ) )
+                    continue;
+
+                for ( const auto &Assigned : Bindings( Other.strID, Overrides ) )
+                    if ( BindingConflict( *Command, Key, Other, Assigned ) )
+                        return QObject::tr( "%1 conflicts with %2 on %3." ).arg( Command->strName, Other.strName, KeyText( Key ) );
+            }
+        }
+    }
+
+    return {};
 }
 
 void LoadShortcuts( CEditorSettings &Settings, ShortcutBindings &Overrides )

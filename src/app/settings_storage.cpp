@@ -26,7 +26,6 @@ namespace
 
 constexpr qint64 MAX_JSON_BYTES = 128 * 1024 * 1024;
 constexpr qint64 MAX_STATE_BYTES = 4 * 1024 * 1024;
-constexpr int SCHEMA_VERSION = 2;
 constexpr auto DIGEST = QCryptographicHash::Sha256;
 
 bool ReadBytes( const QString &strPath, QByteArray &Bytes, qint64 nLimit )
@@ -85,7 +84,7 @@ bool WriteObject( const QString &strPath, const QJsonObject &Data, const QJsonOb
 
 bool ValidConfiguration( const QJsonObject &Data )
 {
-    if ( Data.value( "schemaVersion" ).toInt() != SCHEMA_VERSION )
+    if ( Data.value( "schemaVersion" ).toInt() != SETTINGS_SCHEMA_VERSION )
         return false;
 
     for ( const auto *pszSection : { "appearance", "editing", "camera", "grid", "autosave", "gameProfiles", "layout", "shortcuts" } )
@@ -385,7 +384,7 @@ QString CEditorSettings::Load( const QDir &Directory, const Import &fnImport )
         if ( Directory.exists( "Editor.json.bak" ) )
             return strError;
 
-        m_Data.insert( "schemaVersion", SCHEMA_VERSION );
+        m_Data.insert( "schemaVersion", SETTINGS_SCHEMA_VERSION );
 
         if ( fnImport && ( !Directory.exists( "MigrationBackup" ) || !Retire.isEmpty() ) )
         {

@@ -8,6 +8,7 @@
 #include "texture_library.h"
 #include "dialog_unit_layout.h"
 #include "editor_options.h"
+#include "settings_transfer.h"
 
 #include <QAction>
 #include <QComboBox>
@@ -1010,6 +1011,7 @@ public:
         if ( pOptions )
             pOptions->AddPages( *m_pTabs, fnBackground );
 
+        m_nOptionPages = m_pTabs->count();
         pLayout->addWidget( m_pTabs, 1 );
 
         const auto strWADFilter = tr( "WAD files (*.wad *.WAD);;All files (*)" );
@@ -1266,10 +1268,31 @@ public:
 
         m_pButtons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel );
 
-        if ( pOptions )
-            m_pButtons->addButton( QDialogButtonBox::Apply );
+        auto *pFooter = new QBoxLayout( QBoxLayout::LeftToRight );
+        pLayout->addLayout( pFooter );
 
-        pLayout->addWidget( m_pButtons );
+        if ( pOptions )
+        {
+            auto *pTools = new QHBoxLayout;
+            const auto fnButton = [&]( const QString &strName, const QString &strText )
+            {
+                auto *pButton = new QPushButton( strText );
+                pButton->setObjectName( strName );
+                pButton->setAutoDefault( false );
+                pTools->addWidget( pButton );
+
+                return pButton;
+            };
+
+            m_pImport = fnButton( "ImportSettings", tr( "Import Settings..." ) );
+            m_pExport = fnButton( "ExportSettings", tr( "Export Settings..." ) );
+            m_pRestore = fnButton( "RestoreSettings", tr( "Restore Defaults..." ) );
+            pTools->addStretch();
+            pFooter->addLayout( pTools, 1 );
+            m_pButtons->addButton( QDialogButtonBox::Apply );
+        }
+
+        pFooter->addWidget( m_pButtons );
         connect( m_pButtons, &QDialogButtonBox::accepted, this, &CGameProfileDialog::accept );
         connect( m_pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject );
         connect( m_pConfiguration, &QComboBox::currentIndexChanged, this, [this]( int iRow )
@@ -1289,6 +1312,9 @@ public:
         const int iFrame = style()->pixelMetric( QStyle::PM_MdiSubWindowFrameWidth, nullptr, this );
         const int iTitle = style()->pixelMetric( QStyle::PM_TitleBarHeight, nullptr, this );
         const QSize Available = screen()->availableGeometry().size() - QSize( 2 * iFrame, 2 * iFrame + iTitle );
+        if ( pOptions && pFooter->minimumSize().width() + pLayout->contentsMargins().left() + pLayout->contentsMargins().right() > Available.width() )
+            pFooter->setDirection( QBoxLayout::TopToBottom );
+
         const QSize Preferred = sizeHint();
 
         if ( Preferred.width() > Available.width() || Preferred.height() > Available.height() )
@@ -1315,9 +1341,44 @@ public:
         m_pButtons->button( QDialogButtonBox::Cancel )->setText( tr( "Skip" ) );
     }
 
-    QPushButton *ApplyButton() const
+    void ConnectOptions( const std::function<bool()> &fnCommit, const std::function<void()> &fnImport,
+                         const std::function<void()> &fnExport, const std::function<void()> &fnRestore )
     {
-        return m_pButtons->button( QDialogButtonBox::Apply );
+        m_fnCommit = fnCommit;
+        connect( m_pButtons->button( QDialogButtonBox::Apply ), &QPushButton::clicked, this, fnCommit );
+        connect( m_pImport, &QPushButton::clicked, this, fnImport );
+        connect( m_pExport, &QPushButton::clicked, this, fnExport );
+        connect( m_pRestore, &QPushButton::clicked, this, fnRestore );
+    }
+
+    void ReloadOptions( EditorOptions_t &Draft, CEditorSettings &Store, const std::function<void( QColor )> &fnBackground )
+    {
+        const auto strID = SelectedID();
+        const int iTab = m_pTabs->currentIndex();
+        const QSignalBlocker Quiet( m_pTabs );
+
+        // Peter: These pages bind directly to the draft. Rebuilding them
+        // also refreshes slider pairs, dependencies and the shortcut tree.
+        delete m_pTabs->widget( m_pTabs->count() - 1 );
+
+        for ( int i = 0; i < m_nOptionPages; ++i )
+            delete m_pTabs->widget( 0 );
+
+        Draft = {};
+        Draft.Load( Store );
+        Draft.ApplyAppearance();
+        Draft.AddPages( *m_pTabs, fnBackground );
+        AddShortcutPage( *m_pTabs, Draft.Shortcuts );
+        m_pTabs->setCurrentIndex( iTab );
+        m_Draft = LoadGameProfiles( Store );
+        m_pGlobalWads->SetPaths( m_Draft.WADFiles );
+        const auto *pActive = m_Draft.Find( m_bUseSelectionAsDefault ? m_Draft.strDefaultID : strID );
+        RebuildProfiles( pActive ? int( pActive - m_Draft.Profiles.constData() ) : 0 );
+        InvalidateClasses();
+        m_pError->hide();
+
+        if ( fnBackground )
+            fnBackground( Draft.Views.CameraColor );
     }
 
     QString SelectedID() const
@@ -1342,7 +1403,7 @@ public:
 
     void done( int iResult ) override
     {
-        if ( iResult != QDialog::Accepted || Validate() )
+        if ( iResult != QDialog::Accepted || ( m_fnCommit ? m_fnCommit() : Validate() ) )
             QDialog::done( iResult );
     }
 
@@ -1753,6 +1814,11 @@ private:
         m_pError->show();
     }
 
+    std::function<bool()> m_fnCommit;
+    QPushButton *m_pImport{};
+    QPushButton *m_pExport{};
+    QPushButton *m_pRestore{};
+    int m_nOptionPages = 0;
     GameProfiles_t m_Draft;
     bool m_bUseSelectionAsDefault;
     int m_iActive = -1;
@@ -1948,26 +2014,84 @@ bool EditGameProfiles( QWidget &Parent, GameProfiles_t &Profiles, bool bFirstRun
 }
 
 void EditOptions( QWidget &Parent, EditorOptions_t &Options, GameProfiles_t &Profiles, const QString &strActiveProfile,
-                  const std::function<void( bool, const QString & )> &fnApplied, const std::function<void( QColor )> &fnBackground )
+                  const std::function<void( bool, const QString & )> &fnApplied, const std::function<void( QColor )> &fnBackground,
+                  CEditorSettings &Settings, const QString &strMapPath )
 {
     auto Draft = Options;
+    auto Before = Settings.Values();
+    auto Pending = Before;
     CGameProfileDialog Dialog( Parent, Profiles, &Draft, strActiveProfile, fnBackground );
-    auto fnCommit = [&]
+    const auto fnCapture = [&]
     {
+        if ( !Dialog.Validate() )
+            return false;
+
+        CEditorSettings Store( Pending );
+        Draft.Save( Store );
+        SaveGameProfiles( Store, Dialog.Profiles() );
+        const auto Errors = Store.TakeWarnings();
+
+        if ( !Errors.isEmpty() )
+        {
+            QMessageBox::warning( &Dialog, QObject::tr( "Settings" ), Errors.join( '\n' ) );
+
+            return false;
+        }
+
+        Pending = Store.Values();
+
+        return true;
+    };
+    const auto fnCommit = [&]
+    {
+        if ( !fnCapture() )
+            return false;
+
+        const auto strSelected = Dialog.SelectedID();
+        CEditorSettings Store( Pending );
+
+        if ( !strMapPath.isEmpty() )
+            Store.SetValue( Store.MapKey( "gameProfiles", strMapPath ), strSelected );
+
+        if ( !Settings.Commit( Before, Store.Values() ) )
+        {
+            QMessageBox::warning( &Dialog, QObject::tr( "Settings" ),
+                                  QObject::tr( "No changes were applied. Check write access or reopen Claw if another window changed the same settings." ) );
+
+            return false;
+        }
+
+        Before = Settings.Values();
+        Pending = Before;
         const bool bChangedProfiles = Profiles != Dialog.Profiles();
         Options = Draft;
         Profiles = Dialog.Profiles();
-        fnApplied( bChangedProfiles || Dialog.OpenedDefinition(), Dialog.SelectedID() );
+        fnApplied( bChangedProfiles || Dialog.OpenedDefinition(), strSelected );
+
+        return true;
+    };
+    const auto fnReload = [&]
+    {
+        CEditorSettings Store( Pending );
+        Dialog.ReloadOptions( Draft, Store, fnBackground );
     };
 
-    QObject::connect( Dialog.ApplyButton(), &QPushButton::clicked, &Dialog, [&]
-                      {
-                          if ( Dialog.Validate() )
-                              fnCommit();
-                      } );
-
-    if ( Dialog.exec() == QDialog::Accepted )
-        fnCommit();
+    Dialog.ConnectOptions( fnCommit, [&]
+                           {
+                               if ( fnCapture() && ImportSettingsDialog( Dialog, Pending ) )
+                                   fnReload();
+                           },
+                           [&]
+                           {
+                               if ( fnCapture() )
+                                   ExportSettingsDialog( Dialog, Settings.Directory(), Pending );
+                           },
+                           [&]
+                           {
+                               if ( fnCapture() && RestoreSettingsDialog( Dialog, Pending ) )
+                                   fnReload();
+                           } );
+    Dialog.exec();
 }
 
 }

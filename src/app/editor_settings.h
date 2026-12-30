@@ -18,6 +18,7 @@ public:
     using Import = std::function<QString( CEditorSettings & )>;
 
     CEditorSettings();
+    explicit CEditorSettings( const QJsonObject &Values );
     ~CEditorSettings();
 
     QString Open( const QString &strDirectory, const Import &fnImport = {} );
@@ -28,6 +29,8 @@ public:
     void Remove( const QString &strKey );
     QStringList Keys( const QString &strGroup ) const;
     bool Sync();
+    const QJsonObject &Values() const;
+    bool Commit( const QJsonObject &Before, const QJsonObject &Draft );
     QString Directory() const;
     QStringList TakeWarnings();
     void Warn( const QString &strMessage );

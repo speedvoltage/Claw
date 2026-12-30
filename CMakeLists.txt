@@ -97,6 +97,9 @@ add_library(claw-shell STATIC
     src/app/editor_settings.cpp
     src/app/settings_storage.cpp
     src/app/settings_json.cpp
+    src/app/settings_transfer.cpp
+    src/app/settings_profile_transfer.cpp
+    src/app/settings_dialog.cpp
     src/app/legacy_settings.cpp
     src/app/build_options.cpp
     src/app/build_runner.cpp

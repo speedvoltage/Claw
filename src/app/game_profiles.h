@@ -16,6 +16,7 @@ namespace claw
 {
 
 class CEditorSettings;
+CEditorSettings &EditorSettings();
 
 struct EditorOptions_t;
 
@@ -78,6 +79,7 @@ FGDReadResult LoadProfileClasses( const GameProfile_t &Profile );
 void SaveGameProfiles( CEditorSettings &Settings, const GameProfiles_t &Profiles );
 bool EditGameProfiles( QWidget &Parent, GameProfiles_t &Profiles, bool bFirstRun = false, QString *pMapProfile = nullptr );
 void EditOptions( QWidget &Parent, EditorOptions_t &Options, GameProfiles_t &Profiles, const QString &strActiveProfile,
-                  const std::function<void( bool, const QString & )> &fnApplied, const std::function<void( QColor )> &fnBackground = {} );
+                  const std::function<void( bool, const QString & )> &fnApplied, const std::function<void( QColor )> &fnBackground = {},
+                  CEditorSettings &Settings = EditorSettings(), const QString &strMapPath = {} );
 
 }

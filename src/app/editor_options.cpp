@@ -738,11 +738,12 @@ void EditorOptions_t::ApplyAppearance() const
 
 void EditorOptions_t::AddPages( QTabWidget &Tabs, const std::function<void( QColor )> &fnBackground )
 {
+    int iPage = 0;
     auto fnPage = [&]( const QString &strName, const QString &strHelp )
     {
         auto pWidget = new QWidget;
         pWidget->setWhatsThis( strHelp );
-        Tabs.addTab( pWidget, strName );
+        Tabs.insertTab( iPage++, pWidget, strName );
 
         return new QVBoxLayout( pWidget );
     };

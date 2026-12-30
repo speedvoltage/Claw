@@ -16,6 +16,7 @@ class CEditorSettings;
 
 using ShortcutBindings = QMap<QString, QList<QKeySequence>>;
 
+QString ValidateShortcuts( const ShortcutBindings &Overrides );
 void LoadShortcuts( CEditorSettings &Settings, ShortcutBindings &Overrides );
 void SaveShortcuts( CEditorSettings &Settings, const ShortcutBindings &Overrides );
 void RegisterEditorShortcuts( QWidget &Editor, const ShortcutBindings &Overrides );
