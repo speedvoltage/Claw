@@ -72,11 +72,8 @@ bool SafePermissions( const std::wstring &strPath, bool bRoot )
     return bSafe;
 }
 
-bool CreateFolder( const std::wstring &strPath, bool bMachine )
+bool CreateFolder( const std::wstring &strPath )
 {
-    if ( !bMachine )
-        return CreateDirectoryW( strPath.c_str(), nullptr );
-
     // Peter: Custom drives may grant every user write access by inheritance.
     // Grant users read and execute access to new machine directories only.
     // https://learn.microsoft.com/en-us/windows/win32/secauthz/security-descriptor-string-format
@@ -93,16 +90,15 @@ bool CreateFolder( const std::wstring &strPath, bool bMachine )
     return bCreated;
 }
 
-bool CheckDirectory( const std::wstring &strPath, bool bMachine )
+bool CheckDirectory( const std::wstring &strPath )
 {
     if ( strPath.size() < 7 || strPath.substr( 1, 2 ) != L":\\" ||
          _wcsicmp( strPath.c_str() + strPath.size() - 5, L"\\claw" ) != 0 )
         return false;
 
     const auto strDrive = strPath.substr( 0, 3 );
-    const auto nDrive = GetDriveTypeW( strDrive.c_str() );
 
-    if ( nDrive != DRIVE_FIXED && ( bMachine || nDrive != DRIVE_REMOVABLE ) )
+    if ( GetDriveTypeW( strDrive.c_str() ) != DRIVE_FIXED )
         return false;
 
     WCHAR Device[1024];
@@ -110,7 +106,7 @@ bool CheckDirectory( const std::wstring &strPath, bool bMachine )
     if ( !QueryDosDeviceW( strDrive.substr( 0, 2 ).c_str(), Device, 1024 ) || _wcsnicmp( Device, L"\\Device\\", 8 ) != 0 )
         return false;
 
-    if ( bMachine && !SafePermissions( strDrive, true ) )
+    if ( !SafePermissions( strDrive, true ) )
         return false;
 
     size_t iEnd = 2;
@@ -123,14 +119,14 @@ bool CheckDirectory( const std::wstring &strPath, bool bMachine )
 
         if ( nAttributes == INVALID_FILE_ATTRIBUTES )
         {
-            if ( GetLastError() != ERROR_FILE_NOT_FOUND || !CreateFolder( strPart, bMachine ) )
+            if ( GetLastError() != ERROR_FILE_NOT_FOUND || !CreateFolder( strPart ) )
                 return false;
 
             nAttributes = GetFileAttributesW( strPart.c_str() );
         }
 
         if ( !( nAttributes & FILE_ATTRIBUTE_DIRECTORY ) || ( nAttributes & FILE_ATTRIBUTE_REPARSE_POINT ) ||
-             ( bMachine && !SafePermissions( strPart, false ) ) )
+             !SafePermissions( strPart, false ) )
             return false;
     }
 
@@ -141,12 +137,12 @@ bool CheckDirectory( const std::wstring &strPath, bool bMachine )
 
 }
 
-extern "C" __declspec( dllexport ) BOOL WINAPI PrepareDirectory( LPCWSTR pszDirectory, BOOL bMachine )
+extern "C" __declspec( dllexport ) BOOL WINAPI PrepareDirectory( LPCWSTR pszDirectory )
 {
-    return CheckDirectory( pszDirectory, bMachine != FALSE );
+    return CheckDirectory( pszDirectory );
 }
 
-extern "C" __declspec( dllexport ) BOOL WINAPI SafeEntry( LPCWSTR pszDirectory, LPCWSTR pszRelative, BOOL bMachine )
+extern "C" __declspec( dllexport ) BOOL WINAPI SafeEntry( LPCWSTR pszDirectory, LPCWSTR pszRelative )
 {
     const std::wstring strPath = std::wstring( pszDirectory ) + L"\\" + pszRelative;
     size_t iEnd = wcslen( pszDirectory );
@@ -160,7 +156,7 @@ extern "C" __declspec( dllexport ) BOOL WINAPI SafeEntry( LPCWSTR pszDirectory, 
         if ( nAttributes == INVALID_FILE_ATTRIBUTES )
             return GetLastError() == ERROR_FILE_NOT_FOUND;
 
-        if ( ( nAttributes & FILE_ATTRIBUTE_REPARSE_POINT ) || ( bMachine && !SafePermissions( strPart, false ) ) )
+        if ( ( nAttributes & FILE_ATTRIBUTE_REPARSE_POINT ) || !SafePermissions( strPart, false ) )
             return false;
 
         if ( ( iEnd != std::wstring::npos ) != ( ( nAttributes & FILE_ATTRIBUTE_DIRECTORY ) != 0 ) )

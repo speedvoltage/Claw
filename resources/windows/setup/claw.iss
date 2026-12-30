@@ -62,13 +62,13 @@ ButtonFinish=&Finish
 Source: "{#Stage}\setup_support.dll"; Flags: dontcopy
 Source: "{#Stage}\files.txt"; Flags: dontcopy
 Source: "{#Stage}\release\LICENSE"; Flags: dontcopy
-Source: "{#Stage}\release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Check: CopyHere; BeforeInstall: FileStarting
-Source: "{#Stage}\files.txt"; DestDir: "{app}"; DestName: "claw.portable"; Flags: ignoreversion; Check: IsPortable; AfterInstall: VerifyCopy
+Source: "{#Stage}\release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Check: IsAdminInstallMode; BeforeInstall: FileStarting
 Source: "{#Stage}\files.txt"; DestDir: "{app}"; DestName: "claw.install"; Flags: ignoreversion; Check: IsAdminInstallMode; AfterInstall: VerifyCopy
 
 [Code]
 const
     UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Claw.Editor.x64_is1';
+    Marker = 'claw.install';
     RequiredSpace = {#RequiredBytes};
     MaxRelative = {#MaxRelative};
 
@@ -76,17 +76,14 @@ const
 
 var
     LicensePage, FolderPage, OptionsPage: TWizardPage;
-    Portable, DesktopLink, MenuLink, Details, RunEditor: TNewCheckBox;
+    DesktopLink, MenuLink, Details, RunEditor: TNewCheckBox;
     Folder: TNewEdit;
     BrowseButton, ShowButton: TNewButton;
     Theme: TNewComboBox;
     FolderNote, Destination, RunNote, StatusText: TNewStaticText;
     Terms, FileLog: TNewMemo;
-    Folders: array[0..1] of String;
-    Desktop, Menu: array[0..1] of Boolean;
-    Registered, Target, PreviousTarget, RequestPath: String;
+    Registered, Target, RequestPath: String;
     UserReady, Upgrade, ChoicesSaved, Existing, MachineBusy, MachineOnly: Boolean;
-    SelectedMode: Integer;
     Payload: TArrayOfString;
     Receiver: HWND;
 
@@ -94,22 +91,12 @@ function InstallForAllUsers(Window: HWND; Setup, Dir: String; var Status: Intege
     external 'InstallForAllUsers@files:setup_support.dll stdcall setuponly';
 procedure NotifyProgress(Window: HWND; Index, Percent: Integer);
     external 'NotifyProgress@files:setup_support.dll stdcall setuponly';
-function PrepareDirectory(Dir: String; Admin: LongBool): LongBool;
+function PrepareDirectory(Dir: String): LongBool;
     external 'PrepareDirectory@files:setup_support.dll stdcall setuponly';
-function SafeEntry(Dir, Relative: String; Admin: LongBool): LongBool;
+function SafeEntry(Dir, Relative: String): LongBool;
     external 'SafeEntry@files:setup_support.dll stdcall setuponly';
 function MoveFileEx(Existing, NewName: String; Flags: Cardinal): Boolean;
     external 'MoveFileExW@kernel32.dll stdcall';
-
-function IsPortable: Boolean;
-begin
-    Result := not IsAdminInstallMode and not MachineOnly and (SelectedMode = 1);
-end;
-
-function CopyHere: Boolean;
-begin
-    Result := IsAdminInstallMode or IsPortable;
-end;
 
 function InitializeSetup: Boolean;
 var
@@ -123,8 +110,7 @@ begin
 
     if not Result then
     begin
-        SuppressibleMsgBox('Start Claw Setup without command-line switches. ' +
-            'For a portable copy you can also extract the Windows ZIP.', mbError, MB_OK, IDOK);
+        SuppressibleMsgBox('Start Claw Setup without command-line switches.', mbError, MB_OK, IDOK);
         exit;
     end;
 
@@ -197,12 +183,7 @@ begin
     end;
 end;
 
-function Marker: String;
-begin
-    if IsPortable then Result := 'claw.portable' else Result := 'claw.install';
-end;
-
-function CheckTarget(WriteTest: Boolean): String;
+function CheckTarget: String;
 var
     Free, Total: Int64;
     Dir: String;
@@ -210,7 +191,7 @@ begin
     Result := 'Choose a full local path with room for Claw''s files. Avoid special characters, dot segments and long paths.';
     if not ValidPath(Target) then exit;
 
-    if not IsPortable and (Registered <> '') and (CompareText(Target, Registered) <> 0) then
+    if (Registered <> '') and (CompareText(Target, Registered) <> 0) then
     begin
         Result := 'Update the registered copy at ' + Registered + '.';
         exit;
@@ -218,33 +199,21 @@ begin
 
     Dir := AddBackslash(Target);
     if Pos(Uppercase(ExpandConstant('{win}\')), Uppercase(Dir)) = 1 then exit;
-    if IsPortable and ((Pos(Uppercase(ExpandConstant('{commonpf64}\')), Uppercase(Dir)) = 1) or
-        (Pos(Uppercase(ExpandConstant('{commonpf32}\')), Uppercase(Dir)) = 1)) then
-    begin
-        Result := 'Choose a writable folder for your portable copy.';
-        exit;
-    end;
     Result := 'Cannot check available disk space. Choose a local drive.';
     if not GetSpaceOnDisk64(Copy(Target, 1, 3), Free, Total) then exit;
     Result := 'There is not enough free space for this copy of Claw.';
     if Free < RequiredSpace then exit;
 
-    if WriteTest then
+    if IsAdminInstallMode then
     begin
-        Result := 'This location is not writable or contains a redirected or unsafe folder. ';
-        if IsPortable then Result := Result + 'Choose a writable local folder.'
-        else Result := Result + 'Use Program Files or a protected local folder.';
-        if not PrepareDirectory(Target, IsAdminInstallMode) then exit;
+        Result := 'This location is not writable or contains a redirected or unsafe folder. Use Program Files or a protected local folder.';
+        if not PrepareDirectory(Target) then exit;
     end;
 
-    Result := 'Choose an empty folder or the matching Claw copy. Installed and portable copies must stay separate.';
-    if FileExists(Target) or (FileExists(Dir + 'claw.install') and IsPortable) or
-       (FileExists(Dir + 'claw.portable') and not IsPortable) then exit;
-
-    Upgrade := FileExists(Dir + Marker) and FileExists(Dir + 'Claw.exe') and
-        (IsPortable or (Registered <> ''));
+    Result := 'Choose an empty folder or the registered Claw installation.';
+    if FileExists(Target) or FileExists(Dir + 'claw.portable') then exit;
+    Upgrade := (Registered <> '') and FileExists(Dir + Marker) and FileExists(Dir + 'Claw.exe');
     if HasFiles(Target) and not Upgrade then exit;
-    if IsPortable and (CompareText(Registered, Target) = 0) then exit;
     Result := '';
 end;
 
@@ -257,12 +226,7 @@ var
 begin
     Result := 'Close any program using ' + AddBackslash(Target) + Marker +
         ' and check that the installation manifest is accessible and not linked.';
-    if not SafeEntry(Target, Marker, IsAdminInstallMode) then exit;
-    if IsPortable and not Boolean(SafeEntry(Target, 'data\claw-first-run.txt', IsAdminInstallMode)) then
-    begin
-        Result := 'Check the portable data folder for redirected or read-only files.';
-        exit;
-    end;
+    if not SafeEntry(Target, Marker) then exit;
     if Upgrade and not LoadStringsFromFile(AddBackslash(Target) + Marker, Prior) then exit;
 
     for I := 0 to GetArrayLength(Payload) - 1 do
@@ -270,7 +234,7 @@ begin
         Name := Copy(Payload[I], 67, MaxInt);
         Path := AddBackslash(Target) + Name;
         Result := 'Close Claw and check for a linked, locked or unrelated file at ' + Path + '.';
-        if not SafeEntry(Target, Name, IsAdminInstallMode) then exit;
+        if not SafeEntry(Target, Name) then exit;
         if FileExists(Path) then
         begin
             Owned := False;
@@ -432,9 +396,8 @@ var
     Free, Total: Int64;
     Problem: String;
 begin
-    Folders[SelectedMode] := Folder.Text;
     Target := FinalPath(Folder.Text);
-    Problem := CheckTarget(False);
+    Problem := CheckTarget;
     if Problem = '' then
     begin
         FolderNote.Font.Color := clWindowText;
@@ -447,15 +410,6 @@ begin
         FolderNote.Caption := Problem;
     end;
     WizardForm.NextButton.Enabled := Problem = '';
-end;
-
-procedure SelectFolder(Sender: TObject);
-begin
-    if Portable.Checked and not MachineOnly then SelectedMode := 1 else SelectedMode := 0;
-    Folder.Enabled := IsPortable or (Registered = '');
-    BrowseButton.Enabled := Folder.Enabled;
-    Folder.Text := Folders[SelectedMode];
-    UpdateDestination(nil);
 end;
 
 procedure Browse(Sender: TObject);
@@ -471,38 +425,30 @@ var
     Box: TBevel;
     Title: TNewStaticText;
 begin
-    Folders[0] := ExpandConstant('{commonpf64}\claw');
-    if Registered <> '' then Folders[0] := Registered;
-    if not MachineOnly then Folders[1] := ExpandConstant('{userdesktop}\claw');
-    Menu[0] := not MachineOnly;
-
     FolderPage := CreateCustomPage(LicensePage.ID, 'Choose Install Location', 'Choose the folder in which to install ' + Product + '.');
     LabelOn(FolderPage.Surface, 0, 0, 451, 42, 'Setup will install ' + Product +
         ' in the following folder. To install in a different folder, click Browse and select another folder. Click Next to continue.');
-    Portable := CheckOn(FolderPage.Surface, 44, 'Create a &portable copy');
-    Portable.OnClick := @SelectFolder;
-    Portable.Enabled := not MachineOnly;
-    if MachineOnly then
-        LabelOn(FolderPage.Surface, 16, 62, 426, 40, 'Setup already has administrator rights. You can install for all users here. For a portable copy, extract the Windows ZIP.')
-    else
-        LabelOn(FolderPage.Surface, 16, 62, 426, 40, 'Keep settings and recovery drafts in the Claw folder.').Font.Color := $404040;
 
     Box := TBevel.Create(FolderPage);
     Box.Parent := FolderPage.Surface;
     Box.Shape := bsFrame;
-    Place(Box, 0, 120, 450, 49);
-    Title := LabelOn(FolderPage.Surface, 8, 113, 104, 15, ' Destination Folder ');
+    Place(Box, 0, 60, 450, 49);
+    Title := LabelOn(FolderPage.Surface, 8, 53, 104, 15, ' Destination Folder ');
     Folder := TNewEdit.Create(FolderPage);
     Folder.Parent := FolderPage.Surface;
-    Place(Folder, 16, 134, 316, 22);
+    Place(Folder, 16, 74, 316, 22);
+    if Registered <> '' then Folder.Text := Registered
+    else Folder.Text := ExpandConstant('{commonpf64}\claw');
+    Folder.Enabled := Registered = '';
     Folder.OnChange := @UpdateDestination;
     Title.FocusControl := Folder;
     BrowseButton := TNewButton.Create(FolderPage);
     BrowseButton.Parent := FolderPage.Surface;
-    Place(BrowseButton, 344, 134, 88, 22);
+    Place(BrowseButton, 344, 74, 88, 22);
     BrowseButton.Caption := '&Browse...';
+    BrowseButton.Enabled := Folder.Enabled;
     BrowseButton.OnClick := @Browse;
-    FolderNote := LabelOn(FolderPage.Surface, 0, 189, 451, 42, '');
+    FolderNote := LabelOn(FolderPage.Surface, 0, 129, 451, 42, '');
 end;
 
 function ThemeKey: String;
@@ -523,6 +469,7 @@ begin
     OptionsPage := CreateCustomPage(FolderPage.ID, 'Installation Options', 'Choose the options you want for ' + Product + '.');
     DesktopLink := CheckOn(OptionsPage.Surface, 14, 'Create a &desktop shortcut');
     MenuLink := CheckOn(OptionsPage.Surface, 43, 'Create a &Start menu entry');
+    MenuLink.Checked := not MachineOnly;
     Title := LabelOn(OptionsPage.Surface, 0, 84, 76, 19, 'Editor theme:');
     Theme := TNewComboBox.Create(OptionsPage);
     Theme.Parent := OptionsPage.Surface;
@@ -548,43 +495,19 @@ end;
 
 procedure SelectDefaults;
 begin
-    if MachineOnly then
-    begin
-        Destination.Caption := 'Install to: ' + Target;
-        Destination.Hint := Destination.Caption;
-        exit;
-    end;
-
-    if IsPortable then
-    begin
-        RequestPath := AddBackslash(Target) + 'data\claw-first-run.txt';
-        Destination.Caption := 'Portable copy: ' + Target;
-    end
-    else
-    begin
-        RequestPath := ExpandConstant('{localappdata}\Claw\Claw\claw-first-run.txt');
-        Destination.Caption := 'Install to: ' + Target;
-    end;
+    Destination.Caption := 'Install to: ' + Target;
     Destination.Hint := Destination.Caption;
+    if MachineOnly or (RequestPath <> '') then exit;
+
+    RequestPath := ExpandConstant('{localappdata}\Claw\Claw\claw-first-run.txt');
     Existing := Upgrade or FileExists(RequestPath) or
-        (IsPortable and (FileExists(AddBackslash(Target) + 'data\Editor.json') or
-                         FileExists(AddBackslash(Target) + 'data\Editor.json.bak') or
-                         FileExists(AddBackslash(Target) + 'data\GameProfiles.json') or
-                         FileExists(AddBackslash(Target) + 'data\Editor.ini'))) or (not IsPortable and
-        (FileExists(ExpandConstant('{userappdata}\Claw\Editor.json')) or
-         FileExists(ExpandConstant('{userappdata}\Claw\Editor.json.bak')) or
-         FileExists(ExpandConstant('{userappdata}\Claw\GameProfiles.json')) or
-         RegKeyExists(HKCU, 'Software\Claw\Editor') or RegKeyExists(HKCU, 'Software\PBLE\Editor') or
-         RegKeyExists(HKCU, 'Software\Project-W\Editor')));
-    if PreviousTarget <> RequestPath then
-    begin
-        PreviousTarget := RequestPath;
-        if Theme.Items.Count > 3 then Theme.Items.Delete(3);
-        if Existing then Theme.ItemIndex := Theme.Items.Add('Keep existing theme')
-        else Theme.ItemIndex := 0;
-    end;
-    DesktopLink.Checked := Desktop[SelectedMode];
-    MenuLink.Checked := Menu[SelectedMode];
+        FileExists(ExpandConstant('{userappdata}\Claw\Editor.json')) or
+        FileExists(ExpandConstant('{userappdata}\Claw\Editor.json.bak')) or
+        FileExists(ExpandConstant('{userappdata}\Claw\GameProfiles.json')) or
+        RegKeyExists(HKCU, 'Software\Claw\Editor') or RegKeyExists(HKCU, 'Software\PBLE\Editor') or
+        RegKeyExists(HKCU, 'Software\Project-W\Editor');
+    if Existing then Theme.ItemIndex := Theme.Items.Add('Keep existing theme')
+    else Theme.ItemIndex := 0;
 end;
 
 procedure AddDetail(Text: String);
@@ -618,15 +541,12 @@ begin
     if Pos('{app}\', Name) = 1 then Delete(Name, 1, 6)
     else if CompareText(Copy(Name, 1, Length(Target) + 1), AddBackslash(Target)) = 0 then
         Delete(Name, 1, Length(Target) + 1);
-    if not IsAdminInstallMode then
-        AddDetail('Extract: ' + Name)
-    else
-        for I := 0 to GetArrayLength(Payload) - 1 do
-            if CompareText(Copy(Payload[I], 67, MaxInt), Name) = 0 then
-            begin
-                NotifyProgress(Receiver, I, -1);
-                exit;
-            end;
+    for I := 0 to GetArrayLength(Payload) - 1 do
+        if CompareText(Copy(Payload[I], 67, MaxInt), Name) = 0 then
+        begin
+            NotifyProgress(Receiver, I, -1);
+            exit;
+        end;
 end;
 
 procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
@@ -654,16 +574,8 @@ begin
         InnerNotebook.ActivePage := InstallingPage;
         StatusLabel.Visible := False;
         FilenameLabel.Visible := False;
-        if IsPortable then
-        begin
-            PageNameLabel.Caption := 'Extracting';
-            PageDescriptionLabel.Caption := 'Please wait while ' + Product + ' is being extracted.';
-        end
-        else
-        begin
-            PageNameLabel.Caption := 'Installing';
-            PageDescriptionLabel.Caption := 'Please wait while ' + Product + ' is being installed.';
-        end;
+        PageNameLabel.Caption := 'Installing';
+        PageDescriptionLabel.Caption := 'Please wait while ' + Product + ' is being installed.';
         BackButton.Visible := True;
         BackButton.Enabled := False;
         NextButton.Visible := True;
@@ -672,7 +584,7 @@ begin
         CancelButton.Visible := True;
         CancelButton.Enabled := False;
     end;
-    if IsPortable or MachineBusy then
+    if MachineBusy then
     begin
         FileLog.Clear;
         FileLog.Visible := Details.Checked;
@@ -731,7 +643,6 @@ function LinkName(Desktop: Boolean): String;
 begin
     if Desktop then Result := ExpandConstant('{userdesktop}\Claw')
     else Result := ExpandConstant('{userprograms}\Claw');
-    if IsPortable then Result := Result + ' (Portable)';
     Result := Result + '.lnk';
 end;
 
@@ -837,7 +748,7 @@ begin
     end;
     if Code = 1223 then Result := 'Administrator approval was cancelled.'
     else if Code <> 0 then Result := SysErrorMessage(Code)
-    else if Status = 1 then Result := 'Windows could not start the administrative stage. Retry or go back to choose a portable copy.'
+    else if Status = 1 then Result := 'Windows could not start the administrative stage. Retry the installation.'
     else if Status <> 0 then Result := 'Installation stopped (exit code ' + IntToStr(Status) +
         '). Close Claw or go back and choose a protected folder such as Program Files.'
     else if not FileExists(AddBackslash(Target) + 'Claw.exe') or
@@ -865,19 +776,18 @@ begin
     if Page = FolderPage.ID then
     begin
         Target := FinalPath(Folder.Text);
-        Problem := CheckTarget(False);
+        Problem := CheckTarget;
         if Problem = '' then
         begin
             Folder.Text := Target;
             SelectDefaults;
-            if IsPortable then WizardForm.DirEdit.Text := Target
-            else WizardForm.DirEdit.Text := ExpandConstant('{tmp}');
+            WizardForm.DirEdit.Text := ExpandConstant('{tmp}');
         end;
     end
     else if Page = OptionsPage.ID then
     begin
-        Problem := CheckTarget(IsPortable);
-        if (Problem = '') and not IsPortable then Problem := InstallMachine;
+        Problem := CheckTarget;
+        if Problem = '' then Problem := InstallMachine;
     end;
     Result := Problem = '';
     if not Result then MsgBox(Problem, mbError, MB_OK);
@@ -886,11 +796,6 @@ end;
 function BackButtonClick(Page: Integer): Boolean;
 begin
     Result := not MachineBusy;
-    if Result and (Page = OptionsPage.ID) then
-    begin
-        Desktop[SelectedMode] := DesktopLink.Checked;
-        Menu[SelectedMode] := MenuLink.Checked;
-    end;
 end;
 
 procedure CancelButtonClick(Page: Integer; var Cancel, Confirm: Boolean);
@@ -905,14 +810,9 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
     Result := '';
-    if not CopyHere then exit;
-    if IsAdminInstallMode then Target := WizardDirValue;
-    if CompareText(Target, WizardDirValue) <> 0 then
-    begin
-        Result := 'The selected destination changed. Go back and select it again.';
-        exit;
-    end;
-    Result := CheckTarget(IsAdminInstallMode);
+    if not IsAdminInstallMode then exit;
+    Target := WizardDirValue;
+    Result := CheckTarget;
     if Result = '' then Result := CheckPayload;
 end;
 
@@ -930,7 +830,7 @@ begin
     end
     else if Page = FolderPage.ID then
     begin
-        SelectFolder(nil);
+        UpdateDestination(nil);
         if Folder.Enabled then
         begin
             WizardForm.ActiveControl := Folder;
@@ -938,19 +838,14 @@ begin
             Folder.SelLength := Length(Folder.Text);
         end;
     end
-    else if Page = OptionsPage.ID then
-    begin
-        if IsPortable then WizardForm.NextButton.Caption := '&Extract'
-        else WizardForm.NextButton.Caption := '&Install';
-    end
+    else if Page = OptionsPage.ID then WizardForm.NextButton.Caption := '&Install'
     else if Page = wpInstalling then ShowProgress
     else if Page = wpFinished then
         with WizardForm do
         begin
             NextButton.Caption := '&Finish';
             FinishedHeadingLabel.Caption := 'Completing ' + Product + #13#10 + 'Setup';
-            if IsPortable then FinishedLabel.Caption := 'Your portable copy of ' + Product + ' is ready.'
-            else FinishedLabel.Caption := Product + ' has been installed on your computer.';
+            FinishedLabel.Caption := Product + ' has been installed on your computer.';
             FinishedLabel.Caption := FinishedLabel.Caption + #13#10#13#10 + 'Click Finish to close Setup.';
             BackButton.Visible := True;
             BackButton.Enabled := False;
