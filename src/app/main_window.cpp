@@ -3854,7 +3854,15 @@ void CMainWindow::ShowOptions()
                      }
 
                      ApplyShortcuts( m_Options.Shortcuts );
-                     m_Options.Save( m_Settings );
+                     if ( m_fnReloadTerrain )
+                         m_fnReloadTerrain();
+
+                     const QSignalBlocker Hulls( m_pLoadHulls );
+                     const QSignalBlocker Portals( m_pLoadPortals );
+                     m_pLoadHulls->setChecked( m_Settings.Value( "Overlays/LoadHulls", false ).toBool() );
+                     m_pLoadPortals->setChecked( m_Settings.Value( "Overlays/LoadPortals", false ).toBool() );
+                     m_pRandomYaw->setChecked( m_Settings.Value( "Options/randomPointYaw", false ).toBool() );
+                     m_pReturnToBlock->setChecked( m_Settings.Value( "Options/returnToBlock", false ).toBool() );
                      SetPreferences();
                  },
                  [this]( QColor Color )
@@ -3864,12 +3872,8 @@ void CMainWindow::ShowOptions()
 
                      for ( auto pWindow : Windows() )
                          pWindow->Views()->SetPreferences( Views );
-                 } );
-
-    for ( auto pWindow : Windows() )
-        pWindow->Views()->SetPreferences( m_Options.Views );
-
-    m_Options.ApplyAppearance();
+                 },
+                 m_Settings, pActive ? pActive->Map()->strFilePath : QString{} );
 }
 
 void CMainWindow::SetPreferences()

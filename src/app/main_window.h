@@ -413,6 +413,9 @@ private:
     QDialog *m_pTerrainPanel{};
     QPushButton *m_pHideTerrainMask{};
     TerrainBrushSettings_t m_TerrainBrush;
+    std::function<void()> m_fnReloadTerrain;
+    QAction *m_pLoadHulls{};
+    QAction *m_pLoadPortals{};
     void InitializeTerrainBrushControls( QVBoxLayout *pPanel );
     void FocusTerrainViewport( QWidget *pEntered = nullptr );
     QComboBox *m_pObjectCategories{};

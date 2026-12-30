@@ -2092,6 +2092,10 @@ void EditOptions( QWidget &Parent, EditorOptions_t &Options, GameProfiles_t &Pro
                                    fnReload();
                            } );
     Dialog.exec();
+    Options.ApplyAppearance();
+
+    if ( fnBackground )
+        fnBackground( Options.Views.CameraColor );
 }
 
 }

@@ -280,10 +280,10 @@ void CMainWindow::InitializeCompilerOverlays( QMenu *pMenu )
                    UpdateAnnotationViews( Map );
                } );
 
-    auto pAuto = pMenu->addAction( tr( "Load Hulls after CSG" ) );
-    pAuto->setCheckable( true );
-    pAuto->setChecked( m_Settings.Value( "Overlays/LoadHulls", false ).toBool() );
-    connect( pAuto, &QAction::toggled, this, [this]( bool bLoad )
+    m_pLoadHulls = pMenu->addAction( tr( "Load Hulls after CSG" ) );
+    m_pLoadHulls->setCheckable( true );
+    m_pLoadHulls->setChecked( m_Settings.Value( "Overlays/LoadHulls", false ).toBool() );
+    connect( m_pLoadHulls, &QAction::toggled, this, [this]( bool bLoad )
              {
                  m_Settings.SetValue( "Overlays/LoadHulls", bLoad );
              } );
@@ -304,10 +304,10 @@ void CMainWindow::InitializeCompilerOverlays( QMenu *pMenu )
                    UpdateAnnotationViews( *Window.Map() );
                } );
 
-    auto pPortals = pMenu->addAction( tr( "Load Portals after BSP" ) );
-    pPortals->setCheckable( true );
-    pPortals->setChecked( m_Settings.Value( "Overlays/LoadPortals", false ).toBool() );
-    connect( pPortals, &QAction::toggled, this, [this]( bool bLoad )
+    m_pLoadPortals = pMenu->addAction( tr( "Load Portals after BSP" ) );
+    m_pLoadPortals->setCheckable( true );
+    m_pLoadPortals->setChecked( m_Settings.Value( "Overlays/LoadPortals", false ).toBool() );
+    connect( m_pLoadPortals, &QAction::toggled, this, [this]( bool bLoad )
              {
                  m_Settings.SetValue( "Overlays/LoadPortals", bLoad );
              } );

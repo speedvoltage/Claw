@@ -10,6 +10,7 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
 #include <QStatusBar>
@@ -55,7 +56,6 @@ void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
                                             std::pair{ tr( "Flatten" ), TerrainBrushMode::Flatten } } )
         pMode->addItem( strLabel, static_cast<int>( Value ) );
 
-    pMode->setCurrentIndex( std::max( 0, pMode->findData( m_Settings.Value( "Terrain/mode", 0 ) ) ) );
     pForm->addRow( tr( "&Mode" ), pMode );
 
     auto pRadiusRow = new QHBoxLayout;
@@ -63,7 +63,6 @@ void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
     pRadius->setObjectName( "TerrainRadius" );
     pRadius->setRange( 0, 1024 );
     pRadius->setSpecialValueText( tr( "Vertex" ) );
-    pRadius->setValue( m_Settings.Value( "Terrain/radius", 0 ).toInt() );
     pRadius->setKeyboardTracking( false );
     pRadius->setAccessibleName( tr( "Terrain brush radius in map units" ) );
     pRadius->setToolTip( tr( "Radius in map units. Zero affects one vertex." ) );
@@ -71,7 +70,6 @@ void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
     auto pRadiusSlider = new QSlider( Qt::Horizontal, m_pTerrainPanel );
     pRadiusSlider->setObjectName( "TerrainRadiusSlider" );
     pRadiusSlider->setRange( pRadius->minimum(), pRadius->maximum() );
-    pRadiusSlider->setValue( pRadius->value() );
     pRadiusSlider->setPageStep( 32 );
     pRadiusSlider->setAccessibleName( pRadius->accessibleName() );
     connect( pRadiusSlider, &QSlider::valueChanged, pRadius, &QSpinBox::setValue );
@@ -87,18 +85,15 @@ void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
     pStrength->setObjectName( "TerrainStrength" );
     pStrength->setRange( 1, 100 );
     pStrength->setSuffix( tr( "%" ) );
-    pStrength->setValue( m_Settings.Value( "Terrain/strength", 100 ).toInt() );
     pStrength->setKeyboardTracking( false );
     pForm->addRow( tr( "S&trength" ), pStrength );
 
     auto pSnap = new QCheckBox( tr( "Snap to grid" ), m_pTerrainPanel );
     pSnap->setObjectName( "TerrainSnap" );
-    pSnap->setChecked( m_Settings.Value( "Terrain/snap", true ).toBool() );
     BindGestureTip( *pSnap, "drag.fine", tr( "Snap edited coordinates to the current grid spacing. %1 uses one-unit steps." ) );
 
     auto pSew = new QCheckBox( tr( "Auto-sew selected brushes" ), m_pTerrainPanel );
     pSew->setObjectName( "TerrainSew" );
-    pSew->setChecked( m_Settings.Value( "Terrain/sew", true ).toBool() );
     pSew->setToolTip( tr( "Keep matching edges and faces of adjoining selected brushes together." ) );
 
     pPanel->addWidget( pSnap );
@@ -106,7 +101,6 @@ void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
 
     auto pGrid = new QCheckBox( tr( "Always show terrain grid" ), m_pTerrainPanel );
     pGrid->setObjectName( "TerrainAlwaysGrid" );
-    pGrid->setChecked( m_Settings.Value( "Terrain/alwaysGrid", true ).toBool() );
     pGrid->setToolTip( tr( "Keep the grid visible while the Terrain panel is open." ) );
     pPanel->addWidget( pGrid );
 
@@ -114,7 +108,6 @@ void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
     m_pHideTerrainMask->setObjectName( "TerrainHideMask" );
     m_pHideTerrainMask->setToolTip( tr( "Hide the red selection tint while sculpting." ) );
     m_pHideTerrainMask->setCheckable( true );
-    m_pHideTerrainMask->setChecked( m_Settings.Value( "Terrain/hideMask", false ).toBool() );
     m_pHideTerrainMask->setAutoDefault( false );
     pPanel->addWidget( m_pHideTerrainMask );
     connect( m_pHideTerrainMask, &QPushButton::toggled, this, [this]( bool bHidden )
@@ -142,7 +135,32 @@ void CMainWindow::InitializeTerrainBrushControls( QVBoxLayout *pPanel )
                                        pRadius->value(), pStrength->value(), pSnap->isChecked(), pSew->isChecked(), pGrid->isChecked() };
     };
 
-    m_TerrainBrush = fnRead();
+    m_fnReloadTerrain = [=, this]
+    {
+        const QSignalBlocker Mode( pMode );
+        const QSignalBlocker Radius( pRadius );
+        const QSignalBlocker Strength( pStrength );
+        const QSignalBlocker Snap( pSnap );
+        const QSignalBlocker Sew( pSew );
+        const QSignalBlocker Grid( pGrid );
+        const QSignalBlocker Mask( m_pHideTerrainMask );
+        pMode->setCurrentIndex( std::max( 0, pMode->findData( m_Settings.Value( "Terrain/mode", 0 ) ) ) );
+        pRadius->setValue( m_Settings.Value( "Terrain/radius", 0 ).toInt() );
+        pStrength->setValue( m_Settings.Value( "Terrain/strength", 100 ).toInt() );
+        pSnap->setChecked( m_Settings.Value( "Terrain/snap", true ).toBool() );
+        pSew->setChecked( m_Settings.Value( "Terrain/sew", true ).toBool() );
+        pGrid->setChecked( m_Settings.Value( "Terrain/alwaysGrid", true ).toBool() );
+        m_pHideTerrainMask->setChecked( m_Settings.Value( "Terrain/hideMask", false ).toBool() );
+        pRadiusSlider->setValue( pRadius->value() );
+        m_TerrainBrush = fnRead();
+
+        for ( auto *pWindow : Windows() )
+        {
+            pWindow->Views()->SetTerrainBrush( m_TerrainBrush );
+            pWindow->Views()->SetTerrainMaskHidden( m_pHideTerrainMask->isChecked() );
+        }
+    };
+    m_fnReloadTerrain();
     const auto fnUpdate = [this, fnRead]
     {
         m_TerrainBrush = fnRead();
