@@ -76,6 +76,10 @@ try {
         throw 'Packaging requires a clean Release build with a known commit and a full Git history.'
     }
     $revision = $metadata.Revision
+    if ((git rev-parse --verify HEAD) -cne $metadata.Commit -or (git rev-parse --is-shallow-repository) -ne 'false' -or
+        (git rev-list --first-parent --count HEAD) -ne $revision -or (git status --porcelain --untracked-files=normal) -or $LASTEXITCODE) {
+        throw 'The release must match the clean working tree and its complete Git history.'
+    }
     foreach ($name in 'Claw','ClawReporter') {
         $info = (Get-Item "$build\$name.exe").VersionInfo
         if ($info.ProductVersion -ne $version -or $info.FileVersion -ne $fileVersion -or
@@ -85,7 +89,9 @@ try {
     }
 
     . "$NoticeDirectory\windows-artifacts.ps1"
-    Save-ClawSymbols $build "$work\symbols"
+    $symbols = "$work\symbols\$version-$number-$revision"
+    Save-ClawSymbols $build $symbols
+    Copy-Item -LiteralPath "$build\claw_build.txt" -Destination $symbols
     $editor = "$payload\Claw.exe"
     Copy-Item -LiteralPath "$build\Claw.exe" -Destination $editor
     Copy-Item -LiteralPath "$build\ClawReporter.exe" -Destination $payload
@@ -109,6 +115,11 @@ try {
     @('[Paths]','Prefix=.','Plugins=.') | Set-Content "$payload\qt.conf" -Encoding ASCII
     $binaries = Get-ChildItem $payload -Recurse -File -Include '*.dll','*.exe'
     $dependencies = foreach ($binary in $binaries) {
+        # Peter: Qt can embed its own source path even in a Release DLL.
+        $image = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($binary.FullName))
+        if ($image -match '(?i)[a-z]:[/\\]users[/\\]') {
+            throw "Private build path in $($binary.Name). Rebuild outside the user profile."
+        }
         $pe = Invoke-Tool dumpbin.exe @('/headers','/dependents',$binary.FullName)
         if (!($pe -match '^\s+8664\s')) { throw "Expected an x64 binary at $binary" }
         foreach ($line in $pe) {
@@ -153,9 +164,13 @@ try {
     Invoke-Tool $Iscc @('/Q',"/O$work","/DStage=$stage","/DVersion=$version","/DBuildNumber=$number",
                         "/DRevision=$revision","/DFileVersion=$fileVersion",
                         "/DRequiredBytes=$bytes","/DMaxRelative=$longest","$PSScriptRoot\claw.iss")
+    $installer = Get-Item -LiteralPath "$work\Claw-Setup-$version-$number-$revision-x64.exe"
     Copy-Item -LiteralPath $qtSource -Destination $work
     & "$PSScriptRoot\portable.ps1" -Stage $stage -Destination "$work\Claw-Portable-$version-$number-$revision-x64.zip"
-    Get-Item -LiteralPath "$work\Claw-Setup-$version-$number-$revision-x64.exe"
+    $files = @($installer, (Get-Item "$work\Claw-Portable-$version-$number-$revision-x64.zip"), (Get-Item "$work\$(Split-Path $qtSource -Leaf)"))
+    $files | ForEach-Object { "$((Get-FileHash -LiteralPath $_.FullName).Hash)  $($_.Name)" } |
+        Set-Content -LiteralPath "$work\SHA256SUMS" -Encoding ASCII
+    $installer
 }
 finally {
     $env:PATH = $oldPath
