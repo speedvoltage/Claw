@@ -70,7 +70,8 @@ try {
     $version = $metadata.Version
     $number = $metadata.Build
     $fileVersion = $metadata.FileVersion
-    if ($version -notmatch '^\d+\.\d+$' -or $number -notmatch '^\d{8}$' -or
+    if ($version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(beta|rc)-[1-9][0-9]*)?$' -or
+        $number -notmatch '^[0-9]{8}$' -or
         $metadata.Revision -notmatch '^[1-9][0-9]*$' -or $metadata.Commit -notmatch '^([0-9a-f]{40}|[0-9a-f]{64})$' -or
         $metadata.Status -or $cache -notmatch 'CMAKE_BUILD_TYPE:STRING=Release') {
         throw 'Packaging requires a clean Release build with a known commit and a full Git history.'
@@ -80,9 +81,11 @@ try {
         (git rev-list --first-parent --count HEAD) -ne $revision -or (git status --porcelain --untracked-files=normal) -or $LASTEXITCODE) {
         throw 'The release must match the clean working tree and its complete Git history.'
     }
+    $productVersion = $metadata.ProductVersion
     foreach ($name in 'Claw','ClawReporter') {
         $info = (Get-Item "$build\$name.exe").VersionInfo
-        if ($info.ProductVersion -ne $version -or $info.FileVersion -ne $fileVersion -or
+        $numericProduct = "$($info.ProductMajorPart).$($info.ProductMinorPart).$($info.ProductBuildPart).$($info.ProductPrivatePart)"
+        if ($info.ProductVersion -cne $version -or $info.FileVersion -ne $fileVersion -or $numericProduct -ne $productVersion -or
             $info.Comments -ne "Build $number, Revision $($metadata.Revision)") {
             throw "Build information does not match $name.exe."
         }
@@ -162,9 +165,16 @@ try {
                          "/Fo$stage\support.obj","/Fe$stage\setup_support.dll",'/link',"/IMPLIB:$stage\support.lib",
                          'advapi32.lib','shell32.lib','user32.lib')
     Invoke-Tool $Iscc @('/Q',"/O$work","/DStage=$stage","/DVersion=$version","/DBuildNumber=$number",
-                        "/DRevision=$revision","/DFileVersion=$fileVersion",
+                        "/DRevision=$revision","/DFileVersion=$fileVersion","/DProductVersion=$productVersion",
                         "/DRequiredBytes=$bytes","/DMaxRelative=$longest","$PSScriptRoot\claw.iss")
     $installer = Get-Item -LiteralPath "$work\Claw-Setup-$version-$number-$revision-x64.exe"
+    # Peter: Inno Setup pads the version strings in its executable with spaces.
+    $info = $installer.VersionInfo
+    $numericProduct = "$($info.ProductMajorPart).$($info.ProductMinorPart).$($info.ProductBuildPart).$($info.ProductPrivatePart)"
+    if ($info.ProductVersion.TrimEnd(' ') -cne $version -or $info.FileVersion.TrimEnd(' ') -ne $fileVersion -or
+        $numericProduct -ne $productVersion) {
+        throw 'Installer resources do not match the editor.'
+    }
     Copy-Item -LiteralPath $qtSource -Destination $work
     & "$PSScriptRoot\portable.ps1" -Stage $stage -Destination "$work\Claw-Portable-$version-$number-$revision-x64.zip"
     $files = @($installer, (Get-Item "$work\Claw-Portable-$version-$number-$revision-x64.zip"), (Get-Item "$work\$(Split-Path $qtSource -Leaf)"))

@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(Claw VERSION 1.0 LANGUAGES CXX)
+project(Claw VERSION 1.0.1 LANGUAGES CXX)
+set(CLAW_PRERELEASE "beta-1")
 
 option(CLAW_PACKAGE "Validate the license for distribution" OFF)
 if(CLAW_PACKAGE)
@@ -13,7 +14,7 @@ if(CLAW_PACKAGE)
 endif()
 
 add_custom_target(claw-build-info
-    COMMAND "${CMAKE_COMMAND}" "-DVERSION=${PROJECT_VERSION}" "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+    COMMAND "${CMAKE_COMMAND}" "-DVERSION=${PROJECT_VERSION}" "-DPRERELEASE=${CLAW_PRERELEASE}" "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/src/app/build_info.cmake"
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/claw_build.h" "${CMAKE_CURRENT_BINARY_DIR}/claw_build.txt"
     VERBATIM)
