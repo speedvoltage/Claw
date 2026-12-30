@@ -411,7 +411,7 @@ bool FitLockedAxis( const BrushFace_t &Original, span<const Vec3> Before, BrushF
     const auto fnChoices = []( double dblValue )
     {
         constexpr double LIMIT = std::numeric_limits<double>::max();
-        std::array<double, 9> Values{ dblValue };
+        std::array<double, 11> Values{ dblValue };
 
         if ( dblValue != 0 )
         {
@@ -442,7 +442,7 @@ bool FitLockedAxis( const BrushFace_t &Original, span<const Vec3> Before, BrushF
         return false;
 
     // Peter: Each step adds two values per component. Skip triples tried
-    // at a previous step, for at most 9 * 9 * 9 - 1 trials per axis.
+    // at a previous step, for at most 11 * 11 * 11 - 1 trials per axis.
     for ( std::size_t n = 3; n <= X.size(); n += 2 )
     {
         const std::size_t nX = X.front() == 0 ? 1 : n;
@@ -2044,6 +2044,30 @@ optional<CBrush> CBrush::Transformed( const BrushTransform_t &Transform, bool bT
 
         if ( auto Retry = TransformHull( Transform, bTextureLock, bAdjustTextureScale, Points ) )
             return Retry;
+    }
+
+    // Peter: On a thin face far from the origin, rounding an entire axis
+    // together can preserve either the volume or the locked UVs, but miss
+    // the other. Try one neighbouring coordinate at a time on small hulls.
+    if ( bTextureLock && Transform != BrushTransform_t::Translation( Transform.vecOffset ) )
+    {
+        Points = Nearest;
+
+        for ( std::size_t i = 0; i < Points.size(); ++i )
+        {
+            for ( auto pAxis : { &Vec3::dblX, &Vec3::dblY, &Vec3::dblZ } )
+            {
+                if ( Nearest[i].*pAxis == Other[i].*pAxis )
+                    continue;
+
+                Points[i].*pAxis = Other[i].*pAxis;
+
+                if ( auto Retry = TransformHull( Transform, bTextureLock, bAdjustTextureScale, Points ) )
+                    return Retry;
+
+                Points[i] = Nearest[i];
+            }
+        }
     }
 
     return {};
